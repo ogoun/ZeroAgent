@@ -314,6 +314,41 @@ async fn wire_capture_contains_neither_the_token_nor_the_peer_name() {
 }
 
 #[tokio::test]
+async fn stream_opened_after_authentication_waits_for_the_target_mux() {
+    use za_peer::{Channel, PeerTransport};
+    let f = Fixture::new();
+    let (addr, server) = f.start().await;
+    let worker = f
+        .endpoint(addr)
+        .verify("worker")
+        .await
+        .unwrap()
+        .authenticate(&f.token)
+        .await
+        .unwrap();
+    let client = f.tunnel(addr, "client").await;
+    let sender = client.sender();
+    let pending = sender.open("worker", Channel::Control);
+    tokio::pin!(pending);
+    assert!(
+        timeout(Duration::from_millis(150), &mut pending)
+            .await
+            .is_err()
+    );
+    let mut worker = worker.multiplex().await.unwrap();
+    let mut stream = pending.await.unwrap();
+    stream.write_u8(42).await.unwrap();
+    let mut incoming = timeout(Duration::from_secs(3), worker.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(incoming.peer, "client");
+    assert_eq!(incoming.channel, Channel::Control);
+    assert_eq!(incoming.stream.read_u8().await.unwrap(), 42);
+    server.abort();
+}
+
+#[tokio::test]
 async fn control_passes_a_saturated_file_stream_and_offline_routes_close() {
     use za_peer::{Channel, Failure, PeerTransport};
     let f = Fixture::new();

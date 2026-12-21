@@ -23,7 +23,7 @@ use std::{
 };
 use tokio::{
     net::TcpListener,
-    sync::{OwnedSemaphorePermit, Semaphore},
+    sync::{OwnedSemaphorePermit, Semaphore, watch},
     time::timeout,
 };
 
@@ -61,9 +61,23 @@ impl Attempts {
     }
 }
 
+type Route = watch::Receiver<Option<za_peer::Sender>>;
+
+// A peer's name is reserved during authentication, before its mux is ready.
+// Wait only for this registration. A replacement with the same name must
+// never receive a stream opened for the previous connection.
+async fn ready_route(target: Option<Route>) -> Option<za_peer::Sender> {
+    let mut target = target?;
+    timeout(Duration::from_secs(2), target.wait_for(Option::is_some))
+        .await
+        .ok()?
+        .ok()?
+        .clone()
+}
+
 struct Network {
     file: PathBuf,
-    peers: Mutex<BTreeMap<String, Option<za_peer::Sender>>>,
+    peers: Mutex<BTreeMap<String, Route>>,
     attempts: Mutex<Attempts>,
 }
 
@@ -111,6 +125,7 @@ impl Socket {
 struct Presence {
     socket: Socket,
     name: String,
+    route: watch::Sender<Option<za_peer::Sender>>,
 }
 
 impl Drop for Presence {
@@ -130,14 +145,19 @@ async fn connect(
     if !za_peer::valid_name(&name) {
         return Err(StatusCode::BAD_REQUEST);
     }
+    let (route, receiver) = watch::channel(None);
     {
         let mut names = socket.network.peers.lock().unwrap();
         if names.contains_key(&name) {
             return Err(StatusCode::CONFLICT);
         }
-        names.insert(name.clone(), None);
+        names.insert(name.clone(), receiver);
     }
-    let presence = Presence { socket, name };
+    let presence = Presence {
+        socket,
+        name,
+        route,
+    };
     Ok(ws
         .max_message_size(MESSAGE_LIMIT)
         .max_frame_size(MESSAGE_LIMIT)
@@ -206,14 +226,10 @@ async fn multiplex(mut ws: WebSocket, presence: Presence) {
     use za_peer::{Channel, PeerTransport, Tunnel};
     let (mut mux, mut wire) = Tunnel::pair(true);
     let network = &presence.socket.network;
-    network
-        .peers
-        .lock()
-        .unwrap()
-        .insert(presence.name.clone(), Some(mux.sender()));
     if !send(&mut ws, Message::text(r#"{"type":"mux"}"#)).await {
         return;
     }
+    presence.route.send_replace(Some(mux.sender()));
     let mut tick = tokio::time::interval(Duration::from_secs(15));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     tick.tick().await;
@@ -239,12 +255,12 @@ async fn multiplex(mut ws: WebSocket, presence: Presence) {
                     let Ok(permit)=data.clone().try_acquire_owned() else{continue};
                     Some(permit)
                 };
-                let target=network.peers.lock().unwrap().get(&incoming.peer).cloned().flatten();
+                let target=network.peers.lock().unwrap().get(&incoming.peer).cloned();
                 let source=presence.name.clone();
                 routes.spawn(async move{
                     let _permit=permit;
                     let stream=&mut incoming.stream;
-                    if let Some(target)=target &&
+                    if let Some(target)=ready_route(target).await &&
                         let Ok(mut outbound)=target.open(&source,incoming.channel).await {
                         if stream.write_u8(1).await.is_ok(){
                             let _=tokio::io::copy_bidirectional(stream,&mut outbound).await;
@@ -319,6 +335,14 @@ pub async fn serve(listener: TcpListener, settings: Settings) -> std::io::Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn pending_route_closes_with_its_registration() {
+        let (route, rx) = watch::channel(None);
+        drop(route);
+        assert!(ready_route(Some(rx)).await.is_none());
+        assert!(ready_route(None).await.is_none());
+    }
+
     #[test]
     fn authentication_is_limited_per_ip_and_recovers() {
         let mut attempts = Attempts::default();

@@ -8,7 +8,11 @@
 
 The first packaged release includes `bfg`, the built-in Operator, and `zero-agent-relay` for Windows and Linux x86-64. [Connect a Debian node](docs/en/debian-operator.md) or [verify a package](docs/en/release.md).
 
+The relay waits for a newly authenticated peer to finish opening its data channel. A pending request stays bound to that connection, even if another node later registers the same name.
+
 В первый выпуск для Windows и Linux x86-64 входят `bfg` со встроенным Оператором и `zero-agent-relay`. [Подключить узел Debian](docs/debian-operator.md) · [Проверить сборку](docs/release.md)
+
+Relay ждёт открытия канала сразу после регистрации узла. Если узел отключился, отложенный запрос не попадёт в новое соединение с тем же именем.
 
 ### Added
 

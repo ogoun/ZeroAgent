@@ -33,15 +33,15 @@ allow = [
 # Common Markdown engine. Match the exact transitive packages and versions.
 # Redistributed notices and source links are included in bfg at /licenses.txt.
 [[licenses.exceptions]]
-crate = "cssparser@=0.38.0"
+crate = "cssparser:=0.38.0"
 allow = ["MPL-2.0"]
 
 [[licenses.exceptions]]
-crate = "dtoa-short@=0.3.5"
+crate = "dtoa-short:=0.3.5"
 allow = ["MPL-2.0"]
 
 [[licenses.exceptions]]
-crate = "finl_unicode@=1.5.1"
+crate = "finl_unicode:=1.5.1"
 allow = ["Unicode-DFS-2016"]
 
 [bans]
