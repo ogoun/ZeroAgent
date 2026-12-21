@@ -519,6 +519,8 @@ mod tests {
         assert!(markdown(report).contains("\n    ~~~\n    # header"));
         let dir = std::env::temp_dir().join(RunId::new().to_string());
         std::fs::create_dir(&dir).unwrap();
+        // Windows TEMP may use an 8.3 alias. Sessions pass a resolved project root.
+        let dir = Roots::boundary(&dir).unwrap().project;
         save(&dir, "report.md", "old").unwrap();
         assert!(save(&dir, "report.md", "new").is_err());
         assert_eq!(

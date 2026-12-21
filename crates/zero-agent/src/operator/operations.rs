@@ -53,8 +53,8 @@ async fn listeners_report() -> Option<Report> {
     let out = powershell(
         r#"$ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
-Import-Module "$PSHOME\Modules\NetTCPIP\NetTCPIP.psd1"
-foreach ($s in (Get-NetTCPConnection -State Listen)) { [Console]::WriteLine($s.LocalPort) }"#,
+$props = [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties()
+foreach ($s in $props.GetActiveTcpListeners()) { [Console]::WriteLine($s.Port) }"#,
         30,
     )
     .await?;
