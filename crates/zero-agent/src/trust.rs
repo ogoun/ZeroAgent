@@ -2,7 +2,7 @@
 //! проекта с хэшами их содержимого.
 //!
 //! Набор пишется в запись аудита `trust.granted` в момент ответа на прерывание доверия
-//! (`answer --interrupt trust-… --approve`, D91) или командой `zero-agent trust`
+//! (`answer --interrupt trust-… --approve`, D91) или командой `bfg trust`
 //! ([`cmd_trust`]) и сверяется с набором из payload прерывания. На старте `run` и при
 //! resume набор пересчитывается и сравнивается с доверенным ([`trust_state`]): отличие —
 //! проект не доверен, отличия ([`TrustDiff`]) печатаются. Доверенный проект читает
@@ -54,8 +54,19 @@ use crate::run::{RunError, canonical_project, display_path};
 
 pub use za_skills::{EXTERNAL_LINK, LINK_PREFIX};
 
-/// Доверенные файлы в корне проекта.
-pub const TRUSTED_FILES: &[&str] = &["AGENTS.md", "CLAUDE.md", ".zero-agent/config.toml"];
+/// Доверенные файлы проекта. `.zeroaimemory/solution.toml` и `.zeroaimemory/area.toml` —
+/// привязка к решению памяти и область (R1-M D135): их читает поиск ключей в Vault решения,
+/// поэтому привязка — только у доверенного проекта, а правка файла снимает доверие.
+/// Отсутствующий файл в набор не входит: доверие проектов без них не меняется. Это не список
+/// файлов инструкций ([`INSTRUCTION_FILES`]).
+pub const TRUSTED_FILES: &[&str] = &[
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".zero-agent/config.toml",
+    crate::memory::SOLUTION_FILE,
+    crate::memory::AREA_FILE,
+    ".zeroaimemory/config.toml", // исключения и отправка сигнатур при /memory sync
+];
 /// Доверенные деревья (скиллы): деревья скиллов проекта по старшинству (D114).
 pub const TRUSTED_TREES: &[&str] = za_skills::PROJECT_TREES;
 
@@ -83,9 +94,16 @@ impl TrustSet {
 /// диске — ошибка (`Roots::canonical`).
 pub fn trust_set(project: &Path) -> io::Result<TrustSet> {
     // `ZA_HOME` нужен `Roots` только для защиты записи; набор только читает.
-    let roots = Roots::canonical(project, project)?;
+    let roots = crate::home::with_user_home(Roots::boundary(project)?).map_err(|e| e.source)?;
     let mut files = BTreeMap::new();
     for rel in TRUSTED_FILES {
+        // Если проектом открыли домашний каталог, это личный профиль zam.
+        // Его содержимое не должно ни читаться, ни влиять на доверие.
+        if rel.starts_with(".zeroaimemory/")
+            && paths::sealed_place(&roots, &roots.project.join(rel))
+        {
+            continue;
+        }
         if let Some(v) = za_skills::file_value(&roots, rel)? {
             files.insert((*rel).to_owned(), v);
         }
@@ -248,7 +266,7 @@ pub fn read_trusted(project: &Path, set: &TrustSet, rel: &str) -> io::Result<Opt
         return Ok(None);
     }
     let expected = value.strip_prefix(LINK_PREFIX).unwrap_or(value);
-    let roots = Roots::canonical(project, project)?;
+    let roots = Roots::boundary(project)?;
     let Ok(lex) = paths::classify(&roots.project, rel) else {
         return Ok(None);
     };
@@ -333,7 +351,7 @@ impl From<RunError> for TrustCmdError {
 /// Actor записей аудита команды `trust`: решение пользователя (как у `answer`).
 const TRUST_ACTOR: &str = "user";
 
-/// `zero-agent trust --project P [--revoke]` (D83, D91): доверие проекту заранее — запись
+/// `bfg trust --project P [--revoke]` (D83, D91): доверие проекту заранее — запись
 /// `trust.granted` с набором доверенных файлов сейчас; `--revoke` — запись
 /// `trust.revoked`. Журнал проекта создаётся, если run в проекте ещё не было. Уже
 /// доверен с тем же набором (или уже не доверен при `--revoke`) — новой записи нет.
@@ -353,7 +371,7 @@ pub async fn cmd_trust(
     let shown = display_path(&project);
     if revoke {
         if !check.trusted && check.diff.is_none() && !check.chain_broken {
-            eprintln!("zero-agent: проект {shown} и так не доверен");
+            eprintln!("bfg: проект {shown} и так не доверен");
             return Ok(ExitCode::SUCCESS);
         }
         store
@@ -364,26 +382,17 @@ pub async fn cmd_trust(
                 payload: json!({}),
             })
             .await?;
-        eprintln!("zero-agent: доверие к проекту {shown} отозвано");
+        eprintln!("bfg: доверие к проекту {shown} отозвано");
         return Ok(ExitCode::SUCCESS);
     }
     if check.trusted {
-        eprintln!("zero-agent: проект {shown} уже доверен, доверенные файлы не менялись");
+        eprintln!("bfg: проект {shown} уже доверен, доверенные файлы не менялись");
         return Ok(ExitCode::SUCCESS);
     }
-    let payload = serde_json::to_value(&check.set)
-        .map_err(|e| StoreError::Serde(format!("набор доверенных файлов: {e}")))?;
-    store
-        .append_audit(AuditNew {
-            actor: TRUST_ACTOR.to_owned(),
-            action: audit_action::TRUST_GRANTED.to_owned(),
-            target: shown.clone(),
-            payload,
-        })
-        .await?;
+    grant_set(&store, &project, &check.set).await?;
     let files: Vec<&str> = check.set.files.keys().map(String::as_str).collect();
     eprintln!(
-        "zero-agent: проект {shown} доверен; доверенные файлы: {}",
+        "bfg: проект {shown} доверен; доверенные файлы: {}",
         if files.is_empty() {
             "нет".to_owned()
         } else {
@@ -391,6 +400,25 @@ pub async fn cmd_trust(
         }
     );
     Ok(ExitCode::SUCCESS)
+}
+
+/// В журнал попадает именно показанный пользователю набор файлов.
+pub(crate) async fn grant_set(
+    store: &ProjectStore,
+    project: &Path,
+    set: &TrustSet,
+) -> Result<(), StoreError> {
+    let payload = serde_json::to_value(set)
+        .map_err(|e| StoreError::Serde(format!("набор доверенных файлов: {e}")))?;
+    store
+        .append_audit(AuditNew {
+            actor: TRUST_ACTOR.to_owned(),
+            action: audit_action::TRUST_GRANTED.to_owned(),
+            target: display_path(project),
+            payload,
+        })
+        .await?;
+    Ok(())
 }
 
 /// Компонента нет: `NotFound` или «не каталог» (`ENOTDIR`).

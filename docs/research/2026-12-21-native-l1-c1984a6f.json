@@ -1,0 +1,126 @@
+{
+  "date": "2026-12-21",
+  "agent_sha256": "C1984A6FB3813580BF77D16403F1303B91538A80E65BFD33E4E5A7B36DE30A09",
+  "agent_source": "installed bfg.exe resolved via PATH, SHA256 checked before each server run",
+  "platform": "Windows x64 CPU",
+  "harness": "ZeroAIMemory eval/tools/dialogue_levels.py --session --activity --server <zam-server> --agent <bfg.exe>, plus --native-l1 for v0.0.10-m5.7",
+  "historical_server": {
+    "release": "v0.0.10-m5.7",
+    "commit": "91363056d3ba6cfb9ae627003dc5a8c29e08a15e",
+    "package": "zam-server-0.0.10-m5.7-windows-x64-cpu.zip",
+    "package_sha256": "04364BA1F5A35E1DDD049BD3D6F51F251DAACC68EEDC1F70ACD2E3BDE1B5DCCA",
+    "exe_sha256": "4084DEFC25B513AE7D9265BC3CB420ACD47C02897B31E43CC9E303A607E969D6"
+  },
+  "model": "scripted",
+  "limitations": [
+    "L1 on the two modern versions uses discovery filtering. L1 on the original M5.7 server uses its unmodified health response.",
+    "The local observer captures recall and drops the real first write response after commit. Fresh disposable profiles with no production service or data. No database upgrade tested."
+  ],
+  "results": [
+    {
+      "version": "0.0.10-m5.7",
+      "level": "L1",
+      "discovery_simulated": false,
+      "recall_timeout_ms": [
+        null,
+        null
+      ],
+      "correct_context": true,
+      "revoked_blocked": true,
+      "generation_count": 1,
+      "write_http": [
+        201,
+        200
+      ],
+      "write_generations": 1,
+      "replay_generations": 0,
+      "unique_writes": 1,
+      "activity_checked": true,
+      "session_checked": true
+    },
+    {
+      "version": "0.0.42",
+      "level": "L2",
+      "discovery_simulated": false,
+      "recall_timeout_ms": [
+        1500,
+        800
+      ],
+      "correct_context": true,
+      "revoked_blocked": true,
+      "generation_count": 1,
+      "write_http": [
+        201,
+        200
+      ],
+      "write_generations": 1,
+      "replay_generations": 0,
+      "unique_writes": 1,
+      "activity_checked": true,
+      "session_checked": true
+    },
+    {
+      "version": "0.0.42",
+      "level": "L1",
+      "discovery_simulated": true,
+      "recall_timeout_ms": [
+        null,
+        null
+      ],
+      "correct_context": true,
+      "revoked_blocked": true,
+      "generation_count": 1,
+      "write_http": [
+        201,
+        200
+      ],
+      "write_generations": 1,
+      "replay_generations": 0,
+      "unique_writes": 1,
+      "activity_checked": true,
+      "session_checked": true
+    },
+    {
+      "version": "0.0.43",
+      "level": "L2",
+      "discovery_simulated": false,
+      "recall_timeout_ms": [
+        1500,
+        800
+      ],
+      "correct_context": true,
+      "revoked_blocked": true,
+      "generation_count": 1,
+      "write_http": [
+        201,
+        200
+      ],
+      "write_generations": 1,
+      "replay_generations": 0,
+      "unique_writes": 1,
+      "activity_checked": true,
+      "session_checked": true
+    },
+    {
+      "version": "0.0.43",
+      "level": "L1",
+      "discovery_simulated": true,
+      "recall_timeout_ms": [
+        null,
+        null
+      ],
+      "correct_context": true,
+      "revoked_blocked": true,
+      "generation_count": 1,
+      "write_http": [
+        201,
+        200
+      ],
+      "write_generations": 1,
+      "replay_generations": 0,
+      "unique_writes": 1,
+      "activity_checked": true,
+      "session_checked": true
+    }
+  ]
+}

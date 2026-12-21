@@ -28,3 +28,6 @@ rustc-ice-*.txt
 
 # Тулчейн Rust внутри проекта
 .toolchain/
+web/node_modules/
+web/test-results/
+web/playwright-report/

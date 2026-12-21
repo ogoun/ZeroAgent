@@ -1,0 +1,66 @@
+{
+  "date": "2026-12-19",
+  "method": "scripts/citation_suite.py --ui. Playwright on Windows. Local Qwen via llama.cpp, one slot at 65536. Only a public question entered, no URLs. Matched visible reply to receipts after exit. A 404 for robots does not count as a readable page. Single run. No semantic quality claim.",
+  "agent_sha256": "b11698f6856852fc9dacdf60f40c5b0aecdbc11798525ce9fe12a70382ca5d7c",
+  "exit_code": 0,
+  "plain": true,
+  "explicit_skill": false,
+  "search_started": true,
+  "search_warning": false,
+  "pages_cited": 2,
+  "links_hidden": 0,
+  "verified_quotes": 2,
+  "total_quotes": 2,
+  "warning_lines": 0,
+  "independent_hosts": 2,
+  "search_http_ok": true,
+  "query_statuses": [
+    200
+  ],
+  "search_hits": true,
+  "outside_warnings": 0,
+  "model_requests": 3,
+  "network": [
+    {
+      "host": "lite.duckduckgo.com",
+      "status": 200,
+      "readable": false
+    },
+    {
+      "host": "lite.duckduckgo.com",
+      "status": 200,
+      "readable": false
+    },
+    {
+      "host": "tokio.rs",
+      "status": 404,
+      "readable": false
+    },
+    {
+      "host": "tokio.rs",
+      "status": 200,
+      "readable": true
+    },
+    {
+      "host": "docs.rs",
+      "status": 307,
+      "readable": false
+    },
+    {
+      "host": "docs.rs",
+      "status": 200,
+      "readable": false
+    },
+    {
+      "host": "docs.rs",
+      "status": 200,
+      "readable": true
+    }
+  ],
+  "two_pages_and_quotes": true,
+  "discover": true,
+  "fetched_from_hits": 2,
+  "cited_hit_hosts": 2,
+  "interface": "chromium",
+  "mode": "read-only"
+}

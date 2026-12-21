@@ -1,0 +1,104 @@
+{
+  "date": "2026-12-20",
+  "system": "Windows",
+  "agent_sha256": "30028e6f1144130af72762dd7e968320004dbe36d4fdcbeca3b0ce38b9446230",
+  "server_build": {
+    "version": "0.0.41",
+    "git": "3f708ff63ff8",
+    "context_blocks_v2": true,
+    "sha256": "476102099319cb2856a12400f57a9ca9b714225761f496ab962d6670cfdbce72"
+  },
+  "method": "Chromium at 390px. Each scripted first call is followed by a valid five-step completion. Identical inputs on both releases, no real workspace or live model. Reloaded each successful result on the new release. The independent .41 test checks task revisions.",
+  "baseline": "8c86162d98a11589fcf4100b67d6994e7125671ffbabc8d172128ae9a099c0f9",
+  "cases": [
+    {
+      "kind": "title only",
+      "before": {
+        "first_call_error": true,
+        "plans_saved": 1,
+        "notice": null
+      },
+      "after": {
+        "first_call_error": false,
+        "plans_saved": 2,
+        "notice": "local_title"
+      }
+    },
+    {
+      "kind": "task reference missing revision",
+      "before": {
+        "first_call_error": true,
+        "plans_saved": 1,
+        "notice": null
+      },
+      "after": {
+        "first_call_error": true,
+        "plans_saved": 1,
+        "notice": "invalid_link"
+      }
+    },
+    {
+      "kind": "title with revision",
+      "before": {
+        "first_call_error": true,
+        "plans_saved": 1,
+        "notice": null
+      },
+      "after": {
+        "first_call_error": true,
+        "plans_saved": 1,
+        "notice": "invalid_link"
+      }
+    },
+    {
+      "kind": "two active steps",
+      "before": {
+        "first_call_error": true,
+        "plans_saved": 1,
+        "notice": null
+      },
+      "after": {
+        "first_call_error": true,
+        "plans_saved": 1,
+        "notice": "invalid_status"
+      }
+    }
+  ],
+  "verification": {
+    "chromium_passed": 98,
+    "rust_tests": 413,
+    "dialogue_plan_title": [
+      {
+        "linked": false,
+        "notice": "local_title",
+        "calls": 5,
+        "saved_plans": 4,
+        "completed": 5,
+        "revision_deltas": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "linked": true,
+        "notice": "existing_link",
+        "calls": 5,
+        "saved_plans": 3,
+        "completed": 5,
+        "revision_deltas": [
+          0,
+          0,
+          0,
+          1,
+          1
+        ]
+      }
+    ],
+    "dialogue_plan": 14,
+    "dialogue_plan_approval": 4,
+    "dialogue_readonly": 4
+  }
+}

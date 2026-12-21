@@ -1,0 +1,306 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "2a20d5c9afc2a0bd933948ba40fb5e46896011425906f38ba2458cd5e23957eb",
+  "probe": "Chromium, 3 workers, 69 passed and one NFR-03 failure on a million-event journal. In the first suite .41 UI tests ran in other processes. Isolated control repeats on one worker: 6/6. Repeat of the full suite without the separate memory job. No causal inference from the timing differences. Repeat: 70 passed, 4 opt-in live tests skipped for separate execution. One extra search test passed after compilation. After install 6 additional scenarios passed (4 live and 2 scripted SQLite approvals). The other live text-pair probe is in 2026-12-20-text-pairs-2a20d5c9.json.",
+  "files": {
+    "focus": "Search by case-insensitive name or relative path. Compare equal names in two folders, omit ignored/hidden entries, key file and junction. Keyboard-only and mobile, recheck trust. User draft unchanged. No model requests, one selected preview. Capped at 80 out of 83 results. Late response after Esc cannot replace the next query.",
+    "workspace_gzip_bytes": 10111,
+    "primary_gzip_bytes": 32645,
+    "optional_finder_bytes": 2159
+  },
+  "controls": {
+    "method": "web/control.spec.js, click until committed status and applied receipt. Milliseconds. Large run has 1M additional heartbeat rows. Durable samples from debug stderr received within this interval. Microseconds before COMMIT (prepareUs) and during COMMIT (commitUs). Threshold for pause 200 ms.",
+    "initial": [
+      {
+        "command": "pause",
+        "large": false,
+        "dispatch": 14.746,
+        "requestVisible": 125.066,
+        "applied": 130.366,
+        "streamClosed": 126.026,
+        "durableSamples": [
+          {
+            "commitUs": 109916,
+            "prepareUs": 320,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": false,
+        "dispatch": 4.563,
+        "requestVisible": 109.7,
+        "applied": 114.071,
+        "streamClosed": 110.65,
+        "durableSamples": [
+          {
+            "commitUs": 104608,
+            "prepareUs": 325,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "pause",
+        "large": true,
+        "dispatch": 17.233,
+        "requestVisible": 312.141,
+        "applied": 391.013,
+        "streamClosed": 313.324,
+        "durableSamples": [
+          {
+            "commitUs": 294433,
+            "prepareUs": 344,
+            "durable": true
+          }
+        ]
+      }
+    ],
+    "isolated": [
+      {
+        "command": "pause",
+        "large": false,
+        "dispatch": 16.666,
+        "requestVisible": 99.707,
+        "applied": 105.289,
+        "streamClosed": 101.633,
+        "durableSamples": [
+          {
+            "commitUs": 83383,
+            "prepareUs": 298,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": false,
+        "dispatch": 5.524,
+        "requestVisible": 58.657,
+        "applied": 63.886,
+        "streamClosed": 58.542,
+        "durableSamples": [
+          {
+            "commitUs": 51961,
+            "prepareUs": 303,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "pause",
+        "large": true,
+        "dispatch": 20.428,
+        "requestVisible": 104.294,
+        "applied": 138.864,
+        "streamClosed": 105.646,
+        "durableSamples": [
+          {
+            "commitUs": 83530,
+            "prepareUs": 618,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": true,
+        "dispatch": 5.076,
+        "requestVisible": 44.576,
+        "applied": 49.536,
+        "streamClosed": 45.647,
+        "durableSamples": [
+          {
+            "commitUs": 39324,
+            "prepareUs": 289,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "pause",
+        "large": false,
+        "dispatch": 18.236,
+        "requestVisible": 62.728,
+        "applied": 67.913,
+        "streamClosed": 62.619,
+        "durableSamples": [
+          {
+            "commitUs": 42642,
+            "prepareUs": 377,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": false,
+        "dispatch": 5.411,
+        "requestVisible": 84.274,
+        "applied": 88.882,
+        "streamClosed": 85.235,
+        "durableSamples": [
+          {
+            "commitUs": 78399,
+            "prepareUs": 373,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "pause",
+        "large": true,
+        "dispatch": 20.508,
+        "requestVisible": 122.611,
+        "applied": 128.063,
+        "streamClosed": 124.115,
+        "durableSamples": [
+          {
+            "commitUs": 102278,
+            "prepareUs": 341,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": true,
+        "dispatch": 5.771,
+        "requestVisible": 30.917,
+        "applied": 35.941,
+        "streamClosed": 32.299,
+        "durableSamples": [
+          {
+            "commitUs": 25216,
+            "prepareUs": 369,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "pause",
+        "large": false,
+        "dispatch": 16.687,
+        "requestVisible": 47.108,
+        "applied": 52.443,
+        "streamClosed": 49.099,
+        "durableSamples": [
+          {
+            "commitUs": 31032,
+            "prepareUs": 346,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": false,
+        "dispatch": 6.121,
+        "requestVisible": 42.389,
+        "applied": 42.389,
+        "streamClosed": 39.423,
+        "durableSamples": [
+          {
+            "commitUs": 32271,
+            "prepareUs": 310,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "pause",
+        "large": true,
+        "dispatch": 19.222,
+        "requestVisible": 101.139,
+        "applied": 108.639,
+        "streamClosed": 102.633,
+        "durableSamples": [
+          {
+            "commitUs": 76951,
+            "prepareUs": 346,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": true,
+        "dispatch": 5.301,
+        "requestVisible": 42.217,
+        "applied": 47.057,
+        "streamClosed": 42.828,
+        "durableSamples": [
+          {
+            "commitUs": 36298,
+            "prepareUs": 300,
+            "durable": true
+          }
+        ]
+      }
+    ],
+    "repeat": [
+      {
+        "command": "pause",
+        "large": false,
+        "dispatch": 15.45,
+        "requestVisible": 66.859,
+        "applied": 72.447,
+        "streamClosed": 67.868,
+        "durableSamples": [
+          {
+            "commitUs": 51281,
+            "prepareUs": 314,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": false,
+        "dispatch": 5.379,
+        "requestVisible": 72.1,
+        "applied": 76.885,
+        "streamClosed": 72.679,
+        "durableSamples": [
+          {
+            "commitUs": 65944,
+            "prepareUs": 317,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "pause",
+        "large": true,
+        "dispatch": 16.105,
+        "requestVisible": 96.064,
+        "applied": 164.107,
+        "streamClosed": 97.061,
+        "durableSamples": [
+          {
+            "commitUs": 79562,
+            "prepareUs": 435,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": true,
+        "dispatch": 4.283,
+        "requestVisible": 42.013,
+        "applied": 42.013,
+        "streamClosed": 38.498,
+        "durableSamples": [
+          {
+            "commitUs": 32794,
+            "prepareUs": 286,
+            "durable": true
+          }
+        ]
+      }
+    ]
+  }
+}

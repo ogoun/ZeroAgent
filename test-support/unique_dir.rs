@@ -27,7 +27,10 @@ pub fn unique_dir(suite: &str, name: &str) -> PathBuf {
     let Some(root) = option_env!("CARGO_TARGET_TMPDIR") else {
         panic!("CARGO_TARGET_TMPDIR задан только интеграционным тестам: unique_dir_in");
     };
-    unique_dir_in(&Path::new(root).join(suite), name)
+    // У кросс-сборки путь Cargo с хоста может быть относительным в гостевой ОС.
+    // Привяжем его до смены cwd у потомков, чтобы они открывали тот же профиль.
+    let root = std::path::absolute(root).expect("absolute test root");
+    unique_dir_in(&root.join(suite), name)
 }
 
 /// Чистый каталог `<root>/<name>-<pid>-<n>` (unit-тесты: `.tmp/<crate>-unit`).

@@ -63,6 +63,9 @@ use crate::error::{ErrorClass, ModelError};
 use crate::http::{HeaderMap, HttpTransport, Secret};
 use reqwest::header::AUTHORIZATION;
 
+mod capacity;
+pub use capacity::{LocalProfile, SlotCapacity, local_capacity, local_profile};
+
 /// Предел одного запроса save или restore. Сохранение идёт, пока заявка держит
 /// разрешение очереди, поэтому ждать дольше нельзя: при таймауте вызывающий
 /// продолжает без сохранения. KV-кэш слота на десятки тысяч токенов — единицы ГБ,

@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-20",
+  "suite": "windows-read-v2",
+  "reference": "2026-12-19-arena-snapshot.json",
+  "method": "Recovered the stored snapshot after UTC day rollover in a new directory with empty home and copied verifier scripts. Identical recovery, experiment, pairs, judge, scores and trace hashes. Re-executed the archived agents and read-only tools on the recorded replies.",
+  "limits": "Same Windows host. Dates, paths and grants are projected for the replay. The order of concurrent reads changed in one trial. No new generation, cross-host validation or container run.",
+  "verified": {
+    "environment": {
+      "cpu": true,
+      "os": true,
+      "python": true,
+      "utc_day": false
+    },
+    "exported": false,
+    "key": "d61a5c3c5f6f0385e669cb07e98489a83a5b84f1d155d5e876ba1c98332fbf27",
+    "objects": 14,
+    "pairs": "7da09186e31a5abdb90dc2397465ac08dc8156fd2b9b2a102893cd949b971e1d",
+    "recovery": "5ea965dc337971c69734d8d606be297bd5f0fbe5a9447ce765e28b88619f4825",
+    "replay": {
+      "adapter": "bc47515ca8fa0ac3a7dc355c9396ea75b69692d0c661bf4475efd70245cb5315",
+      "day": "2026-12-20",
+      "key": "d61a5c3c5f6f0385e669cb07e98489a83a5b84f1d155d5e876ba1c98332fbf27",
+      "live_inference_requests": 0,
+      "pairs": "7da09186e31a5abdb90dc2397465ac08dc8156fd2b9b2a102893cd949b971e1d",
+      "parallel_order_changes": [
+        "0007-base"
+      ],
+      "passed": 42,
+      "projected": {
+        "dates": 128,
+        "environments": 128,
+        "grants": 18
+      },
+      "recorded_day": "2026-12-19",
+      "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+      "trace_sha256": "5487d84e9d0d4eb6cc6d1aa2fa07e255c33c67b05798ce1045ac140b6c972eb0",
+      "verified": 42
+    },
+    "scripts_match": true,
+    "verification": {
+      "executed_tools": 0,
+      "files": null,
+      "judge": "4d308e3f8aba358450b1370a13adeae6a89c8a841a2a4ab97fa80ca09e2353a5",
+      "key": "d61a5c3c5f6f0385e669cb07e98489a83a5b84f1d155d5e876ba1c98332fbf27",
+      "live_inference_requests": 0,
+      "pairs": "7da09186e31a5abdb90dc2397465ac08dc8156fd2b9b2a102893cd949b971e1d",
+      "passed": 42,
+      "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+      "summary": "d38b65b67066e5c2e21868a71c394a03a397f64473293a6c5254a0f44232b96b",
+      "verified": 42
+    }
+  }
+}

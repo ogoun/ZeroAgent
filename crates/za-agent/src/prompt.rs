@@ -16,7 +16,7 @@ use za_llm::{Effort, ReasoningMode};
 use za_protocol::{RunId, RunRole, Tier};
 
 /// Версия набора промптов; входит в `FrozenPrefix` и `model.request` (PRM-010).
-pub const PROMPT_VERSION: &str = "r1c2.1";
+pub const PROMPT_VERSION: &str = "r1d.15";
 
 /// Лимит блока `<env>`, токены (PRM-002: «top small ≤ 800 + `<env>` ≤ 200»).
 pub const ENV_LIMIT: u32 = 200;
@@ -24,6 +24,9 @@ pub const ENV_LIMIT: u32 = 200;
 pub const MODE_LIMIT: u32 = 500;
 
 const TOP_CORE: &str = include_str!("../prompts/top_core.txt");
+/// В малом окне с правилами проекта резервируем половину лимита для Core.
+pub(crate) const TOP_PROJECT: &str = include_str!("../prompts/top_project.txt");
+pub(crate) const TOP_PROJECT_LIMIT: u32 = 400;
 const ORCHESTRATOR: &str = include_str!("../prompts/orchestrator.txt");
 const WORKER: &str = include_str!("../prompts/worker.txt");
 const ENV: &str = include_str!("../prompts/env.txt");
@@ -46,6 +49,7 @@ const PROMPT_FILES: &[(&str, &str)] = &[
     ("orchestrator.txt", ORCHESTRATOR),
     ("task.txt", TASK),
     ("top_core.txt", TOP_CORE),
+    ("top_project.txt", TOP_PROJECT),
     ("utility_rules.txt", UTILITY_RULES),
     ("worker.txt", WORKER),
 ];
@@ -118,6 +122,7 @@ const RUNTIME_TEXTS: &[(&str, &str)] = &[
     ("runtime/detect.repeat_mark", crate::detect::REPEAT_MARK),
     ("runtime/detect.repeat_nudge", crate::detect::REPEAT_NUDGE),
     ("runtime/detect.repeat_reject", crate::detect::REPEAT_REJECT),
+    ("runtime/detect.search_reuse", crate::detect::SEARCH_REUSE),
     (
         "runtime/driver.empty_nudge_subagent",
         crate::driver::EMPTY_NUDGE_SUBAGENT,
@@ -126,9 +131,28 @@ const RUNTIME_TEXTS: &[(&str, &str)] = &[
         "runtime/driver.empty_nudge_top",
         crate::driver::EMPTY_NUDGE_TOP,
     ),
+    ("runtime/driver.transfer_report", crate::transfer::REPORT),
     (
         "runtime/driver.truncated_nudge",
         crate::driver::TRUNCATED_NUDGE,
+    ),
+    ("runtime/memory.nudge", crate::session_notes::NUDGE),
+    (
+        "runtime/memory.nudge_small",
+        crate::session_notes::NUDGE_SMALL,
+    ),
+    ("runtime/memory.rechecked", crate::failures::RECHECKED),
+    ("runtime/memory.repeated", crate::failures::REPEATED),
+    ("runtime/review.evidence", crate::reviewer::quotes::EVIDENCE),
+    ("runtime/review.verify", crate::reviewer::quotes::VERIFY),
+    (
+        "runtime/select_task.continue",
+        crate::select_task::CONTINUE_HINT,
+    ),
+    ("runtime/select_task.full", crate::select_task::FULL_HINT),
+    (
+        "runtime/select_task.answer",
+        crate::select_task::ANSWER_HINT,
     ),
     (
         "runtime/spill.digest_pointer",
@@ -153,7 +177,8 @@ const RUNTIME_TEXTS: &[(&str, &str)] = &[
 /// Тексты рантайма, уходящие модели, `(имя, текст)` в порядке имён: постоянные
 /// ([`RUNTIME_TEXTS`]) и образцы текстов, собираемых `format!`, — результат их функций
 /// рендера с фиксированными аргументами (ошибки инструментов, отказы нормализации,
-/// разметка сводки компакции; M-1 ревью задачи 5). Правка шаблона меняет образец, а
+/// разметка сводки компакции; M-1 ревью задачи 5; обёртки добавочных блоков памяти — R1-M
+/// D155). Правка шаблона меняет образец, а
 /// значит и [`prompt_texts_hash`]. Тексты core pack — под именами `skills/<name>`
 /// ([`pack_texts`], R1-C2 D120).
 pub fn runtime_texts() -> Vec<(&'static str, String)> {
@@ -161,6 +186,7 @@ pub fn runtime_texts() -> Vec<(&'static str, String)> {
         .iter()
         .map(|(n, t)| (*n, (*t).to_owned()))
         .chain(crate::context::compact_text_samples())
+        .chain(crate::memory::text_samples())
         .chain(crate::policy::text_samples())
         .chain(crate::skills::text_samples())
         .chain(crate::tools::text_samples())
@@ -246,8 +272,8 @@ pub struct EnvInfo {
 ///
 /// Весь блок гарантированно укладывается в [`ENV_LIMIT`] по верхней оценке
 /// [`upper_tokens`] (байты): если поля не помещаются, самые длинные из них
-/// обрезаются до общего потолка с середины (`начало…конец`, маркер `…`), короткие не
-/// трогаются.
+/// обрезаются до общего потолка с середины. Если путь не помещается целиком,
+/// указываем корень проекта как `.`. Модель может передать сокращённый путь в read.
 pub fn render_env(e: &EnvInfo) -> String {
     let n_ctx = e.n_ctx.to_string();
     let branch: String = e.branch.chars().take(BRANCH_MAX_CHARS).collect();
@@ -284,6 +310,12 @@ pub fn render_env(e: &EnvInfo) -> String {
     while lo < hi {
         let mid = (lo + hi).div_ceil(2);
         if fits(mid) { lo = mid } else { hi = mid - 1 }
+    }
+    // A clipped absolute path is still syntactically valid and can name a different file.
+    // Tools resolve relative arguments against this run's project directory.
+    if esc[2].len() > lo {
+        let relative = ". (use relative paths)";
+        esc[2] = if lo >= relative.len() { relative } else { "." }.to_owned();
     }
     for v in &mut esc {
         if v.len() > lo {
@@ -614,6 +646,11 @@ pub fn budget_cases() -> Vec<BudgetCase> {
             role_core(RunRole::Top).to_owned(),
             role_limit(RunRole::Top, Tier::Small),
         ),
+        case(
+            "top/small/project".into(),
+            TOP_PROJECT.to_owned(),
+            TOP_PROJECT_LIMIT,
+        ),
         case("env/max".into(), env.clone(), ENV_LIMIT),
     ];
     for (m, name) in MODES {
@@ -672,6 +709,34 @@ pub const SMALL_PREFIX_LIMIT: u32 = 1800;
 ///
 /// Повтор имени (инструмент уже среди встроенных) не добавляется — как в реестре run.
 pub fn small_prefix_cases(tools: &[std::sync::Arc<dyn za_core::Tool>]) -> Vec<BudgetCase> {
+    prefix_cases(tools, &[])
+}
+
+/// Count the real memory schemas in a separate column and in the combined small prefix.
+pub fn memory_tool_cases(
+    tools: &[Arc<dyn Tool>],
+    schemas: impl Fn(u32) -> Vec<za_core::ToolSchema>,
+) -> Vec<BudgetCase> {
+    let mut cases = prefix_cases(tools, &schemas(16384));
+    for (name, n_ctx) in [
+        ("small", 8192),
+        ("small", 16384),
+        ("standard", 32768),
+        ("full", 65536),
+    ] {
+        cases.push(BudgetCase {
+            name: format!("top/{name}/memory@{}k", n_ctx / 1024),
+            text: za_llm::render_tools(&za_llm::PromptBlocks {
+                tools: schemas(n_ctx),
+                ..Default::default()
+            }),
+            limit: crate::ContextBudget::for_context(n_ctx).memory_tools,
+        });
+    }
+    cases
+}
+
+fn prefix_cases(tools: &[Arc<dyn Tool>], memory: &[za_core::ToolSchema]) -> Vec<BudgetCase> {
     let mut reg = za_core::ToolRegistry::default();
     for t in crate::tools::builtin_tools()
         .into_iter()
@@ -686,15 +751,17 @@ pub fn small_prefix_cases(tools: &[std::sync::Arc<dyn za_core::Tool>]) -> Vec<Bu
         .iter()
         .map(|t| t.spec().schema.clone())
         .collect();
-    let tools = za_llm::render_tools(&za_llm::PromptBlocks {
+    let mut prefix = za_llm::PromptBlocks {
         tools: schemas,
         ..Default::default()
-    });
+    };
     let mut out = vec![BudgetCase {
         name: "top/small/tools".into(),
-        text: tools.clone(),
+        text: za_llm::render_tools(&prefix),
         limit: SMALL_TOOLS_SLOT,
     }];
+    prefix.tools.extend_from_slice(memory);
+    let tools = za_llm::render_tools(&prefix);
     for (m, name) in MODES {
         out.push(BudgetCase {
             name: format!("top/small/prefix/{name}"),
@@ -961,7 +1028,7 @@ fn read_inside(roots: &za_core::paths::Roots, arg: &str) -> Option<String> {
 /// дерево `git worktree` основного репозитория) — `-`.
 pub fn git_branch(project_dir: &Path) -> String {
     let _drives = za_core::paths::DriveScope::enter();
-    let Ok(roots) = za_core::paths::Roots::canonical(project_dir, project_dir) else {
+    let Ok(roots) = za_core::paths::Roots::boundary(project_dir) else {
         return "-".into();
     };
     let dot_git = match inside_file(&roots, ".git") {

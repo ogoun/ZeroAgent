@@ -1,0 +1,178 @@
+{
+  "date": "2026-12-21",
+  "model": "Qwen4-35B-A3B UD-Q4_K_XL, mmproj BF16",
+  "runner": "llama.cpp, Chromium, bfg ui",
+  "test": "web/images.spec.js",
+  "agent_sha256": "466652C0CD9EE7C979401267805212A109CA5BB418B38285BDF6B2785E4E0E72",
+  "method": "Code and color appear only in pixels. Strict text equality after trimming. The same six inputs were repeated. Timings are model calls from local journals.",
+  "runs": [
+    {
+      "build": "debug",
+      "phase": "first PNG pair",
+      "results": [
+        {
+          "mode": "path",
+          "format": "png",
+          "expected": "7914",
+          "observed": "7914",
+          "exact": true,
+          "call_ms": [
+            1121,
+            1503
+          ]
+        },
+        {
+          "mode": "upload",
+          "format": "png",
+          "expected": "5638",
+          "observed": "5038",
+          "exact": false,
+          "call_ms": [
+            3364
+          ]
+        }
+      ]
+    },
+    {
+      "build": "debug",
+      "phase": "all formats",
+      "results": [
+        {
+          "mode": "path",
+          "format": "jpeg",
+          "expected": "BLUE SQUARE",
+          "observed": "BLUE SQUARE",
+          "exact": true,
+          "call_ms": [
+            702,
+            2409
+          ]
+        },
+        {
+          "mode": "path",
+          "format": "png",
+          "expected": "7914",
+          "observed": "7914",
+          "exact": true,
+          "call_ms": [
+            1009,
+            450,
+            1883
+          ]
+        },
+        {
+          "mode": "path",
+          "format": "webp",
+          "expected": "BLUE SQUARE",
+          "observed": "BLUE SQUARE",
+          "exact": true,
+          "call_ms": [
+            690,
+            2313
+          ]
+        },
+        {
+          "mode": "upload",
+          "format": "jpeg",
+          "expected": "RED CIRCLE",
+          "observed": "RED CIRCLE",
+          "exact": true,
+          "call_ms": [
+            2538
+          ]
+        },
+        {
+          "mode": "upload",
+          "format": "png",
+          "expected": "5638",
+          "observed": "5638",
+          "exact": true,
+          "call_ms": [
+            2255
+          ]
+        },
+        {
+          "mode": "upload",
+          "format": "webp",
+          "expected": "RED CIRCLE",
+          "observed": "RED CIRCLE",
+          "exact": true,
+          "call_ms": [
+            3826
+          ]
+        }
+      ]
+    },
+    {
+      "build": "release",
+      "phase": "all formats",
+      "results": [
+        {
+          "mode": "path",
+          "format": "jpeg",
+          "expected": "BLUE SQUARE",
+          "observed": "BLUE SQUARE",
+          "exact": true,
+          "call_ms": [
+            1443,
+            450,
+            2128
+          ]
+        },
+        {
+          "mode": "path",
+          "format": "png",
+          "expected": "7914",
+          "observed": "7914",
+          "exact": true,
+          "call_ms": [
+            1355,
+            1924
+          ]
+        },
+        {
+          "mode": "path",
+          "format": "webp",
+          "expected": "BLUE SQUARE",
+          "observed": "BLUE SQUARE",
+          "exact": true,
+          "call_ms": [
+            750,
+            425,
+            2250
+          ]
+        },
+        {
+          "mode": "upload",
+          "format": "jpeg",
+          "expected": "RED CIRCLE",
+          "observed": "RED CIRCLE",
+          "exact": true,
+          "call_ms": [
+            2764
+          ]
+        },
+        {
+          "mode": "upload",
+          "format": "png",
+          "expected": "5638",
+          "observed": "5638",
+          "exact": true,
+          "call_ms": [
+            3301
+          ]
+        },
+        {
+          "mode": "upload",
+          "format": "webp",
+          "expected": "RED CIRCLE",
+          "observed": "RED CIRCLE",
+          "exact": true,
+          "call_ms": [
+            2891
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "profile": "local",
+  "prompt_version": "r1d.3",
+  "steps": ["Verify"],
+  "command": "echo VERIFIED",
+  "audit_texts": ["original"],
+  "max_requests": 6,
+  "max_tokens": 40000
+}

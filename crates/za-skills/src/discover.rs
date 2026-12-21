@@ -278,7 +278,7 @@ impl Discovery {
             return;
         }
         let shown = dir.display().to_string();
-        let roots = match Roots::canonical(dir, dir) {
+        let roots = match Roots::boundary(dir) {
             Ok(r) => r,
             Err(e) if tree::is_missing(&e) => return,
             Err(e) => return self.skip(shown, format!("unreadable: {e}")),
@@ -544,6 +544,16 @@ impl Discovery {
                 "limit reached: {over} files beyond {} are not listed",
                 limits.files_per_skill
             ));
+        }
+        if parsed.fields.contains_key(crate::managed::MARKER)
+            || files.contains_key(crate::managed::LOCK)
+        {
+            let Some(lock) = files.get(crate::managed::LOCK) else {
+                return self.skip(shown, "missing skills.lock");
+            };
+            if !crate::managed::verify(&abs, dir_name, lock) {
+                return self.skip(shown, "skills.lock mismatch or unsupported package");
+            }
         }
         self.add(
             root.source,

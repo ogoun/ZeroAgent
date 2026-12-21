@@ -11,6 +11,7 @@
 //! аудита `audit` с hash-цепочкой (SEC-090, R1-C1 D91).
 
 mod audit;
+pub mod backup;
 mod blobs;
 mod effects;
 mod events;
@@ -22,16 +23,21 @@ mod writer;
 
 pub use audit::{AUDIT_GENESIS, AuditBreak, AuditEntry, AuditNew};
 pub use blobs::BLOB_THRESHOLD;
+pub mod bus;
+mod control;
+pub use control::{StopAction, StopReceipt, StopRequest, StopStatus};
+pub mod outbox;
+pub mod progress;
 pub use effects::{EffectRow, INTERRUPT_OPEN, INTERRUPT_RESOLVED, InterruptRow};
 pub use runs::{NewRun, Run, StatusChange, run_status_payload};
-pub use usage::{UsageRow, UsageTotals};
+pub use usage::{UsagePricing, UsageRow, UsageTotals};
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, ErrorCode};
 use tokio::sync::oneshot;
@@ -103,6 +109,8 @@ pub enum StoreError {
     /// Run с таким идентификатором нет.
     #[error("run {0} не найден")]
     UnknownRun(RunId),
+    #[error("шина агентов: {0}")]
+    Bus(&'static str),
     /// Переход статуса запрещён таблицей переходов.
     #[error("переход статуса {from:?} -> {to:?} запрещён")]
     InvalidTransition { from: RunStatus, to: RunStatus },
@@ -186,6 +194,7 @@ pub struct ProjectStore {
 }
 
 struct Inner {
+    wake: tokio::sync::watch::Sender<()>,
     /// Каталог проекта: `journal.db` и файлы `blobs/`.
     dir: Arc<Path>,
     writer: Option<JobSender>,
@@ -198,6 +207,7 @@ struct Inner {
 
 impl Drop for Inner {
     fn drop(&mut self) {
+        let started = tracing::enabled!(tracing::Level::DEBUG).then(Instant::now);
         // Закрытие очередей завершает потоки; ждём их, чтобы соединения
         // закрылись раньше, чем снимется блокировка.
         self.writer.take();
@@ -206,6 +216,12 @@ impl Drop for Inner {
             if h.join().is_err() {
                 tracing::error!("поток хранилища завершился паникой");
             }
+        }
+        if let Some(started) = started {
+            tracing::debug!(
+                za_store_phase = "close",
+                elapsed_us = started.elapsed().as_micros() as u64
+            );
         }
     }
 }
@@ -218,6 +234,26 @@ impl std::fmt::Debug for ProjectStore {
     }
 }
 
+fn journal_lock(dir: &Path) -> Result<File, StoreError> {
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join(LOCK_FILE))?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => return Err(StoreError::Locked),
+        Err(TryLockError::Error(e)) => return Err(e.into()),
+    }
+    Ok(lock)
+}
+
+enum Opening {
+    Writer,
+    Resume(Option<RunId>),
+}
+
 impl ProjectStore {
     /// Открывает журнал в каталоге `dir` (создаёт каталог при необходимости).
     pub fn open(dir: &Path) -> Result<Self, StoreError> {
@@ -226,26 +262,74 @@ impl ProjectStore {
 
     /// Открывает журнал с параметрами.
     pub fn open_with(dir: &Path, opts: StoreOptions) -> Result<Self, StoreError> {
+        Self::open_store(dir, opts, Opening::Writer)
+    }
+
+    /// Inspect an existing journal before resume. Supply the selected run when
+    /// the caller can recover a pending command. Only recovery or migration
+    /// needs a writer here. Execution opens a fresh writer after consent.
+    pub fn open_for_resume(dir: &Path, recover: Option<RunId>) -> Result<Self, StoreError> {
+        Self::open_store(dir, StoreOptions::default(), Opening::Resume(recover))
+    }
+
+    fn open_store(dir: &Path, opts: StoreOptions, opening: Opening) -> Result<Self, StoreError> {
+        let mut since = tracing::enabled!(tracing::Level::DEBUG).then(Instant::now);
+        let mut measure = |phase: &'static str| {
+            if let Some(started) = &mut since {
+                let elapsed_us = started.elapsed().as_micros() as u64;
+                tracing::debug!(za_store_phase = phase, elapsed_us);
+                *started = Instant::now();
+            }
+        };
         if rusqlite::version_number() < MIN_SQLITE_VERSION {
             return Err(StoreError::SqliteTooOld(rusqlite::version().to_owned()));
         }
-        std::fs::create_dir_all(dir)?;
-        let lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(dir.join(LOCK_FILE))?;
-        match lock.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => return Err(StoreError::Locked),
-            Err(TryLockError::Error(e)) => return Err(e.into()),
+        if matches!(opening, Opening::Writer) {
+            std::fs::create_dir_all(dir)?;
         }
+        let lock = journal_lock(dir)?;
 
         let path = dir.join(DB_FILE);
-        let mut conn = Connection::open(&path)?;
+        let mut conn = match opening {
+            Opening::Writer => Connection::open(&path)?,
+            Opening::Resume(run) => {
+                // Keep the journal lock and this connection across the decision.
+                // Never create a database for a missing profile.
+                let c = Connection::open_with_flags(
+                    &path,
+                    rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+                )?;
+                c.busy_timeout(BUSY_TIMEOUT)?;
+                let version: u32 = c.pragma_query_value(None, "user_version", |r| r.get(0))?;
+                if version > migrate::latest() {
+                    return Err(StoreError::SchemaTooNew {
+                        found: version,
+                        supported: migrate::latest(),
+                    });
+                }
+                if version == migrate::latest()
+                    && run
+                        .map(|id| control::pending_for_run(&c, id))
+                        .transpose()?
+                        .flatten()
+                        .is_none()
+                {
+                    c.pragma_update(None, "query_only", true)?;
+                    measure("resume_lookup");
+                    return Self::from_reader(dir, lock, c);
+                }
+                c
+            }
+        };
+        measure("open");
+        backup::before_migration(&conn, dir)?;
+        measure("backup");
         writer::configure(&conn, opts.durability)?;
+        measure("configure");
         migrate::migrate_with(&mut conn, opts.abort_in_migration)?;
+        measure("migrate");
+        events::ensure_indexes(&mut conn)?;
+        measure("indexes");
         if let Some(n) = opts.max_page_count {
             let n = i64::try_from(n).unwrap_or(i64::MAX);
             conn.pragma_update(None, "max_page_count", n)?;
@@ -257,12 +341,65 @@ impl ProjectStore {
         let wal = dir.join(format!("{DB_FILE}-wal"));
         let (writer, writer_thread) = writer::spawn(conn, opts.durability, wal)?;
         threads.push(writer_thread);
+        measure("threads");
 
         tracing::info!(path = %path.display(), sqlite = rusqlite::version(), "журнал открыт");
         Ok(Self {
             inner: Arc::new(Inner {
+                wake: tokio::sync::watch::channel(()).0,
                 dir: Arc::from(dir),
                 writer: Some(writer),
+                readers: Some(readers),
+                threads,
+                sqlite_version: rusqlite::version().to_owned(),
+                _lock: lock,
+            }),
+        })
+    }
+
+    /// Открывает существующий журнал только для чтения (R1-M, M14 ревью задачи 5): команда,
+    /// которой нужно лишь прочитать журнал (доверие проекта у `ask`, `models probe`,
+    /// `secret list`), не меняет его схему и не создаёт его.
+    ///
+    /// - Нет `journal.db` в `dir` — [`StoreError::Io`]; каталог и файл не создаются.
+    /// - Блокировка `journal.lock` — как у [`ProjectStore::open`]: журнал, открытый другим
+    ///   процессом, — [`StoreError::Locked`].
+    /// - Миграций нет: схема новее известной — [`StoreError::SchemaTooNew`], старее —
+    ///   читается как есть (запрос к таблице, которой в ней ещё нет, — ошибка запроса).
+    /// - Писателя нет: запись отвечает [`StoreError::Closed`]; один читатель с
+    ///   `query_only=ON`.
+    pub fn open_read_only(dir: &Path) -> Result<Self, StoreError> {
+        if rusqlite::version_number() < MIN_SQLITE_VERSION {
+            return Err(StoreError::SqliteTooOld(rusqlite::version().to_owned()));
+        }
+        let path = dir.join(DB_FILE);
+        if !path.is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("журнал {} не найден", path.display()),
+            )
+            .into());
+        }
+        let lock = journal_lock(dir)?;
+        let conn = reader::connect(&path)?;
+        let found: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if found > migrate::latest() {
+            return Err(StoreError::SchemaTooNew {
+                found,
+                supported: migrate::latest(),
+            });
+        }
+        tracing::debug!(path = %path.display(), version = found, "журнал открыт только для чтения");
+        Self::from_reader(dir, lock, conn)
+    }
+
+    fn from_reader(dir: &Path, lock: File, conn: Connection) -> Result<Self, StoreError> {
+        let (readers, threads) = reader::spawn_on(vec![conn])?;
+        Ok(Self {
+            inner: Arc::new(Inner {
+                wake: tokio::sync::watch::channel(()).0,
+                dir: Arc::from(dir),
+                writer: None,
                 readers: Some(readers),
                 threads,
                 sqlite_version: rusqlite::version().to_owned(),
@@ -281,6 +418,11 @@ impl ProjectStore {
         Arc::clone(&self.inner.dir)
     }
 
+    /// Каталог конкретного владельца journal.lock для локальных запросов relay.
+    pub fn journal_directory(&self) -> &Path {
+        self.inner.dir.as_ref()
+    }
+
     /// Выполняет `f` в транзакции писателя; ответ приходит после COMMIT
     /// с надёжностью, заданной [`StoreOptions::durability`].
     pub(crate) async fn write<T, F>(&self, f: F) -> Result<T, StoreError>
@@ -288,7 +430,7 @@ impl ProjectStore {
         T: Send + 'static,
         F: FnOnce(&Connection) -> Result<T, StoreError> + Send + 'static,
     {
-        self.submit(f, false).await
+        self.submit(f, writer::Commit::Default).await
     }
 
     /// Как [`Self::write`], но транзакция фиксируется с `synchronous=FULL`
@@ -298,16 +440,16 @@ impl ProjectStore {
         T: Send + 'static,
         F: FnOnce(&Connection) -> Result<T, StoreError> + Send + 'static,
     {
-        self.submit(f, true).await
+        self.submit(f, writer::Commit::Durable).await
     }
 
-    async fn submit<T, F>(&self, f: F, durable: bool) -> Result<T, StoreError>
+    async fn submit<T, F>(&self, f: F, commit: writer::Commit) -> Result<T, StoreError>
     where
         T: Send + 'static,
         F: FnOnce(&Connection) -> Result<T, StoreError> + Send + 'static,
     {
         let (tx, rx) = oneshot::channel();
-        let job = writer::job(f, tx, durable);
+        let job = writer::job(f, tx, commit);
         self.inner
             .writer
             .as_ref()
@@ -341,6 +483,63 @@ impl ProjectStore {
 mod tests {
     use super::*;
     use rusqlite::ffi;
+
+    #[tokio::test]
+    async fn local_stop_does_not_wait_for_busy_history_readers() {
+        let run = RunId::new();
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/za-store-unit/control")
+            .join(run.0.to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = ProjectStore::open(&dir).unwrap();
+        db.create_run(NewRun {
+            id: run,
+            parent_id: None,
+            role: za_protocol::RunRole::Top,
+            project_id: "control".into(),
+            model_profile: None,
+        })
+        .await
+        .unwrap();
+        db.set_status(run, RunStatus::Running, 0).await.unwrap();
+        // Hold the entire pool. Releasing the gates on drop also unblocks
+        // teardown if an assertion fails.
+        let mut gates = Vec::new();
+        for _ in 0..reader::READERS {
+            let (started, ready) = tokio::sync::oneshot::channel();
+            let (gate, wait) = mpsc::channel::<()>();
+            gates.push(gate);
+            db.inner
+                .readers
+                .as_ref()
+                .unwrap()
+                .send(Box::new(move |_| {
+                    let _ = started.send(());
+                    let _ = wait.recv();
+                }))
+                .unwrap();
+            ready.await.unwrap();
+        }
+        let local = |action| {
+            tokio::time::timeout(Duration::from_secs(5), db.request_active_stop(run, action))
+        };
+        let pause = local(StopAction::Pause).await.unwrap().unwrap();
+        assert_eq!(pause.generation, 1);
+        assert_eq!(local(StopAction::Pause).await.unwrap().unwrap(), pause);
+        assert!(local(StopAction::Correct).await.unwrap().is_err());
+        assert!(local(StopAction::Resume).await.unwrap().is_err());
+        assert!(matches!(
+            db.request_stop(run, 0, StopAction::Cancel).await,
+            Err(StoreError::StaleGeneration { current: 1 })
+        ));
+        drop(gates);
+        assert_eq!(db.pending_stop(run).await.unwrap(), Some(pause));
+        db.set_status(run, RunStatus::Pausing, 1).await.unwrap();
+        db.set_status(run, RunStatus::Paused, 2).await.unwrap();
+        assert!(local(StopAction::Pause).await.unwrap().is_err());
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     fn code(c: i32) -> StoreError {
         rusqlite::Error::SqliteFailure(ffi::Error::new(c), None).into()

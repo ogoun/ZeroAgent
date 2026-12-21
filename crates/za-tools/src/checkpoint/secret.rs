@@ -26,48 +26,7 @@ use super::git::{RACY, ctime_ino, mtime_ns, now_ns};
 /// Файл до этого размера проверяется [`SecretFilter`] (D103); крупнее — только по имени.
 pub const SECRET_SCAN_MAX: u64 = 1 << 20;
 
-/// Имя секретного файла (D103) — по последнему компоненту пути (`/` или `\`), без учёта
-/// регистра: `.env` и `.env.*` (кроме `.env.example`, `.env.sample`, `.env.template`,
-/// `.env.dist`), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*.kdbx`,
-/// `*.ppk` (ключ PuTTY, финальное ревью безопасности, Minor 2), закрытые ключи SSH без
-/// `.pub`, `.netrc`, `_netrc`, `.npmrc`, `.pypirc`, `.git-credentials`. `*.gpg` в списке нет
-/// осознанно: так называют и открытые связки ключей, и просто зашифрованные данные, а
-/// ложное срабатывание лишает файл чекпоинта; закрытый ключ PGP ловит фильтр содержимого.
-pub fn secret_name(rel: &str) -> bool {
-    let last = rel.rsplit(['/', '\\']).next().unwrap_or(rel);
-    let name = last.to_ascii_lowercase();
-    if name == ".env" {
-        return true;
-    }
-    if name.starts_with(".env.") {
-        return !matches!(
-            name.as_str(),
-            ".env.example" | ".env.sample" | ".env.template" | ".env.dist"
-        );
-    }
-    const EXT: [&str; 8] = [
-        ".pem",
-        ".key",
-        ".p12",
-        ".pfx",
-        ".jks",
-        ".keystore",
-        ".kdbx",
-        ".ppk",
-    ];
-    const EXACT: [&str; 9] = [
-        "id_rsa",
-        "id_dsa",
-        "id_ecdsa",
-        "id_ed25519",
-        ".netrc",
-        "_netrc",
-        ".npmrc",
-        ".pypirc",
-        ".git-credentials",
-    ];
-    EXT.iter().any(|e| name.ends_with(e)) || EXACT.contains(&name.as_str())
-}
+pub use za_core::paths::secret_name;
 
 /// Признак секрета в содержимом файла (D103): `true` — файл в чекпоинт не входит и
 /// восстановление его не трогает. Даёт бинарник (известные значения хранилища и блок

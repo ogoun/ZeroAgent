@@ -1,0 +1,18 @@
+{
+  "server": "b13368-7b923e60a",
+  "mode": "scripted stream, live /apply-template",
+  "before": {
+    "binary": "6f7f096b7df5a66c76f7ed51744beb5a65ee441fe0a449b1add89ed1f5863022",
+    "render_status": 500,
+    "paired": true,
+    "started": 0,
+    "projected": false
+  },
+  "after": {
+    "binary": "2b56c85f2283caa0ad5d6742a20d3a4efa8c905ffbf4ca80639ada8b1211d571",
+    "render_status": 200,
+    "paired": true,
+    "started": 0,
+    "projected": true
+  }
+}

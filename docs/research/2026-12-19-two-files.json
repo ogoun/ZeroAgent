@@ -1,0 +1,101 @@
+{
+  "date": "2026-12-19",
+  "task": "Two synthetic Python files with one placeholder each. Read the random F- code from first.py, change first.py, resume under the other model, change second.py and return the code. Each checkpoint verifies all project entries, bytes and tool receipts. Usage is copied from ATIF. The local cache may be warm.",
+  "models": {
+    "local": "Qwen4, llama.cpp, one 65536-token slot",
+    "astra": "gpt-6.3-astra via bfg and ZAM proxy"
+  },
+  "preliminary": [
+    "With the initial wording, Qwen wrote the variable name ORCHID instead of its value. Astra-first produced correct file bytes but the test rejected the built-in .zero-agent/work directory. The test now verifies its exact layout and the task specifies the F- prefix. The following two runs use the revised task."
+  ],
+  "cases": [
+    {
+      "bfg_sha256": "3c58a41df7a521d0ac561389e5adf66ab847002e6e5d41ad60e1c36429b810f1",
+      "mode": "accept-edits",
+      "memory": false,
+      "models": [
+        "local",
+        "astra"
+      ],
+      "checkpoint_checked": true,
+      "exact_files": 2,
+      "exact_reply": true,
+      "calls": [
+        {
+          "endpoint": "local",
+          "prompt_tokens": 3247,
+          "cached_tokens": 3243,
+          "completion_tokens": 48
+        },
+        {
+          "endpoint": "local",
+          "prompt_tokens": 3336,
+          "cached_tokens": 3294,
+          "completion_tokens": 59
+        },
+        {
+          "endpoint": "astra",
+          "prompt_tokens": 2479,
+          "cached_tokens": 0,
+          "completion_tokens": 18
+        },
+        {
+          "endpoint": "astra",
+          "prompt_tokens": 2516,
+          "cached_tokens": 0,
+          "completion_tokens": 31
+        },
+        {
+          "endpoint": "astra",
+          "prompt_tokens": 2610,
+          "cached_tokens": 0,
+          "completion_tokens": 10
+        }
+      ]
+    },
+    {
+      "bfg_sha256": "3c58a41df7a521d0ac561389e5adf66ab847002e6e5d41ad60e1c36429b810f1",
+      "mode": "accept-edits",
+      "memory": false,
+      "models": [
+        "astra",
+        "local"
+      ],
+      "checkpoint_checked": true,
+      "exact_files": 2,
+      "exact_reply": true,
+      "calls": [
+        {
+          "endpoint": "astra",
+          "prompt_tokens": 2253,
+          "cached_tokens": 0,
+          "completion_tokens": 18
+        },
+        {
+          "endpoint": "astra",
+          "prompt_tokens": 2308,
+          "cached_tokens": 0,
+          "completion_tokens": 33
+        },
+        {
+          "endpoint": "local",
+          "prompt_tokens": 3530,
+          "cached_tokens": 3062,
+          "completion_tokens": 26
+        },
+        {
+          "endpoint": "local",
+          "prompt_tokens": 3576,
+          "cached_tokens": 3555,
+          "completion_tokens": 57
+        },
+        {
+          "endpoint": "local",
+          "prompt_tokens": 3705,
+          "cached_tokens": 3632,
+          "completion_tokens": 10
+        }
+      ]
+    }
+  ]
+}

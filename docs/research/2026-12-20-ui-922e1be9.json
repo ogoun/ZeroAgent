@@ -1,0 +1,309 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "922e1be9fe80fb8781e7883fd795967de18e8318456164be605f6d3e60976f9c",
+  "probe": "Chromium, 3 workers, 63 passed. 3 model cases run separately, 3 passed. After install 6 control repeats on one worker passed. Tests include source navigation, Git, checkpoints, SQLx, drafts and restoration of the Git filter.",
+  "controls": {
+    "method": "web/control.spec.js, click until committed status and applied receipt. Milliseconds. Large run has 1M additional heartbeat rows. Durable samples from debug stderr received within this interval. Microseconds before COMMIT (prepareUs) and during COMMIT (commitUs). Not the competing-writers stress run.",
+    "three_workers": [
+      {
+        "command": "pause",
+        "large": false,
+        "dispatch": 14.005,
+        "requestVisible": 37.554,
+        "applied": 42.857,
+        "streamClosed": 38.58,
+        "durableSamples": [
+          {
+            "commitUs": 23208,
+            "prepareUs": 320,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": false,
+        "dispatch": 4.183,
+        "requestVisible": 52.981,
+        "applied": 59.416,
+        "streamClosed": 54.055,
+        "durableSamples": [
+          {
+            "commitUs": 48200,
+            "prepareUs": 308,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "pause",
+        "large": true,
+        "dispatch": 15.827,
+        "requestVisible": 51.98,
+        "applied": 56.94,
+        "streamClosed": 53.091,
+        "durableSamples": [
+          {
+            "commitUs": 35843,
+            "prepareUs": 311,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": true,
+        "dispatch": 4.208,
+        "requestVisible": 44.051,
+        "applied": 48.958,
+        "streamClosed": 45.056,
+        "durableSamples": [
+          {
+            "commitUs": 39493,
+            "prepareUs": 317,
+            "durable": true
+          }
+        ]
+      }
+    ],
+    "repeats": [
+      {
+        "command": "pause",
+        "large": false,
+        "dispatch": 16.557,
+        "requestVisible": 92.242,
+        "applied": 97.569,
+        "streamClosed": 94.173,
+        "durableSamples": [
+          {
+            "commitUs": 76245,
+            "prepareUs": 311,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": false,
+        "dispatch": 4.937,
+        "requestVisible": 74.124,
+        "applied": 74.124,
+        "streamClosed": 72.482,
+        "durableSamples": [
+          {
+            "commitUs": 66224,
+            "prepareUs": 357,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "pause",
+        "large": true,
+        "dispatch": 18.468,
+        "requestVisible": 56.228,
+        "applied": 84.189,
+        "streamClosed": 57.454,
+        "durableSamples": [
+          {
+            "commitUs": 37688,
+            "prepareUs": 376,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": true,
+        "dispatch": 5.273,
+        "requestVisible": 95.792,
+        "applied": 100.395,
+        "streamClosed": 96.89,
+        "durableSamples": [
+          {
+            "commitUs": 90376,
+            "prepareUs": 295,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "pause",
+        "large": false,
+        "dispatch": 16.607,
+        "requestVisible": 79.135,
+        "applied": 84.605,
+        "streamClosed": 81.073,
+        "durableSamples": [
+          {
+            "commitUs": 63144,
+            "prepareUs": 339,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": false,
+        "dispatch": 5.372,
+        "requestVisible": 49.156,
+        "applied": 53.713,
+        "streamClosed": 50.106,
+        "durableSamples": [
+          {
+            "commitUs": 43573,
+            "prepareUs": 317,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "pause",
+        "large": true,
+        "dispatch": 17.815,
+        "requestVisible": 76.86,
+        "applied": 82.114,
+        "streamClosed": 77.815,
+        "durableSamples": [
+          {
+            "commitUs": 58259,
+            "prepareUs": 331,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": true,
+        "dispatch": 5.07,
+        "requestVisible": 57.666,
+        "applied": 69.03,
+        "streamClosed": 57.527,
+        "durableSamples": [
+          {
+            "commitUs": 51221,
+            "prepareUs": 293,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "pause",
+        "large": false,
+        "dispatch": 16.25,
+        "requestVisible": 52.003,
+        "applied": 57.186,
+        "streamClosed": 53.784,
+        "durableSamples": [
+          {
+            "commitUs": 36107,
+            "prepareUs": 321,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": false,
+        "dispatch": 5.562,
+        "requestVisible": 62.746,
+        "applied": 67.412,
+        "streamClosed": 63.78,
+        "durableSamples": [
+          {
+            "commitUs": 56517,
+            "prepareUs": 324,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "pause",
+        "large": true,
+        "dispatch": 19.32,
+        "requestVisible": 79.659,
+        "applied": 85.108,
+        "streamClosed": 81.406,
+        "durableSamples": [
+          {
+            "commitUs": 60572,
+            "prepareUs": 375,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": true,
+        "dispatch": 6.161,
+        "requestVisible": 60.19,
+        "applied": 65.261,
+        "streamClosed": 61.274,
+        "durableSamples": [
+          {
+            "commitUs": 53439,
+            "prepareUs": 373,
+            "durable": true
+          }
+        ]
+      }
+    ]
+  },
+  "attachments": {
+    "method": "Existing llama.cpp, Qwen4. Input, selected or summary in bytes. Model usage in tokens includes baseline. Different tasks, not a paired cache or token savings benchmark.",
+    "observations": [
+      {
+        "task": "excerpt",
+        "input": 193917,
+        "selected": 43,
+        "usage": [
+          {
+            "cache_write": 0,
+            "cached": 3090,
+            "cost_source": "unknown",
+            "cost_usd": null,
+            "gpu_ms": 2775,
+            "input": 3249,
+            "output": 204,
+            "reasoning": 0
+          }
+        ]
+      },
+      {
+        "task": "csv-exact",
+        "input": 57760,
+        "selected": 35,
+        "usage": [
+          {
+            "cache_write": 0,
+            "cached": 3090,
+            "cost_source": "unknown",
+            "cost_usd": null,
+            "gpu_ms": 779,
+            "input": 3247,
+            "output": 43,
+            "reasoning": 0
+          }
+        ]
+      },
+      {
+        "task": "csv-summary",
+        "input": 57772,
+        "summary": 251,
+        "usage": [
+          {
+            "cache_write": 0,
+            "cached": 3090,
+            "cost_source": "unknown",
+            "cost_usd": null,
+            "gpu_ms": 665,
+            "input": 3326,
+            "output": 25,
+            "reasoning": 0
+          }
+        ]
+      }
+    ]
+  }
+}

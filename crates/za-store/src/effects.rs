@@ -13,7 +13,8 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use za_protocol::{
-    Actor, BlobHash, EffectClass, EffectKey, EventKind, NewEvent, RunId, Seq, canonical_json,
+    Actor, BlobHash, EffectClass, EffectKey, Event, EventKind, NewEvent, RunId, SCHEMA_V, Seq,
+    canonical_json,
 };
 
 use crate::blobs::{self, BLOB_THRESHOLD};
@@ -176,6 +177,94 @@ impl ProjectStore {
                 intent_seq: raw.intent_seq,
                 receipt_seq: raw.receipt_seq,
                 result,
+            }))
+        })
+        .await
+    }
+
+    /// Для проверки источника наблюдения нужны оба события того же действия
+    /// в одном снимке журнала. Индекс effects сам по себе этого не гарантирует.
+    pub async fn verified_result(
+        &self,
+        run: RunId,
+        key: &EffectKey,
+        name: &'static str,
+        observed: Seq,
+    ) -> Result<Option<Value>, StoreError> {
+        Ok(self
+            .verified_effect(run, key, name, observed)
+            .await?
+            .and_then(|row| row.result))
+    }
+
+    /// Возвращает также класс и номера событий из того же снимка, чтобы
+    /// проверить границу назначения и версию файла без повторного чтения.
+    pub async fn verified_effect(
+        &self,
+        run: RunId,
+        key: &EffectKey,
+        name: &'static str,
+        observed: Seq,
+    ) -> Result<Option<EffectRow>, StoreError> {
+        let dir = self.dir();
+        let key = key.clone();
+        self.read(move |c| {
+            let tx = c.unchecked_transaction()?;
+            let Some(row) = load_row(&tx, run, &key)? else {
+                return Ok(None);
+            };
+            let Some(seq) = row.receipt_seq else {
+                return Ok(None);
+            };
+            if !(row.intent_seq < observed && observed < seq) {
+                return Ok(None);
+            }
+            let valid = |e: &Event, kind| {
+                e.run_id == run
+                    && e.actor == Actor::Runtime
+                    && !e.tainted
+                    && e.schema_v == SCHEMA_V
+                    && e.kind == kind
+                    && e.payload["key"] == key.0
+            };
+            let Some(mut i) = events::event_at(&tx, &dir, row.intent_seq)? else {
+                return Ok(None);
+            };
+            if !valid(&i, EventKind::EffectIntent)
+                || i.payload["name"] != name
+                || i.payload["class"] != name_of(row.class)?
+            {
+                return Ok(None);
+            }
+            let Some(mut r) = events::event_at(&tx, &dir, seq)? else {
+                return Ok(None);
+            };
+            if !valid(&r, EventKind::EffectReceipt) {
+                return Ok(None);
+            }
+            let Some(args) = i.payload.get_mut("args").map(Value::take) else {
+                return Ok(None);
+            };
+            let result = match &row.blob_ref {
+                Some(h) if r.payload["result_blob"] == h.0 && r.payload.get("result").is_none() => {
+                    load_result(&tx, &dir, seq, Some(h))?
+                }
+                None if r.payload.get("result_blob").is_none() => {
+                    let Some(value) = r.payload.get_mut("result") else {
+                        return Ok(None);
+                    };
+                    value.take()
+                }
+                _ => return Ok(None),
+            };
+            Ok(Some(EffectRow {
+                key,
+                class: row.class,
+                name: name.to_owned(),
+                args,
+                intent_seq: row.intent_seq,
+                receipt_seq: Some(seq),
+                result: Some(result),
             }))
         })
         .await

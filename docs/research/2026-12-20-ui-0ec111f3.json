@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "0ec111f3f0d86348c5a6927316aff0339cc9336d2df2d6eb93820faa3ab5b55a",
+  "probe": "Chromium 3 workers. 95 passed, 6 skipped. Two study tests passed separately on 250 sources and 5 pages.",
+  "controls": [
+    {
+      "command": "pause",
+      "large": false,
+      "dispatch": 13.956,
+      "requestVisible": 109.133,
+      "applied": 114.212,
+      "streamClosed": 109.041,
+      "reads": 9,
+      "slowestRead": 0.069,
+      "slowestWait": 16.108,
+      "durableSamples": [
+        {
+          "commitUs": 93501,
+          "prepareUs": 499,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": false,
+      "dispatch": 4.937,
+      "requestVisible": 46.118,
+      "applied": 50.483,
+      "streamClosed": 47.364,
+      "reads": 5,
+      "slowestRead": 0.094,
+      "slowestWait": 17.655,
+      "durableSamples": [
+        {
+          "commitUs": 40812,
+          "prepareUs": 387,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "pause",
+      "large": true,
+      "dispatch": 14.291,
+      "requestVisible": 156.287,
+      "applied": 169.683,
+      "streamClosed": 157.417,
+      "reads": 12,
+      "slowestRead": 8.291,
+      "slowestWait": 16.017,
+      "durableSamples": [
+        {
+          "commitUs": 141251,
+          "prepareUs": 514,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": true,
+      "dispatch": 4.64,
+      "requestVisible": 43.146,
+      "applied": 53.847,
+      "streamClosed": 42.396,
+      "reads": 5,
+      "slowestRead": 0.087,
+      "slowestWait": 17.858,
+      "durableSamples": [
+        {
+          "commitUs": 36420,
+          "prepareUs": 453,
+          "durable": true
+        }
+      ]
+    }
+  ],
+  "units": "Command measurements are milliseconds from click. Applied means committed status and matching acknowledgement. Durable samples in microseconds. The large case inserts one million events."
+}

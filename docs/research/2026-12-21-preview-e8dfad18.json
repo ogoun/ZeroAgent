@@ -1,0 +1,62 @@
+{
+  "date": "2026-12-21",
+  "agent_sha256": "e8dfad18d35bfbd76a34a3154d1027eeeffa5e5d2790984869d4ab6f5b840d0d",
+  "host": "Windows Chromium, synthetic workspace",
+  "criterion": "CAP-032 (partial), SEC-055",
+  "web": {
+    "command": "playwright test preview.spec.js artifact.spec.js markdown.spec.js access.spec.js images.spec.js attachment.spec.js csv.spec.js current.spec.js memory-settings.spec.js --workers=1",
+    "settings": [
+      "BFG_TEST_CPU=1",
+      "BFG_TEST_WIN_OCR=1"
+    ],
+    "passed": 37,
+    "skipped": 14,
+    "failed": 0,
+    "negative_control": "02232DBF lacked the automatic frame after the closing fence",
+    "preview": "web/preview.spec.js, one finished HTML document opens inline and exports an isolated snapshot",
+    "checks": [
+      "no auto-open before closing fence",
+      "empty iframe sandbox",
+      "no script, CSS, event handlers, remote image or nested iframe in preview",
+      "zero observed outbound HTTPS requests",
+      "draft preserved after opening and closing version dialog",
+      "no horizontal overflow",
+      "static SVG download contains synthetic heading with external content removed"
+    ],
+    "test_frame_png_sha256_by_viewport_width": {
+      "390": "34030641a860ee08ca824c80e6d7545696e1028a457c9e7997a6af62af5e290c",
+      "1240": "76b1e228b6e668ec14b8b3410585682afa58d70a23b4007ee72001c9178c15ec"
+    },
+    "limitations": [
+      "Playwright took the PNGs in the test only. User SVG export is a static cleaned view at the current frame dimensions, not a raster screenshot or a full page.",
+      "Standalone fenced HTML only. No automatic navigation to URLs, server discovery or capture of running websites."
+    ]
+  },
+  "live": {
+    "model": "Qwen4 35B A3B on existing llama.cpp",
+    "passed": 7,
+    "trials": 9,
+    "source": "web/images.spec.js live vision and live screenshot",
+    "file_read": "only read for all four project cases and the comparison",
+    "upload": "no tools for all three uploads, including a competing file sample.png",
+    "errors": [
+      {
+        "case": "upload PNG",
+        "expected": "5638",
+        "actual": "5038",
+        "hint_observed": null
+      },
+      {
+        "case": "screenshot compare",
+        "expected": "7641 9256",
+        "actual": "7641 9256 followed by extra explanatory text"
+      }
+    ],
+    "separate_check": {
+      "case": "live desktop helper paired drop (Xvfb)",
+      "answer": "9624 30",
+      "tools": [],
+      "passed": true
+    }
+  }
+}

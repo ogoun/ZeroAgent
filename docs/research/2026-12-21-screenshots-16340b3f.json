@@ -1,0 +1,99 @@
+{
+  "date": "2026-12-21",
+  "agent_sha256": "16340B3F51DD52C9A7F1BEE915278F6A7DE19C9AC821776F75E85008FC29A015",
+  "test": "web/images.spec.js",
+  "environment": "Windows, Chrome, bfg ui, llama.cpp Qwen4-35B-A3B UD-Q4_K_XL with BF16 projector",
+  "method": "Synthetic PNG cards with Russian labels for request and order. The order number and distractor are only in the image. Compare the entire answer after trimming. The same inputs were reused across builds. Inspect tool names independently in the project journal.",
+  "fixture": {
+    "request_number": "2387",
+    "project_path": "Снимки экрана/Снимок заказа.png",
+    "attachment": "Вложение.png"
+  },
+  "expected": {
+    "file": "9256",
+    "chat": "7641",
+    "compare": "7641 9256"
+  },
+  "runs": [
+    {
+      "agent_sha256": "466652C0CD9EE7C979401267805212A109CA5BB418B38285BDF6B2785E4E0E72",
+      "answers": {
+        "file": null,
+        "chat": "7641",
+        "compare": "7641 9256"
+      },
+      "exact": 2,
+      "total": 3,
+      "reason": "Project-only prompt triggered a shell approval for home folder lookup alongside a successful project glob. No approval was granted. Test timed out."
+    },
+    {
+      "build": "debug after project read hint",
+      "answers": {
+        "file": "9256",
+        "chat": "7641",
+        "compare": "7641 9256"
+      },
+      "exact": 3,
+      "total": 3,
+      "project_tools": {
+        "file": [
+          "read"
+        ],
+        "compare": [
+          "read"
+        ]
+      },
+      "other": "Separate scripted browser test exceeded the five-second UI readiness timeout while Rust tests ran in parallel. Isolated repeat passed."
+    },
+    {
+      "build": "release",
+      "answers": {
+        "file": "9256",
+        "chat": "7641",
+        "compare": "7641 9256"
+      },
+      "exact": 3,
+      "total": 3,
+      "project_tools": {
+        "file": [
+          "read"
+        ],
+        "compare": [
+          "read"
+        ]
+      },
+      "other_live_cases": {
+        "png": [
+          "5638",
+          "7914"
+        ],
+        "jpeg": [
+          "RED CIRCLE",
+          "BLUE SQUARE"
+        ],
+        "webp": [
+          "RED CIRCLE",
+          "BLUE SQUARE"
+        ],
+        "order": [
+          "upload",
+          "project read"
+        ],
+        "exact": 6,
+        "total": 6
+      },
+      "scripted_browser_cases": {
+        "passed": 4,
+        "total": 4,
+        "additional_external_file_cases": [
+          "denied without sending pixels",
+          "approved with exact bytes sent"
+        ]
+      }
+    }
+  ],
+  "limitations": [
+    "Local vision only. No documents from real users. No attachment upload to ZeroAIMemory.",
+    "These repeated fixtures exercise routing and image delivery. They do not measure OCR accuracy. See 2026-12-21-vision-466652c0.json for an earlier digit error."
+  ]
+}

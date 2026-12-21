@@ -96,11 +96,32 @@ impl Case {
         std::fs::read(self.project.join(rel)).unwrap()
     }
 
-    /// Чекпоинтер на настоящем git с потолком поиска репозитория.
+    /// Корни run теста без домашнего каталога (граница проекта): защищён только `ZA_HOME`
+    /// хранилища — как в run без домашнего каталога или до R1-M.
+    fn run_roots(&self) -> Arc<Roots> {
+        Arc::new(Roots::boundary(&self.project).unwrap())
+    }
+
+    /// Чекпоинтер на настоящем git с потолком поиска репозитория, корни run —
+    /// [`Case::run_roots`].
+    fn ck(&self) -> GitCheckpointer {
+        self.ck_with(self.run_roots())
+    }
+
+    /// [`Case::ck`] с домашним каталогом пользователя `user` в корнях run (R1-M D157):
+    /// `<user>/.zeroaimemory/` — защищённое место.
+    fn ck_home(&self, user: &Path) -> GitCheckpointer {
+        let roots = Roots::boundary(&self.project)
+            .unwrap()
+            .with_home(user)
+            .unwrap();
+        self.ck_with(Arc::new(roots))
+    }
+
     /// Предел чекпоинта — 120 с × `ZA_TEST_TIME_SCALE`: 20 тестов параллельно запускают
     /// git на Windows, а `CHECKPOINT_TIMEOUT` (20 с) проверяет отдельный тест на заглушке.
-    fn ck(&self) -> GitCheckpointer {
-        GitCheckpointer::new(Arc::new(DirectRunner), self.home.clone())
+    fn ck_with(&self, roots: Arc<Roots>) -> GitCheckpointer {
+        GitCheckpointer::new(Arc::new(DirectRunner), self.home.clone(), roots)
             .with_base_env(vec![("GIT_CEILING_DIRECTORIES".into(), ceiling())])
             .with_create_timeout_for_tests(Duration::from_secs(120) * scale())
     }
@@ -437,6 +458,141 @@ async fn repo_hooks_fsmonitor_filters_not_executed() {
     assert!(left.is_empty(), "сработал код репозитория: {left:?}");
 }
 
+/// R1-M D157, Ruling I1 ревью задачи 1: проект — домашний каталог пользователя
+/// (корни run с ним), `ZA_HOME` лежит в нём (как `%LOCALAPPDATA%\zero-agent` на Windows).
+/// Чекпоинт git не берёт ни `~/.zeroaimemory/config.toml`, ни файлы `ZA_HOME` (там и сам
+/// репозиторий чекпоинтов); восстановление с удалением новых файлов их не трогает.
+#[tokio::test]
+async fn checkpoint_skips_sealed_places() {
+    let mut c = case("sealed_home");
+    c.home.za_home = c.project.join("AppData/zero-agent");
+    std::fs::create_dir_all(&c.home.za_home).unwrap();
+    c.init();
+    c.write("notes.txt", "one\n");
+    c.write(".zeroaimemory/config.toml", "token = \"t\"\n");
+    c.write("AppData/zero-agent/config.toml", "[llama]\n");
+    c.git(&["add", "notes.txt"]);
+    c.git(&["commit", "-q", "-m", "init"]);
+    let ck = c.ck_home(&c.project);
+    let cp = create(&ck, c.req(ToolKind::Exec, true, RunId::new(), 1)).await;
+    assert_eq!(cp.kind, checkpoint_kind::GIT, "{cp:?}");
+    let names = c.ours(&[
+        "ls-tree",
+        "-r",
+        "--name-only",
+        cp.commit.as_deref().unwrap(),
+    ]);
+    assert!(names.lines().any(|l| l == "notes.txt"), "{names}");
+    assert!(
+        !names.contains(".zeroaimemory") && !names.contains("AppData"),
+        "защищённое место в чекпоинте: {names}"
+    );
+    c.write("notes.txt", "two\n");
+    within(
+        Duration::from_secs(60),
+        "восстановление",
+        restore(&ck, &c.root(), &cp, true, true),
+    )
+    .await
+    .expect("восстановление");
+    assert_eq!(c.read("notes.txt"), b"one\n");
+    assert_eq!(c.read(".zeroaimemory/config.toml"), b"token = \"t\"\n");
+    assert_eq!(c.read("AppData/zero-agent/config.toml"), b"[llama]\n");
+}
+
+/// R1-M D157, Minor 3 повторного ревью fix-1 задачи 1: проект — домашний каталог
+/// пользователя, а старый чекпоинт (сделан до R1-M или в run без домашнего каталога)
+/// содержит `.zeroaimemory/config.toml`. С тех пор токен сменился и изменён файл проекта.
+/// Восстановление с домашним каталогом не берёт защищённое место ни в набор изменений, ни
+/// в копию «до»: текущего токена нет нигде в хранилище чекпоинтов `ZA_HOME` (ни в файлах,
+/// ни в объектах своего репозитория), а сам `config.toml` не переписан и не удалён. Обе
+/// ветки: чекпоинт git и копия файлов.
+#[tokio::test]
+async fn restore_backup_skips_sealed_places() {
+    for git in [true, false] {
+        let c = case(if git {
+            "sealed-restore-git"
+        } else {
+            "sealed-restore-files"
+        });
+        if git {
+            c.init();
+        }
+        let old = format!(
+            "token = \"{}\"\n",
+            ["zam", "_", "Ol4dTk7nVa1uEq9wRt3yUi6oPa2sDf5gHj8kLz0x"].concat()
+        );
+        let now_body = ["Nw2eTk5nVa8uEq1wRt4yUi7o", "Pa3sDf6gHj9kLz0xC1vB"].concat();
+        let now = format!("token = \"{}\"\n", ["zam", "_", &now_body].concat());
+        c.write(".zeroaimemory/config.toml", &old);
+        c.write("notes.txt", "one\n");
+        // Старый чекпоинт: корни без домашнего каталога — защищённого места `~/.zeroaimemory/`
+        // у них нет, файл токена входит в чекпоинт.
+        let paths = [".zeroaimemory/config.toml", "notes.txt"];
+        let cp = if git {
+            create(&c.ck(), c.req(ToolKind::Exec, true, RunId::new(), 1)).await
+        } else {
+            create(&c.ck(), c.req_edit(&paths, false, RunId::new())).await
+        };
+        let kind = if git {
+            checkpoint_kind::GIT
+        } else {
+            checkpoint_kind::FILES
+        };
+        assert_eq!(cp.kind, kind, "{cp:?}");
+        if git {
+            let (_, names) = commit_and_tree(&c, &cp);
+            assert!(
+                names.iter().any(|n| n == ".zeroaimemory/config.toml"),
+                "предусловие: файл токена в дереве старого чекпоинта: {names:?}"
+            );
+        }
+        c.write(".zeroaimemory/config.toml", &now);
+        c.write("notes.txt", "two\n");
+
+        let ck = c.ck_home(&c.project);
+        let backup = within(
+            Duration::from_secs(60),
+            "чекпоинт перед восстановлением",
+            backup_before_restore(&ck, &c.root(), &cp, false, git),
+        )
+        .await
+        .expect("чекпоинт «до»");
+        let r = within(
+            Duration::from_secs(60),
+            "восстановление",
+            restore(&ck, &c.root(), &cp, false, git),
+        )
+        .await
+        .expect("восстановление");
+        assert_eq!(c.read("notes.txt"), b"one\n", "git={git}");
+        assert_eq!(
+            c.read(".zeroaimemory/config.toml"),
+            now.as_bytes(),
+            "git={git}: файл токена переписан"
+        );
+        assert_eq!(
+            r.changed,
+            vec![c.root().join("notes.txt")],
+            "git={git}: {r:?}"
+        );
+        for f in files_under(&c.home.za_home) {
+            assert!(
+                !has(&std::fs::read(&f).unwrap(), now_body.as_bytes()),
+                "git={git}: текущий токен в хранилище чекпоинтов ({backup:?}): {}",
+                f.display()
+            );
+        }
+        if git {
+            let objects = c.ours(&["cat-file", "--batch-all-objects", "--batch"]);
+            assert!(
+                !objects.contains(&now_body),
+                "текущий токен в объектах репозитория чекпоинтов"
+            );
+        }
+    }
+}
+
 // ---- git: восстановление байт в байт ----
 
 #[tokio::test]
@@ -514,7 +670,7 @@ async fn same_effect_key_reuses_checkpoint() {
     // Повтор после сбоя: файлы уже другие, но чекпоинт тот же, ссылка не переписана.
     c.write("a.txt", "two\n");
     let again = create(
-        &GitCheckpointer::new(Arc::new(DirectRunner), c.home.clone())
+        &GitCheckpointer::new(Arc::new(DirectRunner), c.home.clone(), c.run_roots())
             .with_base_env(vec![("GIT_CEILING_DIRECTORIES".into(), ceiling())]),
         c.req(ToolKind::Exec, true, run, 2),
     )
@@ -596,7 +752,112 @@ async fn mid_merge_and_submodule() {
     assert_eq!(before, (c.git(&["status", "--porcelain"]), c.index_bytes()));
 }
 
+#[tokio::test]
+async fn compare_reads_only_the_requested_copy_and_rechecks_secret_filters() {
+    let c = case("compare");
+    c.init();
+    c.write("part/[a].txt", "version 1\r\n");
+    c.write("part/a.txt", "other");
+    c.write("big.txt", vec![b'a'; 65537]);
+    let ck = c
+        .ck()
+        .with_secret_filter(value_filter("unrelated".to_owned()));
+    let req = c.req_edit(&["part/[a].txt"], true, RunId::new());
+    let cp = create(&ck, req).await;
+    assert_eq!(cp.kind, checkpoint_kind::GIT, "{cp:?}");
+    c.write("part/[a].txt", "version 2");
+    let root = c.root();
+    let path = "part/[a].txt";
+    assert_eq!(
+        ck.snapshot_text(&root, &cp.id, path, true).await.as_deref(),
+        Some("version 1\r\n")
+    );
+    assert!(ck.snapshot_text(&root, &cp.id, path, false).await.is_none());
+    for bad in [
+        "part/../big.txt",
+        "big.txt",
+        "part/*.txt",
+        ".env",
+        "missing",
+    ] {
+        assert!(ck.snapshot_text(&root, &cp.id, bad, true).await.is_none());
+    }
+    let redact = c
+        .ck()
+        .with_secret_filter(value_filter("version 1".to_owned()));
+    assert!(
+        redact
+            .snapshot_text(&root, &cp.id, path, true)
+            .await
+            .is_none()
+    );
+    assert_eq!(c.read(path), b"version 2");
+
+    let req = c.req_edit(&[path], true, RunId::new());
+    let id = ck
+        .editor_snapshot(req, b"version 2".to_vec())
+        .await
+        .unwrap();
+    assert_eq!(
+        ck.snapshot_text(&root, &id, path, false).await.as_deref(),
+        Some("version 2")
+    );
+    assert!(
+        ck.snapshot_text(&root, &id, "part/a.txt", true)
+            .await
+            .is_none()
+    );
+    let dir = c
+        .home
+        .za_home
+        .join("projects")
+        .join(&c.home.project_id)
+        .join("checkpoints")
+        .join(&id);
+    std::fs::hard_link(dir.join("0"), dir.join("other")).unwrap();
+    assert!(ck.snapshot_text(&root, &id, path, false).await.is_none());
+}
+
 // ---- копия файлов: недоверенный проект и не git ----
+
+#[tokio::test]
+async fn manual_save_requires_one_exact_copy_and_can_restore_it_without_git() {
+    let c = case("editor");
+    let ck = c.ck();
+    let bytes = "\u{feff}текст\r\n".as_bytes().to_vec();
+    let request = |rel: &str| c.req_edit(&[rel], true, RunId::new());
+    c.write("file.txt", &bytes);
+    c.write("key.pem", &bytes);
+    for name in ["missing.txt", "key.pem"] {
+        assert!(
+            ck.editor_snapshot(request(name), bytes.clone())
+                .await
+                .is_err()
+        );
+    }
+    assert!(
+        ck.editor_snapshot(request("file.txt"), vec![b'a'; bytes.len()])
+            .await
+            .is_err()
+    );
+    let (all, edits) = ck.list_with_editor(&c.root(), false).await.unwrap();
+    assert!(all.is_empty() && edits.is_empty());
+    let id = ck
+        .editor_snapshot(request("file.txt"), bytes.clone())
+        .await
+        .unwrap();
+    let (all, edits) = ck.list_with_editor(&c.root(), false).await.unwrap();
+    assert_eq!((all.len(), edits.len()), (1, 1));
+    assert_eq!(edits[0].id, id);
+    assert_eq!(edits[0].path, "file.txt");
+    assert!(edits[0].at > 0);
+    assert_eq!(all[0].id, id);
+    c.write("file.txt", "updated");
+    restore(&ck, &c.root(), &all[0], false, false)
+        .await
+        .unwrap();
+    assert_eq!(c.read("file.txt"), bytes);
+}
 
 #[tokio::test]
 async fn untrusted_or_non_git_uses_files() {
@@ -605,7 +866,12 @@ async fn untrusted_or_non_git_uses_files() {
     c.init();
     c.write("a.txt", "before\r\n");
     let stub = StubRunner::new(false);
-    let ck = GitCheckpointer::with_git(stub.clone(), c.home.clone(), Some("git".into()));
+    let ck = GitCheckpointer::with_git(
+        stub.clone(),
+        c.home.clone(),
+        Some("git".into()),
+        c.run_roots(),
+    );
     let cp = create(&ck, c.req_edit(&["a.txt", "new.txt"], false, RunId::new())).await;
     assert_eq!(cp.kind, checkpoint_kind::FILES, "{cp:?}");
     assert!(cp.git_ref.is_none() && cp.commit.is_none());
@@ -668,7 +934,12 @@ async fn untrusted_or_non_git_uses_files() {
     assert_eq!(f.kind, checkpoint_kind::FILES, "{f:?}");
     // Недоверенный `Exec` — тоже `no_git`, без git.
     let stub = StubRunner::new(false);
-    let ck = GitCheckpointer::with_git(stub.clone(), n.home.clone(), Some("git".into()));
+    let ck = GitCheckpointer::with_git(
+        stub.clone(),
+        n.home.clone(),
+        Some("git".into()),
+        n.run_roots(),
+    );
     let s = create(&ck, n.req(ToolKind::Exec, false, RunId::new(), 1)).await;
     assert_eq!(s.reason.as_deref(), Some(checkpoint_reason::NO_GIT));
     assert_eq!(stub.calls(), 0);
@@ -680,7 +951,7 @@ async fn no_git_binary_skips() {
     c.init();
     c.write("a.txt", "x");
     let stub = StubRunner::new(false);
-    let ck = GitCheckpointer::with_git(stub.clone(), c.home.clone(), None);
+    let ck = GitCheckpointer::with_git(stub.clone(), c.home.clone(), None, c.run_roots());
     let s = create(&ck, c.req(ToolKind::Exec, true, RunId::new(), 1)).await;
     assert_eq!(
         (s.kind.as_str(), s.reason.as_deref()),
@@ -697,7 +968,12 @@ async fn slow_git_skips_then_stays_skipped() {
     let c = case("slow");
     c.init();
     let stub = StubRunner::new(true);
-    let ck = GitCheckpointer::with_git(stub.clone(), c.home.clone(), Some("git".into()));
+    let ck = GitCheckpointer::with_git(
+        stub.clone(),
+        c.home.clone(),
+        Some("git".into()),
+        c.run_roots(),
+    );
     let run = RunId::new();
     let started = tokio::time::Instant::now();
     let first = ck.create(c.req(ToolKind::Exec, true, run, 1)).await;
@@ -1126,7 +1402,12 @@ async fn untrusted_never_reads_git_checkpoints() {
     let g = create(&c.ck(), c.req(ToolKind::Exec, true, RunId::new(), 1)).await;
     assert_eq!(g.kind, checkpoint_kind::GIT);
     let stub = StubRunner::new(false);
-    let ck = GitCheckpointer::with_git(stub.clone(), c.home.clone(), Some("git".into()));
+    let ck = GitCheckpointer::with_git(
+        stub.clone(),
+        c.home.clone(),
+        Some("git".into()),
+        c.run_roots(),
+    );
     let root = c.root();
     let all = within(Duration::from_secs(60), "список", ck.list(&root, false))
         .await

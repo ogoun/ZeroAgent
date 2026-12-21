@@ -1,0 +1,558 @@
+{
+  "date": "2026-12-21",
+  "agent_sha256": "ebb39e382e41421420bcaa2f1e71ca2621b17a85e1b792b77a7979c4fc47ee8a",
+  "platform": "Windows x64, Chromium --disable-gpu, phone emulation 360 x 740 and desktop",
+  "installed_bfg_sha256_verified": true,
+  "web_regression": {
+    "passed": 278,
+    "failed": 0,
+    "skipped": 26,
+    "total": 304,
+    "minutes": 25.4,
+    "workers": 1,
+    "scope": "Default Windows Chromium suite without opt-in live tests"
+  },
+  "servers": [
+    {
+      "version": "0.0.42",
+      "git": "1506dfacab97",
+      "context_blocks_v2": true,
+      "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+    },
+    {
+      "version": "0.0.43",
+      "git": "6061e46b3796",
+      "context_blocks_v2": true,
+      "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+    }
+  ],
+  "scripted": {
+    "passed": 14,
+    "per_server": 7,
+    "identical_scenarios": true,
+    "cases": [
+      {
+        "mode": "read",
+        "connect": true,
+        "existing_solution": true,
+        "created_solution": false,
+        "touch": true,
+        "viewport": [
+          360,
+          740
+        ],
+        "read": true,
+        "server_receipts": 0,
+        "context_match": true,
+        "other_solution_excluded": true,
+        "generations": 1,
+        "cli_settings_unchanged": true,
+        "token_in_model_request": false,
+        "token_in_journal": false,
+        "settings": true,
+        "mode_retained": true,
+        "project_access_verified": true,
+        "project_memory": true,
+        "migration_draft": false
+      },
+      {
+        "mode": "write",
+        "connect": true,
+        "existing_solution": false,
+        "created_solution": true,
+        "touch": true,
+        "viewport": [
+          360,
+          740
+        ],
+        "read": true,
+        "server_receipts": 1,
+        "context_match": true,
+        "other_solution_excluded": true,
+        "generations": 2,
+        "cli_settings_unchanged": true,
+        "token_in_model_request": false,
+        "token_in_journal": false,
+        "settings": true,
+        "mode_retained": true,
+        "project_access_verified": true,
+        "project_memory": true,
+        "migration_draft": true
+      },
+      {
+        "mode": "ro",
+        "connect": true,
+        "existing_solution": true,
+        "created_solution": false,
+        "touch": true,
+        "viewport": [
+          360,
+          740
+        ],
+        "read": true,
+        "server_receipts": 0,
+        "context_match": true,
+        "other_solution_excluded": true,
+        "generations": 1,
+        "cli_settings_unchanged": true,
+        "token_in_model_request": false,
+        "token_in_journal": false,
+        "settings": true,
+        "mode_retained": true,
+        "project_access_verified": true,
+        "project_memory": true,
+        "migration_draft": false,
+        "token_access": "ro",
+        "member_access": "rw",
+        "write_mode_blocked": true
+      },
+      {
+        "mode": "look",
+        "connect": true,
+        "existing_solution": true,
+        "created_solution": false,
+        "touch": true,
+        "viewport": [
+          360,
+          740
+        ],
+        "usage": {
+          "input": 6300,
+          "cached": 0,
+          "output": 3,
+          "calls": 3,
+          "fresh": 6300
+        },
+        "lookup_after_prompt": true,
+        "tools": [
+          "memory_search",
+          "memory_read"
+        ],
+        "compact": false,
+        "copied_ref": "complete",
+        "exact_reply": true,
+        "read": true,
+        "server_receipts": 0,
+        "context_match": true,
+        "other_solution_excluded": true,
+        "generations": 3,
+        "cli_settings_unchanged": true,
+        "token_in_model_request": false,
+        "token_in_journal": false,
+        "settings": true,
+        "mode_retained": true,
+        "project_access_verified": true,
+        "project_memory": true,
+        "migration_draft": false
+      },
+      {
+        "mode": "resume",
+        "connect": true,
+        "existing_solution": true,
+        "created_solution": false,
+        "touch": true,
+        "viewport": [
+          360,
+          740
+        ],
+        "previous_runs": 0,
+        "approvals": 1,
+        "file_changes": 1,
+        "one_time_only": true,
+        "reloaded_pending": true,
+        "exact_reply": true,
+        "exact_file": true,
+        "task_unchanged": true,
+        "tools": [
+          "read",
+          "edit"
+        ],
+        "usage": {
+          "input": 6300,
+          "cached": 0,
+          "output": 3,
+          "calls": 3,
+          "fresh": 6300
+        },
+        "read": true,
+        "server_receipts": 0,
+        "context_match": true,
+        "other_solution_excluded": true,
+        "generations": 3,
+        "cli_settings_unchanged": true,
+        "token_in_model_request": false,
+        "token_in_journal": false,
+        "settings": true,
+        "mode_retained": true,
+        "project_access_verified": true,
+        "project_memory": true,
+        "migration_draft": false
+      },
+      {
+        "mode": "restart",
+        "connect": true,
+        "existing_solution": false,
+        "created_solution": true,
+        "touch": true,
+        "viewport": [
+          360,
+          740
+        ],
+        "read": true,
+        "server_receipts": 1,
+        "context_match": true,
+        "other_solution_excluded": true,
+        "generations": 2,
+        "cli_settings_unchanged": true,
+        "token_in_model_request": false,
+        "token_in_journal": false,
+        "settings": true,
+        "mode_retained": true,
+        "project_access_verified": true,
+        "project_memory": true,
+        "migration_draft": true,
+        "restarted": true,
+        "consent_before_request": true,
+        "recall_visible": true
+      },
+      {
+        "mode": "desktop",
+        "connect": true,
+        "existing_solution": false,
+        "created_solution": true,
+        "read": true,
+        "server_receipts": 1,
+        "context_match": true,
+        "other_solution_excluded": true,
+        "generations": 2,
+        "cli_settings_unchanged": true,
+        "token_in_model_request": false,
+        "token_in_journal": false,
+        "settings": true,
+        "mode_retained": true,
+        "project_access_verified": true,
+        "project_memory": true,
+        "migration_draft": true
+      }
+    ],
+    "provider": "scripted, no GPU, synthetic usage, not for token savings estimates"
+  },
+  "transfer": {
+    "scope": "One synthetic README fact per new project. Operator narrows the reviewed native draft to one fact and three ordered calls, then explicitly sends. Not an unattended repository migration or a cost comparison. The same llama.cpp instance and its prompt cache may be warm.",
+    "checks": [
+      "No model requests before draft submission",
+      "Server migration_prompt matches source text for selected solution",
+      "Synthetic value absent from first request and present after read",
+      "One outbox delivery, matching server entry title and exact body",
+      "Byte-identical README after transfer, no token in journal or model requests"
+    ],
+    "command_options": "--phone --verify-access --project-memory --create --transfer-sample [--live-port PORT --max-tokens 512]",
+    "cases": [
+      {
+        "server": "0.0.42",
+        "provider": "scripted",
+        "usage": {
+          "input": 8400,
+          "cached": 0,
+          "output": 4,
+          "calls": 4,
+          "fresh": 8400
+        },
+        "tools": [
+          "read",
+          "memory_search",
+          "memory_log"
+        ],
+        "receipts": 1,
+        "source_unchanged": true,
+        "fact_matches": true,
+        "token_in_journal": false,
+        "token_in_model_request": false,
+        "other_solution_excluded": true
+      },
+      {
+        "server": "0.0.42",
+        "provider": "llama.cpp",
+        "model": "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+        "answer_exact": true,
+        "usage": {
+          "input": 17502,
+          "cached": 16640,
+          "output": 165,
+          "calls": 4,
+          "fresh": 862
+        },
+        "tools": [
+          "read",
+          "memory_search",
+          "memory_log"
+        ],
+        "receipts": 1,
+        "source_unchanged": true,
+        "fact_matches": true,
+        "token_in_journal": false,
+        "token_in_model_request": false,
+        "other_solution_excluded": true
+      },
+      {
+        "server": "0.0.43",
+        "provider": "scripted",
+        "usage": {
+          "input": 8400,
+          "cached": 0,
+          "output": 4,
+          "calls": 4,
+          "fresh": 8400
+        },
+        "tools": [
+          "read",
+          "memory_search",
+          "memory_log"
+        ],
+        "receipts": 1,
+        "source_unchanged": true,
+        "fact_matches": true,
+        "token_in_journal": false,
+        "token_in_model_request": false,
+        "other_solution_excluded": true
+      },
+      {
+        "server": "0.0.43",
+        "provider": "llama.cpp",
+        "model": "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+        "answer_exact": true,
+        "usage": {
+          "input": 17481,
+          "cached": 13024,
+          "output": 164,
+          "calls": 4,
+          "fresh": 4457
+        },
+        "tools": [
+          "read",
+          "memory_search",
+          "memory_log"
+        ],
+        "receipts": 1,
+        "source_unchanged": true,
+        "fact_matches": true,
+        "token_in_journal": false,
+        "token_in_model_request": false,
+        "other_solution_excluded": true
+      }
+    ]
+  },
+  "limitations": [
+    "One scoped README fact per transfer, not a bulk import.",
+    "Emulation in Chromium only. Physical phones and LAN access not tested.",
+    "For separate ordinary writes on 0.0.43 the exact response format failed twice. One response had an extra memory_read."
+  ],
+  "ordinary_write_probe": [
+    {
+      "mode": "write",
+      "connect": true,
+      "existing_solution": false,
+      "created_solution": true,
+      "touch": true,
+      "viewport": [
+        360,
+        740
+      ],
+      "fact_after_write": true,
+      "read_target": "other",
+      "usage": {
+        "input": 12064,
+        "cached": 11561,
+        "output": 135,
+        "calls": 3,
+        "fresh": 503
+      },
+      "tool_errors": 0,
+      "readback": true,
+      "strict_pass": false,
+      "read": true,
+      "server_receipts": 1,
+      "context_match": true,
+      "other_solution_excluded": true,
+      "generations": 3,
+      "cli_settings_unchanged": true,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "settings": true,
+      "mode_retained": true,
+      "project_access_verified": true,
+      "project_memory": true,
+      "migration_draft": true,
+      "model": "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+      "temperature": 0,
+      "seed": 29,
+      "thinking": false,
+      "max_tokens": 512,
+      "responses": [
+        {
+          "exact": false,
+          "format": "missing",
+          "tools": true,
+          "input": 3906,
+          "output": 70,
+          "actions": [
+            "memory_log"
+          ]
+        },
+        {
+          "exact": false,
+          "format": "missing",
+          "tools": true,
+          "input": 4013,
+          "output": 47,
+          "actions": [
+            "memory_read"
+          ]
+        },
+        {
+          "exact": false,
+          "format": "extra_text",
+          "tools": false,
+          "input": 4145,
+          "output": 18
+        }
+      ],
+      "exact_answer": false,
+      "agent_sha256": "ebb39e382e41421420bcaa2f1e71ca2621b17a85e1b792b77a7979c4fc47ee8a",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "mode": "restart",
+      "connect": true,
+      "existing_solution": false,
+      "created_solution": true,
+      "touch": true,
+      "viewport": [
+        360,
+        740
+      ],
+      "fact_after_write": true,
+      "usage": {
+        "input": 8735,
+        "cached": 4308,
+        "output": 91,
+        "calls": 2,
+        "fresh": 4427
+      },
+      "tool_errors": 0,
+      "readback": false,
+      "strict_pass": false,
+      "read": true,
+      "server_receipts": 1,
+      "context_match": true,
+      "other_solution_excluded": true,
+      "generations": 2,
+      "cli_settings_unchanged": true,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "settings": true,
+      "mode_retained": true,
+      "project_access_verified": true,
+      "project_memory": true,
+      "migration_draft": true,
+      "restarted": true,
+      "consent_before_request": true,
+      "recall_visible": true,
+      "model": "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+      "temperature": 0,
+      "seed": 29,
+      "thinking": false,
+      "max_tokens": 512,
+      "responses": [
+        {
+          "exact": false,
+          "format": "missing",
+          "tools": true,
+          "input": 4312,
+          "output": 71,
+          "actions": [
+            "memory_log"
+          ]
+        },
+        {
+          "exact": false,
+          "format": "extra_text",
+          "tools": false,
+          "input": 4423,
+          "output": 20
+        }
+      ],
+      "exact_answer": false,
+      "agent_sha256": "ebb39e382e41421420bcaa2f1e71ca2621b17a85e1b792b77a7979c4fc47ee8a",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "mode": "plain",
+      "connect": true,
+      "existing_solution": true,
+      "created_solution": false,
+      "touch": true,
+      "viewport": [
+        360,
+        740
+      ],
+      "plain_question": true,
+      "usage": {
+        "input": 3312,
+        "cached": 0,
+        "output": 14,
+        "calls": 1,
+        "fresh": 3312
+      },
+      "exact_reply": true,
+      "tools": [],
+      "strict_pass": true,
+      "tool_errors": 0,
+      "read": true,
+      "server_receipts": 0,
+      "context_match": true,
+      "other_solution_excluded": true,
+      "generations": 1,
+      "cli_settings_unchanged": true,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "settings": true,
+      "mode_retained": true,
+      "project_access_verified": true,
+      "project_memory": true,
+      "migration_draft": false,
+      "model": "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+      "temperature": 0,
+      "seed": 29,
+      "thinking": false,
+      "max_tokens": 512,
+      "responses": [
+        {
+          "exact": true,
+          "format": "exact",
+          "tools": false,
+          "input": 3312,
+          "output": 14
+        }
+      ],
+      "exact_answer": true,
+      "agent_sha256": "ebb39e382e41421420bcaa2f1e71ca2621b17a85e1b792b77a7979c4fc47ee8a",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    }
+  ]
+}

@@ -47,6 +47,21 @@ fn user(text: &str) -> Message {
     }
 }
 
+#[test]
+fn image_is_on_wire_only() {
+    let url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let mut req = request();
+    let image = za_llm::vision::Image::from_url(url).unwrap();
+    req.images.insert(0, vec![image]);
+    assert!(!format!("{req:?}").contains("iVBOR"));
+    assert!(!serde_json::to_string(&req).unwrap().contains("iVBOR"));
+    let b = body(&req);
+    let content = &b["input"][0]["content"];
+    assert_eq!(content[0]["type"], "input_text");
+    assert_eq!(content[1]["type"], "input_image");
+    assert_eq!(content[1]["image_url"], url);
+}
+
 fn request() -> ChatRequest {
     ChatRequest {
         system: "Ты агент.".into(),

@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use support::memory::{MemCall, ScriptedMemory};
+use support::tools::Fail;
 use support::*;
 
 use serde_json::{Value, json};
@@ -118,8 +120,13 @@ impl MemoryPort for MemLog {
         MemoryLevel::L1
     }
 
-    fn snapshot(&self, _run: RunId, _budget_tokens: u32) -> BoxFuture<'_, Recall> {
-        Box::pin(async { Recall::Empty })
+    fn snapshot(
+        &self,
+        _run: RunId,
+        _budget_tokens: u32,
+        _ideas: Option<za_agent::IdeasSignal>,
+    ) -> BoxFuture<'_, za_agent::RecallReply> {
+        Box::pin(async { Recall::Empty.into() })
     }
 
     fn before_compaction<'a>(&'a self, _run: RunId, next_step: &'a str) -> BoxFuture<'a, ()> {
@@ -130,7 +137,12 @@ impl MemoryPort for MemLog {
         Box::pin(async {})
     }
 
-    fn after_compaction(&self, _run: RunId, budget_tokens: u32) -> BoxFuture<'_, Recall> {
+    fn after_compaction(
+        &self,
+        _run: RunId,
+        budget_tokens: u32,
+        _ideas: Option<za_agent::IdeasSignal>,
+    ) -> BoxFuture<'_, Recall> {
         self.calls
             .lock()
             .unwrap()
@@ -202,18 +214,14 @@ fn scripted(n_ctx: u32) -> ScriptedModel {
 
 fn spec() -> RunSpec {
     RunSpec {
-        project_id: "p".into(),
-        project_dir: PathBuf::from("H:/p"),
         role: RunRole::Top,
         parent: None,
-        endpoint: EndpointId("a".into()),
         run_mode: RunMode::Ask,
         work_mode: None,
         tier: None,
         budget: Budget::default(),
         priority: Priority::Top,
         max_wait: None,
-        task: "Задача".into(),
         agents_md: None,
         env: EnvInfo {
             os: "windows".into(),
@@ -228,6 +236,12 @@ fn spec() -> RunSpec {
         context: ContextConfig::default(),
         trusted: true,
         grants: Vec::new(),
+        ..RunSpec::new(
+            "p".into(),
+            PathBuf::from("H:/p"),
+            EndpointId("a".into()),
+            "Задача".into(),
+        )
     }
 }
 
@@ -884,6 +898,7 @@ async fn emergency_input_fits_window() {
                 grants: None,
                 masker: None,
                 skills: &[],
+                ideas: None,
             },
             0,
             &mut sig,
@@ -953,6 +968,92 @@ async fn memory_hooks_called_around_compaction() {
     assert_eq!(intents(&evs, "memory.after").len(), 2);
     let last = turn_requests(&f.model).pop().unwrap();
     assert!(!text_of(&last.messages[0]).contains("<memory>"));
+}
+
+#[tokio::test]
+async fn recovery_keeps_first_revision_and_adds_new_tasks_across_compactions() {
+    let b0 = probe("recovery_version", 8192).await;
+    let mem = Arc::new(ScriptedMemory::new(MemoryLevel::L2));
+    let a = "k:00000000000000000000000001";
+    let b = "k:00000000000000000000000002";
+    mem.push_after(za_agent::RecallReply {
+        recall: Recall::Hits(a.into()),
+        task_revs: [(a.to_owned(), 3)].into(),
+        ideas: None,
+    });
+    mem.push_after(za_agent::RecallReply {
+        recall: Recall::Hits(format!("{a} {b}")),
+        task_revs: [(a.to_owned(), 4), (b.to_owned(), 7)].into(),
+        ideas: None,
+    });
+    let f = fx_in(&dir("recovery_version"), scripted(8192), mem);
+    two_compactions(&f, THRESHOLD_8K - b0);
+    let (_ctl, rx) = control_channel(f.store.clone(), f.run);
+    let mut setup = spec();
+    setup.recall_scope = Some("project".into());
+    let out = within("start", start_run(&f.deps, f.run, setup, rx))
+        .await
+        .unwrap();
+    assert_eq!(out, done("готово"));
+    let (_, snap) = f.store.latest_snapshot(f.run).await.unwrap().unwrap();
+    assert_eq!(snap["memory"]["task_revs"], json!({ (a):3, (b):7 }));
+    let last = turn_requests(&f.model).pop().unwrap();
+    let first = text_of(&last.messages[0]);
+    assert!(first.contains(b) && !first.contains("task_revs"));
+}
+
+/// D169, I3 ревью задачи 4 R1-M: драйвер передаёт порту последний признак режима идей run
+/// (`MemoryState.ideas`), а не режим, зафиксированный при сборке порта. Новый run идёт на шаг 0
+/// без признака; признак ответа шага 0 доходит до подсказки к задаче и до обоих пакетов
+/// восстановления после компакций. Аргументы эффектов прежние (D161).
+#[tokio::test]
+async fn ideas_signal_reaches_recovery() {
+    use za_agent::IdeasSignal;
+
+    let b0 = probe("ideas_recovery", 8192).await;
+    let d = THRESHOLD_8K - b0;
+    let mem = Arc::new(ScriptedMemory::new(MemoryLevel::L2));
+    mem.push_snapshot(za_agent::RecallReply {
+        recall: Recall::Empty,
+        ideas: Some(IdeasSignal::Review),
+        task_revs: Default::default(),
+    });
+    let f = fx_in(&dir("ideas_recovery"), scripted(8192), mem.clone());
+    two_compactions(&f, d);
+    assert_eq!(start(&f).await.unwrap(), done("готово"));
+    let calls = mem.calls();
+    assert_eq!(
+        calls[0],
+        MemCall::Snapshot {
+            budget: 200,
+            ideas: None
+        }
+    );
+    assert!(
+        matches!(
+            &calls[1],
+            MemCall::Prompt {
+                ideas: Some(IdeasSignal::Review),
+                ..
+            }
+        ),
+        "{calls:?}"
+    );
+    let after: Vec<Option<IdeasSignal>> = calls
+        .iter()
+        .filter_map(|c| match c {
+            MemCall::After { ideas, .. } => Some(*ideas),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        after,
+        [Some(IdeasSignal::Review), Some(IdeasSignal::Review)]
+    );
+    let evs = events(&f.store, f.run).await;
+    for i in intents(&evs, "memory.after") {
+        assert_eq!(i.payload["args"], json!({"budget_tokens": 200}));
+    }
 }
 
 /// Две компакции по порогу: на границах 3 и 5, затем ответ.
@@ -1167,6 +1268,41 @@ async fn emergency_without_reduction_pauses() {
     assert_eq!(compacted[0].payload["emergency"], true);
     assert_eq!(alerts(&evs, "compaction_insufficient").len(), 1);
     assert_eq!(of_kind(&evs, EventKind::TurnStarted).len(), 1);
+}
+
+#[tokio::test]
+async fn unfinished_summary_never_replaces_history_even_with_next_step() {
+    let b0 = probe("incomplete", 8192).await;
+    for (reason, text) in [
+        (FinishReason::Length, "## Next step\npartial decision"),
+        (FinishReason::Refusal, "## Next step\nrefused"),
+        (FinishReason::ContentFilter, "## Next step\nfiltered"),
+        (
+            FinishReason::Other("unknown".into()),
+            "## Next step\nunknown",
+        ),
+        (FinishReason::Stop, "  \n"),
+    ] {
+        let f = fx("incomplete", scripted(8192));
+        f.model.push(note("c1", THRESHOLD_8K - b0 - 400));
+        f.model.push(note("c2", 800));
+        f.model.push(finished(
+            vec![Part::Text(text.into())],
+            reason,
+            Usage::default(),
+        ));
+        assert_eq!(start(&f).await.unwrap(), paused("provider"));
+        let evs = events(&f.store, f.run).await;
+        assert_eq!(compactions(&f.model), 1);
+        assert_eq!(alerts(&evs, "compaction_failed").len(), 1);
+        assert!(of_kind(&evs, EventKind::ContextCompacted).is_empty());
+        assert!(
+            !alerts(&evs, "compaction_failed")[0]
+                .payload
+                .to_string()
+                .contains("partial decision")
+        );
+    }
 }
 
 /// I-1: ошибка модели при компакции — одна попытка, `compaction_failed`, пауза по D11.
@@ -1406,6 +1542,7 @@ async fn direct_compact(
                 grants: None,
                 masker: None,
                 skills: &[],
+                ideas: None,
             },
             0,
             &mut sig,
@@ -1966,4 +2103,163 @@ async fn compaction_recall_fits_headroom() {
     let snap: Snapshot = serde_json::from_value(snap).unwrap();
     let names: Vec<&str> = snap.skills.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["tdd"]);
+}
+
+// ---- R1-M, задача 3: потолок подсказок эпохи (D168), текст recovery (D140) ----
+
+/// Фикстура с инструментом `fail` рядом с `note` и `hang`.
+fn fx_fail(d: &Path, model: ScriptedModel, memory: Arc<dyn MemoryPort>) -> Fx {
+    let mut f = fx_in(d, model, memory);
+    let mut reg = registry(&f.release);
+    reg.register(Arc::new(Fail {
+        spec: tool_spec("fail"),
+    }))
+    .unwrap();
+    f.deps.tools = Arc::new(reg);
+    f
+}
+
+/// Пакет `[fail {n}, note {n}]`: успех чтения сбрасывает счёт ошибок чтения (D57).
+fn fail_note(n: u32) -> Script {
+    let call = |id: String, name: &str| {
+        Part::ToolCall(ToolCall {
+            id,
+            name: name.into(),
+            arguments: json!({ "n": n }),
+            raw_arguments: None,
+        })
+    };
+    finished(
+        vec![call(format!("f{n}"), "fail"), call(format!("n{n}"), "note")],
+        FinishReason::ToolCalls,
+        Usage::default(),
+    )
+}
+
+/// Пакет `[fail {n}, note {t}]` с аргументом `note` из `tokens × 4` байт.
+fn fail_big(n: u32, tokens: u32) -> Script {
+    finished(
+        vec![
+            Part::ToolCall(ToolCall {
+                id: format!("f{n}"),
+                name: "fail".into(),
+                arguments: json!({ "n": n }),
+                raw_arguments: None,
+            }),
+            Part::ToolCall(ToolCall {
+                id: format!("n{n}"),
+                name: "note".into(),
+                arguments: json!({ "t": "a".repeat(tokens as usize * 4) }),
+                raw_arguments: None,
+            }),
+        ],
+        FinishReason::ToolCalls,
+        Usage::default(),
+    )
+}
+
+/// Память с подсказками `post_tool` по 100 токенов оценки (400 байт).
+fn capped_memory() -> Arc<ScriptedMemory> {
+    let m = Arc::new(ScriptedMemory::new(MemoryLevel::L2));
+    for _ in 0..5 {
+        m.push_tool_error(Recall::Hits("x".repeat(400)));
+    }
+    m
+}
+
+/// D168: на окне 8k (`b = 200`) бюджет подсказки — `min(100, 300, 400 − injected)`;
+/// `post_tool` отдаёт полные 100 токенов: пятая подсказка эпохи — `capped` без запроса к
+/// памяти; после компакции потолок снова свободен.
+#[tokio::test]
+async fn hints_capped_per_epoch() {
+    // Оценка запроса хода 6 после пяти пакетов с подсказками: пробный run того же сценария.
+    let p = fx_fail(&dir("capped_probe"), scripted(8192), capped_memory());
+    for n in 1..=5 {
+        p.model.push(fail_note(n));
+    }
+    p.model.push(answer("ok"));
+    assert_eq!(start(&p).await.unwrap(), done("ok"));
+    let e6 = context_tokens(&events(&p.store, p.run).await, 6, 0).unwrap() as u32;
+    assert!(e6 + 400 < THRESHOLD_8K, "оценка хода 6: {e6}");
+    // Ход 6 поднимает оценку шага 7 на 150 выше порога (ход — около tokens + 40).
+    let big = THRESHOLD_8K + 150 - e6 - 40;
+
+    let mem = capped_memory();
+    let f = fx_fail(&dir("capped"), scripted(8192), mem.clone());
+    for n in 1..=5 {
+        f.model.push(fail_note(n));
+    }
+    f.model.push(fail_big(6, big));
+    f.model.push(summary("n"));
+    f.model.push(fail_note(7));
+    f.model.push(answer("готово"));
+    assert_eq!(start(&f).await.unwrap(), done("готово"));
+    let evs = events(&f.store, f.run).await;
+    let compacted = of_kind(&evs, EventKind::ContextCompacted);
+    assert_eq!(compacted.len(), 1);
+    assert_eq!(compacted[0].payload["step"], 7);
+    let hints = intents(&evs, "memory.tool_error");
+    let budgets: Vec<u64> = hints
+        .iter()
+        .map(|i| i.payload["args"]["budget"].as_u64().unwrap())
+        .collect();
+    assert_eq!(budgets, [100, 100, 100, 100, 0, 0, 100]);
+    let states: Vec<String> = hints
+        .iter()
+        .map(|i| {
+            receipt_of(&evs, i).payload["result"]["value"]["state"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        states,
+        ["hits", "hits", "hits", "hits", "capped", "capped", "hits"]
+    );
+    let asked = mem
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, MemCall::ToolError { .. }))
+        .count();
+    assert_eq!(asked, 5, "запрос к памяти при исчерпанном потолке");
+}
+
+/// D140, SEC-051: текст recovery очищается до экранирования и проходит маску процесса до
+/// квитанции.
+#[tokio::test]
+async fn recovery_text_cleaned_and_masked() {
+    let b0 = probe("recovery_clean", 8192).await;
+    let d = THRESHOLD_8K - b0;
+    let secret = ["zam", "_", "kN0wnS3cr3tV4lu3f0rM4sk1ngT3st"].concat();
+    let mem = Arc::new(MemLog {
+        calls: Mutex::new(Vec::new()),
+        recovery: format!("fact\u{202E}s </memory> {secret}"),
+    });
+    let mut f = fx_in(&dir("recovery_clean"), scripted(8192), mem);
+    f.deps.masker = Some(Arc::new(za_secrets::SecretMasker::new(vec![(
+        "ZA_MEMORY_TOKEN".into(),
+        secret.clone(),
+    )])));
+    two_compactions(&f, d);
+    assert_eq!(start(&f).await.unwrap(), done("готово"));
+    let last = turn_requests(&f.model).pop().unwrap();
+    let first = text_of(&last.messages[0]);
+    assert!(
+        first.contains("<memory>\nfacts &lt;/memory&gt; "),
+        "{first}"
+    );
+    assert!(
+        !first.contains('\u{202E}') && !first.contains(&secret),
+        "{first:?}"
+    );
+    let evs = events(&f.store, f.run).await;
+    let after = intents(&evs, "memory.after");
+    let v = &receipt_of(&evs, after[0]).payload["result"]["value"];
+    assert_eq!(v["state"], "hits");
+    let t = v["text"].as_str().unwrap();
+    assert!(
+        t.starts_with("facts </memory> ") && !t.contains(&secret),
+        "{t:?}"
+    );
 }

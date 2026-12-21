@@ -13,6 +13,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod cache;
+mod overview;
+pub use cache::{CacheByPhase, CachePeak, CachePhase, PrefixDiff};
+pub use overview::{ContextOverview, context_overview};
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use za_llm::{
@@ -25,7 +30,7 @@ use za_store::{ProjectStore, StoreError};
 use crate::context::{TEMPLATE_TOKENS, message_text};
 use crate::conversation::{Conversation, HistoryError, LoadError};
 use crate::prompt::approx_tokens;
-use crate::request::{FrozenPrefix, request_hash};
+use crate::request::{FrozenPrefix, request_signature};
 use crate::resume::{RUNTIME_CONTROL, turn_finished_key};
 use crate::turn::{COMPACT_EFFECT, COMPACT_KIND, MODEL_EFFECT, MODEL_ERROR};
 
@@ -69,6 +74,15 @@ pub struct Inspection {
     pub request: ChatRequest,
 }
 
+/// Полная стоимость известна, только если каждый запрос имеет цену.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Pricing {
+    pub requests: u64,
+    #[serde(flatten)]
+    pub usage: za_store::UsagePricing,
+    pub total_usd: Option<f64>,
+}
+
 /// Метрики run по журналу (D53, OPS-002).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct RunMetrics {
@@ -81,6 +95,7 @@ pub struct RunMetrics {
     pub cached: u64,
     /// `cached / input`; 0 при `input == 0`.
     pub cache_share: f64,
+    pub cache_by_phase: CacheByPhase,
     pub output: u64,
     /// Время до первого токена, nearest-rank: `sorted[ceil(q × n) − 1]`.
     pub ttft_p50_ms: Option<u64>,
@@ -95,8 +110,9 @@ pub struct RunMetrics {
     pub repairs: u32,
     /// Запросы компакции (`model.request` с `kind: "compact"`, разные `effect_key`).
     pub compactions: u32,
-    /// Стоимость по таблице `usage` (`usage_totals`).
+    /// Сумма известных цен для совместимости. Полный итог — `pricing.total_usd`.
     pub cost_usd: f64,
+    pub pricing: Pricing,
 }
 
 /// Ошибка инспектора.
@@ -131,6 +147,26 @@ pub async fn inspect(
     turn: Option<u32>,
 ) -> Result<Option<Inspection>, InspectError> {
     let evs = run_events(store, run).await?;
+    Ok(verified(store, run, turn, &evs)
+        .await?
+        .map(|v| v.inspection))
+}
+
+struct Verified {
+    inspection: Inspection,
+    bytes: usize,
+    cached: Option<u64>,
+    candidates: (usize, usize),
+    config: Option<crate::context::ContextConfig>,
+    window: u32,
+}
+
+async fn verified(
+    store: &ProjectStore,
+    run: RunId,
+    turn: Option<u32>,
+    evs: &[Event],
+) -> Result<Option<Verified>, InspectError> {
     let requests: Vec<&Event> = evs
         .iter()
         .filter(|e| e.kind == EventKind::ModelRequest && !is_compact(e))
@@ -152,6 +188,7 @@ pub async fn inspect(
     let latest = Latest::read(store, run).await?;
     let conv = Conversation::load(store, &refs).await?;
     let request = ChatRequest {
+        images: Default::default(),
         system: frozen.system.clone(),
         tools: frozen.tools.clone(),
         messages: conv.messages().to_vec(),
@@ -163,7 +200,7 @@ pub async fn inspect(
         cache_key: Some(latest.project_id.clone()),
     };
     let recorded = str_field(p, "request")?;
-    let hash = request_hash(&request)
+    let (hash, bytes) = request_signature(&request)
         .map_err(|e| InspectError::Bad(format!("запрос не сериализуется: {e}")))?;
     if hash != recorded {
         return Err(InspectError::Bad(format!(
@@ -172,32 +209,44 @@ pub async fn inspect(
     }
 
     let key = p.get("effect_key").and_then(Value::as_str);
-    let usage = key.and_then(|k| usage_of(&evs, k));
+    let usage = key.and_then(|k| usage_of(evs, k));
     let next_refs = match requests.get(pos + 1) {
         Some(e) => refs_of(&e.payload)?,
         None => latest.messages.clone(),
     };
     let next = Conversation::load(store, &next_refs).await?;
     let next_turn = predict(&frozen, &refs, usage, &next_refs, next.messages());
-    Ok(Some(Inspection {
+    let inspection = Inspection {
         turn: n,
         endpoint,
         blocks: blocks(&frozen, &refs, request.messages.as_slice()),
         estimate: whole(&frozen, &request.messages),
         input: usage.map(|u| u.input),
-        n_ctx: n_ctx_at(&evs, target.seq, latest.n_ctx),
+        n_ctx: n_ctx_at(evs, target.seq, latest.n_ctx),
         next_turn,
         request,
+    };
+    Ok(Some(Verified {
+        inspection,
+        bytes,
+        cached: usage.and_then(|u| u.cached),
+        candidates: crate::context::prune_candidates(&next, &latest.keep),
+        config: latest.config,
+        window: latest.n_ctx,
     }))
 }
 
 /// Метрики run по журналу (D53). Run без событий — нули.
 pub async fn run_metrics(store: &ProjectStore, run: RunId) -> Result<RunMetrics, StoreError> {
     let evs = run_events(store, run).await?;
-    let mut m = RunMetrics::default();
+    let mut m = RunMetrics {
+        cache_by_phase: cache::breakdown(&evs),
+        ..RunMetrics::default()
+    };
     let (mut turns, mut steps, mut compactions) =
         (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     let (mut ttft, mut tps) = (Vec::new(), Vec::new());
+    let mut usage_events = 0u64;
     // Реплей шага пишет `turn.finished` повторно: исправления — по последнему событию
     // ключа хода (финальное ревью R1-B2, I1).
     let mut repairs: BTreeMap<(u64, u64), u32> = BTreeMap::new();
@@ -225,6 +274,7 @@ pub async fn run_metrics(store: &ProjectStore, run: RunId) -> Result<RunMetrics,
                 }
             }
             EventKind::ModelUsage => {
+                usage_events += 1;
                 let u = &p["usage"];
                 let get = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
                 m.input = m.input.saturating_add(get("input"));
@@ -269,7 +319,21 @@ pub async fn run_metrics(store: &ProjectStore, run: RunId) -> Result<RunMetrics,
     m.ttft_p50_ms = nearest_rank(&ttft, 50);
     m.ttft_p95_ms = nearest_rank(&ttft, 95);
     m.output_tps = (!tps.is_empty()).then(|| tps.iter().sum::<f64>() / tps.len() as f64);
-    m.cost_usd = store.usage_totals(run).await?.cost_usd;
+    let last = evs.last().map_or(Seq(0), |e| e.seq);
+    let usage = store.pricing_through(run, last).await?;
+    let cache = &m.cache_by_phase;
+    let requests = cache.initial.requests + cache.steady.requests + cache.compact.requests;
+    let complete = usage.calls == requests
+        && usage.calls == usage_events
+        && usage.unpriced == 0
+        && cache.unmatched_usage == 0;
+    m.cost_usd = usage.known_usd.unwrap_or_default();
+    let total_usd = usage.known_usd.filter(|_| complete);
+    m.pricing = Pricing {
+        requests,
+        usage,
+        total_usd,
+    };
     Ok(m)
 }
 
@@ -345,6 +409,7 @@ async fn load_frozen(store: &ProjectStore, h: &BlobHash) -> Result<FrozenPrefix,
 struct Spent {
     input: u64,
     output: u64,
+    cached: Option<u64>,
 }
 
 fn usage_of(evs: &[Event], key: &str) -> Option<Spent> {
@@ -360,6 +425,7 @@ fn usage_of(evs: &[Event], key: &str) -> Option<Spent> {
             Spent {
                 input: get("input"),
                 output: get("output"),
+                cached: u.get("cached").and_then(Value::as_u64),
             }
         })
 }
@@ -369,6 +435,8 @@ struct Latest {
     project_id: String,
     n_ctx: u32,
     messages: Vec<BlobHash>,
+    config: Option<crate::context::ContextConfig>,
+    keep: BTreeSet<String>,
 }
 
 impl Latest {
@@ -392,6 +460,15 @@ impl Latest {
             project_id,
             n_ctx,
             messages,
+            config: setup
+                .get("context")
+                .and_then(|v| serde_json::from_value(v.clone()).ok()),
+            keep: snap["skills"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|s| s.get("call_id")?.as_str().map(str::to_owned))
+                .collect(),
         })
     }
 }

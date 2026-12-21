@@ -1,0 +1,191 @@
+{
+  "agent": "7cc4fc17288066f5ba75279bfa3a28397eb82e9d02705012a6c2070a7cfc0309",
+  "candidate": "review",
+  "cases": [
+    "unicode",
+    "transcript",
+    "manifest",
+    "tail"
+  ],
+  "config": "ca9fcf647d14d2111e2d8d0479ae90396894d59439ec82e8d9fbdf75056c12b5",
+  "k": 1,
+  "memory": "off",
+  "model": "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+  "result": {
+    "candidate": {
+      "cached": 44249,
+      "input": 48527,
+      "ms": 22777,
+      "n": 4,
+      "output": 1404,
+      "requests": 21,
+      "successes": 3,
+      "tokens": 49931,
+      "tokens_per_success": 16643.666666666668,
+      "uncached_per_success": 1894
+    },
+    "direct": {
+      "cached": 28582,
+      "input": 30402,
+      "ms": 6787,
+      "n": 4,
+      "output": 246,
+      "requests": 9,
+      "successes": 4,
+      "tokens": 30648,
+      "tokens_per_success": 7662,
+      "uncached_per_success": 516.5
+    },
+    "no_worse_on_sample": false
+  },
+  "rows": {
+    "direct": [
+      {
+        "cached": 6340,
+        "case": "unicode",
+        "evidence": true,
+        "exit_code": 0,
+        "forecast": null,
+        "input": 6513,
+        "ms": 1659,
+        "output": 59,
+        "requests": 2,
+        "route": "direct",
+        "status": "done",
+        "success": true,
+        "trial": 1
+      },
+      {
+        "cached": 9617,
+        "case": "transcript",
+        "evidence": true,
+        "exit_code": 0,
+        "forecast": null,
+        "input": 9870,
+        "ms": 1959,
+        "output": 80,
+        "requests": 3,
+        "route": "direct",
+        "status": "done",
+        "success": true,
+        "trial": 1
+      },
+      {
+        "cached": 6314,
+        "case": "manifest",
+        "evidence": true,
+        "exit_code": 0,
+        "forecast": null,
+        "input": 6494,
+        "ms": 1269,
+        "output": 42,
+        "requests": 2,
+        "route": "direct",
+        "status": "done",
+        "success": true,
+        "trial": 1
+      },
+      {
+        "cached": 6311,
+        "case": "tail",
+        "evidence": true,
+        "exit_code": 0,
+        "forecast": null,
+        "input": 7525,
+        "ms": 1900,
+        "output": 65,
+        "requests": 2,
+        "route": "direct",
+        "status": "done",
+        "success": true,
+        "trial": 1
+      }
+    ],
+    "review": [
+      {
+        "cached": 9698,
+        "case": "unicode",
+        "evidence": true,
+        "exit_code": 0,
+        "forecast": {
+          "observed": 3,
+          "predicted": 2,
+          "scope": "workers",
+          "selected": 1
+        },
+        "input": 10477,
+        "ms": 6055,
+        "output": 399,
+        "requests": 5,
+        "route": "review",
+        "status": "done",
+        "success": true,
+        "trial": 1
+      },
+      {
+        "cached": 13033,
+        "case": "transcript",
+        "evidence": true,
+        "exit_code": 0,
+        "forecast": {
+          "observed": 3,
+          "predicted": 2,
+          "scope": "workers",
+          "selected": 1
+        },
+        "input": 13952,
+        "ms": 5605,
+        "output": 334,
+        "requests": 6,
+        "route": "review",
+        "status": "done",
+        "success": true,
+        "trial": 1
+      },
+      {
+        "cached": 8390,
+        "case": "manifest",
+        "evidence": true,
+        "exit_code": 0,
+        "forecast": {
+          "observed": 2,
+          "predicted": 2,
+          "scope": "workers",
+          "selected": 1
+        },
+        "input": 9186,
+        "ms": 4492,
+        "output": 261,
+        "requests": 4,
+        "route": "review",
+        "status": "done",
+        "success": true,
+        "trial": 1
+      },
+      {
+        "cached": 13128,
+        "case": "tail",
+        "evidence": true,
+        "exit_code": 4,
+        "forecast": {
+          "observed": 3,
+          "predicted": 2,
+          "scope": "workers",
+          "selected": 1
+        },
+        "input": 14912,
+        "ms": 6625,
+        "output": 410,
+        "requests": 6,
+        "route": "review",
+        "status": "blocked_on_budget",
+        "success": false,
+        "trial": 1
+      }
+    ]
+  },
+  "script": "076275579a3c259b098ceec655aae223f2391a075fc52752568a466e8f6391c3",
+  "seed": 20261219,
+  "slots": 1,
+  "suite": "windows-read-v2"
+}

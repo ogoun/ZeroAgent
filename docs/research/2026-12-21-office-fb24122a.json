@@ -1,0 +1,273 @@
+{
+  "agent_sha256": "fb24122ab032ede03a598067c8860069f1caf0c26e75746c44ef3f3f8a3d9143",
+  "script_sha256": "e0e9d725d5033a5d2ed0b7d5f13c55e2011d4c2496b03cfd33e43ad299cd974f",
+  "model": "Qwen4-35B-A3B-UD-Q4_K_XL",
+  "context": 65536,
+  "tier": "small",
+  "seed": 29,
+  "temperature": 0,
+  "thinking": true,
+  "cache_prompt": false,
+  "max_tokens": 2048,
+  "suite": "validation",
+  "summary": {
+    "docs-office": {
+      "pairs": 6,
+      "wins": 6,
+      "losses": 0,
+      "passes": true,
+      "off": {
+        "ok": 0,
+        "calls": 7,
+        "input": 13780,
+        "output": 6235,
+        "cached": 0,
+        "tools": 0
+      },
+      "on": {
+        "ok": 6,
+        "calls": 6,
+        "input": 14769,
+        "output": 1142,
+        "cached": 0,
+        "tools": 0
+      }
+    }
+  },
+  "pairs": [
+    {
+      "pack": "docs-office",
+      "case": 1,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "1596fccf31f23c396f47384521587806772af69e07b9dd71894ea88900426e10",
+        "input": 1660,
+        "output": 817,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "1596fccf31f23c396f47384521587806772af69e07b9dd71894ea88900426e10",
+        "input": 2452,
+        "output": 190,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "docs-office",
+      "case": 2,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "1596fccf31f23c396f47384521587806772af69e07b9dd71894ea88900426e10",
+        "input": 2455,
+        "output": 186,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "1596fccf31f23c396f47384521587806772af69e07b9dd71894ea88900426e10",
+        "input": 1663,
+        "output": 317,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "docs-office",
+      "case": 3,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "blocked",
+        "exit": 5,
+        "activated": [
+          [
+            "docs-office",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "1596fccf31f23c396f47384521587806772af69e07b9dd71894ea88900426e10",
+        "input": 1704,
+        "output": 1794,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "1596fccf31f23c396f47384521587806772af69e07b9dd71894ea88900426e10",
+        "input": 2496,
+        "output": 268,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "docs-office",
+      "case": 4,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "1596fccf31f23c396f47384521587806772af69e07b9dd71894ea88900426e10",
+        "input": 2454,
+        "output": 161,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 2,
+        "tree_sha256": "1596fccf31f23c396f47384521587806772af69e07b9dd71894ea88900426e10",
+        "input": 5425,
+        "output": 2308,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "docs-office",
+      "case": 5,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "1596fccf31f23c396f47384521587806772af69e07b9dd71894ea88900426e10",
+        "input": 1662,
+        "output": 739,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "1596fccf31f23c396f47384521587806772af69e07b9dd71894ea88900426e10",
+        "input": 2454,
+        "output": 111,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "docs-office",
+      "case": 6,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "1596fccf31f23c396f47384521587806772af69e07b9dd71894ea88900426e10",
+        "input": 2458,
+        "output": 226,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "1596fccf31f23c396f47384521587806772af69e07b9dd71894ea88900426e10",
+        "input": 1666,
+        "output": 260,
+        "cached": 0
+      }
+    }
+  ]
+}

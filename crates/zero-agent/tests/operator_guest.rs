@@ -1,0 +1,123 @@
+//! A real worker on loopback. A controller persists the outcome but loses
+//! the first acknowledgement. A fresh worker must resend only the receipt.
+#![cfg(any(windows, target_os = "linux"))]
+mod support;
+
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+use support::process::{Env, env_in};
+use tokio::net::TcpListener;
+use za_operator::{Controller, Frequency, Kind};
+use zeroize::Zeroizing;
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+struct Fixture {
+    server: TcpListener,
+    hub: Controller,
+    worker: Arc<Env>,
+}
+impl Fixture {
+    /// Count authenticated exchanges instead of using wall-clock sleeps.
+    async fn run(
+        &mut self,
+        ticket: Option<Zeroizing<String>>,
+        allow: bool,
+        drop_reply: Option<usize>,
+    ) -> (bool, usize) {
+        let address = self.server.local_addr().unwrap().to_string();
+        let worker = Arc::clone(&self.worker);
+        let mut process = tokio::task::spawn_blocking(move || {
+            if let Some(ticket) = ticket {
+                let out =
+                    worker.command_input(&["operator", "join", "--agent", &address], &ticket, &[]);
+                assert!(
+                    !out.stdout.contains(ticket.as_str()) && !out.stderr.contains(ticket.as_str())
+                );
+                out.status.success()
+            } else if allow {
+                worker
+                    .run(&["operator", "run", "--once", "--allow-listeners"])
+                    .status
+                    .success()
+            } else {
+                worker.run(&["operator", "run", "--once"]).status.success()
+            }
+        });
+        let mut count = 0;
+        loop {
+            tokio::select! {
+                result=&mut process => return (result.unwrap(),count),
+                incoming=self.server.accept()=>{
+                    let socket=incoming.unwrap().0;
+                    let Ok(req)=self.hub.receive(socket,now()).await else { continue };
+                    let Ok(reply)=self.hub.authorize(req,now()) else {continue};
+                    count+=1;
+                    if Some(count)!=drop_reply { reply.send().await.unwrap(); }
+                }
+            }
+        }
+    }
+
+    fn history(&self) -> Vec<serde_json::Value> {
+        serde_json::to_value(self.hub.overview("lab").unwrap()).unwrap()["history"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+}
+
+#[tokio::test]
+async fn recover_saved_report_on_next_process() {
+    let mut f = Fixture {
+        server: TcpListener::bind("127.0.0.1:0").await.unwrap(),
+        hub: Controller::new().unwrap(),
+        worker: Arc::new(env_in("operator", "receipt", "")),
+    };
+    let ticket = f.hub.invite("lab", now()).unwrap();
+    assert_eq!(f.run(Some(ticket), false, None).await, (true, 2));
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(f.worker.home.join("operator-node.bin"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o077, 0);
+    }
+    f.hub
+        .schedule("lab", Kind::Listeners, Frequency::Weekly, now())
+        .unwrap();
+    assert_eq!(f.run(None, true, Some(2)).await, (false, 2));
+    let before = f.history();
+    assert_eq!(before.len(), 1);
+    let list = before[0]["report"]["ports"]["tcp"]
+        .as_array()
+        .expect("TCP result");
+    assert!(
+        list.iter()
+            .any(|port| port.as_u64() == Some(f.server.local_addr().unwrap().port() as u64))
+    );
+    assert_eq!(f.run(None, true, None).await, (true, 2));
+    assert!(f.history() == before);
+    assert_eq!(f.run(None, true, None).await, (true, 1));
+    f.hub.cancel("lab", Kind::Listeners).unwrap();
+    f.hub
+        .schedule("lab", Kind::Listeners, Frequency::Once, now())
+        .unwrap();
+    assert_eq!(f.run(None, false, None).await, (true, 2));
+    assert_eq!(f.history()[1]["report"], "denied");
+    f.hub.revoke("lab").unwrap();
+    assert_eq!(f.run(None, true, None).await, (false, 0));
+    assert!(
+        f.worker
+            .run(&["operator", "forget", "lab"])
+            .status
+            .success()
+    );
+}

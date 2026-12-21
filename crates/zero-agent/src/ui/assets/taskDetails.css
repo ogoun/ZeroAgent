@@ -1,0 +1,14 @@
+.palette.task{width:min(570px,95vw);padding:clamp(14px,4vw,24px);overflow-wrap:anywhere}
+.task header{display:flex;align-items:center;justify-content:space-between;padding:0;border:0;height:auto}
+.task h2{margin:0;font-size:21px}
+.task header button{font-size:23px;line-height:1;padding:6px 9px}
+.task p,.task small{color:var(--muted);font-size:14px;line-height:1.55}
+.task p{margin:7px 0 12px}
+.task nav{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;padding:3px;border-radius:11px;background:var(--side);border:1px solid var(--line)}
+.task nav button{justify-content:center;min-height:38px;padding:6px 2px}
+.task section{height:min(285px,48dvh);overscroll-behavior:contain;scrollbar-width:thin;font-variant-numeric:tabular-nums}
+.task article{padding:10px 0;margin:0;border-top:1px solid var(--line)}
+.task article:first-child{border:0}
+.task article strong{margin:0 0 3px;font-size:16px}
+.task article p{margin:0;color:var(--ink)}
+@media(max-width:355px){.task nav button{font-size:12px}}

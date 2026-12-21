@@ -1152,6 +1152,7 @@ fn web_tool(out: ToolOutput, log: &SharedLog) -> TestTool {
 
 fn request(url: &str, final_url: Option<&str>, status: u16) -> NetRequest {
     NetRequest {
+        readable: false,
         method: "GET".into(),
         url: url.into(),
         final_url: final_url.map(str::to_owned),
@@ -1235,10 +1236,11 @@ async fn web_request_events_written_in_slot() {
         .collect();
     assert_eq!(
         *web[0],
-        json!({"call_id": "c1", "tool": "web_fetch", "method": "GET",
+        json!({"call_id": "c1", "effect_key": format!("{run}:0:0"), "tool": "web_fetch", "method": "GET",
             "url": "https://site.test/robots.txt", "status": 404, "bytes": 10, "ms": 1,
             "outcome": "ok"})
     );
+    assert_eq!(web[1]["effect_key"], web[0]["effect_key"]);
     assert_eq!(
         web[1]["url"],
         "https://site.test/a?key=[secret masked: WEB_KEY]"

@@ -1,0 +1,7 @@
+.plan ol{padding-left:22px}
+.plan .phase{display:block;color:var(--ink);margin:10px 0 2px}
+.plan strong.failed{color:var(--warning)}
+.plan-changes{border-left:3px solid var(--accent);padding:4px 12px;margin:10px 0;overflow-wrap:anywhere}
+.plan-changes div{margin-top:4px}
+.plan .current{font-weight:600;color:var(--accent)}
+.plan button{background:var(--paper);border:1px solid var(--line)}

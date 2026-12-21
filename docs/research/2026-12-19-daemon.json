@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-19",
+  "method": "Windows, one release binary. Ten local starts with two projects. A separate continuous run on 32 disposable project directories, with two periodic jobs, loopback HTTP polling and a scripted model. RSS includes the bfg process only. Does not cover OS service installation, overnight growth or simultaneous directory replacement.",
+  "sha256": "3971fe2c8a59b69e923c6ba10b6bad75b7b110f329accaabb626a502696344bd",
+  "startupMs": [
+    79.64860000000044,
+    46.81399999999849,
+    59.82639999999083,
+    56.06449999997858,
+    50.26900000000023,
+    39.91000000000349,
+    59.68499999999767,
+    53.24880000000121,
+    53.7671000000264,
+    64.20339999999851
+  ],
+  "rssBytes": [
+    38424576,
+    38481920,
+    38506496,
+    38498304,
+    38756352,
+    38699008,
+    38518784,
+    38502400,
+    38522880,
+    38543360
+  ],
+  "projects": 2,
+  "soak": {
+    "sha256": "3971fe2c8a59b69e923c6ba10b6bad75b7b110f329accaabb626a502696344bd",
+    "durationMs": 225924,
+    "projects": 32,
+    "rounds": 15,
+    "startupMs": 291,
+    "rssBytes": [
+      38821888,
+      38739968,
+      38785024,
+      38723584,
+      38723584,
+      38707200,
+      43360256,
+      44949504,
+      44994560,
+      45035520,
+      45035520,
+      44802048,
+      44789760,
+      45387776,
+      45277184,
+      45379584,
+      45371392,
+      45187072,
+      45371392,
+      45699072,
+      45576192,
+      45727744,
+      45727744
+    ],
+    "jobs": [
+      3,
+      3
+    ],
+    "runs": 6,
+    "probes": 1062,
+    "leaks": 0,
+    "statusP95Ms": 1.958200000000943,
+    "statusMaxMs": 12.85930000001099
+  },
+  "progress": {
+    "method": "On EA762608 the Chromium NFR-02 test failed twice in four runs when the optional WAL sidecar disappeared. On 3971FE2C all eight repeats completed. Rows show transitions, p95 ms and max ms.",
+    "retry": [
+      [
+        120,
+        11,
+        12
+      ],
+      [
+        120,
+        12,
+        16
+      ],
+      [
+        120,
+        11,
+        16
+      ],
+      [
+        120,
+        13,
+        16
+      ],
+      [
+        120,
+        14,
+        17
+      ],
+      [
+        120,
+        11,
+        15
+      ],
+      [
+        120,
+        13,
+        16
+      ],
+      [
+        120,
+        13,
+        16
+      ]
+    ]
+  }
+}

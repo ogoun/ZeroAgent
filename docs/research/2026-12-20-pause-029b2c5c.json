@@ -1,0 +1,132 @@
+{
+  "agent_sha256": "029b2c5cb2cebc84f41e74fbe8459f06ecdb0a4f6882ea9d001c0586c24a2bf1",
+  "date": "2026-12-20",
+  "test": "web/control.spec.js:634",
+  "platform": "Windows, Chromium via Playwright. Three workers, 12 repetitions using the installed executable. Each request interrupted a streaming local test model.",
+  "metric": "Monotonic milliseconds from Playwright dispatch. dispatch = click evaluation returned. requestVisible = stop command seen by the test reader, bounded by the applied observation. applied = status and acknowledgement visible together. Poll interval 5 ms, not a direct measurement of disk latency.",
+  "completed": 12,
+  "pause": [
+    {
+      "dispatch": 18.934,
+      "requestVisible": 82.662,
+      "applied": 88.988
+    },
+    {
+      "dispatch": 20.774,
+      "requestVisible": 115.321,
+      "applied": 115.321
+    },
+    {
+      "dispatch": 21.09,
+      "requestVisible": 146.972,
+      "applied": 151.736
+    },
+    {
+      "dispatch": 18.692,
+      "requestVisible": 76.413,
+      "applied": 76.413
+    },
+    {
+      "dispatch": 20.209,
+      "requestVisible": 128.448,
+      "applied": 134.064
+    },
+    {
+      "dispatch": 18.674,
+      "requestVisible": 100.804,
+      "applied": 106.465
+    },
+    {
+      "dispatch": 19.413,
+      "requestVisible": 67.28,
+      "applied": 72.545
+    },
+    {
+      "dispatch": 18.777,
+      "requestVisible": 50.567,
+      "applied": 55.515
+    },
+    {
+      "dispatch": 16.735,
+      "requestVisible": 62.989,
+      "applied": 72.957
+    },
+    {
+      "dispatch": 17.223,
+      "requestVisible": 108.335,
+      "applied": 113.779
+    },
+    {
+      "dispatch": 16.686,
+      "requestVisible": 49.665,
+      "applied": 54.523
+    },
+    {
+      "dispatch": 18.597,
+      "requestVisible": 61.863,
+      "applied": 66.387
+    }
+  ],
+  "cancel": [
+    {
+      "dispatch": 5.968,
+      "requestVisible": 62.049,
+      "applied": 67.088
+    },
+    {
+      "dispatch": 5.825,
+      "requestVisible": 64.32,
+      "applied": 68.672
+    },
+    {
+      "dispatch": 5.224,
+      "requestVisible": 88.368,
+      "applied": 88.368
+    },
+    {
+      "dispatch": 5.532,
+      "requestVisible": 88.784,
+      "applied": 94.495
+    },
+    {
+      "dispatch": 6.082,
+      "requestVisible": 62.958,
+      "applied": 68.159
+    },
+    {
+      "dispatch": 5.185,
+      "requestVisible": 92.94,
+      "applied": 98.53
+    },
+    {
+      "dispatch": 6.004,
+      "requestVisible": 62.696,
+      "applied": 67.323
+    },
+    {
+      "dispatch": 6.031,
+      "requestVisible": 73.375,
+      "applied": 78.99
+    },
+    {
+      "dispatch": 5.05,
+      "requestVisible": 48.746,
+      "applied": 54.006
+    },
+    {
+      "dispatch": 5.418,
+      "requestVisible": 82.564,
+      "applied": 88.656
+    },
+    {
+      "dispatch": 6.017,
+      "requestVisible": 72.943,
+      "applied": 83.54
+    },
+    {
+      "dispatch": 6.754,
+      "requestVisible": 64.875,
+      "applied": 70.895
+    }
+  ]
+}

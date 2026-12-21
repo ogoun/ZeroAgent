@@ -1,0 +1,175 @@
+import {DatabaseSync} from 'node:sqlite';
+import {readdirSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {test,expect} from '@playwright/test';
+import {withLocalModel} from './test-model.js';
+
+test('model picker checks llama.cpp on demand and preserves the draft and history on escape',async({page},info)=>{
+  let requests=0;
+  await withLocalModel(page,info,(_,response)=>{requests++;response.writeHead(500).end()},async({ready,endpointUrl})=>{
+    await page.setViewportSize({width:390,height:844});
+    const model=page.getByTitle('Выбрать модель',{exact:true}),input=page.getByLabel('Задача',{exact:true});
+    const dialog=page.getByRole('dialog',{name:'Выбор модели',exact:true});
+    const text='Задача пока не отправлена';
+    await input.fill(text);
+    const history=await page.locator('.feed').innerText();
+    await model.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('local');
+    await expect(dialog).toContainText('Локальное');
+    await expect(dialog).toContainText('новый контекст');
+    await expect(dialog).not.toContainText(endpointUrl);
+    const current=dialog.getByRole('button',{name:'Выбрано'});
+    await expect(current).toBeDisabled();
+    await dialog.getByRole('button',{name:'Проверить llama.cpp'}).click();
+    await expect(dialog).toContainText('32768 токенов');
+    await expect(dialog).toContainText('поддержка изображений неизвестна');
+    await expect(dialog).not.toContainText('/models/');
+    expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await page.screenshot({path:info.outputPath('model390.png')});
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(input).toHaveValue(text);
+    await expect(model).toBeFocused();
+    expect(await page.locator('.feed').innerText()).toBe(history);
+    await model.click();
+    await dialog.getByRole('button',{name:'Подключить llama.cpp'}).click();
+    const settings=page.getByRole('dialog',{name:'Настройки',exact:true});
+    const port=settings.getByLabel('Порт llama.cpp на этом ПК для новых задач');
+    await expect(port).toBeFocused();
+    const alias='ui-llama-'+new URL(endpointUrl).port;
+    await port.fill(new URL(endpointUrl).port);
+    await settings.getByRole('button',{name:'Применить'}).click();
+    await expect(model).toHaveText(alias);
+    await ready();
+    await model.click();
+    await dialog.getByRole('button',{name:'Выбрать local',exact:true}).click();
+    await expect(model).toHaveText('local');
+    await ready();
+    await expect(input).toHaveValue(text);
+    await input.clear();
+    await input.fill('/chat');
+    await input.press('Enter');
+    await expect(page.getByRole('button',{name:'К проекту',exact:true})).toHaveCount(1);
+    await ready();
+    await model.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button',{name:'Подключить llama.cpp'})).toHaveCount(0);
+    await expect(dialog.getByRole('button',{name:'Проверить llama.cpp'})).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    expect(requests).toBe(0);
+  });
+});
+
+test('model picker checks an existing llama.cpp without submitting the draft',async({page},info)=>{
+  test.skip(!process.env.BFG_TEST_LLAMA,'Needs a running local llama.cpp');
+  await withLocalModel(page,info,()=>{throw Error('unexpected inference')},async()=>{
+    const input=page.getByLabel('Задача',{exact:true});
+    await input.fill('Не отправлять');
+    await page.getByTitle('Выбрать модель',{exact:true}).click();
+    const dialog=page.getByRole('dialog',{name:'Выбор модели'});
+    await dialog.getByRole('button',{name:'Проверить llama.cpp'}).click();
+    await expect(dialog.getByRole('status')).toHaveText(/^llama\.cpp отвечает\. Контекст \d+ токенов( · слотов \d+( · свободно \d+)?)? · (приём изображений (включён|отключён\. Проверьте --mmproj)|поддержка изображений неизвестна)$/);
+    console.log(await dialog.getByRole('status').innerText());
+    await page.keyboard.press('Escape');
+    await expect(input).toHaveValue('Не отправлять');
+    await input.clear();
+  },{live:true});
+});
+
+test('picker reads the actual speed of an existing llama.cpp from local usage',async({page},info)=>{
+  test.skip(!process.env.BFG_TEST_LLAMA,'Needs a running local llama.cpp');
+  test.setTimeout(80000);
+  await withLocalModel(page,info,()=>{throw Error('unexpected fixture call')},async({home,ready})=>{
+    const draft=page.getByLabel('Задача',{exact:true});
+    await draft.fill('Напиши одним предложением, что такое радуга. Без инструментов.');
+    await draft.press('Enter');
+    await expect(draft).toHaveValue('');
+    await expect(page.locator('article.delta > div').last()).not.toBeEmpty({timeout:45000});
+    await expect(page.locator('.badge')).toHaveText('Готов к работе',{timeout:45000});
+    await ready();
+    await draft.fill('Ещё один вопрос');
+    const folder=resolve(home,'projects');
+    const db=new DatabaseSync(resolve(folder,readdirSync(folder)[0],'journal.db'),{readOnly:true});
+    try{
+      const events=db.prepare("SELECT payload FROM events WHERE actor='model' AND kind='model.usage'").all();
+      const samples=events.map(x=>JSON.parse(x.payload)).filter(x=>!x.kind&&x.endpoint==='local');
+      expect(samples.length).toBeGreaterThan(0);
+      const sum=f=>samples.reduce((a,s)=>a+f(s),0);
+      const wait=sum(s=>s.ttft_ms),generate=sum(s=>s.duration_ms)-wait;
+      expect(wait).toBeGreaterThan(0);
+      expect(generate).toBeGreaterThan(0);
+      const reply=page.waitForResponse(r=>r.url().endsWith('/api/settings')&&r.request().postDataJSON().connections);
+      await page.getByTitle('Выбрать модель',{exact:true}).click();
+      const timing=(await (await reply).json()).rows.find(x=>x.id==='local').timing;
+      expect(timing.calls).toBe(samples.length);
+      expect(timing.first).toBe(Math.floor(wait/samples.length));
+      expect(timing.speed).toBeCloseTo(sum(s=>s.usage.output)*1000/generate,5);
+      await expect(page.getByRole('dialog',{name:'Выбор модели'})).toContainText('ток/с');
+      console.log('profile timing',JSON.stringify(timing));
+      await page.keyboard.press('Escape');
+      await expect(draft).toHaveValue('Ещё один вопрос');
+      await draft.clear();
+    }finally{db.close()}
+  },{live:true});
+});
+
+test('picker reports measured profile timing from the latest project task only',async({page},info)=>{
+  let requests=0;
+  await withLocalModel(page,info,(_,response)=>{requests++;response.writeHead(500).end()},async({ready,home})=>{
+    const folder=resolve(home,'projects');
+    const db=new DatabaseSync(resolve(folder,readdirSync(folder)[0],'journal.db'));
+    try{
+      const ts='2026-01-02T03:04:05Z';
+      const run=db.prepare("INSERT INTO runs(id,project_id,root_id,role,status,created_at,updated_at) VALUES(?,'sample',?,'top','done',?,?)");
+      const event=db.prepare("INSERT INTO events(id,run_id,ts,actor,kind,schema_v,payload,tainted) VALUES(randomblob(16),?,?,'model','model.usage',1,?,?)");
+      const usage=db.prepare("INSERT INTO usage(run_id,seq,model,input,cached,output,reasoning,ts) VALUES(?,?,?,10,7,3,0,?)");
+      for(const i of [1,2]){
+        const id=Buffer.alloc(16,i);
+        run.run(id,id,ts,ts);
+        const insert=(values={},name='local',tainted=0)=>{
+          const body={endpoint:name,usage:{input:10,cached:7,output:3,reasoning:0},duration_ms:107,ttft_ms:7,output_tps:9999,...values};
+          const {lastInsertRowid}=event.run(id,ts,JSON.stringify(body),tainted);
+          usage.run(id,lastInsertRowid,name,ts);
+          return lastInsertRowid;
+        };
+        if(i===1){insert({ttft_ms:32});continue}
+        insert();
+        insert({duration_ms:213,ttft_ms:13});
+        insert({ttft_ms:31},'hidden-profile');
+        insert({ttft_ms:32},'local',1);
+        insert({ttft_ms:33,kind:'compact'});
+        insert({ttft_ms:350});
+        insert({ttft_ms:null});
+        insert({ttft_ms:34,endpoint:'other'});
+        insert({ttft_ms:35,usage:{input:10,cached:7,output:4,reasoning:0}});
+        usage.run(id,insert({ttft_ms:36}),'local',ts);
+      }
+      await page.setViewportSize({width:390,height:844});
+      await page.reload();await ready();
+      const last=page.getByTitle('Выбрать модель',{exact:true});
+      const popup=page.getByRole('dialog',{name:'Выбор модели',exact:true});
+      const open=async()=>{
+        const result=page.waitForResponse(r=>r.url().endsWith('/api/settings')&&r.request().postDataJSON().connections);
+        await last.click();
+        const raw=await (await result).text();
+        for(const text of ['hidden-profile','other','9999',home])expect(raw).not.toContain(text);
+        await expect(popup).toBeVisible();
+        return JSON.parse(raw).rows.find(x=>x.id==='local');
+      };
+      expect((await open()).timing).toEqual({calls:2,first:10,speed:20});
+      await expect(popup).toContainText('20 ток/с');
+      await expect(popup).toContainText('до первого токена 10 мс');
+      await page.screenshot({path:info.outputPath('modelTiming390.png')});
+      await page.keyboard.press('Escape');
+      const draft=page.getByLabel('Задача',{exact:true});
+      await draft.fill('/chat');await draft.press('Enter');
+      await expect(page.getByRole('button',{name:'К проекту',exact:true})).toHaveCount(1);
+      await ready();
+      expect((await open()).timing).toBeUndefined();
+      await expect(popup).not.toContainText('ток/с');
+      await page.keyboard.press('Escape');
+      expect(requests).toBe(0);
+    }finally{db.close()}
+  });
+});

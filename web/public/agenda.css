@@ -1,0 +1,19 @@
+.agenda[open]{display:flex;flex-direction:column;gap:12px}
+.agenda nav.prefs-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0}
+.agenda nav button{padding:6px 2px;text-align:center;justify-content:center;font-size:14px}
+.agenda section{min-height:0;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.agenda article+article{border-top:1px solid var(--line);padding-top:10px}
+.agenda section article button{display:inline-block;width:auto;padding:3px 6px;color:var(--accent);font-weight:650;background:var(--side)}
+.agenda article strong{display:inline;color:var(--ink);font-weight:550;margin:0}
+.agenda article{margin:0}
+.agenda article button:last-child{padding:8px 12px;margin-bottom:12px}
+.agenda form{display:grid;gap:6px}
+.agenda label{display:grid;gap:3px}
+.agenda input{font:inherit;color:inherit;min-width:0;background:var(--side);border:1px solid var(--line);border-radius:8px;padding:8px}
+.agenda p{margin:4px 0 10px}
+.agenda time{display:inline}
+.agenda section>time{display:block;padding:5px 0}
+.agenda header h2{flex:1}
+.agenda header button:first-of-type{font-size:14px;padding:10px}
+@media(min-width:660px){.agenda nav.prefs-actions{grid-template-columns:1fr 1fr 1.4fr 1.3fr}}
+@media(max-height:500px){.agenda[open]{display:block}.agenda form{margin:10px auto}}

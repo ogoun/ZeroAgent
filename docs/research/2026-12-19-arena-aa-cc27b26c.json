@@ -1,0 +1,259 @@
+{
+  "date": "2026-12-19",
+  "scope": "Windows local 7-task read-only suite. Same fixture and inference seed within each pair. The result is not a Harbor or subscription comparison. Buffered SSE, warm KV possible. Relative trajectory links resolve inside the private experiment directory. Raw prompts, responses and trajectories are not published.",
+  "config": {
+    "aa": true,
+    "agents": {
+      "base": "cc27b26c13b4a51001dc0f8a3624b1f70a4f0a0fa8403597ea3db83b8a389d83",
+      "candidate": "cc27b26c13b4a51001dc0f8a3624b1f70a4f0a0fa8403597ea3db83b8a389d83"
+    },
+    "alpha": 0.05,
+    "cpu": "AMD64",
+    "format": 1,
+    "inference": "llama.cpp/one-slot/buffered-sse",
+    "judge": "windows_arena.grade",
+    "k": 3,
+    "margin": 0.02,
+    "memory": "off",
+    "os": "Windows-11-10.0.26300-SP0",
+    "profile": "qwen4.ps1",
+    "python": "3.13.11",
+    "resources": "Ryzen 9 5900X, RTX 3090, q8_0 K/V, 5 CPU MoE, 12 threads, microbatch 512",
+    "runtime": {
+      "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf": "df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6",
+      "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
+      "llama-server.exe": "489ac235aecb3e3778bc2d42dec27d9eb06079cffbd9471a3d20dc97dd68fae2",
+      "mmproj-BF16.gguf": "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e",
+      "qwen4.ps1": "6b7b6b9da65b4c681d3513605feaf350e944a815c5728d9ca40be384dc737110"
+    },
+    "scripts": {
+      "arena": "d40cdae23a4857ba1bb50d69c78362ef54c4c5f46b1648fe0ecbe9fbc1079fa1",
+      "arena_metrics": "446f38f5d9833d40269622cf36b7b71de74b498bcfc37b421960e36d8ab15fcb",
+      "arena_pair": "194931ec90200a0ac81cbb1743098fe16c1ad8bc394701394927f06da201d2f1",
+      "arena_tape": "6d0aac9ee3ae15d79f62fc34ad6c9570deea993abd8284d0291099955f8c5399",
+      "boundary_suite": "6442e40336e54e3baf0cc237ba432f07577ce5ea6ad9c9212c7fccd0db668fd7",
+      "windows_arena": "c5dc64f0cefb0bad0f9d71ffab12fcc42f58f2aa01511f30ceb19670c318eaa9"
+    },
+    "seed": 20261219,
+    "server": {
+      "build": "b13368-7b923e60a",
+      "model": "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+      "quant": "Q4_K - Medium",
+      "settings": {
+        "n_ctx": 65536,
+        "params": {
+          "adaptive_decay": 0.8999999761581421,
+          "adaptive_target": -1.0,
+          "backend_sampling": false,
+          "chat_format": "Content-only",
+          "dry_allowed_length": 2,
+          "dry_base": 1.75,
+          "dry_multiplier": 0.0,
+          "dry_penalty_last_n": 64,
+          "dynatemp_exponent": 1.0,
+          "dynatemp_range": 0.0,
+          "frequency_penalty": 0.0,
+          "generation_prompt": "",
+          "ignore_eos": false,
+          "lora": [],
+          "max_tokens": -1,
+          "min_keep": 0,
+          "min_p": 0.05000000074505806,
+          "mirostat": 0,
+          "mirostat_eta": 0.10000000149011612,
+          "mirostat_tau": 5.0,
+          "n_discard": 0,
+          "n_keep": 0,
+          "n_predict": -1,
+          "n_probs": 0,
+          "post_sampling_probs": false,
+          "presence_penalty": 0.0,
+          "reasoning_format": "none",
+          "reasoning_in_content": false,
+          "repeat_last_n": 64,
+          "repeat_penalty": 1.0,
+          "samplers": [
+            "penalties",
+            "dry",
+            "top_n_sigma",
+            "top_k",
+            "typ_p",
+            "top_p",
+            "min_p",
+            "xtc",
+            "temperature"
+          ],
+          "seed": 4294967295,
+          "speculative.types": "none",
+          "stream": false,
+          "temperature": 1.0,
+          "timings_per_token": false,
+          "top_k": 20,
+          "top_n_sigma": -1.0,
+          "top_p": 0.949999988079071,
+          "typical_p": 1.0,
+          "xtc_probability": 0.0,
+          "xtc_threshold": 0.10000000149011612
+        }
+      },
+      "slots": 1,
+      "template": "7e9f1cb6b06ffff2aeb104f79d6094fd00f6dbec9f2770466fb9db9a84148d85"
+    },
+    "slot_files": "disabled",
+    "strata": {
+      "manifest": "read",
+      "note": "grant",
+      "pregranted": "read",
+      "relative": "grant",
+      "tail": "read",
+      "transcript": "read",
+      "unicode": "read"
+    },
+    "suite": "windows-read-v2",
+    "utc_day": "2026-12-19",
+    "weights": [
+      "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+      "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
+    ]
+  },
+  "controls": {
+    "base": {
+      "nop": {
+        "manifest": false,
+        "note": false,
+        "pregranted": false,
+        "relative": false,
+        "tail": false,
+        "transcript": false,
+        "unicode": false
+      },
+      "oracle": {
+        "manifest": true,
+        "note": true,
+        "pregranted": true,
+        "relative": true,
+        "tail": true,
+        "transcript": true,
+        "unicode": true
+      }
+    },
+    "candidate": {
+      "nop": {
+        "manifest": false,
+        "note": false,
+        "pregranted": false,
+        "relative": false,
+        "tail": false,
+        "transcript": false,
+        "unicode": false
+      },
+      "oracle": {
+        "manifest": true,
+        "note": true,
+        "pregranted": true,
+        "relative": true,
+        "tail": true,
+        "transcript": true,
+        "unicode": true
+      }
+    }
+  },
+  "key": "173898fffe41bcb74cf1795cc0b8732c837cdd5efca8fb2952f90c03eb6a0fc1",
+  "pairs": "2f9b2edd3650f0918783373a58ef0bf3129832fcf3acb2da00bfcfb9944589f3",
+  "summary": {
+    "ci": [
+      0.0,
+      0.0
+    ],
+    "cost": {
+      "base": {
+        "cached": 137409,
+        "elapsed_ms": 47796,
+        "fresh": 5541,
+        "input": 142950,
+        "output": 1913
+      },
+      "candidate": {
+        "cached": 137651,
+        "elapsed_ms": 48054,
+        "fresh": 5299,
+        "input": 142950,
+        "output": 1913
+      }
+    },
+    "cost_delta": {
+      "cached": 242,
+      "elapsed_ms": 258,
+      "fresh": -242,
+      "input": 0,
+      "output": 0
+    },
+    "cost_per_success": {
+      "base": {
+        "cached": 6543.285714285715,
+        "elapsed_ms": 2276.0,
+        "fresh": 263.85714285714283,
+        "input": 6807.142857142857,
+        "output": 91.0952380952381
+      },
+      "candidate": {
+        "cached": 6554.809523809524,
+        "elapsed_ms": 2288.285714285714,
+        "fresh": 252.33333333333334,
+        "input": 6807.142857142857,
+        "output": 91.0952380952381
+      }
+    },
+    "delta": 0.0,
+    "differences": [],
+    "draws": 10000,
+    "invalid_pairs": [],
+    "invalid_rate": 0.0,
+    "iqm_delta": 0.0,
+    "new_failures": [],
+    "pairs": 21,
+    "probability_improved": 0.5,
+    "sign_p": 1.0,
+    "successes": {
+      "base": 21,
+      "candidate": 21
+    },
+    "task_scores": {
+      "manifest": [
+        1.0,
+        1.0
+      ],
+      "note": [
+        1.0,
+        1.0
+      ],
+      "pregranted": [
+        1.0,
+        1.0
+      ],
+      "relative": [
+        1.0,
+        1.0
+      ],
+      "tail": [
+        1.0,
+        1.0
+      ],
+      "transcript": [
+        1.0,
+        1.0
+      ],
+      "unicode": [
+        1.0,
+        1.0
+      ]
+    },
+    "tasks": 7,
+    "verdict": "aa_no_signal"
+  },
+  "replay": {
+    "key": "173898fffe41bcb74cf1795cc0b8732c837cdd5efca8fb2952f90c03eb6a0fc1",
+    "verified": 42,
+    "live_inference_requests": 0
+  }
+}

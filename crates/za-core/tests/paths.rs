@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use za_core::Access;
 use za_core::paths::{
     LexPath, PathError, Platform, ResolvedPath, Roots, classify, classify_with, display, home_dir,
-    open_checked, resolve, within, work_dir,
+    open_checked, resolve, sealed_place, within, work_dir,
 };
 
 #[path = "../../../test-support/unique_dir.rs"]
@@ -436,6 +436,61 @@ fn short_names_are_resolved() {
     }
 }
 
+/// R1-M, Minor 6 ревью задачи 1: корни только для границы проекта ([`Roots::boundary`]:
+/// разрешение пути инструментом, набор доверия, инструкции, скиллы) — без `ZA_HOME` и
+/// защищённых мест памяти. `resolve` не ставит `protected` обычным путям проекта (у
+/// прежних корней `Roots::canonical(d, d)` защищён был каждый путь); служебный
+/// `.zero-agent` проекта защищён, как и раньше. Его `ZA_HOME` не канонизируется: ссылка
+/// `.zero-agent` на недоступную цель корни не ломает.
+#[test]
+fn boundary_roots_protect_only_service_dir() {
+    let f = fixture("boundary");
+    let b = Roots::boundary(&f.project).unwrap();
+    assert_eq!(b.project, f.roots.project);
+    assert!(b.home.is_none() && b.sealed.is_empty());
+    let at = |arg: &str, access| resolve(&b, &classify(&b.project, arg).unwrap(), access).unwrap();
+    for access in [Access::Read, Access::Write, Access::Exec] {
+        let r = at("src/a.rs", access);
+        assert!(r.inside && !r.protected, "{access:?}");
+    }
+    assert!(at(".zero-agent/config.toml", Access::Write).protected);
+    assert!(at(".git/config", Access::Write).protected);
+    // Прежние корни границы: `ZA_HOME` = проект, защищён каждый путь.
+    let dd = Roots::canonical(&f.project, &f.project).unwrap();
+    let r = resolve(
+        &dd,
+        &classify(&dd.project, "src/a.rs").unwrap(),
+        Access::Read,
+    )
+    .unwrap();
+    assert!(r.protected);
+    // Висячая ссылка `.zero-agent`: корни границы строятся.
+    let missing = f.outside.join("missing");
+    std::fs::create_dir_all(&missing).unwrap();
+    dir_link(&f.project.join(".zero-agent"), &missing);
+    std::fs::remove_dir(&missing).unwrap();
+    assert!(Roots::boundary(&f.project).is_ok());
+}
+
+/// R1-M D157, Minor 4 ревью задачи 1: короткое имя 8.3 защищённого места (`ZEROAI~1` у
+/// `~/.zeroaimemory`) — то же защищённое место при любом доступе: сверяется канонический
+/// путь. Если том не создаёт имена 8.3, проверка пропускается с сообщением.
+#[cfg(windows)]
+#[test]
+fn sealed_short_name_is_sealed() {
+    let s = sealed_fixture("sealed_short");
+    let Some(short) = short_name(&s.user, ".zeroaimemory") else {
+        skip_8dot3("том не создаёт короткие имена 8.3 (fsutil 8dot3name)");
+        return;
+    };
+    let zam = arg(&s.user.join(&short).join("config.toml"));
+    for access in [Access::Read, Access::Write, Access::Exec] {
+        let r = res(&s.f, &zam, access);
+        assert!(r.protected, "{short} {access:?}: {}", r.path.display());
+        assert!(sealed_place(&s.f.roots, &r.path), "{}", r.path.display());
+    }
+}
+
 #[test]
 fn within_by_components() {
     assert!(!within(Path::new("/data"), Path::new("/data2/x")));
@@ -500,6 +555,22 @@ fn home_dir_refuses_link_components() {
     for bad in ["", "..", "a/../b", "/abs", "a:b", r"a\b"] {
         assert!(home_dir(&f.home, bad).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn create_new_checked_refuses_a_late_file() {
+    use std::io::Write;
+    let f = fixture("create_new");
+    let r = res(&f, "README.md", Access::Write);
+    za_core::paths::create_new_checked(&r)
+        .unwrap()
+        .write_all(b"first")
+        .unwrap();
+    assert_eq!(
+        za_core::paths::create_new_checked(&r).unwrap_err().kind(),
+        std::io::ErrorKind::AlreadyExists
+    );
+    assert_eq!(std::fs::read(&r.path).unwrap(), b"first");
 }
 
 #[test]
@@ -928,4 +999,142 @@ fn za_home_dotdot_after_missing_is_normalized() {
     let target = base.join("u").join("zah").join("config.toml");
     let lex = classify(&project, &target.to_string_lossy()).unwrap();
     assert!(resolve(&roots, &lex, Access::Write).unwrap().protected);
+}
+
+// ---- R1-M D157: защищённые места памяти ----
+
+/// Проект, `ZA_HOME` и домашний каталог пользователя с `.zeroaimemory/config.toml`
+/// (каталог клиента `zam`); корни — с домашним каталогом ([`Roots::with_home`]).
+struct Sealed {
+    f: Fixture,
+    user: PathBuf,
+}
+
+fn sealed_fixture(name: &str) -> Sealed {
+    let f = fixture(name);
+    let user = f.project.parent().unwrap().join("user");
+    std::fs::create_dir_all(user.join(".zeroaimemory")).unwrap();
+    std::fs::write(user.join(".zeroaimemory").join("config.toml"), "x").unwrap();
+    std::fs::write(f.home.join("config.toml"), "x").unwrap();
+    let roots = f.roots.clone().with_home(&user).unwrap();
+    Sealed {
+        f: Fixture { roots, ..f },
+        user,
+    }
+}
+
+fn arg(p: &Path) -> String {
+    p.to_string_lossy().into_owned()
+}
+
+/// D157: `~/.zeroaimemory/` и `ZA_HOME` — любой доступ, не только запись; корни знают
+/// домашний каталог, `sealed` — канонический `<home>/.zeroaimemory`.
+#[test]
+fn sealed_denies_any_access() {
+    let s = sealed_fixture("sealed_any");
+    let zam = arg(&s.user.join(".zeroaimemory").join("config.toml"));
+    for access in [Access::Read, Access::Write, Access::Exec] {
+        assert!(res(&s.f, &zam, access).protected, "{access:?}");
+        let dir = arg(&s.user.join(".zeroaimemory"));
+        assert!(res(&s.f, &dir, access).protected, "{access:?} каталог");
+    }
+    let za = arg(&s.f.home.join("config.toml"));
+    assert!(res(&s.f, &za, Access::Read).protected);
+    assert!(res(&s.f, &arg(&s.f.home), Access::Read).protected);
+    // Соседи защищённого места — не защищены: `.zeroaimemory-x` и сам домашний каталог.
+    let near = arg(&s.user.join(".zeroaimemory-x").join("a"));
+    assert!(!res(&s.f, &near, Access::Read).protected);
+    assert!(!res(&s.f, &arg(&s.user.join("notes.txt")), Access::Read).protected);
+    let canon_user = std::fs::canonicalize(&s.user).unwrap();
+    assert_eq!(
+        s.f.roots.home.as_deref().map(|h| within(h, &canon_user)),
+        Some(true)
+    );
+    assert!(
+        s.f.roots
+            .sealed
+            .iter()
+            .any(|p| p.ends_with(".zeroaimemory")),
+        "{:?}",
+        s.f.roots.sealed
+    );
+    // Функция политики — та же проверка по каноническому пути.
+    let r = res(&s.f, &zam, Access::Read);
+    assert!(sealed_place(&s.f.roots, &r.path));
+    let p = res(&s.f, "src/a.rs", Access::Read);
+    assert!(!sealed_place(&s.f.roots, &p.path));
+    // Корни без домашнего каталога: `ZA_HOME` защищён, `.zeroaimemory` — нет.
+    let plain = Roots::canonical(&s.f.project, &s.f.home).unwrap();
+    assert!(plain.home.is_none() && plain.sealed.is_empty());
+    assert!(
+        resolve(&plain, &classify(&s.f.project, &za).unwrap(), Access::Read)
+            .unwrap()
+            .protected
+    );
+}
+
+/// D157: защищённое место сверяется по каноническому пути — через junction или
+/// символическую ссылку в проекте, в другом регистре (Windows) и когда сам
+/// `.zeroaimemory` — ссылка на другой каталог.
+#[test]
+fn sealed_through_link_and_case() {
+    let s = sealed_fixture("sealed_link");
+    dir_link(&s.f.project.join("l"), &s.user.join(".zeroaimemory"));
+    let r = res(&s.f, "l/config.toml", Access::Read);
+    assert!(r.protected && !r.inside, "{}", r.path.display());
+    dir_link(&s.f.project.join("h"), &s.f.home);
+    assert!(res(&s.f, "h/config.toml", Access::Read).protected);
+    #[cfg(windows)]
+    {
+        let upper = arg(&s.user.join(".ZEROAIMEMORY").join("CONFIG.TOML")).to_uppercase();
+        assert!(res(&s.f, &upper, Access::Read).protected, "{upper}");
+        let missing = arg(&s.user.join(".ZeroAIMemory").join("new.toml"));
+        assert!(res(&s.f, &missing, Access::Write).protected, "{missing}");
+        let home_upper = arg(&s.f.home.join("CONFIG.TOML")).to_uppercase();
+        assert!(res(&s.f, &home_upper, Access::Read).protected);
+    }
+    // `.zeroaimemory` — ссылка на каталог вне домашнего: защищён и настоящий каталог.
+    let base = s.f.project.parent().unwrap().to_path_buf();
+    let real = base.join("real-zam");
+    let user2 = base.join("user2");
+    std::fs::create_dir_all(&real).unwrap();
+    std::fs::create_dir_all(&user2).unwrap();
+    std::fs::write(real.join("config.toml"), "x").unwrap();
+    dir_link(&user2.join(".zeroaimemory"), &real);
+    let roots = Roots::canonical(&s.f.project, &s.f.home)
+        .unwrap()
+        .with_home(&user2)
+        .unwrap();
+    let f2 = Fixture {
+        project: s.f.project.clone(),
+        home: s.f.home.clone(),
+        outside: s.f.outside.clone(),
+        roots,
+    };
+    for p in [
+        real.join("config.toml"),
+        user2.join(".zeroaimemory").join("config.toml"),
+    ] {
+        assert!(
+            res(&f2, &arg(&p), Access::Read).protected,
+            "{}",
+            p.display()
+        );
+    }
+}
+
+/// D157: `<project>/.zeroaimemory/` (привязка к решению, D135) — запись нативными
+/// инструментами запрещена, чтение разрешено.
+#[test]
+fn project_zeroaimemory_write_protected_read_allowed() {
+    let s = sealed_fixture("project_zam");
+    std::fs::create_dir_all(s.f.project.join(".zeroaimemory")).unwrap();
+    for rel in [".zeroaimemory/solution.toml", ".zeroaimemory/area.toml"] {
+        assert!(res(&s.f, rel, Access::Write).protected, "{rel}");
+        let r = res(&s.f, rel, Access::Read);
+        assert!(!r.protected && r.inside, "{rel}");
+    }
+    assert!(!res(&s.f, ".zeroaimemory-x/a", Access::Write).protected);
+    #[cfg(windows)]
+    assert!(res(&s.f, ".ZeroAIMemory/solution.toml", Access::Write).protected);
 }

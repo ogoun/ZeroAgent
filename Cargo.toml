@@ -14,18 +14,24 @@ unsafe_code = "forbid"
 # Общие версии зависимостей; крейты подключают через `dep.workspace = true`.
 # Только crates.io (проверяется `cargo xtask policy` и `cargo deny`).
 [workspace.dependencies]
+russh = { version = "0.66.2", default-features = false, features = ["aws-lc-rs", "cipher-aes-gcm", "kex-mlkem", "key-encryption"] }
+russh-sftp = { version = "4.0.0", default-features = false }
+getrandom = "0.4.3"
+zeroize = "1.9.1"
+base64 = "0.22.1"
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: дробные числа читаются из журнала без потери точности, иначе
 # сверка аргументов эффекта при повторе давала бы ложное расхождение.
 # raw_value: тело запроса Anthropic уходит готовым текстом, чтобы входы `tool_use`
 # возвращались провайдеру байт-в-байт (preserved thinking); новых крейтов нет.
-serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "raw_value"] }
 uuid = { version = "1", default-features = false, features = ["std", "v7", "serde"] }
 jiff = { version = "0.2", default-features = false, features = ["serde", "std"] }
 # SQLite со встроенной сборкой: версия библиотеки фиксирована крейтом (ARC-031, ≥ 3.51.3).
 rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled"] }
 # API хранилища асинхронный; писатель и читатели — обычные потоки, нужен только `sync`.
-# Бинарник `zero-agent` включает ещё `signal`: Ctrl+C команды `run` ставит run на паузу
+# Бинарник `bfg` включает ещё `signal`: Ctrl+C команды `run` ставит run на паузу
 # (R1-B1 D26); это функция того же крейта, новых крейтов нет.
 tokio = { version = "1.54.1", default-features = false }
 thiserror = "2.0.21"
@@ -35,16 +41,29 @@ tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "registry"] }
 # Адресация blobs по содержимому (ARC-032).
 blake3 = "1.8.7"
+# Шифрование временного буфера SSE. Уже используется через rustls.
+ring = "0.17.14"
+# Проверка цитат по тексту Markdown из web_fetch. Без HTML-рендера и CLI.
+pulldown-cmark = { version = "=0.13.6", default-features = false }
+sha2 = "0.10.9"
 # Поиск известных значений в байтах файла (фильтр секретов чекпоинтов, D103).
 memchr = "2.8.3"
 # HTTP-клиент к llama-server: без native TLS и OpenSSL, только rustls (ring).
 # Встроенные корни (webpki-roots), не хранилище ОС: одинаковое поведение на Windows и Linux.
 reqwest = { version = "0.12.28", default-features = false, features = ["json", "rustls-tls"] }
-# Только тип `rustls::Error` — распознать ошибку TLS в цепочке причин reqwest (сертификат,
-# рукопожатие) и не повторять её. Версия — та же, что у reqwest; новых крейтов нет.
+# Оператор отдельно выбирает aws-lc-rs и гибридный обмен. Для relay остаётся ring.
 rustls = { version = "0.23.46", default-features = false, features = ["std"] }
-# Только для поддельного HTTP-сервера в тестах.
+# HTTP в тестах и WebSocket-служба relay.
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+hyper = { version = "1.12.0", default-features = false }
+hyper-util = { version = "0.1.21", default-features = false }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
+webpki-roots = "1.0.11"
+yamux = "0.14.1"
+tokio-util = {version = "0.7.17", default-features = false, features = ["compat"]}
+subtle = { version = "2.6.1", default-features = false }
+rcgen = { version = "0.14", default-features = false, features = ["ring","pem"] }
 # Тело ответа поддельного сервера в тестах (`Frame`): SSE с задержками, обрывом и счётчиком
 # отключений клиента. Крейт уже в дереве через axum и reqwest, новых крейтов нет.
 http-body = "1.1.0"
@@ -98,6 +117,7 @@ ignore = "=0.4.34"
 # Шаблоны `glob` и фильтр `search` (D73, D87); та же версия пойдёт правилам политики `za-agent`
 # (D80, Ruling 6/globset). Лицензия Unlicense OR MIT.
 globset = "=0.4.20"
+regex = "=1.13.1"
 # Построчный поиск `search` (D73, D87): двоичные файлы пропускаются по NUL, BOM UTF-16
 # распознаётся. Последняя 0.1.x старше двух недель (2026-07-15); лицензия Unlicense OR MIT,
 # транзитивный `encoding_rs` — (Apache-2.0 OR MIT) AND BSD-3-Clause (разрешена в `deny.toml`).
@@ -117,14 +137,14 @@ similar = { version = "=2.7.0", default-features = false, features = ["text"] }
 # IDNA в punycode, IPv4 в любой записи (`0x7f.1`), канонический IPv6. Позже — разбор URL
 # шлюза `za-web`. Крейт уже в Cargo.lock через `reqwest`, новых крейтов нет; только `std`.
 # Лицензия MIT OR Apache-2.0.
-url = { version = "=2.5.8", default-features = false, features = ["std"] }
+url = { version = "=2.5.9", default-features = false, features = ["std"] }
 # Кодировка ответа `web_fetch` (R1-C2 D109, `za_web::convert`): `charset` заголовка или
 # `<meta>`, BOM, декодирование с заменой. Версия — та, что уже в Cargo.lock (через
 # `grep-searcher`), новых крейтов нет. Лицензия (Apache-2.0 OR MIT) AND BSD-3-Clause
 # (таблицы WHATWG; BSD-3-Clause разрешена в `deny.toml`).
 encoding_rs = "=0.8.44"
 # HTML в Markdown (R1-C2 D109, D127, CAP-002) — только у `za-extract`, который работает
-# лишь в подпроцессе `zero-agent extract html`: обход DOM у `htmd` рекурсивный, глубокая
+# лишь в подпроцессе `bfg extract html`: обход DOM у `htmd` рекурсивный, глубокая
 # вложенность переполняет стек. Последняя версия старше двух недель (0.5.6 от 2026-10-15);
 # лицензия Apache-2.0. Тянет `html5ever`/`markup5ever_rcdom` 0.38 и `phf` 0.13 (MIT OR
 # Apache-2.0); прирост `Cargo.lock` — в журнале.
@@ -140,7 +160,7 @@ markup5ever_rcdom = "=0.38.0"
 # `za-extract`. Лицензия MIT OR Apache-2.0.
 html5ever = "=0.38.0"
 # Текст страниц PDF (R1-C2 D113, CAP-002, таблица 5.2: `read` — «PDF-страницы») — только у
-# `za-extract`, который работает лишь в подпроцессе `zero-agent extract pdf`: у `pdf-extract`
+# `za-extract`, который работает лишь в подпроцессе `bfg extract pdf`: у `pdf-extract`
 # и `lopdf` бывают паники и вечные циклы на битых данных, отдельный процесс их изолирует.
 # Последняя версия старше двух недель (0.12.1 от 2026-09-16); лицензия MIT. Тянет `lopdf`
 # 0.42 (MIT), шрифты и кодировки PDF; прирост `Cargo.lock` (39 записей) и новый дубль

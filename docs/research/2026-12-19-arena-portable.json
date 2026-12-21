@@ -1,0 +1,37 @@
+{
+  "method": "Offline replay with both original binaries, fresh trial directories and relocated read-only grants. Same Windows host and UTC day. Date rollover only simulated by unit tests.",
+  "runs": [
+    {
+      "adapter": "eae3686120be7e78bd37d14372b5ded9b594d8c885b212fcf313d4c77f083a11",
+      "day": "2026-12-19",
+      "key": "173898fffe41bcb74cf1795cc0b8732c837cdd5efca8fb2952f90c03eb6a0fc1",
+      "live_inference_requests": 0,
+      "pairs": "2f9b2edd3650f0918783373a58ef0bf3129832fcf3acb2da00bfcfb9944589f3",
+      "passed": 42,
+      "projected": {
+        "dates": 0,
+        "environments": 128,
+        "grants": 18
+      },
+      "recorded_day": "2026-12-19",
+      "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+      "verified": 42
+    },
+    {
+      "adapter": "eae3686120be7e78bd37d14372b5ded9b594d8c885b212fcf313d4c77f083a11",
+      "day": "2026-12-19",
+      "key": "d61a5c3c5f6f0385e669cb07e98489a83a5b84f1d155d5e876ba1c98332fbf27",
+      "live_inference_requests": 0,
+      "pairs": "7da09186e31a5abdb90dc2397465ac08dc8156fd2b9b2a102893cd949b971e1d",
+      "passed": 42,
+      "projected": {
+        "dates": 0,
+        "environments": 128,
+        "grants": 18
+      },
+      "recorded_day": "2026-12-19",
+      "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+      "verified": 42
+    }
+  ]
+}

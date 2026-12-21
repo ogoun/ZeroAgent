@@ -1,0 +1,102 @@
+{
+  "agent_sha256": "9c1612fb6b2c309dbd866a9f47c0c3a3156b8f667550ff2ef95b9ada81194b14",
+  "runs": [
+    {
+      "case": "version",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    },
+    {
+      "case": "rate",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    },
+    {
+      "case": "flag",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    },
+    {
+      "case": "switch",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    },
+    {
+      "case": "toggle",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    },
+    {
+      "case": "date",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    }
+  ],
+  "method": "scripts/citation_fields.py, Windows test-hooks debug build. Qwen4 llama.cpp 65536. Two controlled documents per task, test hosts resolved to loopback. No public search or open-ended semantic evaluation."
+}

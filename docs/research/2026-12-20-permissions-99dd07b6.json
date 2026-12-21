@@ -1,0 +1,110 @@
+{
+  "date": "2026-12-20",
+  "method": "Paired runs with Qwen4 on the existing local llama.cpp. Each test-hooks binary reads the same two short local documents per case. The controlled HTTP ports can differ. The evaluation checks the final CLI text against the journal and the pages, not generic reasoning or search quality.",
+  "before": {
+    "agent_sha256": "3924b21ac18ca4d9264210424006e831f230442b4052b42db36ef0b32997b392",
+    "runs": [
+      {
+        "case": "permission",
+        "exit_code": 0,
+        "checks": {
+          "actions": true,
+          "network": true,
+          "pages": true,
+          "sources": true,
+          "summary": true,
+          "notes": false,
+          "caution": true,
+          "disagreement": false
+        },
+        "model_requests": 2,
+        "passed": false
+      },
+      {
+        "case": "allowed",
+        "exit_code": 0,
+        "checks": {
+          "actions": true,
+          "network": true,
+          "pages": true,
+          "sources": true,
+          "summary": true,
+          "notes": false,
+          "caution": true,
+          "disagreement": false
+        },
+        "model_requests": 2,
+        "passed": false
+      },
+      {
+        "case": "availability",
+        "exit_code": 0,
+        "checks": {
+          "actions": true,
+          "network": true,
+          "pages": true,
+          "sources": true,
+          "summary": true,
+          "notes": false,
+          "caution": true,
+          "disagreement": false
+        },
+        "model_requests": 2,
+        "passed": false
+      }
+    ]
+  },
+  "after": {
+    "agent_sha256": "99dd07b6dd33dd53cb419823bcafbc66e65b78c306e5289db4c6a8ab057fdad1",
+    "runs": [
+      {
+        "case": "permission",
+        "exit_code": 0,
+        "checks": {
+          "actions": true,
+          "network": true,
+          "pages": true,
+          "sources": true,
+          "summary": true,
+          "notes": true,
+          "caution": true,
+          "disagreement": true
+        },
+        "model_requests": 2,
+        "passed": true
+      },
+      {
+        "case": "allowed",
+        "exit_code": 0,
+        "checks": {
+          "actions": true,
+          "network": true,
+          "pages": true,
+          "sources": true,
+          "summary": true,
+          "notes": true,
+          "caution": true,
+          "disagreement": true
+        },
+        "model_requests": 2,
+        "passed": true
+      },
+      {
+        "case": "availability",
+        "exit_code": 0,
+        "checks": {
+          "actions": true,
+          "network": true,
+          "pages": true,
+          "sources": true,
+          "summary": true,
+          "notes": true,
+          "caution": true,
+          "disagreement": true
+        },
+        "model_requests": 2,
+        "passed": true
+      }
+    ]
+  }
+}

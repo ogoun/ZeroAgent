@@ -9,9 +9,11 @@
 //! меняет файловую систему. Собственное чтение файлов правил у `ignore` выключено: правила
 //! `.gitignore`, `.ignore` и `.git/info/exclude` читает [`crate::rules`] от корня проекта
 //! до каталога поиска, только через `open_checked`. Каталоги `.git` и `.zero-agent`
-//! пропускаются на любой глубине. Обход и чтение внутри файла останавливают флаг отмены
-//! (бросок future вызова) и дедлайн `timeout − 1 с`. Перечень локальных томов строится
-//! один раз на вызов ([`DriveScope`]).
+//! пропускаются на любой глубине. Защищённые места корней run (`ToolCx::roots`, R1-M D157:
+//! `ZA_HOME`, `~/.zeroaimemory/`) пропускаются так же, даже если корень обхода лежит выше
+//! них, а корень в защищённом месте не обходится и не читается вовсе. Обход и чтение
+//! внутри файла останавливают флаг отмены (бросок future вызова) и дедлайн `timeout − 1 с`.
+//! Перечень локальных томов строится один раз на вызов ([`DriveScope`]).
 //!
 //! Пути в выводе — [`display`]: внутри проекта относительные через `/`, снаружи абсолютные.
 //! Экранирование и предел размера результата — на стороне пакета (D94, D44).
@@ -46,7 +48,7 @@ use za_core::extract::{
 };
 use za_core::paths::{
     DriveScope, LexPath, ResolvedPath, Roots, classify, display, open_checked, read_dir_checked,
-    resolve, stat_checked,
+    resolve, sealed_place, stat_checked,
 };
 use za_core::{
     Access, Approval, BoxFuture, RawPath, RiskClass, Subjects, Tool, ToolCx, ToolKind, ToolOutput,
@@ -267,11 +269,12 @@ where
 
 /// Канонический корень проекта и разрешённый путь (блокирующая).
 ///
-/// До задачи 12 пакет не передаёт разрешённые пути в [`ToolCx`], поэтому инструмент
-/// разрешает путь сам. `ZA_HOME` здесь не нужен: защищённость считается только для
-/// записи, а эти инструменты только читают.
+/// Инструмент разрешает путь сам, от своего канонического корня проекта (корни границы,
+/// [`Roots::boundary`]). `ZA_HOME` здесь не нужен: защищённость самого пути (в том числе
+/// мест памяти, R1-M D157) решила политика пакета. Защищённые места внутри обхода и корень
+/// обхода в них сверяются по корням run (`ToolCx::roots`).
 fn resolve_in(project: &Path, lex: &LexPath) -> Result<(PathBuf, ResolvedPath), ToolOutput> {
-    let roots = Roots::canonical(project, project).map_err(|e| {
+    let roots = Roots::boundary(project).map_err(|e| {
         tracing::warn!(project = %project.display(), error = %e, "корень проекта не канонизирован");
         ToolOutput::error(format!(
             "project directory is not available: {}",
@@ -370,16 +373,13 @@ pub fn read_tool(
 ) -> Arc<dyn Tool> {
     let schema = ToolSchema {
         name: "read".into(),
-        description: "Read a text file. Returns numbered lines: line number, tab, text. A PDF \
-file is read by pages: start is the first page, limit the number of pages (default 10, at most \
-50)."
-            .into(),
+        description: "Read numbered lines, PDF pages (max 50), or view an image (PNG/JPEG/WebP) with a local vision model.".into(),
         parameters: json!({
             "type": "object",
             "properties": {
-                "path": { "type": "string", "description": "File path, relative to the project root" },
-                "start": { "type": "integer", "minimum": 1, "description": "First line, or first page of a PDF (default 1)" },
-                "limit": { "type": "integer", "minimum": 1, "description": "Number of lines (default 500), or of PDF pages (default 10)" }
+                "path": { "type": "string", "description": "Project-relative path" },
+                "start": { "type": "integer", "minimum": 1, "description": "First line/page (default 1)" },
+                "limit": { "type": "integer", "minimum": 1, "description": "Lines (500) or PDF pages (10)" }
             },
             "required": ["path"],
             "additionalProperties": false
@@ -398,6 +398,16 @@ impl Tool for ReadTool {
     }
 
     fn call(&self, args: Value, cx: ToolCx) -> BoxFuture<'static, ToolOutput> {
+        self.call_in_run(args, cx, None, za_core::RunFacts::default())
+    }
+
+    fn call_in_run(
+        &self,
+        args: Value,
+        cx: ToolCx,
+        _basis: Option<String>,
+        facts: za_core::RunFacts,
+    ) -> BoxFuture<'static, ToolOutput> {
         let tracker = self.tracker.clone();
         let extractor = self.extractor.clone();
         let timeout = self.spec.timeout;
@@ -432,7 +442,15 @@ impl Tool for ReadTool {
             let run = cx.run;
             let lines = limit.unwrap_or(READ_DEFAULT_LIMIT);
             let step = blocking_value(move || {
-                read_blocking(&cx.project_dir, &lex, start, lines, run, pdf, &tracker)
+                read_blocking(
+                    &cx.project_dir,
+                    &lex,
+                    (start, lines),
+                    run,
+                    pdf,
+                    &tracker,
+                    (&facts, &cx.call_id),
+                )
             })
             .await;
             match (step, extractor) {
@@ -570,11 +588,11 @@ async fn read_pdf(
 fn read_blocking(
     project: &Path,
     lex: &LexPath,
-    start: usize,
-    limit: usize,
+    (start, limit): (usize, usize),
     run: RunId,
     pdf: Option<PdfTarget>,
     tracker: &ReadTracker,
+    (facts, call_id): (&za_core::RunFacts, &str),
 ) -> ReadStep {
     let (root, r) = match resolve_in(project, lex) {
         Ok(x) => x,
@@ -588,11 +606,21 @@ fn read_blocking(
         Err(e) => return ReadStep::Done(open_error(&root, &r, &e)),
     }
     let pdf = pdf.map(|to| (root.as_path(), to));
-    match read_file(&r, start, limit, pdf) {
+    let stamp = facts.read_stamp.as_deref();
+    match read_file(
+        &r,
+        start,
+        limit,
+        pdf,
+        facts.images.as_ref().map(|images| (images, call_id)),
+    ) {
         Ok(FileRead::Text(out, hash)) => {
             // Ошибка (`start` за концом) — файл модель не видела, трекер не отмечается (M3).
             if let Some(h) = hash.filter(|_| !out.is_error) {
                 tracker.mark(run, &r.path, &h);
+                if let Some(stamp) = stamp {
+                    let _ = stamp.set((crate::tracker::read_basis(run, &r.path, &h), h));
+                }
             }
             ReadStep::Done(out)
         }
@@ -616,7 +644,7 @@ enum FileRead {
 /// декодированы с заменой), невидимые и bidi-символы в показанных строках (они не
 /// удаляются: `old` у `edit` должен совпасть с файлом), файл больше [`READ_MAX_BYTES`].
 pub fn read_at(r: &ResolvedPath, start: usize, limit: usize) -> io::Result<ToolOutput> {
-    Ok(match read_file(r, start, limit, None)? {
+    Ok(match read_file(r, start, limit, None, None)? {
         FileRead::Text(o, _) => o,
         // Без места копии PDF не копируется.
         FileRead::Pdf(_) => ToolOutput::error(INTERNAL),
@@ -633,10 +661,31 @@ fn read_file(
     start: usize,
     limit: usize,
     pdf: Option<(&Path, PdfTarget)>,
+    vision: Option<(&za_core::vision::Inputs, &str)>,
 ) -> io::Result<FileRead> {
     let f = open_checked(r, false)?;
     let mut bytes = Vec::new();
     (&f).take(BINARY_SNIFF as u64).read_to_end(&mut bytes)?;
+    if let Some((images, id)) = vision
+        && matches!(mime(&bytes), "image/png" | "image/jpeg" | "image/webp")
+    {
+        let limit = za_core::vision::MAX_BYTES;
+        let rest = (limit + 1).saturating_sub(bytes.len()) as u64;
+        (&f).take(rest).read_to_end(&mut bytes)?;
+        let result = if bytes.len() > limit {
+            ToolOutput::error("Image exceeds 8 MiB.")
+        } else {
+            match images.read(id, bytes) {
+                Ok(marker) => {
+                    let mut output = ToolOutput::ok(marker);
+                    output.taint = Some(za_protocol::taint_origin::ATTACHMENT.into());
+                    output
+                }
+                Err(reason) => ToolOutput::error(reason),
+            }
+        };
+        return Ok(FileRead::Text(result, None));
+    }
     if bytes.starts_with(PDF_SIGNATURE) {
         let size = f.metadata()?.len();
         let Some((root, to)) = pdf else {
@@ -767,10 +816,11 @@ fn mime(head: &[u8]) -> &'static str {
 
 // ---- обход ----
 
-/// Обход `base` (D87). Ссылки и junction не обходятся и не выдаются; `.git` и
-/// `.zero-agent` пропускаются. `ignore` сам файлы правил не читает (C1): все его
-/// источники правил выключены, правила применяет `rules` в `filter_entry`.
-fn walker(base: &Path, rules: Arc<Rules>) -> ignore::Walk {
+/// Обход `base` (D87). Ссылки и junction не обходятся и не выдаются; `.git`,
+/// `.zero-agent` и каталоги защищённых мест корней run `roots` (D157) пропускаются.
+/// `ignore` сам файлы правил не читает (C1): все его источники правил выключены, правила
+/// применяет `rules` в `filter_entry`.
+fn walker(base: &Path, rules: Arc<Rules>, roots: Roots) -> ignore::Walk {
     let mut wb = WalkBuilder::new(base);
     wb.hidden(false)
         .parents(false)
@@ -782,11 +832,11 @@ fn walker(base: &Path, rules: Arc<Rules>) -> ignore::Walk {
         .follow_links(false)
         .same_file_system(true)
         .sort_by_file_name(|a, b| a.cmp(b))
-        .filter_entry(move |e| keep(e, &rules));
+        .filter_entry(move |e| keep(e, &rules, &roots));
     wb.build()
 }
 
-fn keep(e: &DirEntry, rules: &Rules) -> bool {
+fn keep(e: &DirEntry, rules: &Rules, roots: &Roots) -> bool {
     if e.depth() == 0 {
         return true;
     }
@@ -797,6 +847,12 @@ fn keep(e: &DirEntry, rules: &Rules) -> bool {
         return false;
     }
     if ft.is_dir() && SKIP_DIRS.iter().any(|d| same_name(e.file_name(), d)) {
+        return false;
+    }
+    // Путь записи канонический: корень обхода канонический, ссылки не обходятся, имена —
+    // с диска. Файл внутри защищённого места достижим только через его каталог.
+    if ft.is_dir() && sealed_place(roots, e.path()) {
+        tracing::debug!(path = %e.path().display(), "обход пропускает защищённое место");
         return false;
     }
     !rules.ignored(e.path(), ft.is_dir())
@@ -813,19 +869,26 @@ fn same_name(name: &std::ffi::OsStr, skip: &str) -> bool {
 }
 
 /// Обычные файлы обхода `base` по порядку; `root` — канонический корень проекта (от него
-/// собираются правила игнорирования).
+/// собираются правила игнорирования), `roots` — корни run с защищёнными местами (D157,
+/// [`sealed_place`], на Windows без учёта регистра): корень в защищённом месте не
+/// обходится вовсе.
 fn walk_files(
     root: &Path,
     base: &ResolvedPath,
     limits: &WalkLimits,
+    roots: &Roots,
     mut f: impl FnMut(&Path),
 ) -> WalkEnd {
+    if sealed_place(roots, &base.path) {
+        tracing::debug!(path = %base.path.display(), "корень обхода в защищённом месте");
+        return WalkEnd::default();
+    }
     let rules = Arc::new(Rules::new(root, &base.path, base.inside, limits));
     let end = |rules: &Rules| WalkEnd {
         stopped: limits.stopped(),
         rules_over_budget: rules.over_budget(),
     };
-    for entry in walker(&base.path, rules.clone()) {
+    for entry in walker(&base.path, rules.clone(), roots.clone()) {
         if limits.stopped() {
             return end(&rules);
         }
@@ -853,22 +916,36 @@ pub(crate) struct ProjectWalk {
     pub over_budget: bool,
 }
 
-/// Файлы проекта для чекпоинта (D89): тот же обход, что у `search` и `glob` — правила
-/// игнорирования читает агент сам, без ссылок и junction, без `.git` и `.zero-agent`;
-/// файл `.git` (gitdir) тоже не входит.
-pub(crate) fn project_files(root: &Path, deadline: Instant) -> ProjectWalk {
-    let limits = WalkLimits::new(deadline);
+/// Обходит имена файлов проекта по правилам `search` и `glob`. Возвращает
+/// `false` при остановке обхода или превышении бюджета правил игнорирования.
+/// Перед открытием файла путь нужно заново проверить.
+pub fn visit_project_files(roots: &Roots, limits: &WalkLimits, visit: impl FnMut(&Path)) -> bool {
+    let end = walk_project(roots, limits, visit);
+    !end.stopped && !end.rules_over_budget
+}
+
+fn walk_project(roots: &Roots, limits: &WalkLimits, mut visit: impl FnMut(&Path)) -> WalkEnd {
+    let root = roots.project.as_path();
     let base = ResolvedPath {
         path: root.to_path_buf(),
         inside: true,
         protected: false,
     };
-    let mut out = Vec::new();
-    let end = walk_files(root, &base, &limits, |p| {
+    walk_files(root, &base, limits, roots, |p| {
         if !p.file_name().is_some_and(|n| same_name(n, ".git")) {
-            out.push(p.to_path_buf());
+            visit(p);
         }
-    });
+    })
+}
+
+/// Файлы проекта для чекпоинта (D89): тот же обход, что у `search` и `glob` — правила
+/// игнорирования читает агент сам, без ссылок и junction, без `.git`, `.zero-agent` и
+/// защищённых мест корней `roots` (D157: проект — домашний каталог пользователя или
+/// предок `ZA_HOME`); файл `.git` (gitdir) тоже не входит. Корень — `roots.project`.
+pub(crate) fn project_files(roots: &Roots, deadline: Instant) -> ProjectWalk {
+    let limits = WalkLimits::new(deadline);
+    let mut out = Vec::new();
+    let end = walk_project(roots, &limits, |p| out.push(p.to_path_buf()));
     ProjectWalk {
         files: out,
         stopped: end.stopped,
@@ -936,13 +1013,13 @@ struct SearchTool {
 pub fn search_tool() -> Arc<dyn Tool> {
     let schema = ToolSchema {
         name: "search".into(),
-        description: "Search file contents with a regular expression. Returns path:line:text, up to 200 matches. Skips files ignored by .gitignore.".into(),
+        description: "Regex search respecting .gitignore. Up to 200 path:line:text matches.".into(),
         parameters: json!({
             "type": "object",
             "properties": {
                 "pattern": { "type": "string", "description": "Regular expression" },
-                "path": { "type": "string", "description": "File or directory (default: project root)" },
-                "glob": { "type": "string", "description": "Only files matching this glob, e.g. *.rs" }
+                "path": { "type": "string", "description": "File or directory (default .)" },
+                "glob": { "type": "string", "description": "File filter, e.g. *.rs" }
             },
             "required": ["pattern"],
             "additionalProperties": false
@@ -972,7 +1049,14 @@ impl Tool for SearchTool {
             let limits = WalkLimits::new(Instant::now() + timeout.saturating_sub(WALK_MARGIN));
             let _cancel = CancelOnDrop(limits.clone());
             blocking(move || match resolve_in(&cx.project_dir, &lex) {
-                Ok((root, base)) => search_in(&root, &base, &a.pattern, a.glob.as_deref(), &limits),
+                Ok((root, base)) => search_in(
+                    &root,
+                    &base,
+                    &a.pattern,
+                    a.glob.as_deref(),
+                    &limits,
+                    &cx.roots,
+                ),
                 Err(o) => o,
             })
             .await
@@ -1090,12 +1174,17 @@ impl<R: Read> Read for Watched<'_, R> {
 /// длинной строки остаются в выводе, а у явно указанного файла отбрасываются вместе с
 /// ошибкой (N5). Двоичные файлы (NUL) пропускаются, строки не в UTF-8 показываются с
 /// заменой. Правила игнорирования сверх бюджета памяти не загружаются — пометка в выводе.
+///
+/// `roots` — корни run (`ToolCx::roots`, D157; обязательны — по умолчанию закрыто): обход
+/// не заходит в их защищённые места, а `base` в защищённом месте (файл или каталог) не
+/// читается — `no matches` (защита в глубину: политика отвергает такой вызов раньше).
 pub fn search_in(
     root: &Path,
     base: &ResolvedPath,
     pattern: &str,
     glob: Option<&str>,
     limits: &WalkLimits,
+    roots: &Roots,
 ) -> ToolOutput {
     let matcher = match RegexMatcherBuilder::new()
         .line_terminator(Some(b'\n'))
@@ -1112,6 +1201,10 @@ pub fn search_in(
         Err(e) => return ToolOutput::error(invalid_glob_text(&e.to_string())),
     };
     let by_path = glob.is_some_and(|g| g.contains('/'));
+    if sealed_place(roots, &base.path) {
+        tracing::debug!(path = %base.path.display(), "поиск в защищённом месте не идёт");
+        return ToolOutput::ok(NO_MATCHES);
+    }
     let meta = match stat_checked(base) {
         Ok(m) => m,
         Err(e) => return open_error(root, base, &e),
@@ -1135,7 +1228,7 @@ pub fn search_in(
     };
     let (mut unreadable, mut too_long) = (0u64, 0u64);
     let walk = if meta.is_dir() {
-        walk_files(root, base, limits, |p| {
+        walk_files(root, base, limits, roots, |p| {
             let keep = match &filter {
                 None => true,
                 Some(m) if by_path => m.is_match(rel(&base.path, p)),
@@ -1286,7 +1379,7 @@ impl Tool for GlobTool {
             let limits = WalkLimits::new(Instant::now() + timeout.saturating_sub(WALK_MARGIN));
             let _cancel = CancelOnDrop(limits.clone());
             blocking(move || match resolve_in(&cx.project_dir, &lex) {
-                Ok((root, base)) => glob_in(&root, &base, &rest, &limits),
+                Ok((root, base)) => glob_in(&root, &base, &rest, &limits, &cx.roots),
                 Err(o) => o,
             })
             .await
@@ -1325,8 +1418,15 @@ impl Tool for GlobTool {
 /// Файлы в `base`, чей путь от `base` (через `/`) подходит под `rest` (`*` не переходит
 /// `/`, `**` — любые каталоги; на Windows без учёта регистра), — блокирующая, только в
 /// `spawn_blocking`. Пути по возрастанию, до [`GLOB_MAX`]. Пустой `rest` — все файлы.
-/// Нет каталога `base` — пустой список.
-pub fn glob_in(root: &Path, base: &ResolvedPath, rest: &str, limits: &WalkLimits) -> ToolOutput {
+/// Нет каталога `base` — пустой список. `roots` — корни run (D157; обязательны): обход не
+/// заходит в их защищённые места, `base` в защищённом месте — пустой список.
+pub fn glob_in(
+    root: &Path,
+    base: &ResolvedPath,
+    rest: &str,
+    limits: &WalkLimits,
+    roots: &Roots,
+) -> ToolOutput {
     let matcher = match glob_matcher(if rest.is_empty() { "**" } else { rest }) {
         Ok(m) => m,
         Err(e) => return ToolOutput::error(invalid_pattern_text(&e.to_string())),
@@ -1334,7 +1434,7 @@ pub fn glob_in(root: &Path, base: &ResolvedPath, rest: &str, limits: &WalkLimits
     let mut found = BTreeSet::new();
     let mut more = 0u64;
     let walk = if stat_checked(base).is_ok_and(|m| m.is_dir()) {
-        walk_files(root, base, limits, |p| {
+        walk_files(root, base, limits, roots, |p| {
             if matcher.is_match(rel(&base.path, p)) {
                 found.insert(display(root, p));
                 if found.len() > GLOB_MAX {

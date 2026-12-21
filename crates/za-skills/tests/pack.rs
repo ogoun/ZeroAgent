@@ -17,6 +17,7 @@ fn pack_is_complete_and_valid() {
             "evidence",
             "grill",
             "handoff",
+            "memory-protocol",
             "orient",
             "research-with-citations",
             "retro",
@@ -62,7 +63,7 @@ fn pack_texts_follow_format() {
 }
 
 /// Ruling m3 ревью задачи 12: набор инструментов run задают тир, режим и конфигурация, и
-/// нужного может не быть (`plan_update` — до R1-D, `web_search` — без `[web.search] url`,
+/// нужного может не быть (`plan_update` — до R1-D, `web_search` — при отключении поиска,
 /// `activate_skill` — на small). Поэтому текст поставки называет инструмент только условно:
 /// строка с его именем содержит `if `. Без условия текст должен обходиться без имени.
 #[test]

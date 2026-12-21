@@ -1,0 +1,19 @@
+.palette.zam{padding:clamp(16px,4vw,25px);max-height:92dvh;overflow:auto}
+.zam header,.zam footer{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:0;border:0;height:auto}
+.zam header button{font-size:23px;padding:2px 8px;line-height:1}
+.zam h2{margin:0;font-size:21px}
+.zam p,.zam output{font-size:14px;line-height:1.45;color:var(--muted);margin:7px 0 0}
+.zam .warn,.zam .forget{color:var(--warning)}
+.zam .ok{color:var(--accent)}
+.zam output:not(:empty){display:block;padding:10px 12px;background:var(--side);border-radius:8px;margin-top:15px}
+.zam label:not([hidden]){display:block;font-weight:600;margin-top:18px}
+.zam input{margin-top:7px;font-size:16px;font-weight:400}
+.zam select{width:100%;margin-top:12px;padding:4px;background:var(--paper);color:inherit;border:1px solid var(--line);border-radius:8px}
+.zam option{padding:5px}
+.zam{overflow-wrap:anywhere}
+.zam .remember{font-size:14px}
+.zam input[type=checkbox]{width:17px;height:17px;vertical-align:middle;accent-color:var(--accent);margin:0 8px 0 0}
+.zam footer{margin-top:22px;justify-content:flex-end}
+.zam .forget{margin-right:auto}
+@media(max-width:480px){.zam footer button{flex:1;padding:10px 6px}.zam footer .forget{order:1;flex-basis:100%}}
+@media(max-height:780px){.zam label:not([hidden]),.zam footer{margin-top:7px}.zam input:not([type=checkbox]),.zam select{margin-top:3px;padding-block:6px}.zam p{margin-top:4px;line-height:1.3}}

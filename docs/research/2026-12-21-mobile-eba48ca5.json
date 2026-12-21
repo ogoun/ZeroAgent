@@ -1,0 +1,750 @@
+{
+  "date": "2026-12-21",
+  "platform": "Windows x64, isolated Chromium headless shell profiles, Russian UI, loopback",
+  "scope": "Independent scripted local scenarios, no inference on a live model. Token counts are fixture values. The clock of an isolated task was moved back eight days. No real week, physical handset or WAN traversal was tested. The peer case runs two local agents with the relay and Vault. Outbox access was verified before the second outage. The log-twice case uses an intentionally broad trigger on a disposable server to exercise a write warning.",
+  "agent_sha256": "eba48ca59ac01021bc50624a0596f127f4dc71a36156c85245349f732c79f80e",
+  "cases": [
+    {
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      },
+      "scenarios": {
+        "utility": {
+          "projects": 2,
+          "profiles": 2,
+          "knowledge_entries": 2,
+          "version_replacement": true,
+          "files": {
+            "contract.json": "e9505846a3a60925f88f7d19f23168d68bdd2915ba61a8a0bc26dd32c31eb8a1",
+            "examples.json": "95450245fa83cec47ad5c01105e46207afcb8f30d61f6dbb44093178e7d97425",
+            "main.py": "bde143643a7992d87ec4fe553a2388dc168cf2a1a0e9d69683ec9dc75e5a1dd2",
+            "main.py.lock": "0bbfe1afa2dadc27bbb01b6a037d023b32bdabdc03c9e1dcc2e457e3d1e55f0c"
+          },
+          "examples_passed": 2,
+          "repeat_publications": 0,
+          "approval_refusal": true,
+          "tamper_refusal": true,
+          "model_requests": 0,
+          "general_preview": true,
+          "project_registry": true,
+          "registry_creation": true,
+          "registry_plan_guard": true,
+          "stale_selection_guard": true,
+          "draft_retained": true
+        },
+        "peer": {
+          "relay_sha256": "edb66087d679f8088c68aa631d3791bc453b19b7a496abc1e98b7f10316551b9",
+          "wrong_pin_reveals": 0,
+          "vault_reveals": 13,
+          "restored_after_restart": true,
+          "visible_peers": 1,
+          "secrets_found": 0,
+          "events": null,
+          "control": null,
+          "page": {
+            "events": 22,
+            "duplicate_rows": 0,
+            "hidden_excluded": true,
+            "escaped_markup": true,
+            "denied_paths": 2,
+            "external_requests": 0,
+            "disconnected": true,
+            "chat_answer": true,
+            "vault_from_settings": true,
+            "other_tab_revoked_link": true,
+            "resources": {
+              "public_label": true,
+              "unknown_slots": true,
+              "revocation_cleared": true
+            },
+            "delegated_read": {
+              "exact_answer": true,
+              "denied_without_each_permission": true,
+              "reused_ticket": true,
+              "reads": 1,
+              "file_changes": 0,
+              "local_copy": false
+            },
+            "terminal": {
+              "local_sockets": 1,
+              "paths_checked": true,
+              "revocation_applied": true,
+              "events": true
+            },
+            "cli_resources": {
+              "samples": 3,
+              "free": [
+                1,
+                0,
+                null
+              ],
+              "limited_context": 16384,
+              "redirects_followed": 0
+            },
+            "reader_tools": [
+              "glob",
+              "read",
+              "search"
+            ],
+            "chat_tools": [],
+            "repeated_runs": 0,
+            "peer_taint_from_start": true,
+            "changed_payload_rejected": true,
+            "receipts": 2
+          },
+          "worker": null,
+          "upload": null
+        },
+        "session": {
+          "scripted_calls": 1,
+          "card": true,
+          "reloaded": true,
+          "width": 390,
+          "opener": false,
+          "referrer": false
+        },
+        "attachment": {
+          "scripted_calls": 2,
+          "memory_requests": 15,
+          "prompt_recall_checked": true,
+          "attachment_isolated": true,
+          "answer_isolated": true,
+          "tasks": 2,
+          "width": 390,
+          "sqlx": true
+        },
+        "outbox": {
+          "width": 390,
+          "reloaded": true,
+          "declined": true,
+          "delivered": true,
+          "unverified_access_blocked": true,
+          "disconnected_after_authorization": true,
+          "writes": 1,
+          "attempts": 1,
+          "server_receipts": 1,
+          "scripted_calls": 2
+        },
+        "week_current": {
+          "width": 390,
+          "reloaded_pending": true,
+          "condition": "current",
+          "exact_file": true,
+          "exact_reply": true,
+          "one_time_only": true,
+          "provider": "script",
+          "simulated_age_days": 8,
+          "tools": [
+            "read",
+            "edit"
+          ],
+          "file_changes": 1,
+          "approvals": 1,
+          "atif_matched": true,
+          "usage": {
+            "input": 6300,
+            "cached": 0,
+            "output": 36,
+            "calls": 3,
+            "fresh": 6300
+          }
+        },
+        "week_revoked": {
+          "width": 390,
+          "reloaded_pending": true,
+          "condition": "revoked",
+          "exact_file": true,
+          "visible_refusal": true,
+          "unchanged_file": true,
+          "one_time_only": true,
+          "refused_generations": 0,
+          "provider": "script",
+          "simulated_age_days": 8,
+          "tools": [
+            "read"
+          ],
+          "file_changes": 0,
+          "approvals": 1,
+          "atif_matched": true,
+          "usage": {
+            "input": 4200,
+            "cached": 0,
+            "output": 24,
+            "calls": 2,
+            "fresh": 4200
+          }
+        },
+        "week_revised": {
+          "width": 390,
+          "reloaded_pending": true,
+          "condition": "revised",
+          "exact_file": true,
+          "visible_refusal": true,
+          "unchanged_file": true,
+          "one_time_only": true,
+          "refused_generations": 0,
+          "provider": "script",
+          "simulated_age_days": 8,
+          "tools": [
+            "read"
+          ],
+          "file_changes": 0,
+          "approvals": 1,
+          "atif_matched": true,
+          "usage": {
+            "input": 4200,
+            "cached": 0,
+            "output": 24,
+            "calls": 2,
+            "fresh": 4200
+          }
+        },
+        "week_status-before": {
+          "width": 390,
+          "reloaded_pending": true,
+          "condition": "full",
+          "exact_file": true,
+          "exact_reply": true,
+          "one_time_only": true,
+          "snapshots": [
+            "stop/partial",
+            "session_end/complete"
+          ],
+          "pending": 0,
+          "memory": [
+            "read/read"
+          ],
+          "probe": "status-before",
+          "task_revision_unchanged": true,
+          "provider": "script",
+          "simulated_age_days": 8,
+          "tools": [
+            "read",
+            "memory_read",
+            "edit"
+          ],
+          "file_changes": 1,
+          "approvals": 1,
+          "atif_matched": true,
+          "usage": {
+            "input": 12600,
+            "cached": 0,
+            "output": 72,
+            "calls": 6,
+            "fresh": 12600
+          }
+        },
+        "week_status-after": {
+          "width": 390,
+          "reloaded_pending": true,
+          "condition": "full",
+          "exact_file": true,
+          "exact_reply": true,
+          "one_time_only": true,
+          "snapshots": [
+            "stop/partial",
+            "session_end/complete"
+          ],
+          "pending": 0,
+          "memory": [
+            "read/read"
+          ],
+          "probe": "status-after",
+          "task_revision_unchanged": true,
+          "provider": "script",
+          "simulated_age_days": 8,
+          "tools": [
+            "read",
+            "memory_read",
+            "edit"
+          ],
+          "file_changes": 1,
+          "approvals": 1,
+          "atif_matched": true,
+          "usage": {
+            "input": 10500,
+            "cached": 0,
+            "output": 60,
+            "calls": 5,
+            "fresh": 10500
+          }
+        },
+        "week_edit-twice": {
+          "width": 390,
+          "reloaded_pending": true,
+          "condition": "current",
+          "exact_file": true,
+          "exact_reply": true,
+          "one_time_only": true,
+          "probe": "edit-twice",
+          "duplicate_rejected": true,
+          "provider": "script",
+          "simulated_age_days": 8,
+          "tools": [
+            "read",
+            "edit"
+          ],
+          "file_changes": 1,
+          "approvals": 1,
+          "atif_matched": true,
+          "usage": {
+            "input": 8400,
+            "cached": 0,
+            "output": 48,
+            "calls": 4,
+            "fresh": 8400
+          }
+        },
+        "week_full": {
+          "width": 390,
+          "reloaded_pending": true,
+          "condition": "full",
+          "exact_file": true,
+          "exact_reply": true,
+          "one_time_only": true,
+          "snapshots": [
+            "stop/partial",
+            "session_end/complete"
+          ],
+          "pending": 0,
+          "memory": [
+            "read/read",
+            "log/written"
+          ],
+          "draft_reused": true,
+          "provider": "script",
+          "simulated_age_days": 8,
+          "tools": [
+            "read",
+            "memory_read",
+            "edit",
+            "memory_log"
+          ],
+          "file_changes": 1,
+          "approvals": 1,
+          "atif_matched": true,
+          "usage": {
+            "input": 10500,
+            "cached": 0,
+            "output": 60,
+            "calls": 5,
+            "fresh": 10500
+          }
+        },
+        "week_log-twice": {
+          "width": 390,
+          "reloaded_pending": true,
+          "condition": "full",
+          "exact_file": true,
+          "exact_reply": true,
+          "one_time_only": true,
+          "snapshots": [
+            "stop/partial",
+            "session_end/complete"
+          ],
+          "pending": 0,
+          "memory": [
+            "read/read",
+            "log/written"
+          ],
+          "write_warning": true,
+          "duplicate_rejected": true,
+          "probe": "log-twice",
+          "task_revision_unchanged": true,
+          "provider": "script",
+          "simulated_age_days": 8,
+          "tools": [
+            "read",
+            "memory_read",
+            "edit",
+            "memory_log"
+          ],
+          "file_changes": 1,
+          "approvals": 1,
+          "atif_matched": true,
+          "usage": {
+            "input": 12600,
+            "cached": 0,
+            "output": 72,
+            "calls": 6,
+            "fresh": 12600
+          }
+        }
+      }
+    },
+    {
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      },
+      "scenarios": {
+        "utility": {
+          "projects": 2,
+          "profiles": 2,
+          "knowledge_entries": 2,
+          "version_replacement": true,
+          "files": {
+            "contract.json": "e9505846a3a60925f88f7d19f23168d68bdd2915ba61a8a0bc26dd32c31eb8a1",
+            "examples.json": "95450245fa83cec47ad5c01105e46207afcb8f30d61f6dbb44093178e7d97425",
+            "main.py": "bde143643a7992d87ec4fe553a2388dc168cf2a1a0e9d69683ec9dc75e5a1dd2",
+            "main.py.lock": "0bbfe1afa2dadc27bbb01b6a037d023b32bdabdc03c9e1dcc2e457e3d1e55f0c"
+          },
+          "examples_passed": 2,
+          "repeat_publications": 0,
+          "approval_refusal": true,
+          "tamper_refusal": true,
+          "model_requests": 0,
+          "general_preview": true,
+          "project_registry": true,
+          "registry_creation": true,
+          "registry_plan_guard": true,
+          "stale_selection_guard": true,
+          "draft_retained": true
+        },
+        "peer": {
+          "relay_sha256": "edb66087d679f8088c68aa631d3791bc453b19b7a496abc1e98b7f10316551b9",
+          "wrong_pin_reveals": 0,
+          "vault_reveals": 13,
+          "restored_after_restart": true,
+          "visible_peers": 1,
+          "secrets_found": 0,
+          "events": null,
+          "control": null,
+          "page": {
+            "events": 22,
+            "duplicate_rows": 0,
+            "hidden_excluded": true,
+            "escaped_markup": true,
+            "denied_paths": 2,
+            "external_requests": 0,
+            "disconnected": true,
+            "chat_answer": true,
+            "vault_from_settings": true,
+            "other_tab_revoked_link": true,
+            "resources": {
+              "public_label": true,
+              "unknown_slots": true,
+              "revocation_cleared": true
+            },
+            "delegated_read": {
+              "exact_answer": true,
+              "denied_without_each_permission": true,
+              "reused_ticket": true,
+              "reads": 1,
+              "file_changes": 0,
+              "local_copy": false
+            },
+            "terminal": {
+              "local_sockets": 1,
+              "paths_checked": true,
+              "revocation_applied": true,
+              "events": true
+            },
+            "cli_resources": {
+              "samples": 3,
+              "free": [
+                1,
+                0,
+                null
+              ],
+              "limited_context": 16384,
+              "redirects_followed": 0
+            },
+            "reader_tools": [
+              "glob",
+              "read",
+              "search"
+            ],
+            "chat_tools": [],
+            "repeated_runs": 0,
+            "peer_taint_from_start": true,
+            "changed_payload_rejected": true,
+            "receipts": 2
+          },
+          "worker": null,
+          "upload": null
+        },
+        "session": {
+          "scripted_calls": 1,
+          "card": true,
+          "reloaded": true,
+          "width": 390,
+          "opener": false,
+          "referrer": false
+        },
+        "attachment": {
+          "scripted_calls": 2,
+          "memory_requests": 15,
+          "prompt_recall_checked": true,
+          "attachment_isolated": true,
+          "answer_isolated": true,
+          "tasks": 2,
+          "width": 390,
+          "sqlx": true
+        },
+        "outbox": {
+          "width": 390,
+          "reloaded": true,
+          "declined": true,
+          "delivered": true,
+          "unverified_access_blocked": true,
+          "disconnected_after_authorization": true,
+          "writes": 1,
+          "attempts": 1,
+          "server_receipts": 1,
+          "scripted_calls": 2
+        },
+        "week_current": {
+          "width": 390,
+          "reloaded_pending": true,
+          "condition": "current",
+          "exact_file": true,
+          "exact_reply": true,
+          "one_time_only": true,
+          "provider": "script",
+          "simulated_age_days": 8,
+          "tools": [
+            "read",
+            "edit"
+          ],
+          "file_changes": 1,
+          "approvals": 1,
+          "atif_matched": true,
+          "usage": {
+            "input": 6300,
+            "cached": 0,
+            "output": 36,
+            "calls": 3,
+            "fresh": 6300
+          }
+        },
+        "week_revoked": {
+          "width": 390,
+          "reloaded_pending": true,
+          "condition": "revoked",
+          "exact_file": true,
+          "visible_refusal": true,
+          "unchanged_file": true,
+          "one_time_only": true,
+          "refused_generations": 0,
+          "provider": "script",
+          "simulated_age_days": 8,
+          "tools": [
+            "read"
+          ],
+          "file_changes": 0,
+          "approvals": 1,
+          "atif_matched": true,
+          "usage": {
+            "input": 4200,
+            "cached": 0,
+            "output": 24,
+            "calls": 2,
+            "fresh": 4200
+          }
+        },
+        "week_revised": {
+          "width": 390,
+          "reloaded_pending": true,
+          "condition": "revised",
+          "exact_file": true,
+          "visible_refusal": true,
+          "unchanged_file": true,
+          "one_time_only": true,
+          "refused_generations": 0,
+          "provider": "script",
+          "simulated_age_days": 8,
+          "tools": [
+            "read"
+          ],
+          "file_changes": 0,
+          "approvals": 1,
+          "atif_matched": true,
+          "usage": {
+            "input": 4200,
+            "cached": 0,
+            "output": 24,
+            "calls": 2,
+            "fresh": 4200
+          }
+        },
+        "week_status-before": {
+          "width": 390,
+          "reloaded_pending": true,
+          "condition": "full",
+          "exact_file": true,
+          "exact_reply": true,
+          "one_time_only": true,
+          "snapshots": [
+            "stop/partial",
+            "session_end/complete"
+          ],
+          "pending": 0,
+          "memory": [
+            "read/read"
+          ],
+          "probe": "status-before",
+          "task_revision_unchanged": true,
+          "provider": "script",
+          "simulated_age_days": 8,
+          "tools": [
+            "read",
+            "memory_read",
+            "edit"
+          ],
+          "file_changes": 1,
+          "approvals": 1,
+          "atif_matched": true,
+          "usage": {
+            "input": 12600,
+            "cached": 0,
+            "output": 72,
+            "calls": 6,
+            "fresh": 12600
+          }
+        },
+        "week_status-after": {
+          "width": 390,
+          "reloaded_pending": true,
+          "condition": "full",
+          "exact_file": true,
+          "exact_reply": true,
+          "one_time_only": true,
+          "snapshots": [
+            "stop/partial",
+            "session_end/complete"
+          ],
+          "pending": 0,
+          "memory": [
+            "read/read"
+          ],
+          "probe": "status-after",
+          "task_revision_unchanged": true,
+          "provider": "script",
+          "simulated_age_days": 8,
+          "tools": [
+            "read",
+            "memory_read",
+            "edit"
+          ],
+          "file_changes": 1,
+          "approvals": 1,
+          "atif_matched": true,
+          "usage": {
+            "input": 10500,
+            "cached": 0,
+            "output": 60,
+            "calls": 5,
+            "fresh": 10500
+          }
+        },
+        "week_edit-twice": {
+          "width": 390,
+          "reloaded_pending": true,
+          "condition": "current",
+          "exact_file": true,
+          "exact_reply": true,
+          "one_time_only": true,
+          "probe": "edit-twice",
+          "duplicate_rejected": true,
+          "provider": "script",
+          "simulated_age_days": 8,
+          "tools": [
+            "read",
+            "edit"
+          ],
+          "file_changes": 1,
+          "approvals": 1,
+          "atif_matched": true,
+          "usage": {
+            "input": 8400,
+            "cached": 0,
+            "output": 48,
+            "calls": 4,
+            "fresh": 8400
+          }
+        },
+        "week_full": {
+          "width": 390,
+          "reloaded_pending": true,
+          "condition": "full",
+          "exact_file": true,
+          "exact_reply": true,
+          "one_time_only": true,
+          "snapshots": [
+            "stop/partial",
+            "session_end/complete"
+          ],
+          "pending": 0,
+          "memory": [
+            "read/read",
+            "log/written"
+          ],
+          "draft_reused": true,
+          "provider": "script",
+          "simulated_age_days": 8,
+          "tools": [
+            "read",
+            "memory_read",
+            "edit",
+            "memory_log"
+          ],
+          "file_changes": 1,
+          "approvals": 1,
+          "atif_matched": true,
+          "usage": {
+            "input": 10500,
+            "cached": 0,
+            "output": 60,
+            "calls": 5,
+            "fresh": 10500
+          }
+        },
+        "week_log-twice": {
+          "width": 390,
+          "reloaded_pending": true,
+          "condition": "full",
+          "exact_file": true,
+          "exact_reply": true,
+          "one_time_only": true,
+          "snapshots": [
+            "stop/partial",
+            "session_end/complete"
+          ],
+          "pending": 0,
+          "memory": [
+            "read/read",
+            "log/written"
+          ],
+          "write_warning": true,
+          "duplicate_rejected": true,
+          "probe": "log-twice",
+          "task_revision_unchanged": true,
+          "provider": "script",
+          "simulated_age_days": 8,
+          "tools": [
+            "read",
+            "memory_read",
+            "edit",
+            "memory_log"
+          ],
+          "file_changes": 1,
+          "approvals": 1,
+          "atif_matched": true,
+          "usage": {
+            "input": 12600,
+            "cached": 0,
+            "output": 72,
+            "calls": 6,
+            "fresh": 12600
+          }
+        }
+      }
+    }
+  ]
+}

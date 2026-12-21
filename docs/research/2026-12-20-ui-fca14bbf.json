@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "fca14bbf2e06104a32753c4051c306598d7a323f654ca0671d7a621fd5ea9d26",
+  "probe": "Chromium, 3 workers. 77 passed and 4 optional skipped. Desktop and mobile real file edits, replay via journal after external overwrite, trust revoked, L0 present with reason. Rust 630 distinct tests including uv. fmt, clippy passed. Prior NFR-03 failures remain open.",
+  "controls": [
+    {
+      "command": "pause",
+      "large": false,
+      "dispatch": 15.788,
+      "requestVisible": 108.917,
+      "applied": 108.917,
+      "streamClosed": 106.197,
+      "durableSamples": [
+        {
+          "commitUs": 89140,
+          "prepareUs": 412,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": false,
+      "dispatch": 5.024,
+      "requestVisible": 59.761,
+      "applied": 64.497,
+      "streamClosed": 60.755,
+      "durableSamples": [
+        {
+          "commitUs": 54699,
+          "prepareUs": 282,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "pause",
+      "large": true,
+      "dispatch": 16.124,
+      "requestVisible": 187.201,
+      "applied": 193.354,
+      "streamClosed": 188.105,
+      "durableSamples": [
+        {
+          "commitUs": 170454,
+          "prepareUs": 530,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": true,
+      "dispatch": 5.004,
+      "requestVisible": 33.363,
+      "applied": 38.262,
+      "streamClosed": 34.424,
+      "durableSamples": [
+        {
+          "commitUs": 27911,
+          "prepareUs": 317,
+          "durable": true
+        }
+      ]
+    }
+  ],
+  "units": "Command measurements are milliseconds from click. Applied means committed status and matching acknowledgement. Durable samples in microseconds. The large case inserts one million events."
+}

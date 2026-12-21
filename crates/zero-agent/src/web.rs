@@ -3,14 +3,14 @@
 //! веб-инструментов run, проверка поставщика поиска в `doctor` и строки `web.request` для
 //! stderr `run`.
 //!
-//! **Адрес поставщика поиска** берётся только из `[web.search] url` глобальной
+//! **Адрес SearXNG** берётся только из `[web.search] url` глобальной
 //! конфигурации ([`web_config`]): у проектной конфигурации такого поля нет вовсе
 //! (`ProjectConfig` — только `[policy]` и `[web] enabled = false`), поэтому чужой
 //! репозиторий не может открыть исключение фильтра адресов D126 на свой адрес.
 //!
 //! **Шлюз** — один объект на процесс (`Arc<WebGateway>`, D107): его строит `run` и держат
-//! оба инструмента. `web_search` регистрируется, только если у шлюза есть адрес поставщика
-//! ([`WebGateway::search_endpoint`], D111). Тексты инструментов (`Tool::texts`, в том числе
+//! оба инструмента. DuckDuckGo ходит через публичный резолвер шлюза.
+//! Тексты инструментов (`Tool::texts`, в том числе
 //! `runtime/web.fetch.simplified`) входят в хэш промптов run при регистрации: их собирает
 //! `freeze_for` по инструментам набора (D94, D131).
 
@@ -27,7 +27,7 @@ use za_web::{
     web_search_tool,
 };
 
-use crate::config::{AgentConfig, ProjectConfig, WebSettings};
+use crate::config::{AgentConfig, DUCKDUCKGO, ProjectConfig, SEARXNG, WebSettings};
 use crate::doctor::{Check, display_url};
 
 /// Веб выключен глобальной конфигурацией (`[web] enabled = false`): значение
@@ -57,34 +57,47 @@ pub fn web_config(s: &WebSettings) -> WebConfig {
         max_bytes: s.max_bytes,
         requests_per_minute: s.requests_per_minute,
         ports: s.ports.clone(),
-        search_endpoint: s.search.as_ref().map(|s| s.url.clone()),
+        search_endpoint: s
+            .search
+            .as_ref()
+            .filter(|s| s.provider == SEARXNG)
+            .map(|s| s.url.clone()),
         ..WebConfig::default()
     }
 }
 
-/// Нормализованный хост поставщика поиска (`policy.loaded.search_host`, D105): правила по
-/// домену к поиску не применяются, поэтому хост виден в аудите.
+/// Нормализованный хост поставщика поиска для аудита (`policy.loaded.search_host`, D105).
 pub fn search_host(s: &WebSettings) -> Option<String> {
     s.search
         .as_ref()
         .and_then(|s| s.url.host_str().and_then(normalize_host))
 }
 
-/// Веб-инструменты run (D110, D111): `web_fetch` всегда, `web_search` — только при адресе
-/// поставщика у шлюза (`Searxng` с этим адресом, D125).
-pub fn web_tools(gw: &Arc<WebGateway>, extractor: Arc<dyn Extractor>) -> Vec<Arc<dyn Tool>> {
-    let mut tools = vec![web_fetch_tool(Arc::clone(gw), extractor)];
+/// Веб-инструменты run. Для SearXNG нет автоматического перехода на внешний поиск.
+pub fn web_tools(
+    gw: &Arc<WebGateway>,
+    extractor: Arc<dyn Extractor>,
+    settings: &WebSettings,
+) -> Vec<Arc<dyn Tool>> {
+    let mut tools = vec![web_fetch_tool(Arc::clone(gw), extractor.clone())];
     if let Some(url) = gw.search_endpoint() {
         tools.push(web_search_tool(
             Arc::clone(gw),
             Arc::new(Searxng::new(url.clone())),
         ));
+    } else if settings
+        .search
+        .as_ref()
+        .is_some_and(|s| s.provider == DUCKDUCKGO)
+    {
+        tools.push(za_web::duckduckgo_tool(gw.clone(), extractor));
     }
     tools
 }
 
 /// Запрос пробы поставщика в `doctor`.
-const PROBE_QUERY: &str = "zero-agent doctor";
+const PROBE_QUERY: &str = "bfg doctor";
+use crate::interactive::{copy, message};
 
 /// Подсказка на 403 SearXNG (перенос задачи 9): формат `json` не включён.
 pub const HINT_403: &str =
@@ -93,25 +106,46 @@ pub const HINT_403: &str =
 /// не больше 4 запросов в час с адреса, заголовки этого не меняют. Путей два.
 pub const HINT_429: &str = "у экземпляра включён server.limiter: с ним API format=json пропускает не больше 4 запросов в час с адреса, и заголовки этого не меняют; выключите server.limiter в settings.yml или внесите адрес агента в botdetection.ip_lists.pass_ip файла limiter.toml";
 
-/// Проверка поиска для `doctor` (D111, D122): адреса нет — «поиск не настроен»; веб
-/// выключен — так и сказано; иначе пробный запрос к экземпляру через
-/// [`WebGateway::get_provider`] (то же исключение D126, что у `web_search`).
+/// Проверка настройки DuckDuckGo без отправки запроса. Для явно настроенного
+/// SearXNG сохраняется сетевая проба экземпляра (D126).
 pub async fn check_search(cfg: &WebSettings) -> Check {
     let Some(search) = &cfg.search else {
-        return Check::Warn(
-            "поиск не настроен: [web.search] url (нужен свой экземпляр SearXNG); web_search в run не регистрируется".to_owned(),
+        return Check::Ok(
+            copy(
+                "search disabled in [web.search]. web_search will not be registered for run",
+                "поиск отключён в [web.search], web_search в run не регистрируется",
+            )
+            .to_owned(),
         );
     };
     let shown = display_url(search.url.as_str());
-    let head = format!("поиск: {} {shown}", search.provider);
+    let head = message!("search: {} {shown}", "поиск: {} {shown}", search.provider);
     if !cfg.enabled {
-        return Check::Ok(format!(
+        return Check::Ok(message!(
+            "{head}, not checked because web access is disabled ([web] enabled = false)",
             "{head}, не проверялся: веб выключен ([web] enabled = false)"
+        ));
+    }
+    if search.provider == DUCKDUCKGO {
+        if !cfg.ports.contains(&443) {
+            return Check::Warn(message!(
+                "{head}, port 443 is missing from [web] ports",
+                "{head}, порт 443 отсутствует в [web] ports"
+            ));
+        }
+        return Check::Ok(message!(
+            "{head}, DuckDuckGo Lite selected, no request sent",
+            "{head}, выбран DuckDuckGo Lite, запрос не отправлялся"
         ));
     }
     let gw = match WebGateway::new(web_config(cfg)) {
         Ok(g) => g,
-        Err(e) => return Check::Warn(format!("{head}, шлюз не построен: {e}")),
+        Err(e) => {
+            return Check::Warn(message!(
+                "{head}, could not initialize the gateway: {e}",
+                "{head}, шлюз не построен: {e}"
+            ));
+        }
     };
     probe(&gw, &head).await
 }
@@ -119,7 +153,7 @@ pub async fn check_search(cfg: &WebSettings) -> Check {
 /// Пробный запрос к поставщику шлюза `gw`; `head` — начало строки отчёта.
 async fn probe(gw: &WebGateway, head: &str) -> Check {
     let Some(url) = gw.search_endpoint() else {
-        return Check::Warn(format!("{head}, не настроен"));
+        return Check::Warn(message!("{head}, not configured", "{head}, не настроен"));
     };
     let provider = Searxng::new(url.clone());
     let req = provider.request(PROBE_QUERY, 1);
@@ -127,23 +161,54 @@ async fn probe(gw: &WebGateway, head: &str) -> Check {
     let fetched = gw.get_provider(&req, deadline).await;
     match fetched.result {
         Ok(body) if (200..300).contains(&body.status) => match provider.parse(&body.bytes, 5) {
-            Ok(hits) => Check::Ok(format!("{head}, отвечает (результатов: {})", hits.len())),
-            Err(e) => Check::Warn(format!("{head}, отвечает, но ответ не разобран: {e}")),
+            Ok(hits) => Check::Ok(message!(
+                "{head}, reachable ({} results)",
+                "{head}, отвечает (результатов: {})",
+                hits.len()
+            )),
+            Err(e) => Check::Warn(message!(
+                "{head}, reachable but could not parse the response: {e}",
+                "{head}, отвечает, но ответ не разобран: {e}"
+            )),
         },
         Ok(body) => {
             let hint = match body.status {
-                403 => format!(": {HINT_403}"),
-                429 => format!(": {HINT_429}"),
+                403 => format!(
+                    ": {}",
+                    copy(
+                        "JSON is disabled. Add json to search.formats in settings.yml",
+                        HINT_403
+                    )
+                ),
+                429 => format!(
+                    ": {}",
+                    copy(
+                        "SearXNG server.limiter restricts JSON requests. Check server.limiter in settings.yml and botdetection.ip_lists.pass_ip in limiter.toml",
+                        HINT_429
+                    )
+                ),
                 _ => String::new(),
             };
-            Check::Warn(format!("{head}, ошибка: HTTP {}{hint}", body.status))
+            Check::Warn(message!(
+                "{head}, HTTP error {}{hint}",
+                "{head}, ошибка: HTTP {}{hint}",
+                body.status
+            ))
         }
-        Err(FetchError::Timeout) => Check::Warn(format!(
+        Err(FetchError::Timeout) => Check::Warn(message!(
+            "{head}, no response in {} s",
             "{head}, не отвечает: нет ответа за {} с",
             PROVIDER_TIMEOUT.as_secs()
         )),
-        Err(FetchError::Network(r)) => Check::Warn(format!("{head}, не отвечает: {r}")),
-        Err(e) => Check::Warn(format!("{head}, не отвечает: {}", e.text())),
+        Err(FetchError::Network(r)) => Check::Warn(message!(
+            "{head}, no response: {r}",
+            "{head}, не отвечает: {r}"
+        )),
+        Err(e) => Check::Warn(message!(
+            "{head}, no response: {}",
+            "{head}, не отвечает: {}",
+            e.text()
+        )),
     }
 }
 
@@ -151,17 +216,18 @@ async fn probe(gw: &WebGateway, head: &str) -> Check {
 pub fn check_web(cfg: &WebSettings) -> Check {
     if !cfg.enabled {
         return Check::Ok(
-            "веб выключен ([web] enabled = false): web_fetch и web_search не регистрируются"
+            copy("web access disabled ([web] enabled = false). web_fetch and web_search will not be registered", "веб выключен ([web] enabled = false): web_fetch и web_search не регистрируются")
                 .to_owned(),
         );
     }
     let ports: Vec<String> = cfg.ports.iter().map(u16::to_string).collect();
-    Check::Ok(format!(
+    Check::Ok(message!(
+        "web access enabled, robots.txt {}, response limit {}, {} requests per minute, ports {}",
         "веб включён: robots.txt {}, ответ до {}, {} запросов в минуту, порты {}",
         if cfg.robots {
-            "соблюдается"
+            copy("respected", "соблюдается")
         } else {
-            "не проверяется"
+            copy("unchecked", "не проверяется")
         },
         size_text(cfg.max_bytes),
         cfg.requests_per_minute,
@@ -174,31 +240,35 @@ pub fn size_text(n: u64) -> String {
     const KIB: u64 = 1024;
     const MIB: u64 = 1024 * 1024;
     if n >= MIB {
-        format!("{:.1} МиБ", n as f64 / MIB as f64)
+        message!("{:.1} MiB", "{:.1} МиБ", n as f64 / MIB as f64)
     } else if n >= KIB {
-        format!("{:.1} КиБ", n as f64 / KIB as f64)
+        message!("{:.1} KiB", "{:.1} КиБ", n as f64 / KIB as f64)
     } else {
-        format!("{n} байт")
+        message!("{n} bytes", "{n} байт")
     }
 }
 
-/// Строка stderr `run` по событию `web.request` (D112): `zero-agent: веб: GET <url> →
-/// <код>, <размер>`, отказ — `zero-agent: веб: отказ <url>: <причина>`, сбой —
-/// `zero-agent: веб: ошибка <url>: <причина>`. Адрес в событии уже замаскирован слотом.
+/// Строка stderr `run` по событию `web.request` (D112): `bfg: веб: GET <url> →
+/// <код>, <размер>`, отказ — `bfg: веб: отказ <url>: <причина>`, сбой —
+/// `bfg: веб: ошибка <url>: <причина>`. Адрес в событии уже замаскирован слотом.
 pub fn request_line(p: &Value) -> String {
     let s = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or_default();
     let url = s("url");
     let reason = s("reason");
     match s("outcome") {
-        o if o == net_outcome::BLOCKED => format!("zero-agent: веб: отказ {url}: {reason}"),
+        o if o == net_outcome::BLOCKED => message!(
+            "bfg: web: denied {url}: {reason}",
+            "bfg: веб: отказ {url}: {reason}"
+        ),
         o if o == net_outcome::OK => {
             let status = p
                 .get("status")
                 .and_then(Value::as_u64)
                 .map_or_else(|| "?".to_owned(), |c| c.to_string());
             let bytes = p.get("bytes").and_then(Value::as_u64).unwrap_or(0);
-            format!(
-                "zero-agent: веб: {} {url} → {status}, {}",
+            message!(
+                "bfg: web: {} {url} → {status}, {}",
+                "bfg: веб: {} {url} → {status}, {}",
                 if s("method").is_empty() {
                     "GET"
                 } else {
@@ -207,7 +277,10 @@ pub fn request_line(p: &Value) -> String {
                 size_text(bytes)
             )
         }
-        _ => format!("zero-agent: веб: ошибка {url}: {reason}"),
+        _ => message!(
+            "bfg: web: error {url}: {reason}",
+            "bfg: веб: ошибка {url}: {reason}"
+        ),
     }
 }
 
@@ -218,31 +291,35 @@ mod tests {
 
     #[test]
     fn request_lines() {
-        assert_eq!(
-            request_line(
-                &json!({"method": "GET", "url": "https://a.test/", "status": 200,
+        crate::ui::dialog::with_language(true, || {
+            assert_eq!(
+                request_line(
+                    &json!({"method": "GET", "url": "https://a.test/", "status": 200,
                 "bytes": 2048, "outcome": "ok"})
-            ),
-            "zero-agent: веб: GET https://a.test/ → 200, 2.0 КиБ"
-        );
-        assert_eq!(
-            request_line(
-                &json!({"method": "GET", "url": "http://127.0.0.1/", "bytes": 0,
+                ),
+                "bfg: веб: GET https://a.test/ → 200, 2.0 КиБ"
+            );
+            assert_eq!(
+                request_line(
+                    &json!({"method": "GET", "url": "http://127.0.0.1/", "bytes": 0,
                 "outcome": "blocked", "reason": "local or private address"})
-            ),
-            "zero-agent: веб: отказ http://127.0.0.1/: local or private address"
-        );
-        assert_eq!(
-            request_line(&json!({"url": "https://b.test/", "outcome": "error",
+                ),
+                "bfg: веб: отказ http://127.0.0.1/: local or private address"
+            );
+            assert_eq!(
+                request_line(&json!({"url": "https://b.test/", "outcome": "error",
                 "reason": "timeout"})),
-            "zero-agent: веб: ошибка https://b.test/: timeout"
-        );
+                "bfg: веб: ошибка https://b.test/: timeout"
+            );
+        });
     }
 
     #[test]
     fn sizes() {
-        assert_eq!(size_text(10), "10 байт");
-        assert_eq!(size_text(5 * 1024 * 1024), "5.0 МиБ");
+        crate::ui::dialog::with_language(true, || {
+            assert_eq!(size_text(10), "10 байт");
+            assert_eq!(size_text(5 * 1024 * 1024), "5.0 МиБ");
+        });
     }
 
     #[test]

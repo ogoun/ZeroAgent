@@ -303,9 +303,15 @@ fn protocol_strings_stable() {
         [
             deny_reason::PROTECTED_PATH,
             deny_reason::POLICY_RULE,
-            deny_reason::UNTRUSTED_PROJECT
+            deny_reason::UNTRUSTED_PROJECT,
+            deny_reason::MEMORY_CLIENT
         ],
-        ["protected path", "policy rule", "untrusted project"]
+        [
+            "protected path",
+            "policy rule",
+            "untrusted project",
+            "memory client"
+        ]
     );
     assert_eq!(
         [
@@ -315,6 +321,7 @@ fn protocol_strings_stable() {
             irreversible::PUBLISH,
             irreversible::INFRA,
             irreversible::SQL_DROP,
+            irreversible::MIGRATION,
             irreversible::OVERWRITE,
             irreversible::UNPARSED,
             irreversible::EXEC_UNTRUSTED,
@@ -327,6 +334,7 @@ fn protocol_strings_stable() {
             "publish",
             "infra",
             "sql_drop",
+            "migration",
             "overwrite",
             "unparsed",
             "exec_untrusted",

@@ -1,0 +1,995 @@
+{
+  "agent_sha256": "027db57716715f14efd6ee09c7d613bfcf67dcd27477cb2a29596f789df4464c",
+  "script_sha256": "0ed7ec4c0cd061fb92b764ae044d495bca19b3229029c51e78813ab07d71ea19",
+  "model": "Qwen4-35B-A3B",
+  "context": 65536,
+  "tier": "small",
+  "seed": 29,
+  "temperature": 0,
+  "thinking": true,
+  "cache_prompt": false,
+  "max_tokens": 2048,
+  "summary": {
+    "mcp-adapt": {
+      "pairs": 6,
+      "wins": 5,
+      "losses": 0,
+      "passes": true,
+      "off": {
+        "ok": 0,
+        "calls": 8,
+        "input": 17830,
+        "output": 7192,
+        "cached": 0,
+        "tools": 0
+      },
+      "on": {
+        "ok": 5,
+        "calls": 6,
+        "input": 12690,
+        "output": 1490,
+        "cached": 0,
+        "tools": 0
+      }
+    },
+    "gamedev": {
+      "pairs": 6,
+      "wins": 6,
+      "losses": 0,
+      "passes": true,
+      "off": {
+        "ok": 0,
+        "calls": 7,
+        "input": 13453,
+        "output": 4878,
+        "cached": 0,
+        "tools": 0
+      },
+      "on": {
+        "ok": 6,
+        "calls": 6,
+        "input": 13626,
+        "output": 1015,
+        "cached": 0,
+        "tools": 0
+      }
+    },
+    "design": {
+      "pairs": 6,
+      "wins": 2,
+      "losses": 0,
+      "passes": false,
+      "off": {
+        "ok": 1,
+        "calls": 9,
+        "input": 19577,
+        "output": 6833,
+        "cached": 0,
+        "tools": 0
+      },
+      "on": {
+        "ok": 3,
+        "calls": 6,
+        "input": 12501,
+        "output": 2005,
+        "cached": 0,
+        "tools": 0
+      }
+    },
+    "re": {
+      "pairs": 6,
+      "wins": 4,
+      "losses": 0,
+      "passes": true,
+      "off": {
+        "ok": 2,
+        "calls": 7,
+        "input": 13756,
+        "output": 6207,
+        "cached": 0,
+        "tools": 0
+      },
+      "on": {
+        "ok": 6,
+        "calls": 6,
+        "input": 11627,
+        "output": 710,
+        "cached": 0,
+        "tools": 0
+      }
+    }
+  },
+  "pairs": [
+    {
+      "pack": "mcp-adapt",
+      "case": 1,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "2043a69f970ec5656d5eec8b73e8917b2257ad0ae1707d7f235c451324ab8472",
+        "input": 1674,
+        "output": 581,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "2043a69f970ec5656d5eec8b73e8917b2257ad0ae1707d7f235c451324ab8472",
+        "input": 2117,
+        "output": 186,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "mcp-adapt",
+      "case": 2,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "2043a69f970ec5656d5eec8b73e8917b2257ad0ae1707d7f235c451324ab8472",
+        "input": 2114,
+        "output": 135,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "2043a69f970ec5656d5eec8b73e8917b2257ad0ae1707d7f235c451324ab8472",
+        "input": 1671,
+        "output": 867,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "mcp-adapt",
+      "case": 3,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "2043a69f970ec5656d5eec8b73e8917b2257ad0ae1707d7f235c451324ab8472",
+        "input": 1666,
+        "output": 918,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "2043a69f970ec5656d5eec8b73e8917b2257ad0ae1707d7f235c451324ab8472",
+        "input": 2109,
+        "output": 559,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "mcp-adapt",
+      "case": 4,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "2043a69f970ec5656d5eec8b73e8917b2257ad0ae1707d7f235c451324ab8472",
+        "input": 2117,
+        "output": 112,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 3,
+        "tree_sha256": "2043a69f970ec5656d5eec8b73e8917b2257ad0ae1707d7f235c451324ab8472",
+        "input": 9472,
+        "output": 2499,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "mcp-adapt",
+      "case": 5,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "2043a69f970ec5656d5eec8b73e8917b2257ad0ae1707d7f235c451324ab8472",
+        "input": 1672,
+        "output": 838,
+        "cached": 0
+      },
+      "on": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "2043a69f970ec5656d5eec8b73e8917b2257ad0ae1707d7f235c451324ab8472",
+        "input": 2115,
+        "output": 249,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "mcp-adapt",
+      "case": 6,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "2043a69f970ec5656d5eec8b73e8917b2257ad0ae1707d7f235c451324ab8472",
+        "input": 2118,
+        "output": 249,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "2043a69f970ec5656d5eec8b73e8917b2257ad0ae1707d7f235c451324ab8472",
+        "input": 1675,
+        "output": 1489,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "gamedev",
+      "case": 1,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "8b1224dadb9504707ae06e3b0c3959eec96cd6c3e96ac2cb8a6dc90ba87912be",
+        "input": 1610,
+        "output": 777,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "gamedev",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "8b1224dadb9504707ae06e3b0c3959eec96cd6c3e96ac2cb8a6dc90ba87912be",
+        "input": 2270,
+        "output": 104,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "gamedev",
+      "case": 2,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "gamedev",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "8b1224dadb9504707ae06e3b0c3959eec96cd6c3e96ac2cb8a6dc90ba87912be",
+        "input": 2271,
+        "output": 114,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "8b1224dadb9504707ae06e3b0c3959eec96cd6c3e96ac2cb8a6dc90ba87912be",
+        "input": 1611,
+        "output": 368,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "gamedev",
+      "case": 3,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "8b1224dadb9504707ae06e3b0c3959eec96cd6c3e96ac2cb8a6dc90ba87912be",
+        "input": 1616,
+        "output": 440,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "gamedev",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "8b1224dadb9504707ae06e3b0c3959eec96cd6c3e96ac2cb8a6dc90ba87912be",
+        "input": 2276,
+        "output": 492,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "gamedev",
+      "case": 4,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "gamedev",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "8b1224dadb9504707ae06e3b0c3959eec96cd6c3e96ac2cb8a6dc90ba87912be",
+        "input": 2266,
+        "output": 99,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "8b1224dadb9504707ae06e3b0c3959eec96cd6c3e96ac2cb8a6dc90ba87912be",
+        "input": 1606,
+        "output": 417,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "gamedev",
+      "case": 5,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "gamedev",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 2,
+        "tree_sha256": "8b1224dadb9504707ae06e3b0c3959eec96cd6c3e96ac2cb8a6dc90ba87912be",
+        "input": 5403,
+        "output": 2483,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "gamedev",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "8b1224dadb9504707ae06e3b0c3959eec96cd6c3e96ac2cb8a6dc90ba87912be",
+        "input": 2276,
+        "output": 57,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "gamedev",
+      "case": 6,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "gamedev",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "8b1224dadb9504707ae06e3b0c3959eec96cd6c3e96ac2cb8a6dc90ba87912be",
+        "input": 2267,
+        "output": 149,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "8b1224dadb9504707ae06e3b0c3959eec96cd6c3e96ac2cb8a6dc90ba87912be",
+        "input": 1607,
+        "output": 393,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "design",
+      "case": 1,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "design",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "4bd10995fafc885f6047d142f972e117cebddcb0a31c0b87e100240003145874",
+        "input": 1646,
+        "output": 737,
+        "cached": 0
+      },
+      "on": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "design",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "4bd10995fafc885f6047d142f972e117cebddcb0a31c0b87e100240003145874",
+        "input": 2083,
+        "output": 94,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "design",
+      "case": 2,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "design",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "4bd10995fafc885f6047d142f972e117cebddcb0a31c0b87e100240003145874",
+        "input": 2088,
+        "output": 244,
+        "cached": 0
+      },
+      "off": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "4bd10995fafc885f6047d142f972e117cebddcb0a31c0b87e100240003145874",
+        "input": 1615,
+        "output": 539,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "design",
+      "case": 3,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 2,
+        "tree_sha256": "4bd10995fafc885f6047d142f972e117cebddcb0a31c0b87e100240003145874",
+        "input": 3977,
+        "output": 911,
+        "cached": 0
+      },
+      "on": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "design",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "4bd10995fafc885f6047d142f972e117cebddcb0a31c0b87e100240003145874",
+        "input": 2083,
+        "output": 510,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "design",
+      "case": 4,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "design",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "4bd10995fafc885f6047d142f972e117cebddcb0a31c0b87e100240003145874",
+        "input": 2079,
+        "output": 357,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "design",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "4bd10995fafc885f6047d142f972e117cebddcb0a31c0b87e100240003145874",
+        "input": 1642,
+        "output": 978,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "design",
+      "case": 5,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 3,
+        "tree_sha256": "4bd10995fafc885f6047d142f972e117cebddcb0a31c0b87e100240003145874",
+        "input": 9083,
+        "output": 3376,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "design",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "4bd10995fafc885f6047d142f972e117cebddcb0a31c0b87e100240003145874",
+        "input": 2081,
+        "output": 368,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "design",
+      "case": 6,
+      "first": "on",
+      "on": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "design",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "4bd10995fafc885f6047d142f972e117cebddcb0a31c0b87e100240003145874",
+        "input": 2087,
+        "output": 432,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "4bd10995fafc885f6047d142f972e117cebddcb0a31c0b87e100240003145874",
+        "input": 1614,
+        "output": 292,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "re",
+      "case": 1,
+      "first": "off",
+      "off": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "re",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "545461f3a2693558689100781d989701f37f4f64fe97e0c6a0ba32cdca9e1e89",
+        "input": 1664,
+        "output": 1029,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "re",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "545461f3a2693558689100781d989701f37f4f64fe97e0c6a0ba32cdca9e1e89",
+        "input": 1937,
+        "output": 108,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "re",
+      "case": 2,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "re",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "545461f3a2693558689100781d989701f37f4f64fe97e0c6a0ba32cdca9e1e89",
+        "input": 1937,
+        "output": 81,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "re",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "545461f3a2693558689100781d989701f37f4f64fe97e0c6a0ba32cdca9e1e89",
+        "input": 1664,
+        "output": 507,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "re",
+      "case": 3,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "re",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "545461f3a2693558689100781d989701f37f4f64fe97e0c6a0ba32cdca9e1e89",
+        "input": 1663,
+        "output": 710,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "re",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "545461f3a2693558689100781d989701f37f4f64fe97e0c6a0ba32cdca9e1e89",
+        "input": 1936,
+        "output": 207,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "re",
+      "case": 4,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "re",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "545461f3a2693558689100781d989701f37f4f64fe97e0c6a0ba32cdca9e1e89",
+        "input": 1939,
+        "output": 101,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "re",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 2,
+        "tree_sha256": "545461f3a2693558689100781d989701f37f4f64fe97e0c6a0ba32cdca9e1e89",
+        "input": 5433,
+        "output": 2135,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "re",
+      "case": 5,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "re",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "545461f3a2693558689100781d989701f37f4f64fe97e0c6a0ba32cdca9e1e89",
+        "input": 1667,
+        "output": 912,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "re",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "545461f3a2693558689100781d989701f37f4f64fe97e0c6a0ba32cdca9e1e89",
+        "input": 1940,
+        "output": 91,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "re",
+      "case": 6,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "re",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "545461f3a2693558689100781d989701f37f4f64fe97e0c6a0ba32cdca9e1e89",
+        "input": 1938,
+        "output": 122,
+        "cached": 0
+      },
+      "off": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "re",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "545461f3a2693558689100781d989701f37f4f64fe97e0c6a0ba32cdca9e1e89",
+        "input": 1665,
+        "output": 914,
+        "cached": 0
+      }
+    }
+  ]
+}

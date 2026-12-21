@@ -12,7 +12,7 @@
 //! (ARC-030) исключает гонку `prev_hash`. Записи аудита фиксируются с
 //! `synchronous=FULL`: это решения человека, они редки и переживают отключение питания.
 //!
-//! Проверка цепочки — [`ProjectStore::verify_audit`] (команда `zero-agent audit
+//! Проверка цепочки — [`ProjectStore::verify_audit`] (команда `bfg audit
 //! --verify`). Решения по аудиту принимаются только на целой цепочке:
 //! [`ProjectStore::last_audit`] на разорванной цепочке даёт [`StoreError::Corrupt`].
 //! Удаление хвоста цепочки (последних записей) хэшами не обнаруживается — это свойство
@@ -264,7 +264,7 @@ fn chain_hash(
 }
 
 /// Вставка записи в открытой транзакции писателя: продолжает цепочку от последней записи.
-fn insert(c: &Connection, a: &AuditNew) -> Result<AuditEntry, StoreError> {
+pub(crate) fn insert(c: &Connection, a: &AuditNew) -> Result<AuditEntry, StoreError> {
     let last = c
         .query_row(
             "SELECT seq, hash FROM audit ORDER BY seq DESC LIMIT 1",
@@ -311,7 +311,7 @@ fn insert(c: &Connection, a: &AuditNew) -> Result<AuditEntry, StoreError> {
 
 /// Записи с `action` и `target` по возрастанию `seq`; строка без поля или с `payload` не
 /// JSON — [`StoreError::Corrupt`].
-fn by_action_target(
+pub(crate) fn by_action_target(
     c: &Connection,
     action: &str,
     target: &str,
@@ -330,7 +330,7 @@ fn by_action_target(
 
 /// Проход по цепочке в снимке `c`: номер подряд с 1, `prev_hash` — хэш предыдущей,
 /// `hash` сходится с формулой, поля на месте и `payload` — JSON.
-fn verify(c: &Connection) -> Result<Result<(), AuditBreak>, StoreError> {
+pub(crate) fn verify(c: &Connection) -> Result<Result<(), AuditBreak>, StoreError> {
     let mut stmt = c.prepare(&format!("{COLS} ORDER BY seq"))?;
     let mut rows = stmt.query_map([], raw_entry)?;
     let mut expected_seq: i64 = 1;

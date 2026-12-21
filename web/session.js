@@ -1,0 +1,91 @@
+// Секрет из фрагмента не отправляется браузером с HTTP-запросом.
+const link = location.hash.slice(1);
+if (location.hash) history.replaceState(null, '', '/');
+
+// На прежнем порту может запуститься новый процесс с другой одноразовой ссылкой.
+let proof = link ? '' : sessionStorage.getItem('zeroagent') || '';
+export const paired = () => !!proof;
+export const hasLink = /^[\da-f]{64}$/.test(link);
+// Reloading to switch languages must keep an unused invitation in the fragment.
+// Never persist the pairing link in web storage or send it in an HTTP URL.
+window.addEventListener('zero-before-language-reload', () => {
+  if (hasLink && !proof) history.replaceState(null, '', '/#' + link);
+});
+
+export async function pair(code) {
+  const result = await fetch('/api/pair', {method:'POST', body:link + '.' + code});
+  if (!result.ok) throw Error(result.status === 429
+    ? 'Слишком много попыток. Подождите 30 секунд.'
+    : 'Код неверный или срок действия ссылки истёк.');
+  proof = await result.text();
+  sessionStorage.setItem('zeroagent',proof);
+}
+
+function post(view,body,signal){
+  const headers={'X-ZeroAgent':proof,'X-ZeroAgent-Lang':document.documentElement.lang};
+  return fetch('/api/'+view,{method:'POST',headers,body:JSON.stringify(body),signal});
+}
+export async function act(id,kind,text='',attachment,worker) {
+  const result = await post('act',{id,kind,text,attachment,worker});
+  if (!result.ok) throw Error(result.status === 409
+    ? 'Запрос уже закрыт. Проверьте текущий шаг.'
+    : 'Действие не принято. Проверьте соединение и длину сообщения.');
+}
+
+export async function activeTree(id,signal,view='tree') {
+  const result=await post(view,id,signal);
+  if(!result.ok)throw Error('Нет свежих данных. Повторяем запрос…');
+  if(view==='workspace' && /^(image|video)\//.test(result.headers.get('Content-Type')))return result.blob();
+  return result.json();
+}
+
+export async function listen(receive,status,nodes) {
+  let after = 0;
+  let delay = 400;
+  for (;;) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    window.addEventListener('offline',abort);
+    let timer=setTimeout(abort,35000);
+    try {
+      const result = await fetch('/api/events', {
+        signal:controller.signal,
+        headers:{'X-ZeroAgent':proof,'Last-Event-ID':String(after)}
+      });
+      if (result.status === 401 || result.status === 429) {
+        sessionStorage.removeItem('zeroagent');
+        status('denied');
+        return;
+      }
+      if (!result.ok) throw Error();
+      const reader = result.body.pipeThrough(new TextDecoderStream()).getReader();
+      let pending = '';
+      status('online');
+      if(result.headers.has('x-operators'))nodes();
+      delay = 400;
+      for (;;) {
+        const {done,value} = await reader.read();
+        if (done) break;
+        clearTimeout(timer);
+        timer=setTimeout(abort,35000);
+        pending += value;
+        const frames = pending.split('\n\n');
+        pending = frames.pop();
+        for (const frame of frames) {
+          const line = frame.split('\n').find(row=>row.startsWith('data:'));
+          if (!line) continue;
+          const item = JSON.parse(line.slice(5));
+          if (item.id <= after) continue;
+          if (item.id !== after + 1 && item.kind !== 'gap') throw Error();
+          receive(item);
+          after = item.id;
+          if (item.kind === 'exit') {sessionStorage.removeItem('zeroagent');reader.cancel().catch(()=>{});return;}
+        }
+      }
+    } catch { /* Повторяем только чтение с последнего обработанного номера. */ }
+    finally {clearTimeout(timer);window.removeEventListener('offline',abort);abort();}
+    status('offline');
+    await new Promise(resolve=>setTimeout(resolve,delay));
+    delay = Math.min(5000, delay*2);
+  }
+}

@@ -1,0 +1,13 @@
+[package]
+name = "zero-markdown"
+version = "0.1.0"
+license = "MIT"
+edition = "2024"
+rust-version = "1.92"
+description = "Shared local Markdown renderer for ZeroAIMemory and ZeroAgent"
+
+[dependencies]
+ammonia = "=4.2.5"
+comrak = { version = "=0.56.0", default-features = false }
+mime_guess = "=2.0.5"
+syntect = { version = "=5.3.0", default-features = false, features = ["default-syntaxes", "default-themes", "html", "regex-fancy"] }

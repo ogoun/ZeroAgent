@@ -18,18 +18,18 @@
 //! рантайм из полей run (`task`, `user_inputs`, D47), а не из истории — вторая и
 //! следующие компакции их не теряют.
 
-use serde_json::{Value, json};
+use serde_json::json;
 use za_core::{EffectError, EffectSpec, Journal, RunCtx};
 use za_llm::{
-    ChatRequest, ErrorClass, Message, ModelCall, ModelError, ModelPort, Part, PromptBlocks,
-    ReasoningMode, RequestMeta, Role, ToolChoice, render_tools,
+    ChatRequest, ErrorClass, FinishReason, Message, ModelCall, ModelError, ModelPort, Part,
+    PromptBlocks, ReasoningMode, RequestMeta, Role, ToolChoice, render_tools,
 };
 use za_protocol::{BlobHash, EffectClass};
 use za_store::{ProjectStore, StoreError};
 
 use super::{ContextBudget, TEMPLATE_TOKENS, UserInput, message_text, output_plan};
 use crate::conversation::{Conversation, HistoryError, cut_points, split_tail};
-use crate::memory::{MemoryPort, memory_budget};
+use crate::memory::{IdeasSignal, MemoryPort, memory_budget, recovery_effect};
 use crate::prompt::{ControlAction, ControlFrom, approx_tokens, escape_untrusted, render_control};
 use crate::request::{FrozenPrefix, RunSetup, TurnOptions, build_request};
 use crate::state::ActiveSkill;
@@ -235,12 +235,17 @@ pub struct CompactInput<'a> {
     pub masker: Option<&'a za_secrets::SecretMasker>,
     /// Активные скиллы run (R1-C2 D118): их блоки — в первом сообщении новой эпохи.
     pub skills: &'a [ActiveSkill],
+    /// Признак режима идей run (`MemoryState.ideas`, R1-M D169): режим укладки пакета
+    /// восстановления — строка плана из идей приходит и в нём.
+    pub ideas: Option<IdeasSignal>,
 }
 
 /// Итог компакции: история новой эпохи и её данные.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Compacted {
     pub conv: Conversation,
+    /// Ответ из квитанции `memory.after` для учёта показанных задач в новой эпохе.
+    pub recovery: crate::memory::RecallReply,
     /// Сводка первого сообщения: разделы рантайма (`## Goal`, `## User messages`) и блок
     /// модели `<summary from="model">` (D47).
     pub summary: String,
@@ -342,6 +347,33 @@ pub async fn compact(
         {
             Ok(out) => {
                 let text = text_of(&out.message);
+                // Даже обрыв после заголовка Next step может скрыть последнее
+                // ограничение. Не меняем эпоху и не вызываем recovery.
+                if out.finish != FinishReason::Stop
+                    || text.trim().is_empty()
+                    || out
+                        .message
+                        .parts
+                        .iter()
+                        .any(|p| matches!(p, Part::ToolCall(_)))
+                {
+                    let (class, reason) = match out.finish {
+                        FinishReason::Length => {
+                            (ErrorClass::Malformed, "Сводка обрезана лимитом ответа")
+                        }
+                        FinishReason::ContentFilter | FinishReason::Refusal => {
+                            (ErrorClass::ContentFilter, "Модель отклонила запрос сводки")
+                        }
+                        _ => (
+                            ErrorClass::Malformed,
+                            "Не получена завершённая текстовая сводка",
+                        ),
+                    };
+                    return Err(TurnError::Model {
+                        error: ModelError::new(class, reason),
+                        last_wait: None,
+                    });
+                }
                 if next_step_of(&text).is_some() {
                     break text;
                 }
@@ -365,21 +397,16 @@ pub async fn compact(
     };
 
     // (3) Recovery памяти (D50): при L0 эффект пишется, текста нет.
-    let budget_tokens = memory_budget(n_ctx);
-    let v = ctx
-        .effect(
-            EffectSpec {
-                class: EffectClass::ReadOnly,
-                name: MEMORY_AFTER_EFFECT.into(),
-                args: json!({ "budget_tokens": budget_tokens }),
-            },
-            move || async move {
-                let recall = mem.after_compaction(run, budget_tokens).await;
-                Ok(json!({ "text": recall.text() }))
-            },
-        )
-        .await?;
-    let recovery = v.get("text").and_then(Value::as_str);
+    // Модели передаём только очищенный текст, версии идут в снимок.
+    let recovery = recovery_effect(
+        ctx,
+        MEMORY_AFTER_EFFECT,
+        mem,
+        input.masker,
+        memory_budget(n_ctx),
+        input.ideas,
+    )
+    .await?;
 
     // Новая эпоха: первое сообщение, хвост, рецитация (D46, D48).
     let shown = limit_user_messages(users.clone(), n_ctx / USER_MESSAGES_DIVISOR);
@@ -410,7 +437,7 @@ pub async fn compact(
         recitation.push_str("\n\n");
         recitation.push_str(&crate::request::grants_block(g));
     }
-    let mut first = new_first(input.env, recovery, &summary);
+    let mut first = new_first(input.env, recovery.recall.text(), &summary);
     let rebase = |first: String| {
         input
             .conv
@@ -464,6 +491,7 @@ pub async fn compact(
     let after = approx_request_tokens(&build_request(input.frozen, input.setup, &conv, &opts));
     Ok(Compacted {
         conv,
+        recovery,
         summary,
         next_step,
         user_inputs,

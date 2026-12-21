@@ -382,10 +382,18 @@ impl AnthropicWire {
         }
         let mid_system = self.mid_system();
         let mut out: Vec<Item> = Vec::new();
-        for m in &req.messages {
+        for (index, m) in req.messages.iter().enumerate() {
             let (role, blocks) = match m.role {
                 Role::Assistant => ("assistant", self.assistant_blocks(m)),
-                Role::User | Role::Tool => ("user", user_blocks(m)),
+                Role::User | Role::Tool => {
+                    let mut blocks = user_blocks(m);
+                    if let Some(images) = req.images.get(&index) {
+                        for img in images {
+                            img.push_blocks(&mut blocks, json!({"type":"image","source":{"type":"base64","media_type":img.mime(),"data":img.base64()}}), "text");
+                        }
+                    }
+                    ("user", blocks)
+                }
                 Role::System => {
                     if mid_system {
                         out.push(Item::System(system_text(m)));

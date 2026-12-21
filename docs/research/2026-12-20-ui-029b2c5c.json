@@ -1,0 +1,58 @@
+{
+  "date": "2026-12-20",
+  "agent_sha256": "029b2c5cb2cebc84f41e74fbe8459f06ecdb0a4f6882ea9d001c0586c24a2bf1",
+  "platform": "Windows, Chromium via Playwright, test model",
+  "suite": "workspace.spec.js ui.spec.js impact.spec.js mobile.spec.js packs.spec.js control.spec.js memory-settings.spec.js markdown.spec.js access.spec.js",
+  "focus": "control.spec.js:634",
+  "metric": "From browser test dispatch to paused status with applied acknowledgement in the journal. Limit 200 ms. Each focused repetition uses a fresh project.",
+  "first_failure": {
+    "test": "control.spec.js:634",
+    "request_to_applied_journal_ms": 347.538
+  },
+  "batches": {
+    "web221r": {
+      "workers": 3,
+      "passed": 49,
+      "failed": 1,
+      "pause_ms": [
+        365.963
+      ]
+    },
+    "web221repeat": {
+      "workers": 2,
+      "passed": 50,
+      "failed": 0,
+      "pause_ms": [
+        58.178
+      ]
+    },
+    "pauses221": {
+      "workers": 1,
+      "passed": 5,
+      "failed": 0,
+      "pause_ms": [
+        61.477,
+        46.468,
+        94.146,
+        91.963,
+        105.771
+      ]
+    },
+    "concurrent221": {
+      "workers": 3,
+      "passed": 9,
+      "failed": 0,
+      "pause_ms": [
+        60.136,
+        114.579,
+        131.261,
+        91.398,
+        115.711,
+        109.804,
+        191.802,
+        57.385,
+        29.013
+      ]
+    }
+  }
+}

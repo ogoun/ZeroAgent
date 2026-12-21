@@ -36,6 +36,7 @@ struct Script {
 pub struct ScriptedModel {
     caps: ProviderCapabilities,
     context: Option<u32>,
+    omit_disabled_tools: bool,
     /// Счётчик токенов для `count_tokens`; `None` — счёта нет (как у облачных бэкендов).
     tokens: Option<fn(&str) -> u32>,
     scripts: Mutex<VecDeque<Script>>,
@@ -79,6 +80,7 @@ impl ScriptedModel {
         Self {
             caps,
             context: None,
+            omit_disabled_tools: false,
             tokens: None,
             scripts: Mutex::new(VecDeque::new()),
             calls: Mutex::new(Vec::new()),
@@ -91,6 +93,12 @@ impl ScriptedModel {
     /// Размер контекста для `context_tokens()`; без вызова — `None`.
     pub fn with_context(mut self, tokens: u32) -> Self {
         self.context = Some(tokens);
+        self
+    }
+
+    /// Имитировать профиль, которому не нужны схемы запрещённых инструментов.
+    pub fn without_disabled_tools(mut self) -> Self {
+        self.omit_disabled_tools = true;
         self
     }
 
@@ -206,6 +214,10 @@ impl ModelPort for ScriptedModel {
         self.context
     }
 
+    fn omit_disabled_tools(&self, _endpoint: &EndpointId) -> bool {
+        self.omit_disabled_tools
+    }
+
     fn record_parse_error(&self, run: RunId, call: &ModelCall) {
         lock(&self.parse_errors).push((run, call.clone()));
     }
@@ -253,6 +265,7 @@ mod tests {
                 max_wait: None,
             },
             request: ChatRequest {
+                images: Default::default(),
                 system: "s".into(),
                 tools: vec![],
                 messages: vec![Message {

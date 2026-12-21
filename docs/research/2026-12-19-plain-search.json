@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-19",
+  "method": "scripts/citation_suite.py --plain, Qwen4 on one slot llama.cpp b13368, Windows. Two URLs supplied in task. This checks search availability, independent attribution and warnings. It does not establish autonomous discovery or the truth of a paraphrase. No model text retained.",
+  "agent_sha256": "2e8088d41f27ac8612cef7c275517d6bf2c1a32677d15fb318ceb5ae80ccb28f",
+  "exit_code": 0,
+  "plain": true,
+  "explicit_skill": false,
+  "search_started": true,
+  "search_warning": false,
+  "pages_cited": 2,
+  "links_hidden": 0,
+  "verified_quotes": 2,
+  "total_quotes": 2,
+  "warning_lines": 1,
+  "independent_hosts": 2,
+  "search_http_ok": true,
+  "query_statuses": [
+    200
+  ],
+  "search_hits": true,
+  "outside_warnings": 0,
+  "model_requests": 2,
+  "network": [
+    {
+      "host": "tokio.rs",
+      "status": 404,
+      "readable": false
+    },
+    {
+      "host": "tokio.rs",
+      "status": 200,
+      "readable": true
+    },
+    {
+      "host": "docs.rs",
+      "status": 307,
+      "readable": false
+    },
+    {
+      "host": "docs.rs",
+      "status": 200,
+      "readable": false
+    },
+    {
+      "host": "docs.rs",
+      "status": 200,
+      "readable": true
+    },
+    {
+      "host": "lite.duckduckgo.com",
+      "status": 200,
+      "readable": false
+    },
+    {
+      "host": "lite.duckduckgo.com",
+      "status": 200,
+      "readable": false
+    }
+  ],
+  "two_pages_and_quotes": false
+}

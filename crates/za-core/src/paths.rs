@@ -1,5 +1,6 @@
-//! Пути вызовов (R1-C1 D76, D79, D98): разбор аргумента модели, граница проекта,
-//! защищённые пути, рабочие каталоги агента и безопасное открытие файла.
+//! Пути вызовов (R1-C1 D76, D79, D98; R1-M D157): разбор аргумента модели, граница
+//! проекта, защищённые пути и места памяти (`ZA_HOME`, `~/.zeroaimemory/` — без доступа,
+//! [`sealed_place`]), рабочие каталоги агента и безопасное открытие файла.
 //!
 //! Два этапа:
 //! 1. [`classify`] — чистая функция без ввода-вывода. Сетевые пути (UNC, `\\?\UNC\`),
@@ -76,7 +77,7 @@ impl LexPath {
 }
 
 /// Разрешённый путь вызова: канонический путь, внутри ли он проекта и защищён ли он
-/// от нативной записи (D79).
+/// (D79: от нативной записи; R1-M D157: защищённое место — от любого доступа).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedPath {
     pub path: PathBuf,
@@ -84,37 +85,120 @@ pub struct ResolvedPath {
     pub protected: bool,
 }
 
-/// Канонические корни run (D76, Ruling 7.9): проект и `ZA_HOME`.
+/// Канонические корни run (D76, Ruling 7.9): проект и `ZA_HOME`; с R1-M (D157) — ещё
+/// домашний каталог пользователя и защищённые места памяти.
 #[derive(Debug, Clone)]
 pub struct Roots {
     pub project: PathBuf,
     pub za_home: PathBuf,
+    /// Домашний каталог пользователя (канонический): по нему политика раскрывает `~`,
+    /// `$HOME`, `%USERPROFILE%` в словах команды `bash` (D157). `None` — не задан
+    /// (`Roots::canonical` без [`Roots::with_home`]): слова не раскрываются.
+    pub home: Option<PathBuf>,
+    /// Защищённые места, кроме `ZA_HOME` (D157): `<home>/.zeroaimemory` — каталог клиента
+    /// `zam` с полным токеном пользователя, — и его каноническая цель, если сам каталог —
+    /// ссылка или junction. Нативный инструмент не делает там ничего ([`sealed_place`]).
+    pub sealed: Vec<PathBuf>,
 }
 
 impl Roots {
     /// Канонизирует корни (блокирующая). Проект должен существовать; `ZA_HOME` — нет:
-    /// канонизируется самый длинный существующий префикс.
+    /// канонизируется самый длинный существующий префикс. Домашнего каталога и
+    /// защищённых мест памяти нет — их добавляет [`Roots::with_home`].
     ///
     /// Корни разрешаются так же, как пути вызовов ([`resolve`]): проект на сетевом диске
     /// или за ссылкой на UNC — ошибка, а не корень `\\?\UNC\…` (M5 ревью).
     pub fn canonical(project: &Path, za_home: &Path) -> io::Result<Roots> {
         let _drives = DriveScope::enter();
-        let p = std::path::absolute(project)?;
-        let (_, missing) = walk(&p, &mut 0).map_err(io::Error::other)?;
-        if !missing.is_empty() {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("каталог проекта не найден: {}", p.display()),
-            ));
-        }
-        let project = canonical_prefix(&p).map_err(io::Error::other)?;
+        let project = canonical_project(project)?;
         let za_home = canonical_prefix(&std::path::absolute(za_home)?).map_err(io::Error::other)?;
-        Ok(Roots { project, za_home })
+        Ok(Roots {
+            project,
+            za_home,
+            home: None,
+            sealed: Vec::new(),
+        })
     }
+
+    /// Корни только для границы проекта (блокирующая; R1-M, Minor 6 ревью задачи 1): кто
+    /// смотрит лишь на `inside` и канонический путь — разрешение пути инструментом, набор
+    /// доверия, инструкции, скиллы. Проект канонизируется, как у [`Roots::canonical`];
+    /// `ZA_HOME` агента нет — на его месте служебный `<project>/.zero-agent` (от нативной
+    /// записи он защищён и так, D79), без канонизации: ссылка `.zero-agent` корни не
+    /// ломает. Защищённых мест памяти нет. Поэтому [`resolve`] ставит `protected` только
+    /// путям `.zero-agent`, `.git` (запись) и `.zeroaimemory` проекта (запись), а не
+    /// каждому пути, как корни `Roots::canonical(d, d)`.
+    pub fn boundary(project: &Path) -> io::Result<Roots> {
+        let _drives = DriveScope::enter();
+        let project = canonical_project(project)?;
+        Ok(Roots {
+            za_home: project.join(ZA_DIR),
+            project,
+            home: None,
+            sealed: Vec::new(),
+        })
+    }
+
+    /// Корни с домашним каталогом пользователя `home` (D157; блокирующая): `home`
+    /// канонизируется, как `ZA_HOME` (может ещё не существовать; сетевой диск — ошибка),
+    /// `sealed` = `[<home>/.zeroaimemory]`. Если `.zeroaimemory` — ссылка или junction,
+    /// в `sealed` добавляется и её каноническая цель: путь через цель сверяется после
+    /// канонизации, а слово команды — лексически по `<home>/.zeroaimemory`. Цель, которую
+    /// разрешить нельзя (сетевая, висячая ссылка), — `warn`: путь через неё и так не
+    /// разрешится ([`resolve`] — ошибка), защита по лексическому месту остаётся.
+    ///
+    /// `za-core` окружение не читает: `home` передаёт бинарник (`USERPROFILE` на Windows,
+    /// `HOME` иначе — как ищет его клиент `zam`).
+    pub fn with_home(self, home: &Path) -> io::Result<Roots> {
+        let _drives = DriveScope::enter();
+        let home = canonical_prefix(&std::path::absolute(home)?).map_err(io::Error::other)?;
+        let place = home.join(ZAM_DIR);
+        let mut sealed = vec![place.clone()];
+        match canonical_prefix(&place) {
+            Ok(real) if real != place => sealed.push(real),
+            Ok(_) => {}
+            Err(e) => {
+                tracing::warn!(place = %place.display(), error = %e, "цель защищённого места памяти не разрешена");
+            }
+        }
+        Ok(Roots {
+            home: Some(home),
+            sealed,
+            ..self
+        })
+    }
+
+    /// Те же проект и `ZA_HOME`, а домашний каталог и защищённые места — корней run `run`
+    /// (D157), без повторной канонизации. Так свои корни (свой `ZA_HOME` хранилища, проект
+    /// запроса) строят правка и чекпоинт: защищённых мест у них столько же, сколько у run.
+    pub fn with_sealed_of(self, run: &Roots) -> Roots {
+        Roots {
+            home: run.home.clone(),
+            sealed: run.sealed.clone(),
+            ..self
+        }
+    }
+}
+
+/// Канонический корень проекта (блокирующая): проект должен существовать; сетевой диск и
+/// ссылка на UNC — ошибка (M5 ревью).
+fn canonical_project(project: &Path) -> io::Result<PathBuf> {
+    let p = std::path::absolute(project)?;
+    let (_, missing) = walk(&p, &mut 0).map_err(io::Error::other)?;
+    if !missing.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("каталог проекта не найден: {}", p.display()),
+        ));
+    }
+    canonical_prefix(&p).map_err(io::Error::other)
 }
 
 /// Каталог служебных файлов проекта.
 const ZA_DIR: &str = ".zero-agent";
+/// Каталог ZeroAIMemory (D157): в домашнем каталоге — конфигурация клиента `zam` с
+/// токеном (защищённое место), в проекте — привязка к решению (защищён от записи, D135).
+const ZAM_DIR: &str = ".zeroaimemory";
 /// Рабочие файлы агента внутри [`ZA_DIR`]: запись туда не защищена.
 const WORK: &str = "work";
 /// Каталог репозитория git.
@@ -592,19 +676,25 @@ fn is_missing(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::NotFound || e.kind() == io::ErrorKind::NotADirectory
 }
 
-/// Разрешение пути (D76, D79). Блокирующая: вызывать только в `spawn_blocking`.
+/// Разрешение пути (D76, D79, D157). Блокирующая: вызывать только в `spawn_blocking`.
 ///
 /// `inside` — путь внутри канонического корня проекта, сравнение ординальное (I1);
-/// `protected` — нативная запись (`Access::Write`) в `ZA_HOME`, `<project>/.zero-agent/`
-/// кроме `.zero-agent/work/` или `<project>/.git/`. Защищённые места сравниваются на
-/// Windows без учёта регистра (ошибка такого сравнения — в безопасную сторону: ещё не
-/// созданный `.ZERO-AGENT` — тот же каталог NTFS). Сверяются канонические пути, поэтому
-/// защита действует и через ссылку, junction, короткое имя 8.3 и другой регистр.
+/// `protected` — любой доступ к защищённому месту ([`sealed_place`]: `ZA_HOME`,
+/// `~/.zeroaimemory/`) или нативная запись (`Access::Write`) в `<project>/.zero-agent/`
+/// кроме `.zero-agent/work/`, `<project>/.git/`, `<project>/.zeroaimemory/`. Защищённые
+/// места сравниваются на Windows без учёта регистра (ошибка такого сравнения — в
+/// безопасную сторону: ещё не созданный `.ZERO-AGENT` — тот же каталог NTFS). Сверяются
+/// канонические пути, поэтому защита действует и через ссылку, junction, короткое имя 8.3
+/// и другой регистр.
+///
+/// Корни, где `ZA_HOME` совпадает с проектом (`Roots::canonical(d, d)`), дают `protected`
+/// каждому пути: для границы без политики — [`Roots::boundary`].
 pub fn resolve(roots: &Roots, lex: &LexPath, access: Access) -> Result<ResolvedPath, PathError> {
     let _drives = DriveScope::enter();
     let path = canonical_prefix(lex.as_path())?;
     let inside = within(&roots.project, &path);
-    let protected = access == Access::Write && protected_place(roots, &path);
+    let protected =
+        sealed_place(roots, &path) || (access == Access::Write && protected_place(roots, &path));
     Ok(ResolvedPath {
         path,
         inside,
@@ -612,14 +702,31 @@ pub fn resolve(roots: &Roots, lex: &LexPath, access: Access) -> Result<ResolvedP
     })
 }
 
-/// Канонический путь `p` лежит в защищённом месте D79: `ZA_HOME`, `<project>/.zero-agent/`
-/// кроме `.zero-agent/work/`, `<project>/.git/`. Чистая функция; на Windows без учёта
-/// регистра (ошибка — в безопасную сторону). Её же повторно применяет политика (D80).
+/// Канонический путь `p` защищён от нативной записи (D79, D157): защищённое место
+/// ([`sealed_place`]), `<project>/.zero-agent/` кроме `.zero-agent/work/`,
+/// `<project>/.git/`, `<project>/.zeroaimemory/` (привязка к решению меняется только
+/// командой `memory init`, D135). Чистая функция; на Windows без учёта регистра (ошибка —
+/// в безопасную сторону). Её же повторно применяет политика (D80).
 pub fn protected_place(roots: &Roots, p: &Path) -> bool {
     let za = roots.project.join(ZA_DIR);
+    let fold = cfg!(windows);
+    sealed_place(roots, p)
+        || (within_with(&za, p, fold) && !within(&za.join(WORK), p))
+        || within_with(&roots.project.join(GIT_DIR), p, fold)
+        || within_with(&roots.project.join(ZAM_DIR), p, fold)
+}
+
+/// Канонический путь `p` лежит в защищённом месте (R1-M D157): `ZA_HOME` или одно из
+/// [`Roots::sealed`] (`~/.zeroaimemory/`). Там нативный инструмент не делает ничего —
+/// ни чтения, ни списка, ни поиска, ни записи; грант и `bypass` не действуют. Чистая
+/// функция, на Windows без учёта регистра; её же повторно применяет политика к путям
+/// вызова и к словам команды `bash`.
+pub fn sealed_place(roots: &Roots, p: &Path) -> bool {
     in_za_home(roots, p)
-        || (within_with(&za, p, cfg!(windows)) && !within(&za.join(WORK), p))
-        || within_with(&roots.project.join(GIT_DIR), p, cfg!(windows))
+        || roots
+            .sealed
+            .iter()
+            .any(|s| within_with(s, p, cfg!(windows)))
 }
 
 /// Канонический путь `p` лежит в `ZA_HOME` агента; на Windows без учёта регистра.
@@ -836,6 +943,49 @@ fn make_dir_with(dir: &Path, private: bool) -> io::Result<()> {
     }
 }
 
+/// Имя секретного файла (D103) — по последнему компоненту пути (`/` или `\`), без учёта
+/// регистра: `.env` и `.env.*` (кроме `.env.example`, `.env.sample`, `.env.template`,
+/// `.env.dist`), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*.kdbx`,
+/// `*.ppk` (ключ PuTTY, финальное ревью безопасности, Minor 2), закрытые ключи SSH без
+/// `.pub`, `.netrc`, `_netrc`, `.npmrc`, `.pypirc`, `.git-credentials`. `*.gpg` в списке нет
+/// осознанно: так называют и открытые связки ключей, и просто зашифрованные данные, а
+/// ложное срабатывание лишает файл чекпоинта; закрытый ключ PGP ловит фильтр содержимого.
+pub fn secret_name(rel: &str) -> bool {
+    let last = rel.rsplit(['/', '\\']).next().unwrap_or(rel);
+    let name = last.to_ascii_lowercase();
+    if name == ".env" {
+        return true;
+    }
+    if name.starts_with(".env.") {
+        return !matches!(
+            name.as_str(),
+            ".env.example" | ".env.sample" | ".env.template" | ".env.dist"
+        );
+    }
+    const EXT: [&str; 8] = [
+        ".pem",
+        ".key",
+        ".p12",
+        ".pfx",
+        ".jks",
+        ".keystore",
+        ".kdbx",
+        ".ppk",
+    ];
+    const EXACT: [&str; 9] = [
+        "id_rsa",
+        "id_dsa",
+        "id_ecdsa",
+        "id_ed25519",
+        ".netrc",
+        "_netrc",
+        ".npmrc",
+        ".pypirc",
+        ".git-credentials",
+    ];
+    EXT.iter().any(|e| name.ends_with(e)) || EXACT.contains(&name.as_str())
+}
+
 /// Путь — не символическая ссылка и не junction (на Windows junction — тоже ссылка у
 /// `symlink_metadata`); отсутствующий путь допустим.
 fn not_link(path: &Path) -> io::Result<()> {
@@ -918,6 +1068,24 @@ pub fn read_dir_checked(r: &ResolvedPath) -> io::Result<Vec<std::ffi::OsString>>
         .collect())
 }
 
+/// Полный набор имён для предпросмотра. Пропущенная запись сделала бы
+/// результат недостоверным, поэтому и ошибка обхода, и превышение лимита — отказ.
+pub fn directory_snapshot(r: &ResolvedPath, limit: usize) -> io::Result<Vec<std::ffi::OsString>> {
+    let _drives = DriveScope::enter();
+    if !stat_checked(r)?.is_dir() {
+        return Err(io::Error::from(io::ErrorKind::NotADirectory));
+    }
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(&r.path)? {
+        if names.len() == limit {
+            return Err(io::Error::other("too many entries"));
+        }
+        names.push(entry?.file_name());
+    }
+    names.sort_unstable();
+    Ok(names)
+}
+
 /// Текст отказа открыть не обычный файл (FIFO, устройство, сокет, каталог).
 const NOT_REGULAR: &str = "not a regular file";
 /// Текст отказа писать в файл с несколькими жёсткими ссылками.
@@ -946,6 +1114,16 @@ const HARD_LINKS: &str = "refusing to write a file with several hard links";
 /// открытием (открытие пойдёт по ней, Windows не даёт `openat`), подмена между сверкой и
 /// использованием процессом вне Job или группы — до SEC-100.
 pub fn open_checked(r: &ResolvedPath, write: bool) -> io::Result<File> {
+    open_inner(r, write, false)
+}
+
+/// Создать новый файл с проверкой открытого дескриптора. Никогда не открывает
+/// существующий файл для записи, даже если он появился после проверки пути.
+pub fn create_new_checked(r: &ResolvedPath) -> io::Result<File> {
+    open_inner(r, true, true)
+}
+
+fn open_inner(r: &ResolvedPath, write: bool, exclusive: bool) -> io::Result<File> {
     let _drives = DriveScope::enter();
     if std::fs::symlink_metadata(&r.path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(refuse_link(&r.path));
@@ -976,9 +1154,9 @@ pub fn open_checked(r: &ResolvedPath, write: bool) -> io::Result<File> {
             other => other,
         }
     };
-    let (f, created) = match open(false) {
-        Ok(f) => (f, false),
-        Err(e) if write && e.kind() == io::ErrorKind::NotFound => (open(true)?, true),
+    let (f, created) = match open(exclusive) {
+        Ok(f) => (f, exclusive),
+        Err(e) if write && !exclusive && e.kind() == io::ErrorKind::NotFound => (open(true)?, true),
         Err(e) => return Err(e),
     };
     match verify_open(r, &f, write) {
@@ -1044,6 +1222,11 @@ fn verify_open(
         return Err(changed(None));
     }
     Ok(())
+}
+
+/// Проверяет уже открытый для чтения файл без создания или запроса права записи.
+pub fn single_link(file: &File) -> io::Result<bool> {
+    Ok(hard_links(file, &file.metadata()?)? == 1)
 }
 
 /// Число жёстких ссылок открытого файла.

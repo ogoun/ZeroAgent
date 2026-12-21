@@ -1,6 +1,6 @@
 //! Веб и скиллы в бинарнике (R1-C2, задача 14; D105, D111, D116, D122, D126, D169):
 //! `skills list`, `doctor` с поддельным SearXNG на `127.0.0.1`, набор инструментов run
-//! (поиск только при `[web.search] url`, проект выключает веб), каталог скиллов run
+//! (DuckDuckGo по умолчанию, свой SearXNG, проект выключает веб), каталог скиллов run
 //! (проектные — только у доверенного проекта, событие `skill.catalog`), веб-инструменты
 //! против поддельных сайта и SearXNG (`--web-resolve`, D128) и бюджет описаний набора
 //! standard с вебом и каталогом (D117, D169).
@@ -74,6 +74,46 @@ fn catalog_event(e: &Env, run: za_protocol::RunId) -> Value {
 }
 
 // ---- skills list (D122) ----
+
+#[test]
+fn install_is_explicit_local_and_verified() {
+    let e = env_in(GROUP, "install", "");
+    let base = e.project.join(".zero-agent/skills/docs-office");
+    let cmd = |args: &[&str], input: &str| e.command_input(args, input, &[]);
+    let install = ["skills", "install", "docs-office"];
+    let preview = cmd(&["skills", "install", "docs-office", "--dry-run"], "");
+    assert_eq!(preview.code(), Some(0), "{preview:?}");
+    assert!(preview.stderr.contains("SHA-256"));
+    assert!(preview.stderr.contains("scripts/office.py · скрипт"));
+    assert!(preview.stderr.contains("зависимости с SHA-256"));
+    assert_ne!(
+        cmd(&["skills", "install", "../docs-office"], "").code(),
+        Some(0)
+    );
+    let denied = cmd(&install, "\n");
+    assert!(denied.stderr.contains("[y/N]"));
+    assert!(!base.exists());
+    let ok = cmd(&install, "y\n");
+    assert_eq!(ok.code(), Some(0), "{ok:?}");
+    assert!(base.join("skills.lock").is_file());
+    assert!(!e.project.join("target/docs-office").exists());
+    let list = || e.run(&["skills", "list", "--project", e.project_arg()]);
+    assert!(!list().stdout.contains("docs-office  project"));
+    e.trust();
+    let active = list();
+    assert!(active.stdout.contains("docs-office  project"), "{active:?}");
+    let file = base.join("scripts/office.py");
+    write(&file, "changed");
+    assert_ne!(cmd(&install, "y\n").code(), Some(0));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "changed");
+    e.trust();
+    let rejected = list();
+    assert!(
+        rejected.stdout.contains("skills.lock mismatch"),
+        "{rejected:?}"
+    );
+    assert!(!rejected.stdout.contains("docs-office  project"));
+}
 
 /// `skills list`: источники и пути, пропущенные с причиной; проектные — только у
 /// доверенного проекта, недоверенный — строка «проект не доверен» и отличие доверия;
@@ -222,7 +262,7 @@ fn searx(target: &str) -> Response {
 }
 
 /// `doctor` с `[web.search] url` на поддельный экземпляр: «отвечает»; закрытый порт — «не
-/// отвечает: <причина>»; без адреса — «поиск не настроен»; 429 и 403 — подсказки. Строки
+/// отвечает: <причина>». DuckDuckGo без сетевой пробы. На 429 и 403 подсказки. Строки
 /// веба, извлекателя и скиллов.
 #[test]
 fn doctor_reports_search() {
@@ -249,7 +289,8 @@ fn doctor_reports_search() {
     );
     assert!(out.contains("веб включён"), "{out}");
     assert!(out.contains("подпроцесс extract отвечает"), "{out}");
-    assert!(out.contains("bundled 14"), "{out}");
+    let bundled = format!("bundled {}", za_skills::PACK.len());
+    assert!(out.contains(&bundled), "{out}");
 
     let port = closed_port();
     let out = doctor(
@@ -264,7 +305,12 @@ fn doctor_reports_search() {
     );
 
     let out = doctor("doctor-none", "");
-    assert!(out.contains("поиск не настроен: [web.search] url"), "{out}");
+    assert!(
+        out.contains("DuckDuckGo Lite") && out.contains("запрос не отправлялся"),
+        "{out}"
+    );
+    let out = doctor("doctor-off", "[web.search]\nprovider = \"off\"\n");
+    assert!(out.contains("поиск отключён"), "{out}");
 
     let out = doctor(
         "doctor-429",
@@ -289,21 +335,27 @@ fn doctor_reports_search() {
 
 // ---- Набор инструментов run (D105, D111, D131) ----
 
-/// Без `[web.search] url` в наборе нет `web_search`, `web_fetch` есть; с адресом — оба, и
-/// хост поставщика — в `policy.loaded.search_host`. Тексты веб-инструментов входят в хэш
-/// промптов run при регистрации (D131): у run с поиском хэш другой.
+/// По умолчанию DuckDuckGo, с адресом SearXNG. Хост и хэш отражают выбор.
 #[test]
-fn search_absent_without_url() {
+fn search_defaults_to_public_duckduckgo() {
     let srv = Fake::start(N_CTX, true, answer_only);
     let e = env_in(GROUP, "no-search", &llama_config(&srv.base));
     let o = e.run_cmd(&["Вопрос"]);
     assert_eq!(o.code(), Some(0), "{o:?}");
     let names = tool_names(&srv.bodies()[0]);
     assert!(names.iter().any(|n| n == "web_fetch"), "{names:?}");
-    assert!(!names.iter().any(|n| n == "web_search"), "{names:?}");
+    assert!(names.iter().any(|n| n == "web_search"), "{names:?}");
+    assert!(
+        srv.bodies()[0]
+            .to_string()
+            .contains(za_web::DUCKDUCKGO_NOTICE)
+    );
     let plain = e.snapshot(run_id(&o))["frozen"]["texts_hash"].clone();
     let loaded = e.last_audit("policy.").unwrap();
-    assert_eq!(loaded.payload["search_host"], Value::Null, "{loaded:?}");
+    assert_eq!(
+        loaded.payload["search_host"], "lite.duckduckgo.com",
+        "{loaded:?}"
+    );
 
     let cfg = format!(
         "{}\n[web.search]\nurl = \"http://127.0.0.1:{}\"\n",
@@ -435,6 +487,28 @@ fn resume_audits_new_search_host() {
 
 // ---- Каталог скиллов run (D114, D116) ----
 
+#[test]
+fn answer_only_keeps_the_user_instruction_after_the_skill() {
+    let srv = Fake::start(N_CTX, true, answer_only);
+    let e = env_in(GROUP, "skill-no-tools", &llama_config(&srv.base));
+    write(
+        &e.project.join(".agents/skills/deploy-notes/SKILL.md"),
+        &skill_md("deploy-notes", "Use when deploying the service."),
+    );
+    e.trust();
+    for (suffix, last) in [(". Без инструментов.", true), (".", false)] {
+        let task = format!("/deploy-notes Подскажи команду{suffix}");
+        let o = e.run_cmd(&[&task]);
+        assert_eq!(o.code(), Some(0), "{o:?}");
+        let requests = srv.bodies();
+        let messages = requests.last().unwrap()["messages"].as_array().unwrap();
+        let content = messages.last().unwrap()["content"].as_str().unwrap();
+        let skill = content.find("Steps for deploy-notes.").unwrap();
+        let instruction = content.find(&task).unwrap();
+        assert_eq!(skill < instruction, last);
+    }
+}
+
 /// Недоверенный проект: в каталоге нет скиллов проекта (`skill.catalog.by_source.project
 /// == 0`, описание `activate_skill` без них); после доверия — есть.
 #[test]
@@ -449,7 +523,7 @@ fn untrusted_project_skills_absent() {
     assert_eq!(o.code(), Some(0), "{o:?}");
     let ev = catalog_event(&e, run_id(&o));
     assert_eq!(ev["by_source"]["project"], 0, "{ev}");
-    assert_eq!(ev["by_source"]["bundled"], 14, "{ev}");
+    assert_eq!(ev["by_source"]["bundled"], za_skills::PACK.len(), "{ev}");
     let desc = tool_description(srv.bodies().last().unwrap(), "activate_skill").unwrap();
     assert!(!desc.contains("deploy-notes"), "{desc}");
     assert!(desc.contains("<skill_catalog>"), "{desc}");
@@ -596,9 +670,8 @@ fn web_tools_reach_fake_servers() {
     assert_eq!(page.requests(), ["/robots.txt", "/page"]);
     assert!(
         o.stderr
-            .contains(&format!("zero-agent: веб: GET {}/search?q=tokio", sx.base))
-            && o.stderr
-                .contains(&format!("zero-agent: веб: GET {url} → 200")),
+            .contains(&format!("bfg: веб: GET {}/search?q=tokio", sx.base))
+            && o.stderr.contains(&format!("bfg: веб: GET {url} → 200")),
         "{o:?}"
     );
     let reqs = e
@@ -620,7 +693,7 @@ fn standard_below_32k_warns_at_start() {
     assert_eq!(o.code(), Some(0), "{o:?}");
     assert!(
         o.stderr
-            .contains("zero-agent: тир standard выбран на окне 16384 токенов, меньше 32768"),
+            .contains("bfg: тир standard выбран на окне 16384 токенов, меньше 32768"),
         "{o:?}"
     );
     let o = e.run_cmd(&["Вопрос"]);
@@ -693,7 +766,7 @@ base_url = \"{}\"
     assert_eq!(r.code(), Some(0), "{r:?}");
     assert!(
         r.stderr
-            .contains("zero-agent: тир standard выбран на окне 16384 токенов, меньше 32768"),
+            .contains("bfg: тир standard выбран на окне 16384 токенов, меньше 32768"),
         "{r:?}"
     );
     assert_eq!(small.bodies().len(), 1, "resume не дошёл до модели small");
@@ -751,7 +824,11 @@ fn standard_tools_fit_slot_with_web_and_catalog() {
         .unwrap();
     let gw = Arc::new(za_web::WebGateway::new(zero_agent::web::web_config(&cfg.web)).unwrap());
     let mut tools = native.tools.clone();
-    tools.extend(zero_agent::web::web_tools(&gw, Arc::new(NoExtractor)));
+    tools.extend(zero_agent::web::web_tools(
+        &gw,
+        Arc::new(NoExtractor),
+        &cfg.web,
+    ));
     let catalog = za_skills::discover(&za_skills::DiscoverInput {
         bundled: za_skills::bundled(),
         ..za_skills::DiscoverInput::default()

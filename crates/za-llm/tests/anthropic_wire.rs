@@ -41,6 +41,7 @@ fn ctx(caps: &ProviderCapabilities) -> WireCtx<'_> {
 }
 
 const ADAPTIVE: ThinkingSupport = ThinkingSupport {
+    llama_efforts: None,
     adaptive: true,
     effort: true,
     budget: false,
@@ -50,6 +51,7 @@ const ADAPTIVE: ThinkingSupport = ThinkingSupport {
 };
 /// Старая модель: `enabled` с бюджетом, без adaptive и effort.
 const OLD: ThinkingSupport = ThinkingSupport {
+    llama_efforts: None,
     adaptive: false,
     effort: false,
     budget: true,
@@ -63,6 +65,21 @@ fn user(text: &str) -> Message {
         role: Role::User,
         parts: vec![Part::Text(text.into())],
     }
+}
+
+#[test]
+fn image_is_on_wire_only() {
+    let url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let mut req = request();
+    let image = za_llm::vision::Image::from_url(url).unwrap();
+    req.images.insert(0, vec![image]);
+    assert!(!format!("{req:?}").contains("iVBOR"));
+    assert!(!serde_json::to_string(&req).unwrap().contains("iVBOR"));
+    let b = body_with(&req, None);
+    let content = &b["messages"][0]["content"];
+    assert_eq!(content[1]["type"], "image");
+    assert_eq!(content[1]["source"]["media_type"], "image/png");
+    assert_eq!(content[1]["source"]["data"], url.split_once(',').unwrap().1);
 }
 
 fn request() -> ChatRequest {

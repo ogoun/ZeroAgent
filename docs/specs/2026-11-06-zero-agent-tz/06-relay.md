@@ -1,4 +1,4 @@
-# ТЗ zero-agent. Часть 06. zero-agent-relay
+# ТЗ ZeroAgent. Часть 06. zero-agent-relay
 
 ## 1. Назначение
 
@@ -11,7 +11,7 @@
 ## 2. Архитектура
 
 ```text
-Браузер ─ SPA ─ локальный zero-agent A                zero-agent B
+Браузер ─ SPA ─ локальный ZeroAgent A                ZeroAgent B
                          │ WSS (TLS 1.3), токен             │ WSS (TLS 1.3), токен
                          └──────► zero-agent-relay ◄────────┘
                                   проверка токена, маршрутизация потоков

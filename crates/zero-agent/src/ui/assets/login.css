@@ -1,0 +1,9 @@
+.login{background:radial-gradient(ellipse at 10% 12%,var(--tint),transparent 60%),var(--side);min-height:100dvh;display:grid;place-items:center;padding:20px}
+.login section{width:min(410px,100%);background:var(--paper);box-shadow:var(--shadow);border:1px solid var(--line);padding:clamp(22px,6vw,42px);border-radius:22px}
+.login .brand{padding:0;margin-bottom:16px}
+.login zero-appearance{margin-bottom:20px}
+.login h1{font-size:26px;letter-spacing:-.7px}
+.login p{color:var(--muted);margin:10px 0 20px}
+.login label{font-size:13px;font-weight:600}
+.login input{display:block;font:22px monospace;letter-spacing:.28em;margin:8px 0 18px}
+.login button{width:100%;padding:13px}

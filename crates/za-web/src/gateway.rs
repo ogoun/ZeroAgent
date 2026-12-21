@@ -97,6 +97,57 @@ fn provider_headers() -> HeaderMap {
     .collect()
 }
 
+/// Only an operator-selected loopback port. No caller-supplied URL, headers or message body.
+/// This transport is not available as a model tool.
+pub struct MetricsCollector {
+    client: Client,
+    url: String,
+    snapshot: crate::otlp::Snapshot,
+}
+
+impl MetricsCollector {
+    pub fn new(port: std::num::NonZeroU16, instance: u128) -> std::io::Result<Self> {
+        let client = Client::builder()
+            .no_proxy()
+            .redirect(redirect::Policy::none())
+            .timeout(Duration::from_secs(2))
+            .build()
+            .map_err(|_| std::io::Error::other("не удалось подготовить локальный экспорт OTLP"))?;
+        Ok(Self {
+            client,
+            url: format!("http://127.0.0.1:{port}/v1/metrics"),
+            snapshot: crate::otlp::Snapshot::new(instance),
+        })
+    }
+
+    pub async fn publish(&self, samples: &[crate::MetricSample]) -> bool {
+        let Ok(mut response) = self
+            .client
+            .post(&self.url)
+            .json(&self.snapshot.payload(samples))
+            .send()
+            .await
+        else {
+            return false;
+        };
+        if response.status() != reqwest::StatusCode::OK {
+            return false;
+        }
+        let mut bytes = Vec::new();
+        loop {
+            match response.chunk().await {
+                Ok(Some(chunk)) if bytes.len() + chunk.len() <= 8192 => {
+                    bytes.extend_from_slice(&chunk)
+                }
+                Ok(None) => break,
+                _ => return false,
+            }
+        }
+
+        crate::otlp::acknowledged(&bytes)
+    }
+}
+
 /// Сетевой шлюз: один объект на процесс, в `Arc` (D107). `Send + Sync`.
 pub struct WebGateway {
     cfg: WebConfig,
@@ -212,15 +263,23 @@ impl WebGateway {
     /// `GET url` до дедлайна вызова. Ошибки — в `Fetched::result`, журнал — всегда.
     pub async fn get(&self, url: &Url, deadline: Instant) -> Fetched {
         let mut log = Vec::new();
-        let result = self.fetch(url, deadline, &mut log).await;
+        let result = self.fetch(url, deadline, &mut log, false).await;
         Fetched {
             result,
             requests: log,
         }
     }
 
-    /// Экземпляр поставщика поиска из конфигурации (`[web.search] url`, D111): без него
-    /// бинарник не регистрирует `web_search`.
+    /// Общий фильтр публичных адресов и robots.txt. У поискового запроса
+    /// дополнительно запрещены переходы и ограничен размер выдачи.
+    pub(crate) async fn public_search(&self, url: &Url, deadline: Instant) -> Fetched {
+        let mut requests = Vec::new();
+        let deadline = deadline.min(Instant::now() + PROVIDER_TIMEOUT);
+        let result = self.fetch(url, deadline, &mut requests, true).await;
+        Fetched { result, requests }
+    }
+
+    /// Только настроенный экземпляр SearXNG, для которого разрешено исключение D126.
     pub fn search_endpoint(&self) -> Option<&Url> {
         self.cfg.search_endpoint.as_ref()
     }
@@ -314,6 +373,7 @@ impl WebGateway {
         start: &Url,
         deadline: Instant,
         log: &mut Vec<NetRequest>,
+        search: bool,
     ) -> Result<Body, FetchError> {
         let mut url = self
             .admit(start)
@@ -332,12 +392,21 @@ impl WebGateway {
                 .request(
                     &self.client,
                     &url,
-                    self.cfg.max_bytes,
-                    true,
+                    if search {
+                        self.cfg.max_bytes.min(PROVIDER_MAX_BYTES)
+                    } else {
+                        self.cfg.max_bytes
+                    },
+                    !search,
                     deadline,
                     &mut rec,
                 )
                 .await;
+            let r = if search && matches!(rec.status, Some(300..=399)) {
+                Err(FetchError::ProviderRedirect)
+            } else {
+                r
+            };
             finish(&mut rec, &r, &url);
             log.push(rec);
             let resp = r?;

@@ -1,0 +1,122 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "81aeb6b4f789b73ad6123009a971054ab26ec03552221e2b47a88faedd8275c1",
+  "probe": "Chromium 3 workers. 171 passed, 11 skipped. Two study tests passed separately on 250 sources and 5 pages. Seven tests passed separately on an existing llama.cpp server. Additional two-project test validated replacement of a utility on ZeroAIMemory 0.0.41.",
+  "controls": [
+    {
+      "command": "pause",
+      "large": false,
+      "dispatch": 14.618,
+      "requestVisible": 86.582,
+      "applied": 92.277,
+      "streamClosed": 87.68,
+      "reads": 7,
+      "slowestRead": 0.081,
+      "slowestWait": 15.974,
+      "durableSamples": [
+        {
+          "commitUs": 71588,
+          "prepareUs": 715,
+          "durable": true,
+          "before": [
+            205,
+            0
+          ],
+          "after": [
+            211,
+            0
+          ]
+        }
+      ],
+      "maintenance": []
+    },
+    {
+      "command": "cancel",
+      "large": false,
+      "dispatch": 5.595,
+      "requestVisible": 48.057,
+      "applied": 53.182,
+      "streamClosed": 49.172,
+      "reads": 5,
+      "slowestRead": 0.111,
+      "slowestWait": 15.985,
+      "durableSamples": [
+        {
+          "commitUs": 41815,
+          "prepareUs": 433,
+          "durable": true,
+          "before": [
+            85,
+            0
+          ],
+          "after": [
+            91,
+            0
+          ]
+        }
+      ],
+      "maintenance": []
+    },
+    {
+      "command": "pause",
+      "large": true,
+      "dispatch": 40.643,
+      "requestVisible": 114.852,
+      "applied": 119.913,
+      "streamClosed": 113.726,
+      "reads": 9,
+      "slowestRead": 0.184,
+      "slowestWait": 15.946,
+      "durableSamples": [
+        {
+          "commitUs": 56462,
+          "prepareUs": 666,
+          "durable": true,
+          "before": [
+            0,
+            0
+          ],
+          "after": [
+            6,
+            0
+          ]
+        }
+      ],
+      "maintenance": [
+        {
+          "checkpointUs": 14663,
+          "bytes": 166386232
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": true,
+      "dispatch": 6.118,
+      "requestVisible": 55.342,
+      "applied": 61.858,
+      "streamClosed": 54.942,
+      "reads": 6,
+      "slowestRead": 0.102,
+      "slowestWait": 15.853,
+      "durableSamples": [
+        {
+          "commitUs": 46814,
+          "prepareUs": 502,
+          "durable": true,
+          "before": [
+            91,
+            0
+          ],
+          "after": [
+            97,
+            0
+          ]
+        }
+      ],
+      "maintenance": []
+    }
+  ],
+  "units": "Command measurements are milliseconds from click. Applied means committed status and matching acknowledgement. Durable samples and maintenance in microseconds. Maintenance time is included in the observed latency. The large case inserts one million events."
+}

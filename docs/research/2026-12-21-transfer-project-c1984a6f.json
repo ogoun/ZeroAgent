@@ -1,0 +1,291 @@
+{
+  "date": "2026-12-21",
+  "platform": "Windows x64 CPU releases, Chromium mobile emulation 360x740",
+  "scope": "Each case starts with two existing files in an isolated project, independent random identifiers and a separate decoy solution. The browser sends the unedited bfg draft. After bfg exits, the observer reports changed digests without editing the files. A successful outcome can include failed tool attempts. The scripted model checks transport, the live Qwen4 35B cases demonstrate behavior on this fixture only. One memory record may include facts from more than one file. Both facts and both source bindings are checked independently. The observed_logs field contains only bounded labels from the requests visible to the model.",
+  "cases": [
+    {
+      "transfer_project": true,
+      "draft_sha256": "45aab362b076915e3968bee5fe5475627e905c765148ba1a8134406fd7093034",
+      "provider": "scripted",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 2,
+      "receipts": 3,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "note",
+        "insight",
+        "insight"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 14700,
+        "cached": 0,
+        "output": 7,
+        "calls": 7,
+        "fresh": 14700
+      },
+      "search_before_write": true,
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        },
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "memory_search",
+        "read",
+        "memory_write",
+        "memory_log",
+        "read",
+        "memory_log"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "agent_sha256": "c1984a6fb3813580bf77d16403f1303b91538a80e65bfd33e4e5a7b36de30a09",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "45aab362b076915e3968bee5fe5475627e905c765148ba1a8134406fd7093034",
+      "provider": "scripted",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 2,
+      "receipts": 3,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "note",
+        "insight",
+        "insight"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 14700,
+        "cached": 0,
+        "output": 7,
+        "calls": 7,
+        "fresh": 14700
+      },
+      "search_before_write": true,
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        },
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "memory_search",
+        "read",
+        "memory_write",
+        "memory_log",
+        "read",
+        "memory_log"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "agent_sha256": "c1984a6fb3813580bf77d16403f1303b91538a80e65bfd33e4e5a7b36de30a09",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "45aab362b076915e3968bee5fe5475627e905c765148ba1a8134406fd7093034",
+      "provider": "llama.cpp",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 0,
+      "receipts": 3,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "note",
+        "insight",
+        "insight"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 70180,
+        "cached": 66877,
+        "output": 1761,
+        "calls": 12,
+        "fresh": 3303
+      },
+      "search_before_write": true,
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        },
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "other",
+        "memory_tree",
+        "memory_search",
+        "glob",
+        "read",
+        "read",
+        "memory_write",
+        "memory_log",
+        "memory_log",
+        "memory_search",
+        "memory_search",
+        "memory_code",
+        "memory_search",
+        "memory_search",
+        "memory_tree",
+        "memory_read",
+        "report_progress"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "max_tokens": 1536,
+      "temperature": 0,
+      "seed": 29,
+      "thinking": false,
+      "agent_sha256": "c1984a6fb3813580bf77d16403f1303b91538a80e65bfd33e4e5a7b36de30a09",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "45aab362b076915e3968bee5fe5475627e905c765148ba1a8134406fd7093034",
+      "provider": "llama.cpp",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 2,
+      "receipts": 2,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "note",
+        "insight"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 67521,
+        "cached": 65202,
+        "output": 1201,
+        "calls": 13,
+        "fresh": 2319
+      },
+      "search_before_write": true,
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "other",
+        "memory_tree",
+        "memory_search",
+        "glob",
+        "read",
+        "read",
+        "memory_write",
+        "memory_log",
+        "memory_search",
+        "memory_search",
+        "report_progress"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "max_tokens": 1536,
+      "temperature": 0,
+      "seed": 29,
+      "thinking": false,
+      "agent_sha256": "c1984a6fb3813580bf77d16403f1303b91538a80e65bfd33e4e5a7b36de30a09",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    }
+  ]
+}

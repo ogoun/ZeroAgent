@@ -1,0 +1,1052 @@
+//! Локальный сервер bfg ui. Управление требует обмена одноразовой пары.
+pub(crate) mod activity;
+pub(crate) mod dialog;
+pub use dialog::in_language;
+pub mod human;
+pub(crate) mod important;
+pub(crate) mod labels;
+mod markdown;
+mod memory;
+mod metrics;
+mod operators;
+mod otlp;
+pub(crate) mod profile;
+pub mod reflect;
+mod replay;
+mod resources;
+mod settings;
+mod templates;
+mod terminal;
+mod workspace;
+
+use crate::schedule::daemon::Service;
+use axum::{
+    Router,
+    body::Body,
+    extract::{DefaultBodyLimit, Request, State},
+    http::{HeaderMap, HeaderValue, StatusCode as Code, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response, Sse, sse::KeepAlive},
+    routing::{get, post},
+};
+use serde::Deserialize;
+use std::io::{self, Write};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::net::TcpListener;
+
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; media-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'";
+const TTL: Duration = Duration::from_secs(300);
+
+fn random() -> io::Result<[u8; 32]> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|_| {
+        io::Error::other(crate::interactive::copy(
+            "no source of random bytes",
+            "нет источника случайных чисел",
+        ))
+    })?;
+    Ok(bytes)
+}
+
+fn token() -> io::Result<String> {
+    Ok(blake3::Hash::from_bytes(random()?).to_hex().to_string())
+}
+
+struct Auth {
+    launch: Option<String>,
+    created: Instant,
+    cookie: String,
+    proof: String,
+    window: Instant,
+    failures: u8,
+}
+
+impl Auth {
+    fn new(port: u16) -> io::Result<Self> {
+        let n = u32::from_le_bytes(random()?[..4].try_into().expect("4 bytes"));
+        Ok(Self {
+            launch: Some(format!("{}.{:08}", token()?, n % 100_000_000)),
+            cookie: format!("za_{port}={}", token()?),
+            proof: token()?,
+            created: Instant::now(),
+            window: Instant::now(),
+            failures: 0,
+        })
+    }
+
+    fn authenticate(&mut self, headers: &HeaderMap, pair: Option<&str>) -> Result<(), Code> {
+        if self.window.elapsed() >= Duration::from_secs(30) {
+            self.window = Instant::now();
+            self.failures = 0;
+        }
+        let limit = self.failures >= 6;
+        if let Some(raw) = pair {
+            if limit {
+                return Err(Code::TOO_MANY_REQUESTS);
+            }
+            if self.created.elapsed() < TTL && self.launch.as_deref().is_some_and(|v| same(v, raw))
+            {
+                self.launch = None;
+                return Ok(());
+            }
+        } else if self.launch.is_none()
+            && single(headers, "x-zeroagent").is_some_and(|v| same(v, &self.proof))
+            && single(headers, "cookie")
+                .is_some_and(|v| v.split(';').any(|kv| same(kv.trim(), &self.cookie)))
+        {
+            return Ok(());
+        }
+        if limit {
+            return Err(Code::TOO_MANY_REQUESTS);
+        }
+        self.failures += 1;
+        Err(Code::UNAUTHORIZED)
+    }
+}
+
+fn same(a: &str, b: &str) -> bool {
+    blake3::hash(a.as_bytes()) == blake3::hash(b.as_bytes())
+}
+
+type Shared = Arc<App>;
+struct App {
+    host: String,
+    origin: String,
+    auth: Mutex<Auth>,
+    metrics: Option<metrics::Key>,
+    session: dialog::Session,
+    network: crate::relay::browser::Network,
+    terminal: Mutex<Option<terminal::Ticket>>,
+    operators: operators::Panel,
+}
+
+fn single<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let mut all = headers.get_all(name).iter();
+    let value = all.next()?.to_str().ok()?;
+    all.next().is_none().then_some(value)
+}
+
+async fn boundary(State(app): State<Shared>, req: Request, next: Next) -> Response {
+    let headers = req.headers();
+    let valid_host = single(headers, "host") == Some(app.host.as_str())
+        && req.uri().authority().is_none_or(|a| a.as_str() == app.host);
+    let valid_origin = if req.method().is_safe() && !headers.contains_key("origin") {
+        true
+    } else {
+        single(headers, "origin") == Some(app.origin.as_str())
+    };
+    let main_page = valid_host && valid_origin && req.uri().path() == "/" && req.method() == "GET";
+    let mut response = if !valid_host || !valid_origin {
+        Code::FORBIDDEN.into_response()
+    } else {
+        next.run(req).await
+    };
+    for (name, value) in [
+        ("content-security-policy", CSP),
+        ("x-content-type-options", "nosniff"),
+        ("x-frame-options", "DENY"),
+        ("referrer-policy", "no-referrer"),
+        ("cache-control", "no-store"),
+        ("cross-origin-resource-policy", "same-origin"),
+        ("cross-origin-opener-policy", "same-origin"),
+        (
+            "permissions-policy",
+            if main_page {
+                "camera=(), microphone=(self), geolocation=(), on-device-speech-recognition=(self)"
+            } else {
+                "camera=(), microphone=(), geolocation=(), on-device-speech-recognition=()"
+            },
+        ),
+    ] {
+        response
+            .headers_mut()
+            .insert(name, HeaderValue::from_static(value));
+    }
+    response
+}
+
+async fn pair(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    input: String,
+) -> Result<Response, Code> {
+    let mut auth = app.auth.lock().map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+    auth.authenticate(&headers, Some(&input))?;
+    let cookie = format!("{}; Path=/api; SameSite=Strict; HttpOnly", auth.cookie);
+    Ok(([(header::SET_COOKIE, cookie)], auth.proof.clone()).into_response())
+}
+
+fn check(app: &App, headers: &HeaderMap) -> Result<(), Code> {
+    app.auth
+        .lock()
+        .map_err(|_| Code::INTERNAL_SERVER_ERROR)?
+        .authenticate(headers, None)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Attachment {
+    name: String,
+    text: Option<String>,
+    image: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Upload {
+    Single(Attachment),
+    Many(Vec<Attachment>),
+}
+
+impl Upload {
+    fn parse(self) -> Option<za_agent::TextAttachment> {
+        let files = match self {
+            Self::Single(f) => vec![f],
+            Self::Many(fs) => fs,
+        };
+        if files.is_empty() || files.len() > za_llm::vision::MAX_IMAGES {
+            return None;
+        }
+        let items = files
+            .into_iter()
+            .map(|f| match (f.text, f.image) {
+                (Some(text), None) => za_agent::TextAttachment::new(f.name, text),
+                (None, Some(url)) => za_agent::TextAttachment::picture(f.name, &url),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        za_agent::TextAttachment::join(items)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Action {
+    id: u64,
+    kind: String,
+    #[serde(default)]
+    text: String,
+    attachment: Option<Upload>,
+    worker: Option<dialog::WorkerTarget>,
+}
+
+async fn act(State(app): State<Shared>, request: Request) -> Result<Code, Code> {
+    check(&app, request.headers())?;
+    app.session.set_language(request.headers());
+    let input = axum::body::to_bytes(request.into_body(), 12 * 1024 * 1024)
+        .await
+        .map_err(|_| Code::PAYLOAD_TOO_LARGE)?;
+    let Action {
+        id,
+        kind,
+        text,
+        attachment,
+        worker,
+    } = serde_json::from_slice(&input).map_err(|_| Code::BAD_REQUEST)?;
+    if worker.is_some()
+        != matches!(
+            kind.as_str(),
+            "cancel_worker"
+                | "pause_worker"
+                | "resume_worker"
+                | "correct_worker"
+                | "correct_worker_now"
+        )
+    {
+        return Err(Code::BAD_REQUEST);
+    }
+    let attachment = if let Some(file) = attachment {
+        let task = text.trim();
+        if kind != "reply" || task.is_empty() || task.starts_with(['/', '@']) {
+            return Err(Code::BAD_REQUEST);
+        }
+        Some(Box::new(
+            tokio::task::spawn_blocking(move || file.parse())
+                .await
+                .map_err(|_| Code::INTERNAL_SERVER_ERROR)?
+                .ok_or(Code::BAD_REQUEST)?,
+        ))
+    } else {
+        None
+    };
+    let ok = match kind.as_str() {
+        "dismiss" if text.is_empty() && worker.is_none() => app.session.dismiss(id),
+        "reply" if !text.contains('\0') && text.len() <= 32768 => {
+            app.session.accept(id, text, attachment)
+        }
+        "pause" | "cancel" | "cancel_worker" | "pause_worker" | "resume_worker"
+            if text.is_empty() =>
+        {
+            let action = match kind.as_str() {
+                "pause" | "pause_worker" => za_store::StopAction::Pause,
+                "resume_worker" => za_store::StopAction::Resume,
+                _ => za_store::StopAction::Cancel,
+            };
+            app.session.control(id, action, worker, None).await
+        }
+        "correct_worker" | "correct_worker_now"
+            if !text.contains('\0') && !text.trim().is_empty() && text.len() <= 2048 =>
+        {
+            let mode = if kind == "correct_worker_now" {
+                za_agent::InputMode::Interrupt
+            } else {
+                za_agent::InputMode::Queue
+            };
+            app.session
+                .control(
+                    id,
+                    za_store::StopAction::Correct,
+                    worker,
+                    Some((text, mode)),
+                )
+                .await
+        }
+        _ if !text.contains('\0') && !text.trim().is_empty() && text.len() <= 32768 => {
+            use dialog::Steering::{Correction, Message};
+            use za_agent::InputMode::{Interrupt, Queue};
+            let mode = match kind.as_str() {
+                "queue" => Message(Queue),
+                "interrupt" => Message(Interrupt),
+                "correct" => Correction(Queue),
+                "correct_now" => Correction(Interrupt),
+                _ => return Err(Code::BAD_REQUEST),
+            };
+            app.session.input(id, mode, text).await
+        }
+        _ => return Err(Code::BAD_REQUEST),
+    };
+    if ok {
+        Ok(Code::ACCEPTED)
+    } else {
+        Err(Code::CONFLICT)
+    }
+}
+
+async fn tree(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    input: String,
+) -> Result<Response, Code> {
+    check(&app, &headers)?;
+    let id = serde_json::from_str::<u64>(&input).map_err(|_| Code::BAD_REQUEST)?;
+    let data = app.session.tree(id).await?;
+    let body = serde_json::to_vec(&data).map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+    Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
+}
+
+async fn timeline(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    input: String,
+) -> Result<Response, Code> {
+    check(&app, &headers)?;
+    let id = serde_json::from_str::<u64>(&input).map_err(|_| Code::BAD_REQUEST)?;
+    let body = app.session.timeline(id).await?;
+    Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
+}
+
+async fn events(State(app): State<Shared>, headers: HeaderMap) -> Result<Response, Code> {
+    check(&app, &headers)?;
+    let after = if headers.contains_key("last-event-id") {
+        single(&headers, "last-event-id")
+            .and_then(|v| v.parse().ok())
+            .filter(|&n| app.session.valid_cursor(n))
+            .ok_or(Code::BAD_REQUEST)?
+    } else {
+        0
+    };
+    let mut response = Sse::new(app.session.stream(after))
+        .keep_alive(KeepAlive::default())
+        .into_response();
+    if app.operators.configured() {
+        response
+            .headers_mut()
+            .insert("x-operators", HeaderValue::from_static("1"));
+    }
+    Ok(response)
+}
+
+fn asset(kind: &'static str, data: &'static str) -> Response {
+    ([(header::CONTENT_TYPE, kind)], Body::from(data)).into_response()
+}
+
+async fn daemon_status(State(app): State<Shared>, headers: HeaderMap) -> Result<Response, Code> {
+    check(&app, &headers)?;
+    let status = app
+        .session
+        .scheduler
+        .as_ref()
+        .ok_or(Code::NOT_FOUND)?
+        .status();
+    let body = serde_json::to_vec(&status).map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+    Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
+}
+
+async fn peers(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    input: String,
+) -> Result<Response, Code> {
+    check(&app, &headers)?;
+    let request = serde_json::from_str(&input).map_err(|_| Code::BAD_REQUEST)?;
+    let data = if matches!(request, crate::relay::browser::Action::Connect {}) {
+        let _guard = app
+            .session
+            .memory
+            .probe
+            .try_lock()
+            .map_err(|_| Code::CONFLICT)?;
+        dialog::with_memory_profile(&app.session, app.network.request(request)).await
+    } else {
+        app.network.request(request).await
+    };
+    let body = serde_json::to_vec(&data).map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+    Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
+}
+
+// Both language variants use the same explicit allowlist. No filesystem reads.
+macro_rules! script_routes {
+    ($router:expr, $($name:literal),+ $(,)?) => {{
+        const JS: &str = "text/javascript; charset=utf-8";
+        $router
+        $(
+            .route(concat!("/", $name), get(|| async { asset(JS, include_str!(concat!("ui/assets/", $name))) }))
+            .route(concat!("/ru/", $name), get(|| async { asset(JS, include_str!(concat!("ui/assets/ru/", $name))) }))
+        )+
+    }};
+}
+
+fn routes(app: Shared) -> Router {
+    let mut router = script_routes!(
+        Router::new(),
+        "agenda.js",
+        "agentImport.js",
+        "reportReview.js",
+        "app.js",
+        "artifact.js",
+        "attachment.js",
+        "uploads.js",
+        "auditView.js",
+        "commands.js",
+        "contextView.js",
+        "csv.js",
+        "dictation.js",
+        "evidence.js",
+        "feedCard.js",
+        "fileChecks.js",
+        "fileCompare.js",
+        "fileEditor.js",
+        "fileExcerpt.js",
+        "fileFind.js",
+        "fileHistory.js",
+        "fileMigrations.js",
+        "fileNotes.js",
+        "fileRecords.js",
+        "fileReplay.js",
+        "fileStudies.js",
+        "fileText.js",
+        "finder.js",
+        "knowledge.js",
+        "markdown.js",
+        "memory.js",
+        "projectMemory.js",
+        "memoryHistory.js",
+        "models.js",
+        "operatorAlerts.js",
+        "operatorInstall.js",
+        "operators.js",
+        "peers.js",
+        "policyView.js",
+        "progressView.js",
+        "projects.js",
+        "resources.js",
+        "settings.js",
+        "skills.js",
+        "taskDetails.js",
+        "templates.js",
+        "timeline.js",
+        "utilities.js",
+        "utilityRecipe.js",
+        "wiki.js",
+        "workspace.js",
+    );
+    if app.session.scheduler.is_some() {
+        router = router.route("/api/daemon", get(daemon_status));
+    }
+    if app.metrics.is_some() {
+        router = router.route("/metrics", get(metrics::scrape));
+    }
+    router
+        .route(
+            "/api/markdown",
+            post(markdown::render).layer(DefaultBodyLimit::max(512 * 1024)),
+        )
+        .route(
+            "/markdown.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/markdown.css"),
+                )
+            }),
+        )
+        .route("/highlight.css", get(markdown::highlight))
+        .route(
+            "/login.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/login.css"),
+                )
+            }),
+        )
+        .route(
+            "/composer.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/composer.css"),
+                )
+            }),
+        )
+        .route(
+            "/attachment.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/attachment.css"),
+                )
+            }),
+        )
+        .route(
+            "/dictation.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/dictation.css"),
+                )
+            }),
+        )
+        .route(
+            "/artifact.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/artifact.css"),
+                )
+            }),
+        )
+        .route(
+            "/wiki.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/wiki.css"),
+                )
+            }),
+        )
+        .route(
+            "/utilities.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/utilities.css"),
+                )
+            }),
+        )
+        .route(
+            "/fileFind.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/fileFind.css"),
+                )
+            }),
+        )
+        .route(
+            "/workspace.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/workspace.css"),
+                )
+            }),
+        )
+        .route(
+            "/api/file-edit",
+            post(workspace::editor::save).layer(DefaultBodyLimit::max(256 * 1024)),
+        )
+        .route(
+            "/api/workspace",
+            post(workspace::show).layer(DefaultBodyLimit::max(16384)),
+        )
+        .route(
+            "/api/templates",
+            post(templates::show).layer(DefaultBodyLimit::max(16384)),
+        )
+        .route(
+            "/templates.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/templates.css"),
+                )
+            }),
+        )
+        .route(
+            "/projects.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/projects.css"),
+                )
+            }),
+        )
+        .route(
+            "/knowledge.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/knowledge.css"),
+                )
+            }),
+        )
+        .route(
+            "/feedCard.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/feedCard.css"),
+                )
+            }),
+        )
+        .route(
+            "/palette.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/palette.css"),
+                )
+            }),
+        )
+        .route(
+            "/contextView.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/contextView.css"),
+                )
+            }),
+        )
+        .route(
+            "/evidence.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/evidence.css"),
+                )
+            }),
+        )
+        .route(
+            "/progressView.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/progressView.css"),
+                )
+            }),
+        )
+        .route(
+            "/resources.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/resources.css"),
+                )
+            }),
+        )
+        .route(
+            "/answer.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/answer.css"),
+                )
+            }),
+        )
+        .route(
+            "/plan.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/plan.css"),
+                )
+            }),
+        )
+        .route(
+            "/agenda.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/agenda.css"),
+                )
+            }),
+        )
+        .route(
+            "/skills.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/skills.css"),
+                )
+            }),
+        )
+        .route(
+            "/taskDetails.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/taskDetails.css"),
+                )
+            }),
+        )
+        .route(
+            "/api/operator-alerts",
+            post(operators::warnings).layer(DefaultBodyLimit::max(32)),
+        )
+        .route(
+            "/api/operator-install",
+            post(operators::install::submit).layer(DefaultBodyLimit::max(24576)),
+        )
+        .route(
+            "/api/operators",
+            post(operators::settings).layer(DefaultBodyLimit::max(1024)),
+        )
+        .route(
+            "/settings.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/settings.css"),
+                )
+            }),
+        )
+        .route(
+            "/api/settings",
+            post(settings::show).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/memory.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/memory.css"),
+                )
+            }),
+        )
+        .route(
+            "/projectMemory.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/projectMemory.css"),
+                )
+            }),
+        )
+        .route(
+            "/memoryHistory.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/memoryHistory.css"),
+                )
+            }),
+        )
+        .route(
+            "/api/report",
+            post(memory::report).layer(DefaultBodyLimit::max(256 * 1024)),
+        )
+        .route(
+            "/api/agent-import",
+            post(memory::agent_import).layer(DefaultBodyLimit::max(128 * 1024)),
+        )
+        .route(
+            "/api/memory",
+            post(memory::settings).layer(DefaultBodyLimit::max(8192)),
+        )
+        .route(
+            "/",
+            get(|| async {
+                asset(
+                    "text/html; charset=utf-8",
+                    include_str!("ui/assets/index.html"),
+                )
+            }),
+        )
+        .route(
+            "/start.js",
+            get(|| async {
+                asset(
+                    "text/javascript; charset=utf-8",
+                    include_str!("ui/assets/start.js"),
+                )
+            }),
+        )
+        .route(
+            "/appearance.js",
+            get(|| async {
+                asset(
+                    "text/javascript; charset=utf-8",
+                    include_str!("ui/assets/appearance.js"),
+                )
+            }),
+        )
+        .route(
+            "/appearance.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/appearance.css"),
+                )
+            }),
+        )
+        .route(
+            "/phone.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/phone.css"),
+                )
+            }),
+        )
+        .route(
+            "/app.css",
+            get(|| async { asset("text/css; charset=utf-8", include_str!("ui/assets/app.css")) }),
+        )
+        .route(
+            "/licenses.txt",
+            get(|| async {
+                asset(
+                    "text/plain; charset=utf-8",
+                    concat!(
+                        include_str!("ui/assets/licenses.txt"),
+                        "\n",
+                        include_str!("ui/markdown-notices.txt")
+                    ),
+                )
+            }),
+        )
+        .route(
+            "/tree.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/tree.css"),
+                )
+            }),
+        )
+        .route(
+            "/timeline.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/timeline.css"),
+                )
+            }),
+        )
+        .route(
+            "/api/timeline",
+            post(timeline).layer(DefaultBodyLimit::max(32)),
+        )
+        .route(
+            "/peers.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/peers.css"),
+                )
+            }),
+        )
+        .route("/api/peers", post(peers).layer(DefaultBodyLimit::max(4096)))
+        .route("/api/pair", post(pair).layer(DefaultBodyLimit::max(160)))
+        .route(
+            "/api/terminals",
+            post(terminal::issue).layer(DefaultBodyLimit::max(512)),
+        )
+        .route("/api/terminals/{id}", get(terminal::open))
+        .route("/api/act", post(act))
+        .route("/api/tree", post(tree).layer(DefaultBodyLimit::max(32)))
+        .route("/api/events", get(events))
+        .layer(middleware::from_fn_with_state(app.clone(), boundary))
+        .with_state(app)
+}
+
+#[derive(clap::Args, Debug, Default)]
+pub struct Telemetry {
+    /// Открыть локальные счётчики Prometheus с отдельным ключом ZA_HOME/metrics.token.
+    #[arg(long)]
+    metrics: bool,
+    /// Отправлять сводные метрики по OTLP/HTTP JSON на 127.0.0.1:PORT/v1/metrics.
+    #[arg(long, value_name = "PORT")]
+    otlp_port: Option<std::num::NonZeroU16>,
+}
+
+pub async fn serve(home: PathBuf, port: u16, telemetry: Telemetry) -> io::Result<()> {
+    serve_with(home, port, None, telemetry).await
+}
+
+pub async fn daemon(
+    home: PathBuf,
+    projects: Vec<PathBuf>,
+    headless: bool,
+    port: u16,
+    telemetry: Telemetry,
+) -> io::Result<()> {
+    let service = Service::new(projects)?;
+    if !headless {
+        return serve_with(home, port, Some(service), telemetry).await;
+    }
+    let task = service.start(home)?;
+    tokio::select! {
+        ()=shutdown()=>{},
+        ()=finished(&task)=>{},
+    };
+    service.stop();
+    task.join().map_err(|_| {
+        io::Error::other(crate::interactive::copy(
+            "scheduler interrupted",
+            "планировщик прерван",
+        ))
+    })
+}
+
+async fn finished(thread: &std::thread::JoinHandle<()>) {
+    while !thread.is_finished() {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+}
+
+async fn shutdown() {
+    #[cfg(unix)]
+    if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+    {
+        return tokio::select! {
+            ()=crate::run::ctrl_c()=>{},
+            _=term.recv()=>{},
+        };
+    }
+    crate::run::ctrl_c().await
+}
+
+async fn serve_with(
+    home: PathBuf,
+    port: u16,
+    service: Option<Service>,
+    telemetry: Telemetry,
+) -> io::Result<()> {
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
+    let exporter = telemetry.otlp_port.map(otlp::Exporter::new).transpose()?;
+    let metrics = telemetry
+        .metrics
+        .then(|| metrics::Key::open(&home))
+        .transpose()?;
+    let addr = listener.local_addr()?;
+    let auth = Auth::new(addr.port())?;
+    let (link, pin) = auth
+        .launch
+        .as_deref()
+        .and_then(|v| v.split_once('.'))
+        .expect("new launch pair");
+    let (label, help) = if dialog::russian() {
+        (
+            "Код входа",
+            "Откройте ссылку и введите код в течение 5 минут. Остановить сервер — Ctrl+C.",
+        )
+    } else {
+        (
+            "Sign-in code",
+            "Open the link and enter the code within 5 minutes. Press Ctrl+C to stop the server.",
+        )
+    };
+    println!("http://{addr}/#{link}\n{label}  {pin}\n{help}");
+    io::stdout().flush()?;
+    let mut session = dialog::Session::new(home.clone());
+    session.scheduler = service.clone();
+    session.metrics_enabled = metrics.is_some() || exporter.is_some();
+    let app = Arc::new(App {
+        host: addr.to_string(),
+        origin: format!("http://{addr}"),
+        auth: Mutex::new(auth),
+        metrics,
+        session: session.clone(),
+        network: crate::relay::browser::Network::new(home.clone()),
+        terminal: Mutex::new(None),
+        operators: operators::Panel::new(home.clone()),
+    });
+    let worker = session.start(home.clone())?;
+    let task = match service.as_ref().map(|s| s.start(home)).transpose() {
+        Ok(task) => task,
+        Err(e) => {
+            session.stop();
+            let _ = worker.join();
+            return Err(e);
+        }
+    };
+    let result = tokio::select! {
+        result=axum::serve(listener,routes(app))=>result,
+        ()=async {
+            if let Some(exporter) = &exporter {exporter.run(&session).await}
+        }, if exporter.is_some()=>unreachable!(),
+        ()=shutdown()=>Ok(()),
+        ()=async{
+            if let Some(thread) = &task {finished(thread).await}
+        }, if task.is_some()=> {
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            Ok(())
+        },
+        ()=async{
+            finished(&worker).await;
+            tokio::time::sleep(Duration::from_millis(800)).await;
+        }=>Ok(()),
+    };
+    session.stop();
+    let scheduled = task.map(|thread| thread.join()).transpose();
+    worker.join().map_err(|_| {
+        io::Error::other(crate::interactive::copy(
+            "session interrupted",
+            "диалог прерван",
+        ))
+    })?;
+    scheduled.map_err(|_| {
+        io::Error::other(crate::interactive::copy(
+            "scheduler interrupted",
+            "планировщик прерван",
+        ))
+    })?;
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn one_pair_then_require_both_factors_and_throttle() {
+        let mut a = Auth::new(1).unwrap();
+        let launch = a.launch.clone().unwrap();
+        let mut h = HeaderMap::new();
+        assert_eq!(a.authenticate(&h, None), Err(Code::UNAUTHORIZED));
+        assert!(a.authenticate(&h, Some(&launch)).is_ok());
+        assert_eq!(a.authenticate(&h, Some(&launch)), Err(Code::UNAUTHORIZED));
+        h.insert("cookie", a.cookie.parse().unwrap());
+        for _ in 0..4 {
+            assert_eq!(a.authenticate(&h, None), Err(Code::UNAUTHORIZED));
+        }
+        assert_eq!(a.authenticate(&h, None), Err(Code::TOO_MANY_REQUESTS));
+        h.insert("x-zeroagent", a.proof.parse().unwrap());
+        assert!(a.authenticate(&h, None).is_ok());
+        h.remove("cookie");
+        assert!(a.authenticate(&h, None).is_err());
+    }
+}

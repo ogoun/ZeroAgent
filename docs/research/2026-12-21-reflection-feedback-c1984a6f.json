@@ -1,0 +1,177 @@
+{
+  "date": "2026-12-21",
+  "platform": "Windows x64, official CPU memory servers on loopback, installed bfg checked against PATH, isolated profiles",
+  "agent_sha256": "C1984A6FB3813580BF77D16403F1303B91538A80E65BFD33E4E5A7B36DE30A09",
+  "scenarios": {
+    "feedback": "eval/tools/dialogue_feedback.py, scripted",
+    "reflection": "eval/tools/dialogue_reflection.py --watch, Chromium 390 px, scripted and local Qwen4 35B via --port 8080",
+    "human": "eval/tools/dialogue_human.py, Chromium 390 px, scripted"
+  },
+  "scope": "Synthetic data only. The first due run was observed immediately, not after waiting three days. No actual personal notes or physical handsets involved. The feedback test exercises explicit ratings, not a quality evaluation.",
+  "runs": [
+    {
+      "scenario": "feedback",
+      "entries": 5,
+      "model_calls": 2,
+      "posts": 3,
+      "confirmed": 2,
+      "lost_response_counted_once": true,
+      "implicit": 0,
+      "stale_blocked": true,
+      "untrusted_blocked": true,
+      "unknown_blocked": true,
+      "opposite_duplicate_blocked": true,
+      "server_counters_checked": 6,
+      "terminal_full_required": true,
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "scenario": "reflection",
+      "width": 390,
+      "period": 3,
+      "passes": 2,
+      "rule_links": true,
+      "exact_merge": true,
+      "exactly_once": true,
+      "disabled": true,
+      "watch": true,
+      "source_in_profile": false,
+      "provider": "script",
+      "agent_sha256": "c1984a6fb3813580bf77d16403f1303b91538a80e65bfd33e4e5a7b36de30a09",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "scenario": "reflection",
+      "width": 390,
+      "period": 3,
+      "passes": 2,
+      "rule_links": true,
+      "exact_merge": true,
+      "exactly_once": true,
+      "disabled": true,
+      "watch": true,
+      "source_in_profile": false,
+      "provider": "llama_cpp",
+      "agent_sha256": "c1984a6fb3813580bf77d16403f1303b91538a80e65bfd33e4e5a7b36de30a09",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "scenario": "human",
+      "width": 390,
+      "consent": true,
+      "revoked": true,
+      "exact": true,
+      "session_closed": true,
+      "selected": 2,
+      "consent_reset": true,
+      "selection_limit": 8,
+      "unselected_checked": true,
+      "source_in_profile": false,
+      "provider": "script",
+      "agent_sha256": "c1984a6fb3813580bf77d16403f1303b91538a80e65bfd33e4e5a7b36de30a09",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "scenario": "feedback",
+      "entries": 5,
+      "model_calls": 2,
+      "posts": 3,
+      "confirmed": 2,
+      "lost_response_counted_once": true,
+      "implicit": 0,
+      "stale_blocked": true,
+      "untrusted_blocked": true,
+      "unknown_blocked": true,
+      "opposite_duplicate_blocked": true,
+      "server_counters_checked": 6,
+      "terminal_full_required": true,
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "scenario": "reflection",
+      "width": 390,
+      "period": 3,
+      "passes": 2,
+      "rule_links": true,
+      "exact_merge": true,
+      "exactly_once": true,
+      "disabled": true,
+      "watch": true,
+      "source_in_profile": false,
+      "provider": "script",
+      "agent_sha256": "c1984a6fb3813580bf77d16403f1303b91538a80e65bfd33e4e5a7b36de30a09",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "scenario": "reflection",
+      "width": 390,
+      "period": 3,
+      "passes": 2,
+      "rule_links": true,
+      "exact_merge": true,
+      "exactly_once": true,
+      "disabled": true,
+      "watch": true,
+      "source_in_profile": false,
+      "provider": "llama_cpp",
+      "agent_sha256": "c1984a6fb3813580bf77d16403f1303b91538a80e65bfd33e4e5a7b36de30a09",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "scenario": "human",
+      "width": 390,
+      "consent": true,
+      "revoked": true,
+      "exact": true,
+      "session_closed": true,
+      "selected": 2,
+      "consent_reset": true,
+      "selection_limit": 8,
+      "unselected_checked": true,
+      "source_in_profile": false,
+      "provider": "script",
+      "agent_sha256": "c1984a6fb3813580bf77d16403f1303b91538a80e65bfd33e4e5a7b36de30a09",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    }
+  ]
+}

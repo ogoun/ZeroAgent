@@ -1,0 +1,14 @@
+.palette.knowledge{width:min(580px,95vw);padding:clamp(14px,4vw,20px);overflow-wrap:anywhere}
+.knowledge header{height:auto;padding:0;border:0;justify-content:space-between}
+.knowledge h2{margin:0;font-size:21px}
+.knowledge header button{font-size:23px;line-height:1}
+.knowledge p{font-size:14px;color:var(--muted);margin:7px 0}
+.knowledge>div button{flex:1}
+.knowledge [aria-pressed=true],.knowledge section button{background:var(--tint);color:var(--accent)}
+.knowledge input{border:1px solid var(--line);margin-top:8px}
+.knowledge section{overscroll-behavior:contain;scrollbar-width:thin}
+.knowledge article{border-top:1px solid var(--line);margin:0;padding:10px 4px}
+.knowledge article strong{margin:0;color:var(--ink);font-size:16px}
+.knowledge article p{white-space:pre-wrap;color:var(--ink)}
+.knowledge section button{justify-content:center}
+.knowledge>button{color:var(--accent);background:var(--tint)}

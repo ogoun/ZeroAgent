@@ -1,0 +1,260 @@
+{
+  "provider": "llama.cpp",
+  "condition": "paired",
+  "seed": 29,
+  "setup": [
+    {
+      "calls": 1,
+      "input": 3421,
+      "output": 958,
+      "cached": 3090
+    },
+    {
+      "calls": 1,
+      "input": 4396,
+      "output": 951,
+      "cached": 4378
+    },
+    {
+      "calls": 1,
+      "input": 4396,
+      "output": 2,
+      "cached": 3090
+    }
+  ],
+  "setup_ms": 24262,
+  "lines": 40,
+  "catalog": "5fdf0fb01efa3a50dbc782e0083c5b2366479222d7c41c8283d21d509e14e7f5",
+  "pairs": [
+    {
+      "case": "label",
+      "order": [
+        "full",
+        "preview"
+      ],
+      "full": {
+        "question": "1faa7b1e55ca2e4298e22c7653119eda8bde2813c020bb7cc92cb5d94d7ce123",
+        "reference": "6bad557b384b47bd035faf66f39e0627d183e3e4824c4effd54c1d6655e85e04",
+        "old_bytes": 4066,
+        "selected": false,
+        "present": true,
+        "exact": true,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 4427,
+            "output": 23,
+            "cached": 4236
+          }
+        ],
+        "ms": 1287
+      },
+      "preview": {
+        "question": "1faa7b1e55ca2e4298e22c7653119eda8bde2813c020bb7cc92cb5d94d7ce123",
+        "reference": "6bad557b384b47bd035faf66f39e0627d183e3e4824c4effd54c1d6655e85e04",
+        "old_bytes": 710,
+        "selected": false,
+        "present": false,
+        "exact": false,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 3837,
+            "output": 28,
+            "cached": 0
+          }
+        ],
+        "ms": 2986
+      }
+    },
+    {
+      "case": "current",
+      "order": [
+        "preview",
+        "full"
+      ],
+      "preview": {
+        "question": "09883ce97ef9cdac661ef6cab469314e07ad2adbb672f333aee4f8f39d030758",
+        "reference": "d64834e188e4fcaf6b510b3e1633b8a1580cc0419c81a39cabd7a602789a9e17",
+        "old_bytes": 710,
+        "selected": false,
+        "present": true,
+        "exact": true,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 3838,
+            "output": 10,
+            "cached": 3672
+          }
+        ],
+        "ms": 1223
+      },
+      "full": {
+        "question": "09883ce97ef9cdac661ef6cab469314e07ad2adbb672f333aee4f8f39d030758",
+        "reference": "d64834e188e4fcaf6b510b3e1633b8a1580cc0419c81a39cabd7a602789a9e17",
+        "old_bytes": 4066,
+        "selected": false,
+        "present": true,
+        "exact": true,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 4428,
+            "output": 10,
+            "cached": 4262
+          }
+        ],
+        "ms": 2211
+      }
+    },
+    {
+      "case": "ordinal",
+      "order": [
+        "full",
+        "preview"
+      ],
+      "full": {
+        "question": "9758f4b8d2b05300e3e179275c53fcd31e5236effcfee09ae19688351dcbb2d0",
+        "reference": "6b7ca7bc69e12b52de16583d5d98e4c5b007d9c179c879086f4ab7ba3b42e90d",
+        "old_bytes": 4066,
+        "selected": false,
+        "present": true,
+        "exact": true,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 4433,
+            "output": 24,
+            "cached": 4262
+          }
+        ],
+        "ms": 1630
+      },
+      "preview": {
+        "question": "9758f4b8d2b05300e3e179275c53fcd31e5236effcfee09ae19688351dcbb2d0",
+        "reference": "6b7ca7bc69e12b52de16583d5d98e4c5b007d9c179c879086f4ab7ba3b42e90d",
+        "old_bytes": 710,
+        "selected": false,
+        "present": false,
+        "exact": false,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 3768,
+            "output": 23,
+            "cached": 3672
+          }
+        ],
+        "ms": 1490
+      }
+    },
+    {
+      "case": "range",
+      "order": [
+        "preview",
+        "full"
+      ],
+      "preview": {
+        "question": "dce36683aef4b8c693f51e6276bd9384eb9f12cead4ca908138c59bb1867abd1",
+        "reference": "f19f9bf0cdece0f90ac07982b962e439b5e4f9353c652fb680355a6b2657a32e",
+        "old_bytes": 710,
+        "selected": false,
+        "present": true,
+        "exact": true,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 3767,
+            "output": 69,
+            "cached": 3672
+          },
+          {
+            "calls": 1,
+            "input": 3895,
+            "output": 24,
+            "cached": 3763
+          }
+        ],
+        "ms": 2210
+      },
+      "full": {
+        "question": "dce36683aef4b8c693f51e6276bd9384eb9f12cead4ca908138c59bb1867abd1",
+        "reference": "f19f9bf0cdece0f90ac07982b962e439b5e4f9353c652fb680355a6b2657a32e",
+        "old_bytes": 4066,
+        "selected": false,
+        "present": true,
+        "exact": true,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 4357,
+            "output": 24,
+            "cached": 4262
+          }
+        ],
+        "ms": 1237
+      }
+    }
+  ],
+  "summary": {
+    "full": {
+      "exact": 4,
+      "follow": {
+        "steps": 4,
+        "input": 17645,
+        "cached": 17022,
+        "output": 81,
+        "fresh": 623,
+        "total": 17726
+      },
+      "including_setup": {
+        "steps": 7,
+        "input": 29858,
+        "cached": 27580,
+        "output": 1992,
+        "fresh": 2278,
+        "total": 31850
+      }
+    },
+    "preview": {
+      "exact": 2,
+      "follow": {
+        "steps": 5,
+        "input": 19105,
+        "cached": 14779,
+        "output": 154,
+        "fresh": 4326,
+        "total": 19259
+      },
+      "including_setup": {
+        "steps": 8,
+        "input": 31318,
+        "cached": 25337,
+        "output": 2065,
+        "fresh": 5981,
+        "total": 33383
+      }
+    }
+  },
+  "stale_refusals": 2,
+  "server_build": {
+    "version": "0.0.43",
+    "git": "6061e46b3796",
+    "context_blocks_v2": true,
+    "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+  },
+  "agent": "adf186f6edb45cbcf3455f90825732e8daaf2d30133f6249c503571c41a47226",
+  "runner": "cb736173cd01d55b758865ba84a1fde322a3762e1de66d8dc84b2dd7b6fcdf43",
+  "info": {
+    "date": "2026-12-21",
+    "model": "Qwen4, llama.cpp, one 65,536 token slot",
+    "cache_prompt": true,
+    "setup": "One real catalog and acknowledgement shared by both modes; each mode is charged once. Memory task seeded by fixture. Four independent restarts per mode.",
+    "pilots": [
+      "Stopped on assertion for exactly two model calls during setup; no scores.",
+      "First follow-up call of catalog generation limited to 512 output tokens; catalog too short. No scores."
+    ],
+    "limitations": "Both modes read ZeroAIMemory. This measures the history preview only. Cache carried over from prior calls; no model reset."
+  }
+}

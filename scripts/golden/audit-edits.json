@@ -1,0 +1,14 @@
+{
+  "profile": "local",
+  "prompt_version": "r1d.3",
+  "steps": ["Fix"],
+  "command": "python verify.py",
+  "edit": {
+    "path": "src.txt",
+    "old": "EMPTY",
+    "blake3": "aa31de30a66d47f027d208d908953282ff3dc02bbb0b9380d7a62241788dfe8b"
+  },
+  "audit_texts": ["ORCHID_0B16DCC4"],
+  "max_requests": 6,
+  "max_tokens": 40000
+}

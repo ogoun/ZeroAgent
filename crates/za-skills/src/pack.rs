@@ -1,4 +1,4 @@
-//! Core pack (поставка части 02, раздел 6; D120): 14 скиллов своими текстами (N-13) в
+//! Core pack (поставка части 02, раздел 6; D120): скиллы своими текстами (N-13) в
 //! `crates/za-skills/pack/<name>/SKILL.md`, встроенные в бинарник (`include_str!`).
 //!
 //! Формат: frontmatter только `name` и `description` («Use when …» — когда применять),
@@ -37,6 +37,7 @@ pack![
     "evidence",
     "grill",
     "handoff",
+    "memory-protocol",
     "orient",
     "research-with-citations",
     "retro",

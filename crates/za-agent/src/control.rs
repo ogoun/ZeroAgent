@@ -7,7 +7,6 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use uuid::Uuid;
 use za_protocol::{Actor, EventKind, NewEvent, RunId, Seq};
 use za_store::{ProjectStore, StoreError};
 
@@ -41,9 +40,6 @@ pub enum InputMode {
     Interrupt,
 }
 
-/// Длина идентификатора команды в hex-символах (D36).
-const COMMAND_HEX: usize = 16;
-
 /// Пишет `turn.input {text, mode}` (actor user, D8). Сигнала не шлёт: его шлёт
 /// [`RunControl::input`] при [`InputMode::Interrupt`].
 pub async fn submit_input(
@@ -53,7 +49,7 @@ pub async fn submit_input(
     mode: InputMode,
 ) -> Result<Seq, StoreError> {
     store
-        .append(NewEvent {
+        .record_input(NewEvent {
             run_id: run,
             parent_seq: None,
             actor: Actor::User,
@@ -62,16 +58,6 @@ pub async fn submit_input(
             tainted: false,
         })
         .await
-}
-
-/// Идентификатор команды (D36): первые 16 hex `blake3(run ‖ Uuid::now_v7())`.
-fn command_id(run: RunId) -> String {
-    let mut h = blake3::Hasher::new();
-    h.update(run.0.as_bytes());
-    h.update(Uuid::now_v7().as_bytes());
-    let mut hex = h.finalize().to_hex().to_string();
-    hex.truncate(COMMAND_HEX);
-    hex
 }
 
 /// Управляющая сторона run; клонируется дёшево.
@@ -92,6 +78,81 @@ impl fmt::Debug for RunControl {
 }
 
 impl RunControl {
+    pub(crate) fn enable_corrections(&self, parent: &crate::turn::Signals) {
+        parent.enable_corrections(self.run, self.tx.weak_input());
+    }
+
+    pub fn can_correct(&self, id: RunId) -> bool {
+        self.tx.worker_input(id).is_some()
+    }
+
+    pub async fn correct_worker(
+        &self,
+        child: RunId,
+        generation: u64,
+        note: String,
+        mode: InputMode,
+    ) -> Result<za_store::StopRequest, StoreError> {
+        let tx = self
+            .tx
+            .worker_input(child)
+            .ok_or(StoreError::Bus("исполнитель не принимает уточнения"))?;
+        let interrupt = mode == InputMode::Interrupt;
+        let request = self
+            .store
+            .request_worker_correction(self.run, child, generation, note, interrupt)
+            .await?;
+        if interrupt {
+            let _ = tx.try_send(());
+        }
+        Ok(request)
+    }
+
+    /// Цикл родителя принимает команды адресно до опроса следующего шага.
+    /// Исполнитель уже зарегистрирован, когда начинается запрос к памяти.
+    pub async fn control_worker(
+        &self,
+        child: RunId,
+        generation: u64,
+        action: za_store::StopAction,
+    ) -> Result<za_store::StopRequest, StoreError> {
+        let notify = self
+            .tx
+            .worker_control(child)
+            .ok_or(StoreError::Bus("исполнитель уже недоступен"))?;
+        let request = self
+            .store
+            .request_worker_control(self.run, child, generation, action)
+            .await?;
+        notify(action);
+        Ok(request)
+    }
+
+    /// Пауза с клавиатуры или из локального интерфейса. Запрос уже зафиксирован
+    /// в журнале с выбранной надёжностью, когда цикл получает сигнал.
+    pub async fn request_interactive_pause(&self) -> Result<za_store::StopRequest, StoreError> {
+        let request = self.store.request_interactive_pause(self.run).await?;
+        self.pause();
+        Ok(request)
+    }
+
+    /// Явная команда оператора. Будим цикл только после фиксации в журнале.
+    /// Внутренние сигналы потомкам и закрытие канала не являются командами пользователя.
+    pub async fn request_stop(
+        &self,
+        action: za_store::StopAction,
+    ) -> Result<za_store::StopRequest, StoreError> {
+        let request = self.store.request_active_stop(self.run, action).await?;
+        match action {
+            za_store::StopAction::Pause => self.pause(),
+            za_store::StopAction::Cancel => self.cancel(),
+            za_store::StopAction::Resume | za_store::StopAction::Correct => {
+                return Err(StoreError::Bus("нужен идентификатор исполнителя"));
+            }
+        }
+        Ok(request)
+    }
+
     /// Пауза (D26): цикл применяет её на ближайшей границе, во время стрима или пакета.
     pub fn pause(&self) {
         self.tx.pause();
@@ -117,19 +178,24 @@ impl RunControl {
     /// цикл применяет поправку на ближайшей границе и пишет `control.applied` с тем же
     /// `command`.
     pub async fn correct(&self, note: &str) -> Result<(Seq, String), StoreError> {
-        let command = command_id(self.run);
-        let seq = self
+        self.correct_with_mode(note, InputMode::Queue).await
+    }
+
+    /// Поправка с выбором момента применения (SWM-064). Сигнал разрешён
+    /// только после записи команды, чтобы граница уже видела её в журнале.
+    pub async fn correct_with_mode(
+        &self,
+        note: &str,
+        mode: InputMode,
+    ) -> Result<(Seq, String), StoreError> {
+        let (seq, request) = self
             .store
-            .append(NewEvent {
-                run_id: self.run,
-                parent_seq: None,
-                actor: Actor::User,
-                kind: EventKind::ControlRequested,
-                payload: json!({ "action": "correct", "note": note, "command": command }),
-                tainted: false,
-            })
+            .request_top_correction(self.run, note.to_owned(), mode == InputMode::Interrupt)
             .await?;
-        Ok((seq, command))
+        if mode == InputMode::Interrupt {
+            self.tx.input();
+        }
+        Ok((seq, request.command))
     }
 
     /// Run, которым управляет.

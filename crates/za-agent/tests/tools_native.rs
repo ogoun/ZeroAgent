@@ -667,6 +667,213 @@ async fn recorded_decision_survives_policy_change() {
     assert_eq!(content(&out, 0), ("denied: policy rule".into(), true));
 }
 
+/// Прерывание одобрения вызова `call_id` (`appr-{run}:{step}:0`), каким его открыл код до
+/// встроенного запрета R1-M, с решением `approved`.
+async fn approved_before_ban(b: &Bx, step: u64, call_id: &str, name: &str, paths: Value) {
+    let key = za_protocol::EffectKey::derive(b.run, step, 0);
+    let int = za_core::Interrupt::for_effect(
+        za_core::InterruptKind::Approval,
+        &key,
+        json!({"call_id": call_id, "name": name, "reasons": ["mode"], "paths": paths}),
+    );
+    za_core::interrupt::open(&b.store, b.run, &int)
+        .await
+        .unwrap();
+    b.approve(&int.id, json!({"approved": true})).await;
+}
+
+/// R1-M, Minor 3 ревью задачи 1: записанное одобрение (D92) не снимает встроенный запрет
+/// шага 1 `decide` у вызова, который ещё не исполнялся (намерения нет). Одобрение
+/// `zam search x`, открытое кодом R1-C2 (вопрос режима `ask`), после `--approve` и resume —
+/// отказ `memory client` (D158), команда не исполняется; одобренное чтение `ZA_HOME` —
+/// `protected path` (D157). Отказ — решение без следа: повторный реплей того же журнала
+/// даёт тот же текст, намерения и квитанции нет.
+#[tokio::test]
+async fn approved_call_still_hits_builtin_ban() {
+    let b = bx("approved_ban").await;
+    let bash = BashStub::new();
+    let seen = Arc::clone(&bash.seen);
+    let read = ReadStub::new();
+    let reads = Arc::clone(&read.calls);
+    let reg = registry(vec![Arc::new(bash), Arc::new(read)]);
+    let env = b.env(RunMode::Ask);
+    approved_before_ban(&b, 1, "b1", "bash", json!([])).await;
+    let cfg = b.d.roots.za_home.join("config.toml");
+    let paths = json!([{"path": s(&cfg), "access": "read", "inside": false, "protected": false}]);
+    approved_before_ban(&b, 2, "r1", "read", paths).await;
+    for _ in 0..2 {
+        let out = b
+            .batch(
+                &reg,
+                &env,
+                1,
+                &[pc("b1", "bash", json!({"cmd": "zam search x"}))],
+            )
+            .await;
+        assert!(out.suspend.is_none());
+        assert!(out.memory_client_denied);
+        assert_eq!(content(&out, 0), ("denied: memory client (zam CLI). Use only listed memory tools. If absent, proceed from supplied context or ask for memory access. No server request was made.".into(), true));
+        let out = b
+            .batch(&reg, &env, 2, &[pc("r1", "read", json!({"path": s(&cfg)}))])
+            .await;
+        assert!(out.suspend.is_none());
+        assert!(!out.memory_client_denied);
+        assert_eq!(content(&out, 0), ("denied: protected path".into(), true));
+    }
+    assert!(seen.lock().unwrap().is_empty(), "zam исполнен");
+    assert_eq!(reads.load(Ordering::SeqCst), 0, "ZA_HOME прочитан");
+    for step in [1, 2] {
+        let key = za_protocol::EffectKey::derive(b.run, step, 0);
+        assert!(b.store.effect(b.run, &key).await.unwrap().is_none());
+    }
+    assert!(of_kind(&b.events().await, EventKind::ToolStarted).is_empty());
+}
+
+/// R1-M, сомнение 3 прохода fix-1: чтение `ZA_HOME`, начатое кодом до R1-M (намерение и
+/// `tool.started` с `protected: false`, квитанции нет), после resume не повторяется по
+/// записанному решению: классы путей сменились, вызов идёт на новое решение, и шаг 1
+/// даёт отказ — инструмент не вызывается.
+#[tokio::test]
+async fn started_read_of_sealed_place_is_redecided() {
+    let b = bx("started_sealed").await;
+    let read = ReadStub::new();
+    let reads = Arc::clone(&read.calls);
+    let reg = registry(vec![Arc::new(read)]);
+    let env = b.env(RunMode::Auto);
+    let cfg = b.d.roots.za_home.join("config.toml");
+    let args = json!({"path": s(&cfg)});
+    let key = za_protocol::EffectKey::derive(b.run, 1, 0);
+    b.store
+        .record_intent(
+            b.run,
+            &key,
+            za_protocol::EffectClass::ReadOnly,
+            "read",
+            args.clone(),
+        )
+        .await
+        .unwrap();
+    let paths = json!([{"path": s(&cfg), "access": "read", "inside": false, "protected": false}]);
+    b.j.append(za_protocol::NewEvent {
+        run_id: b.run,
+        parent_seq: None,
+        actor: za_protocol::Actor::Runtime,
+        kind: EventKind::ToolStarted,
+        payload: json!({"call_id": "r1", "effect_key": key.0, "paths": paths}),
+        tainted: false,
+    })
+    .await
+    .unwrap();
+    let out = b.batch(&reg, &env, 1, &[pc("r1", "read", args)]).await;
+    assert!(out.suspend.is_none());
+    assert_eq!(content(&out, 0), ("denied: protected path".into(), true));
+    assert_eq!(reads.load(Ordering::SeqCst), 0, "ZA_HOME прочитан");
+}
+
+/// R1-M, Minor 10 ревью задачи 1: `request_grant` на защищённое место (D157: `ZA_HOME`,
+/// `~/.zeroaimemory/` и пути внутри них) — отказ `protected path` без вопроса человеку:
+/// грант там ничего не дал бы. Грант на домашний каталог над защищённым местом — вопрос,
+/// как раньше. Путь сверяется после разрешения (Minor 6 повторного ревью fix-1): ссылка
+/// внутри проекта на `~/.zeroaimemory` (Unix — symlink, Windows — junction; создать нельзя
+/// — `ПРОПУСК`) и, на Windows, другой регистр имени — тот же отказ.
+#[tokio::test]
+async fn request_grant_on_sealed_place_denied_without_asking() {
+    let b = bx("grant_sealed").await;
+    let user = b.d.outside.join("user");
+    std::fs::create_dir_all(user.join(".zeroaimemory")).unwrap();
+    let mut env = b.env(RunMode::Auto);
+    env.roots = Arc::new(b.d.roots.clone().with_home(&user).unwrap());
+    env.grants = Arc::new(vec![
+        grant_ro(&user.join(".zeroaimemory")),
+        grant_ro(&b.d.roots.za_home),
+    ]);
+    let reg = registry(vec![]);
+    let za_home = b.d.roots.za_home.clone();
+    let mut paths = vec![
+        user.join(".zeroaimemory"),
+        user.join(".zeroaimemory").join("config.toml"),
+        za_home.clone(),
+        za_home.join("config.toml"),
+    ];
+    if cfg!(windows) {
+        let upper = |p: &Path| PathBuf::from(p.to_string_lossy().to_uppercase());
+        paths.extend([
+            user.join(".ZeroAIMemory"),
+            user.join(".ZEROAIMEMORY").join("CONFIG.TOML"),
+            upper(&za_home),
+            upper(&za_home.join("config.toml")),
+        ]);
+    }
+    let link = b.d.roots.project.join("zlink");
+    if make_dir_link(&link, &user.join(".zeroaimemory")) {
+        paths.extend([link.clone(), link.join("config.toml")]);
+    } else {
+        eprintln!("ПРОПУСК: ссылка на ~/.zeroaimemory не создаётся (нет прав)");
+    }
+    for (step, path) in paths.iter().enumerate() {
+        let calls = [pc(
+            "g1",
+            "request_grant",
+            json!({"path": s(path), "mode": "ro", "reason": "token"}),
+        )];
+        let out = b.batch(&reg, &env, step as u64 + 1, &calls).await;
+        assert!(out.suspend.is_none(), "{}", path.display());
+        assert_eq!(
+            content(&out, 0),
+            ("denied: protected path".into(), true),
+            "{}",
+            path.display()
+        );
+    }
+    assert!(of_kind(&b.events().await, EventKind::InterruptOpened).is_empty());
+    let calls = [pc("g2", "request_grant", json!({"path": s(&user)}))];
+    let out = b.batch(&reg, &env, 50, &calls).await;
+    assert_eq!(reasons(&out), ["grant"]);
+}
+
+/// R1-M D157, Minor 2 ревью задачи 1: пакет разрешает слово-путь команды с началом
+/// домашнего каталога (`$HOME/…`, `~/…`) по домашнему каталогу корней и канонически. В
+/// вопросе `outside_project` — настоящий путь, после одобрения — событие
+/// `boundary.outside` с ним; путь в защищённое место через другой регистр имени (Windows)
+/// — отказ `protected path` по каноническому пути.
+#[tokio::test]
+async fn home_words_resolved_by_roots_home() {
+    let b = bx("home_words").await;
+    let user = b.d.outside.join("user");
+    std::fs::create_dir_all(user.join(".zeroaimemory")).unwrap();
+    std::fs::write(user.join("notes.txt"), "n").unwrap();
+    let mut env = b.env(RunMode::Auto);
+    env.roots = Arc::new(b.d.roots.clone().with_home(&user).unwrap());
+    let notes = env.roots.home.as_ref().unwrap().join("notes.txt");
+    let reg = registry(vec![Arc::new(BashStub::new())]);
+    for (step, cmd) in [(1, "cat $HOME/notes.txt"), (2, "cat ~/notes.txt")] {
+        let calls = [pc("b1", "bash", json!({"cmd": cmd}))];
+        let out = b.batch(&reg, &env, step, &calls).await;
+        assert_eq!(reasons(&out), ["outside_project"], "{cmd}");
+        let int = out.suspend.unwrap();
+        assert_eq!(int.payload["paths"][0]["path"], s(&notes), "{cmd}");
+        assert_eq!(int.payload["paths"][0]["inside"], false, "{cmd}");
+        b.approve(&int.id, json!({"approved": true})).await;
+        let out = b.batch(&reg, &env, step, &calls).await;
+        assert_eq!(out.executed, ["b1"], "{cmd}");
+    }
+    let evs = b.events().await;
+    let bo = of_kind(&evs, EventKind::BoundaryOutside);
+    assert_eq!(bo.len(), 2, "{bo:?}");
+    for e in bo {
+        assert_eq!(e.payload["paths"][0]["path"], s(&notes));
+    }
+    if cfg!(windows) {
+        let calls = [pc(
+            "b2",
+            "bash",
+            json!({"cmd": "cat $HOME/.ZEROAIMEMORY/config.toml"}),
+        )];
+        let out = b.batch(&reg, &env, 3, &calls).await;
+        assert_eq!(content(&out, 0), ("denied: protected path".into(), true));
+    }
+}
+
 #[test]
 fn texts_hash_covers_tool_texts() {
     let t: Arc<dyn Tool> = Arc::new(TextStub::new("t"));
@@ -767,18 +974,14 @@ fn lx(name: &str) -> Lx {
 fn spec(l: &Lx, mode: RunMode) -> RunSpec {
     let dir = s(&l.d.roots.project);
     RunSpec {
-        project_id: "p".into(),
-        project_dir: l.d.roots.project.clone(),
         role: RunRole::Top,
         parent: None,
-        endpoint: EndpointId("a".into()),
         run_mode: mode,
         work_mode: None,
         tier: Some(Tier::Standard),
         budget: Budget::default(),
         priority: Priority::Top,
         max_wait: None,
-        task: "Задача".into(),
         agents_md: None,
         env: EnvInfo {
             os: "windows".into(),
@@ -793,6 +996,12 @@ fn spec(l: &Lx, mode: RunMode) -> RunSpec {
         context: ContextConfig::default(),
         trusted: true,
         grants: Vec::new(),
+        ..RunSpec::new(
+            "p".into(),
+            l.d.roots.project.clone(),
+            EndpointId("a".into()),
+            "Задача".into(),
+        )
     }
 }
 
@@ -1001,6 +1210,114 @@ fn walk(d: &Path) -> Vec<PathBuf> {
 }
 
 #[tokio::test]
+async fn request_grant_in_read_only_never_prompts_for_write_access() {
+    let b = bx("grant_read_only").await;
+    let env = b.env(RunMode::ReadOnly);
+    let reg = registry(vec![]);
+    let path = b.d.outside.join("file.txt");
+    for (i, mode) in ["rw", "ro"].into_iter().enumerate() {
+        let calls = [pc(
+            "g",
+            "request_grant",
+            json!({"path":s(&path),"mode":mode}),
+        )];
+        let result = b.batch(&reg, &env, i as u64 + 1, &calls).await;
+        if mode == "rw" {
+            assert!(result.suspend.is_none());
+            assert!(content(&result, 0).1);
+        } else {
+            assert_eq!(reasons(&result), ["grant"]);
+        }
+        assert!(result.grants.is_empty());
+    }
+    assert!(of_kind(&b.events().await, EventKind::GrantAdded).is_empty());
+}
+
+#[tokio::test]
+async fn request_grant_reuses_only_sufficient_existing_access() {
+    let b = bx("grant_existing").await;
+    let mut env = b.env(RunMode::Auto);
+    let file = b.d.outside.join("sample.txt");
+    let sibling = b.d.outside.join("sample.txt.bak");
+    let dir = b.d.outside.join("granted");
+    std::fs::create_dir(&dir).unwrap();
+    env.grants = Arc::new(vec![
+        grant_ro(&file),
+        Grant {
+            mode: GrantMode::Rw,
+            ..grant_ro(&dir)
+        },
+    ]);
+    let reg = registry(vec![]);
+    let nested = dir.join("child");
+    let link = dir.join("elsewhere");
+    let other = b.d.outside.join("unapproved");
+    std::fs::create_dir(&other).unwrap();
+    if make_dir_link(&link, &other) {
+        let calls = [pc(
+            "g",
+            "request_grant",
+            json!({"path": s(&link.join("child")), "mode":"ro"}),
+        )];
+        let result = b.batch(&reg, &env, 20, &calls).await;
+        assert_eq!(reasons(&result), ["grant"]);
+    }
+    for (i, (path, mode, ask)) in [
+        (&file, "ro", false),
+        (&file, "rw", true),
+        (&sibling, "ro", true),
+        (&nested, "ro", false),
+        (&nested, "rw", false),
+        (&b.d.outside, "ro", true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let calls = [pc(
+            "g",
+            "request_grant",
+            json!({"path": s(path), "mode":mode}),
+        )];
+        let result = b.batch(&reg, &env, i as u64 + 1, &calls).await;
+        assert_eq!(result.suspend.is_some(), ask, "{path:?} {mode}");
+        assert!(result.grants.is_empty());
+        if !ask {
+            let (text, error) = content(&result, 0);
+            assert!(!error && text.contains("already granted"), "{text}");
+        }
+    }
+    assert!(of_kind(&b.events().await, EventKind::GrantAdded).is_empty());
+}
+
+#[tokio::test]
+async fn request_grant_reuses_approval_within_a_replayed_batch() {
+    let b = bx("grant_batch").await;
+    let reg = registry(vec![]);
+    let env = b.env(RunMode::Auto);
+    let calls = [
+        pc(
+            "g1",
+            "request_grant",
+            json!({"path": s(&b.d.outside), "mode":"rw"}),
+        ),
+        pc(
+            "g2",
+            "request_grant",
+            json!({"path": s(&b.d.outside.join("file")), "mode":"ro"}),
+        ),
+    ];
+    let int = b.batch(&reg, &env, 1, &calls).await.suspend.unwrap();
+    b.approve(&int.id, json!({"approved":true})).await;
+    for _ in 0..2 {
+        let out = b.batch(&reg, &env, 1, &calls).await;
+        assert!(out.suspend.is_none());
+        assert_eq!(out.grants.len(), 1);
+        assert!(content(&out, 1).0.contains("already granted"));
+    }
+    assert_eq!(of_kind(&b.events().await, EventKind::GrantAdded).len(), 1);
+}
+
+#[tokio::test]
 async fn request_grant_flow_and_recitation() {
     let l = lx("grant");
     let out_dir = l.d.outside.clone();
@@ -1166,6 +1483,7 @@ async fn recitation_after_compaction_has_grants() {
                 grants: Some(&text),
                 masker: None,
                 skills: &[],
+                ideas: None,
             },
             0,
             &mut sig,
@@ -1319,7 +1637,7 @@ async fn snapshot_v2_resumes_with_defaults() {
     let o = start(&l, spec(&l, RunMode::Auto)).await.unwrap();
     assert!(matches!(o, LoopOutcome::Paused { .. }), "{o:?}");
     let (seq, mut v) = l.store.latest_snapshot(l.run).await.unwrap().unwrap();
-    assert_eq!(v["v"], 4);
+    assert_eq!(v["v"], 5);
     let obj = v.as_object_mut().unwrap();
     obj.insert("v".into(), json!(2));
     for k in [
@@ -1330,8 +1648,9 @@ async fn snapshot_v2_resumes_with_defaults() {
         "taint",
         "exposure",
         "skills",
+        "memory",
     ] {
-        assert!(obj.remove(k).is_some(), "в снимке v4 нет поля {k}");
+        assert!(obj.remove(k).is_some(), "в снимке v5 нет поля {k}");
     }
     let last = events_of(&l.store, l.run).await.last().unwrap().seq;
     assert!(last >= seq);
@@ -1343,7 +1662,7 @@ async fn snapshot_v2_resumes_with_defaults() {
     );
     let (_, v) = l.store.latest_snapshot(l.run).await.unwrap().unwrap();
     let snap: Snapshot = serde_json::from_value(v).unwrap();
-    assert_eq!(snap.v, 4);
+    assert_eq!(snap.v, za_agent::SNAPSHOT_V);
     assert!(!snap.trusted);
     assert!(snap.taint.is_empty());
     assert_eq!(snap.policy, PolicySnapshot::default());
@@ -1846,7 +2165,7 @@ async fn only_external_link_calls_recorded_under_three_properties() {
 /// настоящего `bash`): третье свойство даёт только метка результата.
 fn labelled_bash() -> BashStub {
     BashStub::with(Arc::new(|cmd: &str, _cx: &ToolCx| ToolOutput {
-        taint: cmd.contains("label").then(|| "web".to_owned()),
+        taint: cmd.contains("label").then(|| "web".into()),
         ..ToolOutput::ok(format!("out of {cmd}"))
     }))
 }
@@ -2193,7 +2512,7 @@ async fn third_property_recorded_by_driver() {
     assert_eq!(audit[0].payload["call_id"], "w1");
     let (_, v) = l.store.latest_snapshot(l.run).await.unwrap().unwrap();
     let snap: Snapshot = serde_json::from_value(v).unwrap();
-    assert_eq!(snap.v, 4);
+    assert_eq!(snap.v, za_agent::SNAPSHOT_V);
     assert_eq!(snap.exposure, exposure(true, true, true));
     assert!(snap.skills.is_empty());
 }

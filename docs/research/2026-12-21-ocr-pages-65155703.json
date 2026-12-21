@@ -1,0 +1,123 @@
+{
+  "date": "2026-12-21",
+  "agent_sha256": "651557035294a3408fcf8ae0e77aa63db587924841c8a5e727f7d4312ae11929",
+  "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+  "versions": [
+    {
+      "version": "0.0.42",
+      "git": "1506dfacab97",
+      "context_blocks_v2": true,
+      "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+    },
+    {
+      "version": "0.0.43",
+      "git": "6061e46b3796",
+      "context_blocks_v2": true,
+      "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+    }
+  ],
+  "method": [
+    "Windows, disposable memory servers, disposable test data. Agent and memory servers are real. Scripted model sizes are advertised by a test double. Scripted token counts are synthetic and omitted.",
+    "dialogue_indexed.py checks an indexed Markdown fragment using its locator at every window size. The source is removed, an unrelated project is rejected, and an intentionally invalid range fails.",
+    "dialogue_ocr.py uses real CPU ppocr-ru on ru_clean.png. Scripted requests follow an exact match to the expected page:1 call from the actual search result. No generation model is involved in this check. Tests with colors include a separate local image. No original scan in the model input. The mixed-alphabet Markdown label still fails exact OCR.",
+    "Live jobs use the existing 65536-token llama.cpp Qwen4 slot with vision. No script-window or predefined tool calls. The named model from the OCR page and the English color of the independent PNG must be the entire response. Same prompt for both colors. The user question calls out the document type and the locator. Does not measure free-form requests, overall OCR precision or the benefit of memory vs a baseline."
+  ],
+  "before": [
+    {
+      "agent_sha256": "c660a3369f86e0cb683ee4f46307e27dfd9390d19c59c0d0ad539b9b5572b31f",
+      "checks": [
+        "0.0.42 indexed and 0.0.43 OCR both lacked locator at 8192. 0.0.43 at 16384 accepted a targeted read."
+      ]
+    },
+    {
+      "agent_sha256": "4f3c04145e32330435ea6b4228fd621bb8d3076314b61cc53614f342ffd118d7",
+      "checks": [
+        "0.0.42 indexed 4/4. The example returned by search was inconsistent with the exposed tools in OCR tests at 8192 (0.0.43) and 32768 (0.0.42)."
+      ]
+    }
+  ],
+  "checks": {
+    "za_memory": 197,
+    "python": 253,
+    "prompt_budgets": 56,
+    "window_8192": {
+      "cl100k": 90,
+      "o200k": 100,
+      "qwen_estimate": 95,
+      "qwen_tokenize": 90,
+      "limit": 100
+    }
+  },
+  "indexed": [
+    {"version":"0.0.42","script_window":8192,"live":false,"status":[201,200,200],"blob_posts":1,"lost_response_recovered":true,"source_removed":true,"search":true,"search_limits":[[true,true]],"chunk_read":true,"document_locator":true,"answer_verified":null,"seconds":null,"code_only_after_read":true,"first_code_request":3,"foreign_refused":true,"outcomes":["read","read","read","refused","refused","refused"]},
+    {"version":"0.0.42","script_window":16384,"live":false,"status":[201,200,200],"blob_posts":1,"lost_response_recovered":true,"source_removed":true,"search":true,"search_limits":[[true,true]],"chunk_read":true,"document_locator":true,"answer_verified":null,"seconds":null,"code_only_after_read":true,"first_code_request":3,"foreign_refused":true,"outcomes":["read","read","read","refused","refused","refused"]},
+    {"version":"0.0.42","script_window":32768,"live":false,"status":[201,200,200],"blob_posts":1,"lost_response_recovered":true,"source_removed":true,"search":true,"search_limits":[[true,true]],"chunk_read":true,"document_locator":true,"answer_verified":null,"seconds":null,"code_only_after_read":true,"first_code_request":3,"foreign_refused":true,"outcomes":["read","read","read","refused","refused","refused"]},
+    {"version":"0.0.42","script_window":65536,"live":false,"status":[201,200,200],"blob_posts":1,"lost_response_recovered":true,"source_removed":true,"search":true,"search_limits":[[true,true]],"chunk_read":true,"document_locator":true,"answer_verified":null,"seconds":null,"code_only_after_read":true,"first_code_request":3,"foreign_refused":true,"outcomes":["read","read","read","refused","refused","refused"]},
+    {"version":"0.0.43","script_window":8192,"live":false,"status":[201,200,200],"blob_posts":1,"lost_response_recovered":true,"source_removed":true,"search":true,"search_limits":[[true,true]],"chunk_read":true,"document_locator":true,"answer_verified":null,"seconds":null,"code_only_after_read":true,"first_code_request":3,"foreign_refused":true,"outcomes":["read","read","read","refused","refused","refused"]},
+    {"version":"0.0.43","script_window":16384,"live":false,"status":[201,200,200],"blob_posts":1,"lost_response_recovered":true,"source_removed":true,"search":true,"search_limits":[[true,true]],"chunk_read":true,"document_locator":true,"answer_verified":null,"seconds":null,"code_only_after_read":true,"first_code_request":3,"foreign_refused":true,"outcomes":["read","read","read","refused","refused","refused"]},
+    {"version":"0.0.43","script_window":32768,"live":false,"status":[201,200,200],"blob_posts":1,"lost_response_recovered":true,"source_removed":true,"search":true,"search_limits":[[true,true]],"chunk_read":true,"document_locator":true,"answer_verified":null,"seconds":null,"code_only_after_read":true,"first_code_request":3,"foreign_refused":true,"outcomes":["read","read","read","refused","refused","refused"]},
+    {"version":"0.0.43","script_window":65536,"live":false,"status":[201,200,200],"blob_posts":1,"lost_response_recovered":true,"source_removed":true,"search":true,"search_limits":[[true,true]],"chunk_read":true,"document_locator":true,"answer_verified":null,"seconds":null,"code_only_after_read":true,"first_code_request":3,"foreign_refused":true,"outcomes":["read","read","read","refused","refused","refused"]}
+  ],
+  "scripted_ocr": [
+    {"version":"0.0.42","index_seconds":2.96,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":true,"foreign_denied":true,"live":false,"outcomes":["read","read","read","read"],"script_window":8192,"suggested_tool":"memory","condition":"blue","searches":[{"attachment":false,"exact":true,"hit":true},{"attachment":true,"exact":true,"hit":true}],"attempts":[{"doc":false,"chunk":true,"page":false,"found":true},{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":true,"final_images":1,"image_counts":[0,0,0,0,0,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":null},
+    {"version":"0.0.42","index_seconds":2.96,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":true,"foreign_denied":true,"live":false,"outcomes":["read","read","read"],"script_window":16384,"suggested_tool":"memory","condition":"text","searches":[{"attachment":true,"exact":true,"hit":true}],"attempts":[{"doc":false,"chunk":true,"page":false,"found":true},{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":false,"final_images":0,"image_counts":[0,0,0,0],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":null},
+    {"version":"0.0.42","index_seconds":3.17,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":true,"foreign_denied":true,"live":false,"outcomes":["read","read","read"],"script_window":32768,"suggested_tool":"memory_read","condition":"text","searches":[{"attachment":true,"exact":true,"hit":true}],"attempts":[{"doc":false,"chunk":true,"page":false,"found":true},{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":false,"final_images":0,"image_counts":[0,0,0,0],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":null},
+    {"version":"0.0.42","index_seconds":2.96,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":true,"foreign_denied":true,"live":false,"outcomes":["read","read","read","read"],"script_window":65536,"suggested_tool":"memory_read","condition":"blue","searches":[{"attachment":false,"exact":true,"hit":true},{"attachment":true,"exact":true,"hit":true}],"attempts":[{"doc":false,"chunk":true,"page":false,"found":true},{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":true,"final_images":1,"image_counts":[0,0,0,0,0,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":null},
+    {"version":"0.0.43","index_seconds":3.23,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":true,"foreign_denied":true,"live":false,"outcomes":["read","read","read","read"],"script_window":8192,"suggested_tool":"memory","condition":"red","searches":[{"attachment":false,"exact":true,"hit":true},{"attachment":true,"exact":true,"hit":true}],"attempts":[{"doc":false,"chunk":true,"page":false,"found":true},{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":true,"final_images":1,"image_counts":[0,0,0,0,0,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":null},
+    {"version":"0.0.43","index_seconds":3.21,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":true,"foreign_denied":true,"live":false,"outcomes":["read","read","read"],"script_window":16384,"suggested_tool":"memory","condition":"text","searches":[{"attachment":true,"exact":true,"hit":true}],"attempts":[{"doc":false,"chunk":true,"page":false,"found":true},{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":false,"final_images":0,"image_counts":[0,0,0,0],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":null},
+    {"version":"0.0.43","index_seconds":3.01,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":true,"foreign_denied":true,"live":false,"outcomes":["read","read","read"],"script_window":32768,"suggested_tool":"memory_read","condition":"text","searches":[{"attachment":true,"exact":true,"hit":true}],"attempts":[{"doc":false,"chunk":true,"page":false,"found":true},{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":false,"final_images":0,"image_counts":[0,0,0,0],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":null},
+    {"version":"0.0.43","index_seconds":3.19,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":true,"foreign_denied":true,"live":false,"outcomes":["read","read","read","read"],"script_window":65536,"suggested_tool":"memory_read","condition":"red","searches":[{"attachment":false,"exact":true,"hit":true},{"attachment":true,"exact":true,"hit":true}],"attempts":[{"doc":false,"chunk":true,"page":false,"found":true},{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":true,"final_images":1,"image_counts":[0,0,0,0,0,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":null}
+  ],
+  "live": [
+    {"version":"0.0.43","condition":"blue","index_seconds":3.1,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":false,"foreign_denied":null,"outcomes":["read","read","read"],"searches":[{"attachment":false,"exact":false,"hit":true},{"attachment":true,"exact":false,"hit":true}],"attempts":[{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":true,"final_images":1,"image_counts":[0,1,1,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":true,"usage":{"input":19478,"cached":13995,"output":374,"calls":4,"fresh":5483}},
+    {"version":"0.0.42","condition":"red","error":"AssertionError: wrong combined answer, words=2, color_word=True, color_substring=True, counts=[0, 1, 1]"},
+    {"version":"0.0.43","condition":"red","index_seconds":3.11,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":false,"foreign_denied":null,"outcomes":["read","read"],"searches":[{"attachment":true,"exact":false,"hit":true}],"attempts":[{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":false,"final_images":1,"image_counts":[0,0,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":true,"usage":{"input":14327,"cached":13046,"output":170,"calls":3,"fresh":1281}},
+    {"version":"0.0.42","condition":"blue","index_seconds":2.97,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":false,"foreign_denied":null,"outcomes":["read","read"],"searches":[{"attachment":true,"exact":false,"hit":true}],"attempts":[{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":false,"final_images":1,"image_counts":[0,0,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":true,"usage":{"input":14437,"cached":13104,"output":247,"calls":3,"fresh":1333}}
+  ],
+  "live_reverse": [
+    {"version":"0.0.42","condition":"blue","index_seconds":3.12,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":false,"foreign_denied":null,"outcomes":["read","read"],"searches":[{"attachment":true,"exact":false,"hit":true}],"attempts":[{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":false,"final_images":1,"image_counts":[0,1,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":true,"usage":{"input":14456,"cached":13151,"output":199,"calls":3,"fresh":1305}},
+    {"version":"0.0.43","condition":"red","error":"AssertionError: wrong combined answer, words=5, color_word=False, color_substring=True, ordered_pair=False, reversed_pair=False, lines=1, counts=[0, 0, 1]"},
+    {"version":"0.0.42","condition":"red","index_seconds":3.12,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":false,"foreign_denied":null,"outcomes":["read","read"],"searches":[{"attachment":true,"exact":false,"hit":true}],"attempts":[{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":false,"final_images":1,"image_counts":[0,0,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":true,"usage":{"input":14335,"cached":13053,"output":149,"calls":3,"fresh":1282}},
+    {"version":"0.0.43","condition":"blue","error":"AssertionError: wrong combined answer, words=12, color_word=False, color_substring=True, ordered_pair=False, reversed_pair=False, lines=1, counts=[0, 0, 1]"}
+  ],
+  "ui": {
+    "live_qwen4": 10,
+    "passed": 10,
+    "images": [
+      "png",
+      "jpeg",
+      "webp"
+    ],
+    "uploads_no_tools": 3,
+    "paths_read": 3,
+    "screenshots": [
+      "project",
+      "external file after scoped read grant",
+      "comparison of project and upload",
+      "chat"
+    ]
+  },
+  "totals": {
+    "scripted_indexed": [
+      8,
+      8
+    ],
+    "scripted_ocr": [
+      8,
+      8
+    ],
+    "strict_live_ocr_first": [
+      3,
+      4
+    ],
+    "strict_live_ocr_reverse": [
+      2,
+      4
+    ],
+    "strict_live_ocr": [
+      5,
+      8
+    ],
+    "comment": "All trials retained. Unsuccessful cases report only partial diagnostics, not the answer. The assertion for the name passed before the combined check. A substring match for a color does not prove a correct answer. No pairwise quality or token-saving conclusion."
+  }
+}

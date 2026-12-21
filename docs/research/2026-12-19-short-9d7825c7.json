@@ -1,0 +1,44 @@
+{
+  "date": "2026-12-19",
+  "method": "Qwen4, llama.cpp on Windows. scripts/cache_probe.py --short-only --baseline. 14 replies followed by stop. This build has no pricing coverage. Checked all three phases against SQLite. Non-compaction ratio computed separately.",
+  "agent_sha256": "9d7825c7d16052ca3e282af52d290cb854ba1c9afe2932bcf197b27926927ebd",
+  "window": 65536,
+  "stats_checked": true,
+  "batches": 0,
+  "compacted": 0,
+  "pricing": null,
+  "non_compact_share": 0.9403548053737513,
+  "non_compact_at_least_90_percent": true,
+  "total": {
+    "turns": 16,
+    "input": 58060,
+    "cached": 54597,
+    "output": 685,
+    "cache_share": 0.9403548053737513
+  },
+  "cache_by_phase": {
+    "initial": {
+      "requests": 1,
+      "measured": 1,
+      "input": 3106,
+      "cached": 0,
+      "share": 0
+    },
+    "steady": {
+      "requests": 15,
+      "measured": 15,
+      "input": 54954,
+      "cached": 54597,
+      "share": 0.993503657604542
+    },
+    "compact": {
+      "requests": 0,
+      "measured": 0,
+      "input": 0,
+      "cached": 0,
+      "share": null
+    },
+    "unmatched_usage": 0
+  },
+  "steady_at_least_90_percent": true
+}

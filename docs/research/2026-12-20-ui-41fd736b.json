@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "41fd736bef34ca060d850c68a97901b7ac47efc5a80fcafd3d364f5cd9c0baf7",
+  "probe": "Chromium 3 workers. 92 tests passed, 6 skipped. Two study tests passed separately on 250 sources and 5 pages. All four control timings under 200 ms in this run only. Earlier overruns remain open.",
+  "controls": [
+    {
+      "command": "pause",
+      "large": false,
+      "dispatch": 15.167,
+      "requestVisible": 32.539,
+      "applied": 37.802,
+      "streamClosed": 33.643,
+      "reads": 4,
+      "slowestRead": 0.084,
+      "slowestWait": 11.438,
+      "durableSamples": [
+        {
+          "commitUs": 17216,
+          "prepareUs": 340,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": false,
+      "dispatch": 4.278,
+      "requestVisible": 46.469,
+      "applied": 50.969,
+      "streamClosed": 47.422,
+      "reads": 5,
+      "slowestRead": 0.109,
+      "slowestWait": 16.949,
+      "durableSamples": [
+        {
+          "commitUs": 41469,
+          "prepareUs": 447,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "pause",
+      "large": true,
+      "dispatch": 25.596,
+      "requestVisible": 130.768,
+      "applied": 137.308,
+      "streamClosed": 131.64,
+      "reads": 9,
+      "slowestRead": 0.093,
+      "slowestWait": 16.438,
+      "durableSamples": [
+        {
+          "commitUs": 104980,
+          "prepareUs": 339,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": true,
+      "dispatch": 6.033,
+      "requestVisible": 32.428,
+      "applied": 38.455,
+      "streamClosed": 33.287,
+      "reads": 4,
+      "slowestRead": 0.177,
+      "slowestWait": 13.704,
+      "durableSamples": [
+        {
+          "commitUs": 25908,
+          "prepareUs": 716,
+          "durable": true
+        }
+      ]
+    }
+  ],
+  "units": "Command measurements are milliseconds from click. Applied means committed status and matching acknowledgement. Durable samples in microseconds. The large case inserts one million events."
+}

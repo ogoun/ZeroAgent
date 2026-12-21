@@ -8,7 +8,13 @@
 //! эффектов в ней нет (D30): при реплее то же состояние даёт то же решение (D92).
 //!
 //! Порядок (D80): ранний выход только у `Deny`, у прерывания доверия и у `Allow`.
-//! 1. Защищённый путь — `Deny("protected path")`.
+//! 1. Встроенные запреты, которые не снимают ни правила, ни гранты, ни `bypass`, и которых
+//!    нет в снимке политики и её хэше:
+//!    - защищённый путь — `Deny("protected path")`: нативная запись в защищённый путь
+//!      (D79), любой доступ к защищённому месту памяти `ZA_HOME`, `~/.zeroaimemory/` и
+//!      слово команды `bash` внутри него (R1-M D157);
+//!    - клиент памяти — `Deny("memory client")`: имя команды любого сегмента `bash` —
+//!      `zam` (R1-M D158).
 //! 2. Любое правило `deny` — `Deny("policy rule")`.
 //! 3. Запрет режима ([`gate`], D14) — `Deny`.
 //! 4. `Exec` в недоверенном проекте — [`Decision::Trust`], после отказа —
@@ -38,7 +44,7 @@ use globset::{GlobBuilder, GlobMatcher};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use za_core::net::normalize_host;
-use za_core::paths::{self, ResolvedPath, Roots};
+use za_core::paths::{self, LexPath, PathError, ResolvedPath, Roots};
 use za_core::shell::{self, Segment};
 use za_core::{Access, Approval, Gate, RawPath, RiskClass, Subjects, ToolKind, ToolSpec, gate};
 use za_protocol::{RunMode, approval_reason, canonical_json, deny_reason};
@@ -188,6 +194,29 @@ impl PolicySnapshot {
             rules,
             hash,
             ignored,
+        })
+    }
+
+    /// Косвенная запись из плана не должна обходить запрос подтверждения
+    /// или запрет для явного инструмента памяти на любом тире.
+    pub fn permits_plan_sync(&self) -> bool {
+        self.permits_implicit(&["memory", "memory_update_entry"])
+    }
+
+    pub fn permits_code_sync(&self) -> bool {
+        self.permits_implicit(&["memory", "memory_update_entry", "memory_code"])
+    }
+
+    fn permits_implicit(&self, names: &[&str]) -> bool {
+        !self.rules.iter().any(|(_, rule)| {
+            rule.action != RuleAction::Allow
+                && rule.path.is_none()
+                && rule.command.is_none()
+                && rule.domain.is_none()
+                && rule.tool.as_deref().is_some_and(|pattern| {
+                    text_glob(pattern, true)
+                        .map_or(true, |g| names.iter().any(|name| g.is_match(name)))
+                })
         })
     }
 
@@ -653,8 +682,11 @@ struct CallPath {
     /// Вне проекта, `~` команды или `ZA_HOME`.
     outside: bool,
     /// Вне проекта так, что грант и `allow` не снимают: `~` команды (путь неизвестен до
-    /// оболочки) или чтение `ZA_HOME` (защищённое место, D79).
+    /// оболочки) или `ZA_HOME` (защищённое место, D79, D157).
     pinned: bool,
+    /// Встроенный запрет пути (шаг 1 [`decide`]): у пути вызова — по разрешению и
+    /// [`paths::protected_place`] / [`paths::sealed_place`], у слова команды — только
+    /// защищённое место памяти (D157).
     protected: bool,
 }
 
@@ -666,7 +698,8 @@ struct Call<'a> {
     segments: &'a [Segment],
     paths: Vec<CallPath>,
     /// Все слова-аргументы и цели перенаправлений сегментов команды, разобранные
-    /// лексически: по ним сверяются правила `deny` с `path` (Ruling: слова bash).
+    /// лексически ([`command_words`]): по ним сверяются правила `deny` с `path` (Ruling:
+    /// слова bash) и защищённые места памяти (D157).
     words: Vec<CallPath>,
     /// Разрешение не соответствует [`subject_paths`]: граница неизвестна.
     unresolved: bool,
@@ -704,15 +737,20 @@ fn call_of<'a>(
         .zip(resolved)
         .map(|(r, p)| {
             let inside = p.inside && paths::within(project, &p.path);
-            // Оболочка раскрывает `~` сама; нативные инструменты — нет (D76).
-            let tilde = exec && r.arg.starts_with('~');
+            // Оболочка раскрывает начало домашнего каталога (`~`, `$HOME`, `%USERPROFILE%`,
+            // `$env:USERPROFILE`, D157) сама; нативные инструменты — нет (D76). Такой путь —
+            // вне проекта и не покрывается грантом: раскрытие по корням — best effort.
+            let tilde = exec && (r.arg.starts_with('~') || shell::home_rest(&r.arg).is_some());
             let home = paths::in_za_home(cx.roots, &p.path);
             CallPath {
                 abs: slashed(&p.path.to_string_lossy()),
                 rel: inside.then(|| paths::display(project, &p.path)),
                 outside: !inside || tilde || home,
                 pinned: tilde || home,
+                // Повтор проверки `resolve` (D80, D157): защищённое место — при любом
+                // доступе, прочие защищённые пути — от записи.
                 protected: p.protected
+                    || paths::sealed_place(cx.roots, &p.path)
                     || (r.access == Access::Write && paths::protected_place(cx.roots, &p.path)),
                 // Команда с путём может в него писать (`cp`, `tee`, `sed -i`): грант `ro`
                 // её не покрывает (I1 ревью, решение заказчика (а)).
@@ -738,9 +776,17 @@ fn call_of<'a>(
     }
 }
 
-/// Слова сегментов команды как пути (лексически, без ввода-вывода): относительные — от
-/// `cwd`, если он задан. Слово, которое [`paths::classify`] отвергает, пропускается.
-/// Только для сверки `deny` с `path`: граница считается по [`subject_paths`].
+/// Слова сегментов команды как пути (лексически, без ввода-вывода): все слова `argv`,
+/// цели перенаправлений и значения опций (`--file=…`, `-Path:…`, `of=…`) каждого сегмента
+/// — в том числе тел подстановок и строки вложенной интерпретации, которые [`Subjects`]
+/// несёт отдельными сегментами (D81). Относительные — от `cwd`, если он задан; слово с
+/// началом домашнего каталога ([`shell::HOME_PREFIXES`]) раскрывается по [`Roots::home`].
+/// Слово, которое [`paths::classify`] отвергает, пропускается.
+///
+/// Слова сверяются с правилами `deny` по `path` и с защищёнными местами памяти
+/// ([`paths::sealed_place`], D157: `CallPath::protected`). Граница проекта считается по
+/// [`subject_paths`]. Косвенные пути (переменные, подстановки, `cd` и относительный путь)
+/// не ловятся — best effort (SEC-002, ADR 0007).
 fn command_words(cx: &PolicyCx<'_>, s: &Subjects) -> Vec<CallPath> {
     let project = &cx.roots.project;
     let base = s
@@ -754,31 +800,87 @@ fn command_words(cx: &PolicyCx<'_>, s: &Subjects) -> Vec<CallPath> {
             .redirects
             .iter()
             .map(|r| r.trim_start_matches(|c: char| c.is_ascii_digit() || "<>&|".contains(c)));
-        for w in seg.argv.iter().map(String::as_str).chain(redirects) {
-            if w.is_empty() {
-                continue;
+        for word in seg.argv.iter().map(String::as_str).chain(redirects) {
+            for w in word_values(word) {
+                let path = match cx.roots.home.as_deref().and_then(|h| home_word(h, w)) {
+                    Some(Ok(lex)) => lex.as_path().to_path_buf(),
+                    _ => match paths::classify(&base, w) {
+                        Ok(lex) => lex.as_path().to_path_buf(),
+                        Err(_) => continue,
+                    },
+                };
+                let inside = paths::within(project, &path);
+                let abs = slashed(&path.to_string_lossy());
+                if out.iter().any(|p| p.abs == abs) {
+                    continue;
+                }
+                out.push(CallPath {
+                    abs,
+                    rel: inside.then(|| paths::display(project, &path)),
+                    outside: !inside,
+                    pinned: false,
+                    protected: paths::sealed_place(cx.roots, &path),
+                    cover: Access::Write,
+                    path,
+                });
             }
-            let Ok(lex) = paths::classify(&base, w) else {
-                continue;
-            };
-            let path = lex.as_path().to_path_buf();
-            let inside = paths::within(project, &path);
-            let abs = slashed(&path.to_string_lossy());
-            if out.iter().any(|p| p.abs == abs) {
-                continue;
-            }
-            out.push(CallPath {
-                abs,
-                rel: inside.then(|| paths::display(project, &path)),
-                outside: !inside,
-                pinned: false,
-                protected: false,
-                cover: Access::Write,
-                path,
-            });
         }
     }
     out
+}
+
+/// Слово и его значение-путь: после первого `=` (`--file=…`, `of=…`) и у опции после
+/// первого `:` (`-Path:…` PowerShell). Пустые не выдаются.
+fn word_values(w: &str) -> impl Iterator<Item = &str> {
+    let eq = w.split_once('=').map(|(_, v)| v);
+    let colon = w
+        .starts_with('-')
+        .then(|| w.split_once(':').map(|(_, v)| v))
+        .flatten();
+    std::iter::once(w)
+        .chain(eq)
+        .chain(colon)
+        .filter(|v| !v.is_empty())
+}
+
+/// Слово с началом домашнего каталога ([`shell::home_rest`]) — лексический путь от
+/// домашнего каталога `home` ([`paths::classify`]: `..` не уходит за корень, сетевой и
+/// device-путь — ошибка); хвост делится и по `/`, и по `\` на любой ОС (в безопасную
+/// сторону). Не такое слово — `None`.
+fn home_word(home: &Path, w: &str) -> Option<Result<LexPath, PathError>> {
+    let rel = shell::home_rest(w)?.replace('\\', "/");
+    let rel = rel.trim_start_matches('/');
+    Some(paths::classify(
+        home,
+        if rel.is_empty() { "." } else { rel },
+    ))
+}
+
+/// Лексический путь слова-пути команды `bash` ([`Subjects::paths`], D77): слово с началом
+/// домашнего каталога (`~`, `$HOME`, `%USERPROFILE%`, `$env:USERPROFILE`, D157) — от
+/// [`Roots::home`], если он задан (оболочка раскрывает начало сама); прочее и без
+/// домашнего каталога — от корня проекта, как аргумент нативного инструмента. Пакет
+/// вызовов разрешает так пути команды перед решением; граница таких слов — вне проекта
+/// при любом разрешении (`call_of`).
+pub fn command_path(roots: &Roots, arg: &str) -> Result<LexPath, PathError> {
+    match roots.home.as_deref().and_then(|h| home_word(h, arg)) {
+        Some(lex) => lex,
+        None => paths::classify(&roots.project, arg),
+    }
+}
+
+/// Имя команды клиента ZeroAIMemory (D158) — как его даёт [`shell::argv0`]: без пути,
+/// `.exe` и регистра.
+const MEMORY_CLIENT_NAME: &str = "zam";
+
+/// Сегмент вызывает клиент памяти `zam` (D158): имя команды по [`shell::argv0`] — сквозь
+/// обёртки (`env`, `sudo`, `timeout`, оператор вызова `&`), без пути, `.exe` и регистра.
+/// Сегменты внутреннего кода (`sh -c`, `bash -c`, `pwsh -Command`, `cmd /c`, `eval`,
+/// `iex`) и тела подстановок [`shell::segments`] отдаёт отдельными сегментами следом за
+/// своим, поэтому проверка каждого сегмента их покрывает. Имя из переменной или
+/// подстановки, непрозрачный код и переименованный бинарник не ловятся (ADR 0007).
+fn memory_client_segment(seg: &Segment) -> bool {
+    shell::argv0(seg).is_some_and(|n| n == MEMORY_CLIENT_NAME)
 }
 
 // ---- Гранты ----
@@ -939,9 +1041,9 @@ pub fn decide(
         .map(|(src, r)| Compiled::new(*src, r))
         .collect();
 
-    // 1. Защищённый путь (D79).
-    if call.paths.iter().any(|p| p.protected) {
-        return Decision::Deny(deny_reason::PROTECTED_PATH);
+    // 1. Встроенные запреты ([`builtin_deny`]). В снимок и хэш не входят.
+    if let Some(reason) = builtin_of(&call) {
+        return Decision::Deny(reason);
     }
     // 2. Правила deny.
     if rules
@@ -1007,6 +1109,30 @@ pub fn decide(
     }
 }
 
+/// Встроенные запреты — шаг 1 [`decide`]: защищённый путь (D79), защищённое место памяти у
+/// пути или слова команды (D157) — `protected path`; клиент памяти `zam` в любом сегменте
+/// (D158) — `memory client`. Их не снимают ни правила, ни режим, ни гранты, ни доверие, ни
+/// записанное одобрение (D92): пакет вызовов проверяет их и у одобренного вызова, который
+/// ещё не исполнялся (Minor 3 ревью задачи 1 R1-M). `None` — встроенного запрета нет.
+pub(crate) fn builtin_deny(
+    cx: &PolicyCx<'_>,
+    spec: &ToolSpec,
+    s: &Subjects,
+    paths: &[ResolvedPath],
+) -> Option<&'static str> {
+    builtin_of(&call_of(cx, spec, s, paths))
+}
+
+fn builtin_of(call: &Call<'_>) -> Option<&'static str> {
+    if call.paths.iter().chain(&call.words).any(|p| p.protected) {
+        return Some(deny_reason::PROTECTED_PATH);
+    }
+    if call.segments.iter().any(memory_client_segment) {
+        return Some(deny_reason::MEMORY_CLIENT);
+    }
+    None
+}
+
 // ---- Тексты для модели ----
 
 /// Образцы текстов политики, уходящих модели (PRM-010, D94): отказы и блок `<grants>`.
@@ -1028,6 +1154,10 @@ pub(crate) fn text_samples() -> Vec<(&'static str, String)> {
     let root = Path::new("/project");
     let denied = crate::tools::denied_text;
     vec![
+        (
+            "runtime/policy.denied_memory_client",
+            denied(deny_reason::MEMORY_CLIENT),
+        ),
         (
             "runtime/policy.denied_policy_rule",
             denied(deny_reason::POLICY_RULE),

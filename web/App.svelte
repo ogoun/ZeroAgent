@@ -1,0 +1,546 @@
+<script>
+  import { tick } from 'svelte';
+  import Tree from './Tree.svelte';
+  import { confirmCorrection, finishRequests, stopEvent } from './receipts.js';
+  import { act, activeTree, hasLink, pair, paired, listen } from './session.js';
+
+  let code = $state(''), connection = $state(paired() ? 'connecting' : 'login');
+  let error = $state(''), sending = $state(false), draft = $state(''), reply = $state('');
+  let project = $state(''), session = $state.raw({});
+  let general = $state(false), offline = $state(false);
+  let drafts = $state([]);
+  let saved = $derived(drafts.filter(d=>d.project===project && d.general===general));
+  let file=$state(null), reading=$state(false);
+  let pictures=$derived(file?.some(f=>f.image));
+  let canSubmit=$derived(taskReady && (!!draft.trim() || pictures));
+  let canSave = $derived(!file && !reading && !!project && !!draft.trim() && !sending && drafts.length<20 && draft.length<=32768);
+  let impact = $state(''), decline = $state();
+  let choices = $state(null), approval = $state(false), reason = $state('');
+  let feed = $state([]), question = $state(null), active = $state(0), menu = $state(false);
+  let acceptsInput = $state(false), correction = $state(false);
+  let stopRequest = $state(null);
+  let stopping = $derived(stopRequest?.action ?? '');
+  let steering = $derived(acceptsInput && !stopping);
+  let showTree = $state(false);
+  let latestPlan = $state(null);
+  function reviseStep(step) {
+    draft=draft?'Замени шаг «'+step+'» на «'+draft.trim()+'»':'Отмени шаг «'+step+'»';
+    correction=true;
+    field?.focus();
+  }
+  let canSteer = $derived(online && active && steering && !sending && !!draft.trim() && !question);
+  let stream = $state(), field = $state(), focusInput;
+  let followTail = true, messages = $state(), pinnedTop = 0;
+  function follow(){
+    if(stream && followTail && document.getSelection()?.isCollapsed){
+      stream.scrollTop=stream.scrollHeight;
+      pinnedTop=stream.scrollTop;
+    }
+  }
+  function scrolled(){
+    // A queued scroll event can see newer content at the same position.
+    // Only motion away from our last pinned position can detach the reader.
+    if(!followTail || stream.scrollTop<pinnedTop)
+      followTail=stream.scrollHeight-stream.scrollTop-stream.clientHeight<3;
+    if(followTail)pinnedTop=stream.scrollTop;
+  }
+  $effect(()=>{
+    if(!stream || !messages)return;
+    const resize=new ResizeObserver(follow);
+    resize.observe(stream);
+    resize.observe(messages);
+    return ()=>resize.disconnect();
+  });
+  let online = $derived(connection === 'online');
+  let busy = $derived(!online || sending);
+  let blockApproval = $derived(busy || !!reason.trim());
+  let ready = $derived(question?.kind === 'ready');
+  let form = $derived(question?.kind === 'form');
+  let promptTitle = $derived(question?.kind==='confirm'?'Требуется подтверждение':
+    choices?'Выберите вариант или напишите ответ':form?'Заполните поле':'Нужен ответ');
+  let taskReady = $derived(online && ready && !sending && !reading);
+  let allowed = $derived(taskReady && !file);
+  let local = $state(false);
+  let browserId = $derived(online && !general && !reading && (ready?question.id:!question && local && active));
+  const workspace = cmd => /^\/(files|checkpoints|checks|migrations)$/.test(cmd);
+  let folder = $derived(project.split(/[/\\]/).pop() || project);
+  let status = $derived(connection === 'exit' ? 'Завершено' : !online ? 'Восстановление связи' :
+    ready ? 'Готов к работе' : question ? 'Нужен ответ' : 'В работе');
+
+  const groups = $derived([
+    ['Проекты', [['◫','Все проекты','/projects'],['⇄','Перейти','/project'],['▱','Открыть папку','/project open'],['✓','Настроить текущую папку','/project here'],['+','Создать проект','/project draft'],['+','Пустая папка','/project new']]],
+    ['Разговор', [['+','Новый диалог','/new'],['✓','Составить план','/plan'],['◷','История','/history'],['↻','Продолжить','/resume'],['≡','Ход работы','/progress'],['▤','Журнал событий','/journal'],['◴','Расходы','/cost']]],
+    ['Проект', [['⌁',session.entry,'/memory project'],['▤','Файлы','/files'],['▥','Проверить обновления базы','/migrations'],['◷','Контрольные точки','/checkpoints'],['✓','Команды проекта','/checks'],['◇','Доверие','/trust'],['▱','Навыки','/skills'],['▤','Утилиты','/utilities'],['◎','Модель','/model'],['✓','Сохранить режим','/mode save']]],
+    ['Модель', [['≡','Состав контекста','/inspect'],['✓','План и проверки','/evidence'],['◴','Метрики ответа','/stats'],['↗','Сетевые запросы','/network'],['▥','Ресурсы','/resources']]],
+    ['Расписание', [['◷','Задания','/schedule'],['◉','Планировщик','/schedule status'],['▦','Календарь','/schedule calendar'],['◇','Проверить даты','/schedule preview'],['+','Добавить задание','/schedule add'],['≡','Журнал запусков','/schedule history']]],
+    ['ZeroAIMemory', [['◉','Состояние','/memory status'],['⌁','Подключить','/memory setup'],['◇','Решение проекта','/memory bind'],['↓','Только чтение','/memory read'],['⇅','Полный доступ','/memory full'],['◴','Расход памяти','/cost memory'],['◷','История памяти','/memory activity'],['↗','Сеанс в ZeroAIMemory','/memory session'],['≡','Очередь памяти','/memory outbox'],['↑','Отправить очередь','/memory retry'],['○','Выключить','/memory off']]]
+  ]);
+  const modes = [['ask','Спрашивать'],['read-only','Только читать'],['plan','Планировать'],['accept-edits','Разрешать правки'],['auto','Авто']];
+  const available = command => !general || command.startsWith('/project') || ['/back','/resources','/new','/model','/help'].includes(command);
+  const find=s=>document.querySelector(s);
+  function sheet(name){
+    const href='/'+name+'.css';
+    if(!find('link[href="'+href+'"]'))asset('link',{rel:'stylesheet',href});
+  }
+  function asset(tag,props){
+    return document.head.appendChild(Object.assign(document.createElement(tag),props));
+  }
+  async function loadModule(name){
+    if(!window[name])await new Promise((onload,onerror)=>asset('script',{type:'module',src:(document.documentElement.lang==='ru'?'/ru/':'/')+name+'.js',onload,onerror}));
+    return window[name];
+  }
+  let renderer;
+  function renderItem(node,{text,origin,kind}){
+    if(origin)node.openSource=target=>{
+      if(origin!==project || general)error='Откройте исходный проект.';
+      else if(target.run&&!ready)error='Дождитесь конца задачи.';
+      else if(browserId)panel(target.history?'memory':target.run?'taskDetails':'workspace',target);
+    };
+    if(kind==='delta')(renderer??=loadModule('markdown')).then(init=>init(node,activeTree,text,loadModule),()=>{
+      renderer=null;
+      node.textContent=text;
+    });
+    else loadModule('feedCard').then(render=>render(node,{kind,text}),()=>node.textContent='Не удалось открыть сведения');
+  }
+  async function panel(name,view){
+    const id=question?.id||active, root=project;
+    sheet('palette');
+    if(name==='models'||name==='settings')sheet('settings');
+    menu=false;
+    try{
+      const open=await loadModule(name);
+      if(name==='workspace'){
+        if(browserId && root===project)open(()=>browserId,activeTree,view,ready && act,loadModule,
+          allowed && (data=>{if(allowed && question.id===id){if(typeof data==='string')draft+=draft?'\n'+data:data;else file=[data];field?.focus()}}),()=>[active,feed,root]);
+      }else if((question?.id||active)===id)await open(id,activeTree,view,act,loadModule);
+    }catch{error='Не удалось открыть окно.';}
+  }
+
+  function showCommands() {
+    if (allowed) panel('commands', {groups,available,general,send});
+  }
+  function save() {
+    if (!canSave) return;
+    drafts.push({project,general,text:draft});
+    draft='';
+  }
+  function restore(item) {
+    if (file || reading || sending || !saved.includes(item)) return;
+    const text=item.text;
+    if (draft.trim()) item.text=draft;
+    else drafts=drafts.filter(d=>d!==item);
+    draft=text;
+    field?.focus();
+  }
+  function shortcut(e) {
+    if (e.isComposing || e.repeat || e.defaultPrevented || find('dialog[open]')) return;
+    if (e.key==='Escape') {
+      if(menu) menu=false;
+      else if(form) send('','dismiss');
+      else if(!busy && question?.kind==='confirm') reject();
+      else if(!busy && choices){
+        const i=choices.labels.findIndex(s=>/^отмен(а|ить)$/i.test(s.trim()));
+        if(i>=0)send(choices.numbered?String(i+1):choices.labels[i]);
+      }else if(showTree)showTree=false;
+      else if(active && !question && !busy && !stopping && !draft && !document.fullscreenElement){
+        e.preventDefault();send('','pause');
+      }
+    }
+    else if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      if (e.code==='KeyK' && allowed) {e.preventDefault();showCommands();}
+      if (e.shiftKey && e.code==='KeyF' && browserId) {e.preventDefault();send('/files');}
+      if (e.code==='KeyS' && e.target===field) {e.preventDefault();save();}
+    }
+  }
+  const starters = [
+    ['Изучить проект', 'Покажи структуру и точку входа без правок.'],
+    ['Проверить код', '/review Проверь изменения. Укажи ошибки, файлы и проверки.'],
+    ['Найти в сети', '/skill research-with-citations Найди первоисточники по теме '],
+  ];
+
+  $effect(()=>{
+    if (!allowed) find('.commands,.utilities')?.close();
+    if (!online || general || (question && !ready)) find('.explorer,.agenda')?.close();
+    const waiting=question && !ready;
+    document.title=waiting?'● Нужен ответ · ZeroAgent':'ZeroAgent';
+    if(waiting && !busy){
+      sheet('answer');
+      menu=false;
+      const target=question.kind==='confirm'?decline:find('#answer');
+      target?.focus({preventScroll:true});
+    }
+  });
+
+  function begin() {
+    connection='connecting';
+    listen(receive, v=>connection=v,()=>loadModule('operatorAlerts').then(show=>show(activeTree)).catch(()=>{}));
+  }
+  if (paired()) begin();
+  async function login(e) {
+    e.preventDefault();
+    if (sending) return;
+    sending=true; error='';
+    try {await pair(code); code=''; begin();}
+    catch(e){error=e.message;}
+    finally {sending=false;}
+  }
+  function receive(item) {
+    let change;
+    const {id,kind,text}=item;
+    if (kind==='state') {
+      const row=JSON.parse(text);
+      if(import.meta.env.MODE!=='ru')row.entry=row.entry_en;
+      if (project && (row.project!==project || row.general!==general)) {
+        find('.explorer,.projects,.knowledge,.agenda')?.close();
+        if (draft.trim() && drafts.length<20 && draft.length<=32768) drafts.push({project,general,text:draft});
+        draft='';
+      }
+      general=row.general;
+      project=row.project; session=row;
+    } else if (kind==='choices') choices=JSON.parse(text);
+    else if (kind==='approval') approval=text==='edit'?'edit':true;
+    else if (['ready','question','confirm','form'].includes(kind)) {
+      reply=''; question=item;
+      if (kind==='ready' && session.picker) tick().then(()=>question?.id===id && projectMemory());
+      else if (kind==='ready' && focusInput) tick().then(()=>field?.focus());
+    } else if (kind==='running') {active=id; local=!!text; offline=false; acceptsInput=false; correction=false;stopRequest=null;showTree=false;}
+    else if (kind==='memory_l0') offline=text || 'без чтения в этой задаче';
+    else if (kind==='steer') acceptsInput=true;
+    else if (kind==='stopping' || kind==='stop_ack') {
+      stopRequest=stopEvent(feed,active,stopRequest,id,kind,JSON.parse(text));
+    }
+    else if (kind==='calendar') feed.push(item);
+    else if (kind==='brief') {
+      const at=feed.findLastIndex(x=>x.run===active&&x.kind==='delta');
+      if(active&&at>=0)feed.splice(at,0,{...item,origin:feed[at].origin});
+    }
+    else if (kind==='memory_session') feed.push(item);
+    else if (kind==='tool') {
+      feed.push({id,kind,tool:JSON.parse(text),run:active});
+    } else if (kind==='result') {
+      const r=JSON.parse(text);
+      const row=feed.findLast(x=>x.run===active && x.tool?.key===r.key && x.tool?.run===r.run);
+      if(row){row.result=r;change=row}
+    } else if (kind==='plan') {
+      sheet('plan');
+      const plan=JSON.parse(text);
+      latestPlan=id;
+      feed.push({id,kind,plan,run:active,done:plan.items.filter(s=>s.status==='completed').length});
+    }
+    else if (kind==='queued') {
+      const input=JSON.parse(text);
+      feed.push({id,kind:'accepted',...input,run:active,
+        pending:true,state:input.command?'Поправка в очереди':'В очереди'});
+    } else if (kind==='corrected') {
+      confirmCorrection(feed,active,id,JSON.parse(text));
+    } else if (kind==='applied') {
+      const row=feed.findLast(x=>x.pending && x.run===active && !x.command && x.seq===Number(text));
+      if(row){
+        row.pending=false;
+        row.unknown=false;
+        row.state='Добавлено в контекст';
+      }
+    } else if (kind==='ended') {
+      finishRequests(feed,active);
+      active=0;acceptsInput=false;
+    }
+    else {
+      if (['accepted','gap','exit'].includes(kind)) {choices=null; approval=false; reason=''; reply='';}
+      if (kind==='accepted') {question=null; menu=false; error=''; impact='';file=null;}
+      if (kind==='impact') impact=text;
+      if (kind==='gap' || kind==='exit') {finishRequests(feed,active); acceptsInput=false;}
+      if (kind==='gap') {question=null;active=0;impact='';}
+      if (kind==='exit') {question=null; active=0; connection='exit';drafts=[];draft='';}
+      const tail=feed.at(-1);
+      if (kind==='delta' && tail?.kind==='delta' && tail.run===active) tail.text+=text;
+      else if (kind==='note' && tail?.kind==='note' && tail.text.length<16000) tail.text+='\n'+text;
+      else if (text) feed.push(kind==='delta'?{...item,run:active,origin:active && local && !general?project:''}:item);
+    }
+    if (feed.length>1000) feed.splice(0,100);
+    if(['tool','result','ended'].includes(kind))find('dialog.explorer')?.activity?.(change);
+    if(kind==='accepted'||kind==='confirm'){
+      followTail=true;
+      tick().then(follow);
+    }
+  }
+  function uploads(node){
+    let view;
+    loadModule('uploads').then(m=>{
+      if(node.isConnected)view=m.listen(node,loadModule,()=>taskReady&&question.id,()=>file,
+        value=>{reading=value;if(!value)field?.focus()},v=>file=v,e=>error=e,()=>general);
+    });
+    return {update:()=>view?.draw(),destroy:()=>view?.close()};
+  }
+  const projectMemory=()=>panel('projectMemory',{session,field,feed});
+  async function send(text,kind='reply',clear=false,attachment) {
+    if (busy) return;
+    if(!clear){
+      if(text==='/resources'&&(ready||browserId))return panel('resources');
+      if(ready){
+        if(text==='/memory project')return projectMemory();
+        if(/^\/(projects?|skills|utilities)$/.test(text))return panel(text==='/project'?'projects':text.slice(1),field);
+        if(/^\/schedule( calendar| history| preview)?$/.test(text))return panel('agenda',text);
+        if(/^\/(stats|network|cost|inspect|evidence|progress)$/.test(text))return panel('taskDetails',text);
+      }
+    }
+    if(kind==='reply'){
+      const cmd=text.trim(), option=ready && /^\/memory (setup|bind|queue|activity)$/.exec(cmd);
+      if(option || ready&&cmd==='/model' || browserId&&workspace(cmd)){
+        if(clear)draft='';
+        if(option)return panel('memory',option[1]);
+        return cmd==='/model'?panel('models',send):panel('workspace',cmd.slice(1));
+      }
+    }
+    const id=kind==='reply'||kind==='dismiss' ? question?.id : active;
+    if (!id) return;
+    error='';sending=kind;
+    try {
+      await act(id,kind,text,attachment);
+      if (clear && draft===text) {draft='';correction=false;}
+      focusInput=true;
+    } catch(e) {error=e.message;}
+    finally {sending=false;}
+  }
+  function reject() {
+    send(approval && reason.trim() ? 'n '+reason.trim() : 'n');
+  }
+  function submit(e) {
+    e.preventDefault();
+    if(question?.kind==='confirm') return reject();
+    if (ready && canSubmit) {
+      if(!general && session.bind && !/^[/@]/.test(draft.trim()))return projectMemory();
+      if(file && /^[/@]/.test(draft.trim())){error='Файл можно приложить только к обычной задаче.';return;}
+      send(draft.trim()?draft:'Опиши прикреплённые изображения.','reply',true,file?.map(({name,text,image})=>({name,text,image})));
+    }
+    else if (question && !ready) send(reply);
+  }
+  function enter(e) {
+    if (matchMedia('(pointer:coarse)').matches && !e.ctrlKey && !e.metaKey) return;
+    if (e.key==='Enter' && !e.shiftKey && !e.isComposing && (taskReady || form || question?.kind==='question')) submit(e);
+  }
+</script>
+
+<svelte:window onkeydown={shortcut}/>
+
+{#snippet brand()}
+  <div class="brand"><svg viewBox="0 0 32 32" width="31" height="31" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M9 10h13l-12 12h13M10 15l-2 2m16-2-2 2" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>ZeroAgent</div>
+{/snippet}
+{#if connection==='login' || connection==='denied'}
+  <link rel="stylesheet" href="/login.css"/>
+  <main class="login">
+    <section>
+      {@render brand()}
+      <zero-appearance></zero-appearance>
+      <h1>Вход в проект</h1>
+      {#if hasLink && connection!=='denied'}
+        <p>Введите 8 цифр из окна <code>bfg ui</code> или <code>bfg daemon</code>.</p>
+        <form onsubmit={login}>
+          <label for="pin">Одноразовый код</label>
+          <input id="pin" inputmode="numeric" maxlength="8" autocomplete="one-time-code" bind:value={code} placeholder="00000000" required/>
+          <button class="primary" disabled={sending || !/^\d{8}$/.test(code)}>Подключиться →</button>
+        </form>
+      {:else}
+        <p>Откройте ссылку из терминала или запустите <code>bfg ui</code> ещё раз.</p>
+      {/if}
+      {#if error}<p role="alert">{error}</p>{/if}
+    </section>
+  </main>
+{:else}
+<div class="shell">
+  <aside class:open={menu}>
+    {@render brand()}
+    <nav>
+      <button disabled={!allowed} onclick={()=>send(general?'/back':'/chat')}><span aria-hidden="true">◎</span>{general?'К проекту':'Общий разговор'}</button>
+      <button disabled={!allowed || general} onclick={()=>panel('timeline')}><span aria-hidden="true">≡</span>Лента событий</button>
+      <button disabled={!allowed || general} onclick={()=>panel('settings',send)}><span aria-hidden="true">⚙</span>Настройки</button>
+      <button id="operators-panel" disabled={!allowed || general} onclick={()=>panel('settings',null)}><span aria-hidden="true">▣</span>Оператор</button>
+      {#each groups as [group,items]}
+        <h3>{group}</h3>
+        {#each items as [icon,label,command]}
+          <button disabled={workspace(command)||command==='/resources'&&!ready ? !browserId || busy : !allowed || !available(command)} title={command} onclick={()=>send(command)}><span aria-hidden="true">{icon}</span>{label}</button>
+        {/each}
+      {/each}
+    </nav>
+    <zero-appearance></zero-appearance>
+    <button class="help" disabled={!allowed} onclick={()=>send('/help')}>?　Все команды</button>
+  </aside>
+  {#if menu}<button class="veil" aria-label="Закрыть меню" onclick={()=>menu=false}></button>{/if}
+  <main class="workspace">
+    <header>
+      <button class="toggle" aria-label="Меню" onclick={()=>menu=!menu}>☰</button>
+      <button onclick={()=>panel('peers')}>Узлы</button>
+      <button class="path" title={general?'Проекты':project+' · Файлы (Ctrl+Shift+F)'} disabled={general?!allowed:!browserId||busy} onclick={()=>send(general?'/projects':'/files')}><span>{general?'Проекты':'Проект'}</span><strong>{general?'Общий разговор':folder || '…'}</strong></button>
+      <button class="shortcut" aria-label="Палитра команд" title="Палитра команд (Ctrl+K)" disabled={!allowed} onclick={showCommands}>⌕ <kbd>Ctrl K</kbd></button>
+      <div class="badge" class:offline={!online} class:waiting={question && !ready}><i></i>{status}</div>
+    </header>
+    <section class="stream" bind:this={stream} aria-label="Диалог"
+        onscroll={scrolled}>
+      {#if feed.length===0 && ready}
+        <div class="welcome">
+          <div class="eyebrow">РАБОЧАЯ ПАПКА</div>
+          <h1>{folder}</h1>
+          <p>{project}</p>
+          <div class="starters">
+            {#each starters as [label,example]}
+              <button onclick={()=>{draft=example;field?.focus()}}>{label}<span>↘</span></button>
+            {/each}
+          </div>
+        </div>
+      {:else}
+        <div class="feed" bind:this={messages}>
+          {#each feed as item (item.id)}
+            <article class={item.kind}>
+              {#if item.kind==='delta'}
+                <strong>ZeroAgent</strong>
+                <div {@attach node=>renderItem(node,item)}></div>
+              {:else if item.kind==='memory_session'}
+                <div {@attach node=>renderItem(node,item)}></div>
+              {:else if item.kind==='calendar'||item.kind==='brief'}
+                <details {@attach node=>renderItem(node,item)}></details>
+              {:else if item.stop}
+                <details class:failed={item.rejected || item.unknown}>
+                  <summary>{item.stop.action==='correct'?'Уточнение задания':item.stop.action==='resume'?'Продолжение':item.stop.action==='cancel'?'Отмена':'Пауза'}{item.stop.worker?' исполнителя':''} · {item.state}</summary>
+                  {#if item.stop.worker}<small>Исполнитель {item.stop.worker}</small>{/if}
+                  <small>Команда {item.stop.command}</small>
+                </details>
+              {:else if item.tool}
+                <details class:failed={item.result?.error || item.unknown}>
+                  <summary>{item.tool.name} · {item.result?.summary ?? (item.unknown?'Нет подтверждения':'В работе')}</summary>
+                  {#if item.tool.detail}<code>{item.tool.detail}</code>{/if}
+                  {#if item.result?.exit!=null}<p>Код выхода {item.result.exit}</p>{/if}
+                  <small>Запуск {item.tool.run} · #{item.tool.seq}{item.result?.seq?' → #'+item.result.seq:''}</small>
+                </details>
+              {:else if item.plan}
+                <details open>
+                  <summary>План · версия #{item.plan.version} · {item.done}/{item.plan.items.length}</summary>
+                  {#if item.plan.matches_approved===true}
+                    <strong>Утверждённый план совпадает</strong>
+                  {:else if item.plan.matches_approved===false}
+                    <strong class="failed">Утверждённый план отличается</strong>
+                  {/if}
+                  {#if item.plan.changes?.length}
+                    <div class="plan-changes">
+                      <strong>{item.plan.changes[0]}</strong>
+                      {#each item.plan.changes.slice(1) as line}<div>{line}</div>{/each}
+                    </div>
+                  {/if}
+                  <ol>
+                    {#each item.plan.items as step}
+                      <li class:current={step.status==='in_progress'}>
+                        {#if step.phase}<strong class="phase">{step.phase}</strong>{/if}
+                        <span>{step.status==='completed'?'Выполнено':step.status==='in_progress'?'В работе':'Ожидает'}</span> · {step.step}
+                        {#if step.revisable && active && steering && item.run===active && latestPlan===item.id}
+                          {@const replace=draft.trim()&&!/[«»\r\n]/.test(draft+step.step)}
+                          <button disabled={!!draft && !replace || sending || !!question} onclick={()=>reviseStep(step.step)}>{replace?'Заменить шаг':'Подготовить отмену шага'}</button>
+                        {/if}
+                      </li>
+                    {/each}
+                  </ol>
+                  <small>SHA-256 {item.plan.hash}</small>
+                  <button disabled={!allowed} onclick={()=>panel('evidence',item.plan.run)}>Проверки запуска</button>
+                </details>
+              {:else}
+                <div>{item.text}</div>
+              {/if}
+              {#if item.state && !item.stop}<small class:failed={item.unknown || item.rejected}>{item.state}</small>{/if}
+              {#if item.command}
+                <div class="receipt">{item.mode==='interrupt'?'Сразу · ':item.mode==='queue'?'В очередь · ':''}Команда {item.command}</div>
+              {/if}
+            </article>
+          {/each}
+        </div>
+      {/if}
+    </section>
+    <footer>
+      {#if error}<p role="alert">{error}</p>{/if}
+      {#if active}
+        {#if showTree && online}
+          {#key active}<Tree id={active} disabled={busy || !!stopping}/>{/key}
+        {/if}
+        <div class="controls"><span role="status">{sending==='cancel'?'Отправка отмены…':sending==='pause'?'Отправка паузы…':stopping==='cancel'?'Отмена запрошена':stopping==='pause'?'Пауза запрошена':'Выполняется задача'}</span>
+          <button disabled={!online} aria-expanded={showTree && online} onclick={()=>showTree=!showTree}>Агенты</button>
+          <button title="Пауза (Esc)" disabled={busy || !!stopping} onclick={()=>send('','pause')}>Пауза</button>
+          <button disabled={busy || stopping==='cancel'} onclick={()=>send('','cancel')}>Отменить</button>
+        </div>
+      {/if}
+      {#if question && !ready}
+        <form class="answer" class:warning={!!impact} aria-labelledby="prompt" onsubmit={submit}>
+          <strong role="alert" id="prompt">{promptTitle}</strong>
+          {#key question.id}
+          <div class="request">
+          {#if impact}
+            <strong>Последствия команды</strong>
+            <p class="details">{impact}</p>
+          {/if}
+          <label id="request" for="answer">{question.text}</label>
+          {#if choices}
+            <div class="choices" aria-label="Варианты ответа">
+              {#each choices.labels as label,i}
+                {#if choices.numbered || (label.trim() && !['/pause','/exit'].includes(label.trim()))}
+                  <button type="button" disabled={busy} onclick={()=>send(choices.numbered ? String(i+1) : label)}>{label}</button>
+                {/if}
+              {/each}
+            </div>
+          {/if}
+          </div>
+          {/key}
+          {#if question.kind==='confirm'}
+            {#if approval}
+              <input id="answer" aria-label="Причина отказа" placeholder="Причина отказа (необязательно)" maxlength="1024" autocomplete="off" disabled={busy} bind:value={reason}/>
+            {/if}
+            <div class="buttons">
+              <button bind:this={decline} aria-describedby="request" type="button" disabled={busy} onclick={reject}>{impact?'Отмена (N)':'Нет (N)'}</button>
+              {#if approval==='edit'}
+                <button type="button" disabled={blockApproval} onclick={()=>send('/rule')}>Создать правило</button>
+              {/if}
+              <button type="button" class="primary" disabled={blockApproval} onclick={()=>send('y')}>{impact?'Продолжить (y)':approval==='edit'?'Один раз (y)':'Да (y)'}</button>
+            </div>
+          {:else}
+            <div class="buttons">
+              <textarea id="answer" autocomplete="off" disabled={busy} bind:value={reply} onkeydown={enter}></textarea>
+              {#if form}<button type="button" disabled={busy} onclick={()=>send('','dismiss')}>Отмена (Esc)</button>{/if}
+              <button class="primary" disabled={busy}>Ответить</button>
+            </div>
+          {/if}
+        </form>
+      {:else if connection!=='exit'}
+        {#if saved.length}
+          <div class="drafts" aria-label="Черновики в этой вкладке">
+            {#each saved as item}
+              <div><button type="button" disabled={sending || !!file || reading} title={draft.trim()?'Обменять с черновиком':'Открыть черновик'} onclick={()=>restore(item)}>{item.text}</button><button type="button" aria-label="Удалить черновик" onclick={()=>drafts=drafts.filter(d=>d!==item)}>×</button></div>
+            {/each}
+          </div>
+        {/if}
+        <form class="composer" use:uploads={file} onsubmit={submit}>
+          <div class="attachments"></div>
+          <textarea aria-label="Задача" rows="3" bind:this={field} bind:value={draft} onkeydown={enter} placeholder={file?'Что сделать с файлом?':allowed?'Опишите задачу или введите /help':steering?'Уточните текущую задачу…':'Черновик без отправки'}></textarea>
+          <div class="tools" class:steering={active && steering}>
+            {#if active && steering}
+            <label title="Попросить агента пересмотреть весь план с учётом этого сообщения">
+              <input type="checkbox" disabled={sending} bind:checked={correction}/>Поправка к плану
+            </label>
+            <button type="button" disabled={!canSteer} title="Добавить на следующем шаге" onclick={()=>send(draft,correction?'correct':'queue',true)}>В очередь</button>
+            <button type="button" class="primary" disabled={!canSteer} title="Прервать текущий ответ и передать сообщение" onclick={()=>send(draft,correction?'correct_now':'interrupt',true)}>{correction?'Поправить сейчас':'Уточнить сейчас'}</button>
+            {:else}
+            {#if general}<button type="button" disabled={!allowed} onclick={()=>send('/back')}>К проекту</button>{:else}
+            <select aria-label="Режим работы" disabled={!allowed} value={session.mode} onchange={e=>{const target=e.currentTarget, value=target.value;target.value=session.mode;send('/mode '+value);}}>
+              {#each modes as [key,label]}<option value={key}>{label}</option>{/each}
+            </select>{/if}
+            <button class="model" type="button" title="Выбрать модель" disabled={!allowed} onclick={()=>send('/model')}>{session.model || 'Модель'}</button>
+              <button class="attach upload" type="button" aria-label="Прикрепить файл" disabled={!taskReady || file?.length===4}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M20 11 11 20a6 6 0 0 1-8-9l9-9a4 4 0 0 1 6 6L9 17a2 2 0 0 1-3-3l8-8"/></svg>
+              </button>
+            <button class="attach" type="button" title="Диктовка" aria-label="Диктовка" disabled={!allowed} onclick={()=>panel('dictation',id=>allowed&&question?.id===id&&field)}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v4"/></svg>
+            </button>
+            <button class="save" type="button" title="Сохранить до перезагрузки вкладки (Ctrl+S)" aria-label="Сохранить черновик" disabled={!canSave} onclick={save}>＋<span> Черновик</span></button>
+            <button aria-label="Отправить" class="primary submit" disabled={!canSubmit}>↑</button>
+            {/if}
+          </div>
+        </form>
+      {/if}
+      <div class="info"><button disabled={!allowed} onclick={()=>panel(general?'knowledge':'memory',general?field:session.bind?'bind':'setup')}>{general?'Общие знания':'Память · '+(active && offline?offline:(import.meta.env.MODE==='ru'?session.memory:session.memory_en) || '…')}</button><span>{drafts.length>=20?'Лимит 20 черновиков':saved.length?'Черновики до перезагрузки вкладки':'ZeroAgent · локальный сеанс'}</span></div>
+    </footer>
+  </main>
+</div>
+{/if}

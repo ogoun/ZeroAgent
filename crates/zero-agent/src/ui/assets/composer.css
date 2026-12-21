@@ -1,0 +1,12 @@
+.composer.dropping{outline:2px dashed var(--accent);background:var(--tint)}
+.tools .attach{display:flex;flex:none;align-items:center}
+.tools.steering{flex-wrap:wrap;justify-content:flex-end}
+.tools.steering label{display:flex;align-items:center;gap:6px;cursor:pointer;margin-right:auto;padding:7px 5px}
+.tools.steering input{width:16px;height:16px;margin:0;padding:0;accent-color:var(--accent)}
+.drafts{max-height:15dvh;overflow:auto;margin-bottom:8px}
+.drafts>div{display:flex;align-items:center;background:var(--side);margin:2px 0;border-radius:10px}
+.drafts button{font-size:14px;padding:5px 12px}
+.drafts button:first-child{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attachments{max-height:28dvh;overflow:auto;display:grid;gap:4px}
+.attachment img{max-width:92px;max-height:62px;vertical-align:middle;border-radius:6px;margin-right:8px;object-fit:contain}
+.attachments small{color:var(--muted);padding:0 6px}

@@ -2,8 +2,10 @@
 //!
 //! Крейт держит код над примитивами: промпты приложения A ([`role_core`],
 //! [`render_env`], [`render_task`], [`render_control`], [`escape_untrusted`]), историю
-//! диалога ([`Conversation`], атомарная фиксация хода, D10) и порт
-//! памяти ([`MemoryPort`], режим L0 — [`NoMemory`]), сборку запроса ([`freeze`],
+//! диалога ([`Conversation`], атомарная фиксация хода, D10), порт памяти
+//! ([`MemoryPort`] из `za-core`, режим L0 — [`NoMemory`]) и память в цикле (R1-M D140,
+//! D142, D161, D168: дайджест и подсказки эффектами, отложенный повтор, потолок подсказок
+//! эпохи, шаги журналов R1-C2 без новых эффектов, [`MemoryState`]), сборку запроса ([`freeze`],
 //! [`first_message`], [`build_request`]: стабильный префикс блоков 1–5), ход модели
 //! ([`model_turn`]: эффект `model`, события журнала D8, сигналы цикла [`Signals`]),
 //! разбор ответа ([`review`], D27) и отображение ошибок в состояние run
@@ -27,6 +29,7 @@
 //! удаления результатов и компакции, R1-C2 D117–D119). Модель
 //! вызывается только через `za_llm::ModelPort`: `za-llm` подключён без HTTP и `Gateway`.
 
+mod attachment;
 mod budget;
 mod context;
 mod control;
@@ -35,15 +38,24 @@ mod detect;
 mod driver;
 mod exit;
 mod exposure;
+mod failures;
 mod inspect;
 mod memory;
 mod policy;
 mod prompt;
+pub mod quality;
 mod request;
 mod resume;
+mod reviewer;
+mod router;
+mod select_task;
+mod session_notes;
 mod skills;
 mod state;
+mod tables;
+mod tool_search;
 mod tools;
+mod transfer;
 mod turn;
 
 /// Уникальный каталог unit-тестов — общий помощник workspace.
@@ -51,6 +63,7 @@ mod turn;
 #[path = "../../../test-support/unique_dir.rs"]
 mod test_unique_dir;
 
+pub use attachment::{TextAttachment, mentions_image};
 pub use budget::{Spent, check_budget};
 pub use context::{
     ANSWER_RESERVE, CATALOG_LIMIT, COMPACT_RUBRIC, CompactInput, Compacted, ContextBudget,
@@ -59,6 +72,7 @@ pub use context::{
     summary_block, thinking_budget, truncation_suspected,
 };
 pub use control::{ControlRx, InputMode, RunControl, control_channel, submit_input};
+pub use conversation::FileHints;
 pub use conversation::{Conversation, HistoryError, LoadError, Persisted, cut_points, split_tail};
 pub use detect::{
     CYCLE_NUDGE, Degenerate, DetectorState, PROMISE_NUDGE, REPEAT_MARK, REPEAT_NUDGE,
@@ -67,44 +81,58 @@ pub use detect::{
 };
 pub use driver::{
     CrashHook, CrashPoint, DEFAULT_N_CTX, FaultHook, FaultPoint, LoopDeps, LoopError, LoopOutcome,
-    RunSpec, start_run,
+    PriorDialogue, RunSpec, start_run,
 };
 pub use exit::{LoopExit, exit_for_effect_error, exit_for_model_error};
 pub use exposure::{Exposure, RuleOfTwoNotice, rule_of_two_marked};
-pub use inspect::{BlockCost, InspectError, Inspection, RunMetrics, inspect, run_metrics};
-pub use memory::{MemoryLevel, MemoryPort, NoMemory, Recall, memory_budget};
+pub use inspect::{
+    BlockCost, CacheByPhase, CachePeak, CachePhase, ContextOverview, InspectError, Inspection,
+    PrefixDiff, Pricing, RunMetrics, context_overview, inspect, run_metrics,
+};
+pub use memory::{
+    CommandNote, IdeasSignal, MemoryLevel, MemoryPort, NoMemory, NoteOutcome, POST_TOOL_EVENT,
+    PROMPT_EVENT, Recall, RecallReply, SessionNote, memory_block, memory_budget,
+};
 pub use policy::{
     Decision, Grant, GrantConfig, GrantMode, GrantSource, PolicyConfig, PolicyCx, PolicyError,
-    PolicySnapshot, Rule, RuleAction, RuleSource, covers, decide, grants_text, parse_grant_flag,
-    subject_paths,
+    PolicySnapshot, Rule, RuleAction, RuleSource, command_path, covers, decide, grants_text,
+    parse_grant_flag, subject_paths,
 };
 pub use prompt::{
     AGENTS_MD_LIMIT, BRANCH_MAX_CHARS, BudgetCase, ControlAction, ControlFrom, ENV_LIMIT, EnvInfo,
     LEFT_ANGLES, MODE_LIMIT, PROMPT_VERSION, RIGHT_ANGLES, SMALL_PREFIX_LIMIT, SMALL_TOOLS_SLOT,
     STANDARD_MIN_WINDOW, STANDARD_TOOLS_LIMIT, TaskBlock, WorkMode, agents_md_budget,
     approx_tokens, budget_cases, env_in_role_limit, escape_untrusted, fit_agents_md, git_branch,
-    max_env, mode_overlay, prompt_files, prompt_texts_hash, prompt_texts_hash_for, reasoning_for,
-    render_control, render_env, render_task, role_core, role_limit, runtime_texts,
-    runtime_texts_with, small_prefix_cases, standard_tools_cases, upper_tokens, utility_rules,
+    max_env, memory_tool_cases, mode_overlay, prompt_files, prompt_texts_hash,
+    prompt_texts_hash_for, reasoning_for, render_control, render_env, render_task, role_core,
+    role_limit, runtime_texts, runtime_texts_with, small_prefix_cases, standard_tools_cases,
+    upper_tokens, utility_rules,
 };
 pub use request::{
     BlockHashes, BlockSizes, CAPABILITY_LIMIT, FrozenPrefix, PrefixError, RunSetup, TurnOptions,
     build_request, first_message, first_message_with, freeze, freeze_for, grants_block,
     request_hash,
 };
-pub use resume::{ResumeChange, resume_run, state_block};
+pub use resume::{ResumeChange, recover_local_stop, resume_run, state_block};
+pub use reviewer::ids as reviewer_ids;
+pub use reviewer::work::{reject_stale_work, start_work};
+pub use reviewer::{ReviewMode, ReviewPlan, start_planned_reviews, start_review, start_reviews};
+pub use select_task::task_selection;
 pub use skills::{
     ACTIVATE_SKILL_TOOL, CARD_LIMIT, SKILL_OUTPUT_LIMIT, SKILLS_CAPABILITY, SKILLS_DISABLED,
     activate_skill_tool, catalog_payload, skill_output_limit, skill_recall_limit,
     skills_capability, skills_withdrawn_text,
 };
 pub use state::{
-    ActiveSkill, AtBoundary, AuditHead, Counters, LoopState, Next, PendingExit, SNAPSHOT_V,
-    Snapshot,
+    ActiveSkill, AtBoundary, AuditHead, ChoicePrefix, Counters, LoopState, MemoryState, Next,
+    NoteReview, PendingExit, SNAPSHOT_V, Snapshot,
 };
+pub use tables::{READ_TABLE_TOOL, ReplyTables};
+pub use tool_search::TOOL_SEARCH;
+pub use tools::tool_search_tool;
 pub use tools::{
     ASK_USER_TOOL, FINISH_TOOL, FinishArgs, REQUEST_GRANT_TOOL, ToolEnv, ToolsOutcome, TrustSetFn,
-    UNTRUSTED_MARK, builtin_tools, request_grant_tool, run_tools,
+    UNTRUSTED_MARK, builtin_tools, read_table_tool, request_grant_tool, run_tools,
 };
 pub use turn::{
     COMPACT_EFFECT, COMPACT_KIND, CallVerdict, ControlFlags, DELTA_FLUSH_AFTER, DELTA_FLUSH_BYTES,

@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "d0289888db953b5ed14e2373530c75752788e76a7b7556bdbca29f0dc4770fa6",
+  "probe": "Chromium 3 workers. 156 passed, 7 skipped. Two study tests passed separately on 250 sources and 5 pages. Three extra scenarios (GPU, claim and skills) passed. The seven skipped cases and the extra GPU test passed separately using existing llama.cpp.",
+  "controls": [
+    {
+      "command": "pause",
+      "large": false,
+      "dispatch": 14.554,
+      "requestVisible": 55.49,
+      "applied": 59.985,
+      "streamClosed": 56.571,
+      "reads": 5,
+      "slowestRead": 0.09,
+      "slowestWait": 15.08,
+      "durableSamples": [
+        {
+          "commitUs": 40465,
+          "prepareUs": 618,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": false,
+      "dispatch": 5.229,
+      "requestVisible": 50.09,
+      "applied": 55.523,
+      "streamClosed": 51.078,
+      "reads": 5,
+      "slowestRead": 0.119,
+      "slowestWait": 16.013,
+      "durableSamples": [
+        {
+          "commitUs": 44404,
+          "prepareUs": 432,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "pause",
+      "large": true,
+      "dispatch": 14.687,
+      "requestVisible": 84.774,
+      "applied": 89.964,
+      "streamClosed": 85.753,
+      "reads": 7,
+      "slowestRead": 0.114,
+      "slowestWait": 15.552,
+      "durableSamples": [
+        {
+          "commitUs": 69373,
+          "prepareUs": 614,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": true,
+      "dispatch": 5.281,
+      "requestVisible": 120.732,
+      "applied": 125.922,
+      "streamClosed": 120.641,
+      "reads": 10,
+      "slowestRead": 0.078,
+      "slowestWait": 16.167,
+      "durableSamples": [
+        {
+          "commitUs": 113717,
+          "prepareUs": 396,
+          "durable": true
+        }
+      ]
+    }
+  ],
+  "units": "Command measurements are milliseconds from click. Applied means committed status and matching acknowledgement. Durable samples in microseconds. The large case inserts one million events."
+}

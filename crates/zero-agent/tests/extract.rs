@@ -1,5 +1,5 @@
 //! Извлекатель в отдельном процессе (R1-C2 D113, D127): `ProcessExtractor` запускает
-//! настоящий бинарник (`CARGO_BIN_EXE_zero-agent`, скрытая подкоманда `extract`) через
+//! настоящий бинарник (`CARGO_BIN_EXE_bfg`, скрытая подкоманда `extract`) через
 //! `za_jail::DirectRunner`. Разбор HTML и PDF, падение подпроцесса (крюк `--crash`),
 //! тайм-аут и бросок future (крюк `--hang`) убивают только подпроцесс.
 //!
@@ -23,6 +23,7 @@ use axum::http::StatusCode;
 use za_core::extract::{
     ExtractError, Extractor, HtmlRequest, Markdown, PDF_MAX_BYTES, PdfRequest, PdfText,
 };
+use za_core::paths::Roots;
 use za_core::{BoxFuture, ToolCx, call_deadline};
 use za_jail::{CommandSpec, DirectRunner, Output, Runner, RunnerError};
 use za_protocol::{EffectKey, RunId};
@@ -59,7 +60,7 @@ fn dir(name: &str) -> PathBuf {
 }
 
 fn exe() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_zero-agent"))
+    PathBuf::from(env!("CARGO_BIN_EXE_bfg"))
 }
 
 fn extractor(tmp: &Path) -> ProcessExtractor {
@@ -371,6 +372,7 @@ fn web_fetch_of_backslash_page_returns_text() {
             call_id: "c1".into(),
             effect_key: EffectKey::derive(run, 0, 0),
             paths: Vec::new(),
+            roots: Arc::new(Roots::boundary(&tmp).unwrap()),
             deadline: Some(call_deadline(
                 std::time::Instant::now(),
                 scaled(Duration::from_secs(60)),

@@ -63,6 +63,7 @@ fn call(run: RunId) -> ModelCall {
             max_wait: None,
         },
         request: ChatRequest {
+            images: Default::default(),
             system: "s".into(),
             tools: vec![],
             messages: vec![text_msg(Role::User, "привет")],
@@ -158,6 +159,10 @@ fn error_mapping_table() {
             "{c:?}"
         );
     }
+    assert_eq!(
+        exit_for_model_error(&ModelError::new(PrivacyBlocked, "x"), None),
+        LoopExit::Paused("privacy")
+    );
     let q = |m: &str| ModelError::new(Queue, m);
     assert_eq!(
         exit_for_model_error(&q("wait_timeout"), None),
@@ -346,6 +351,7 @@ async fn turn_journals_request_deltas_usage() {
         s.usage_totals(run).await.unwrap(),
         UsageTotals {
             calls: 1,
+            metered: 1,
             input: 50,
             output: 3,
             ..UsageTotals::default()
@@ -722,6 +728,41 @@ async fn decode_failure_degenerate() {
     }
     // `interrupted:pause` — обрыв сигналом, как в R1-B1 (abort_with).
     abort_with("degenerate-pause", Signal::Pause).await;
+}
+
+#[tokio::test]
+async fn alternating_channels_keep_wire_order_before_deadline() {
+    let (store, j, run) = setup("switch-channel").await;
+    let m = model();
+    m.push(vec![
+        Ok(StreamEvent::ReasoningDelta("r1".into())),
+        delta("a"),
+        Ok(StreamEvent::ReasoningDelta("r2".into())),
+        delta("b"),
+        finished("ab", FinishReason::Stop, Usage::default()),
+    ]);
+    let mut ctx = RunCtx::new(store.clone(), run);
+    ctx.next_step();
+    let (_tx, mut sig) = signal_channel();
+    let out = model_turn(&mut ctx, &j, &m, call(run), &refs(), 1, &mut sig)
+        .await
+        .unwrap();
+    assert_eq!(out.message, text_msg(Role::Assistant, "ab"));
+    let events = loop_events(&store, run).await;
+    let chunks: Vec<_> = events
+        .iter()
+        .filter(|(k, _)| *k == EventKind::ModelDelta)
+        .map(|(_, p)| (p["reasoning"].as_str(), p["text"].as_str()))
+        .collect();
+    assert_eq!(
+        chunks,
+        [
+            (Some("r1"), None),
+            (None, Some("a")),
+            (Some("r2"), None),
+            (None, Some("b"))
+        ]
+    );
 }
 
 #[tokio::test]

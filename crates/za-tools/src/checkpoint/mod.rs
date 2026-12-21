@@ -49,6 +49,8 @@
 mod files;
 mod git;
 mod home;
+mod preview;
+pub use preview::CommitSummary;
 mod secret;
 mod write;
 
@@ -87,6 +89,14 @@ pub struct Restored {
     pub secret_untouched: Vec<String>,
 }
 
+/// One verified file copied before a local save. This does not imply the
+/// subsequent write succeeded. Consumers must filter names before display.
+pub struct EditorSnapshot {
+    pub id: String,
+    pub at: u64,
+    pub path: String,
+}
+
 /// Предел чекпоинта «до» и вызовов git при восстановлении (команда пользователя).
 const RESTORE_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -103,9 +113,7 @@ pub enum RestoreError {
     #[error("чекпоинт перед восстановлением не сделан ({0}); восстановление не выполнено")]
     NoBackup(String),
     /// Чекпоинт git в недоверенном проекте (I2, D83).
-    #[error(
-        "проект не доверен: чекпоинты git недоступны (zero-agent trust); доступны копии файлов"
-    )]
+    #[error("проект не доверен: чекпоинты git недоступны (bfg trust); доступны копии файлов")]
     Untrusted,
 }
 
@@ -131,6 +139,11 @@ pub struct GitCheckpointer {
     lock: Arc<tokio::sync::Mutex<()>>,
     /// Проверка секретов (D103): имя и фильтр по содержимому с кэшем итогов.
     scan: SecretScan,
+    /// Корни run (R1-M D157): их домашний каталог и защищённые места (`~/.zeroaimemory/`)
+    /// обход чекпоинта пропускает, а восстановление и копия «до» не трогают, как и
+    /// `ZA_HOME` хранилища. Обязательны — по умолчанию закрыто (Minor 5 повторного ревью
+    /// fix-1 задачи 1).
+    run_roots: Arc<Roots>,
 }
 
 impl std::fmt::Debug for GitCheckpointer {
@@ -138,19 +151,31 @@ impl std::fmt::Debug for GitCheckpointer {
         f.debug_struct("GitCheckpointer")
             .field("git", &self.git)
             .field("home", &self.home)
+            .field("run_roots", &self.run_roots)
             .finish_non_exhaustive()
     }
 }
 
 impl GitCheckpointer {
     /// git ищется в `PATH` процесса (Windows — `git.exe`); нет — чекпоинты git
-    /// пропускаются (`git_not_found`).
-    pub fn new(runner: Arc<dyn Runner>, home: AgentHome) -> Self {
-        Self::with_git(runner, home, find_git())
+    /// пропускаются (`git_not_found`). `run_roots` — корни run (D157): корни чекпоинтов и
+    /// восстановления — свой проект запроса и `ZA_HOME` хранилища с домашним каталогом и
+    /// защищёнными местами `run_roots` ([`Roots::with_sealed_of`]). Обход файлов проекта
+    /// (проект — домашний каталог или предок `ZA_HOME`) пропускает защищённые места,
+    /// восстановление и копия «до» их не пишут, не удаляют и не копируют. Бинарник передаёт
+    /// корни run (`Roots::with_home`), тест — `Roots::boundary` или корни с домашним
+    /// каталогом.
+    pub fn new(runner: Arc<dyn Runner>, home: AgentHome, run_roots: Arc<Roots>) -> Self {
+        Self::with_git(runner, home, find_git(), run_roots)
     }
 
     /// Явный путь git; `None` — git нет.
-    pub fn with_git(runner: Arc<dyn Runner>, home: AgentHome, git: Option<PathBuf>) -> Self {
+    pub fn with_git(
+        runner: Arc<dyn Runner>,
+        home: AgentHome,
+        git: Option<PathBuf>,
+        run_roots: Arc<Roots>,
+    ) -> Self {
         Self {
             runner,
             git,
@@ -162,6 +187,7 @@ impl GitCheckpointer {
             slow: Arc::new(Mutex::new(HashSet::new())),
             lock: Arc::new(tokio::sync::Mutex::new(())),
             scan: SecretScan::default(),
+            run_roots,
         }
     }
 
@@ -225,18 +251,29 @@ impl GitCheckpointer {
             .insert(run);
     }
 
+    /// Канонические корни проекта `project` (блокирующая): `ZA_HOME` хранилища и
+    /// домашний каталог с защищёнными местами корней run (D157).
+    fn roots_fn(&self, project: &Path) -> impl FnOnce() -> io::Result<Roots> + Send + 'static {
+        let (p, h, run) = (
+            project.to_path_buf(),
+            self.home.za_home.clone(),
+            Arc::clone(&self.run_roots),
+        );
+        move || Ok(Roots::canonical(&p, &h)?.with_sealed_of(&run))
+    }
+
     /// Проект для чекпоинтов git: у корня есть `.git` (только признак режима, его
     /// содержимое не читается — git работает со своим репозиторием агента).
     async fn repo(&self, project: &Path) -> Result<git::Repo, &'static str> {
-        let (p, h) = (project.to_path_buf(), self.home.za_home.clone());
+        let roots = self.roots_fn(project);
         let r = blocking(move || {
-            let roots = Roots::canonical(&p, &h)?;
+            let roots = roots()?;
             let has_git = std::fs::symlink_metadata(roots.project.join(".git")).is_ok();
-            Ok(has_git.then_some(roots.project))
+            Ok(has_git.then_some(roots))
         })
         .await;
         match r {
-            Ok(Some(top)) => Ok(git::Repo { top }),
+            Ok(Some(roots)) => Ok(git::Repo::new(roots)),
             Ok(None) => Err(checkpoint_reason::NO_GIT),
             Err(e) => {
                 tracing::warn!(error = %e, "корень проекта не канонизирован");
@@ -247,17 +284,13 @@ impl GitCheckpointer {
 
     /// Проект для чтения своего хранилища: только если хранилище уже есть.
     async fn own_repo(&self, project: &Path) -> Option<git::Repo> {
-        let (p, h, home) = (
-            project.to_path_buf(),
-            self.home.za_home.clone(),
-            self.home.clone(),
-        );
+        let (roots, home) = (self.roots_fn(project), self.home.clone());
         blocking(move || {
-            let roots = Roots::canonical(&p, &h)?;
+            let roots = roots()?;
             let dir = home::agent_dir(&home, None)?.join(git::REPO_DIR);
             Ok(std::fs::symlink_metadata(dir.join("HEAD"))
                 .is_ok()
-                .then_some(git::Repo { top: roots.project }))
+                .then(|| git::Repo::new(roots)))
         })
         .await
         .ok()
@@ -356,10 +389,12 @@ impl GitCheckpointer {
         strict: bool,
     ) -> Checkpoint {
         let home = self.home.clone();
+        let roots = self.roots_fn(&req.project_dir);
         let req = req.clone();
         let stem2 = stem.to_owned();
         let scan = self.scan.clone();
-        match blocking(move || files::copy(&home, &req, &stem2, strict, &scan)).await {
+        let copy = move || files::copy(&home, &roots()?, &req, &stem2, strict, &scan, None);
+        match blocking(copy).await {
             Ok(secret_skipped) => Checkpoint {
                 secret_skipped,
                 ..files_cp(id)
@@ -374,6 +409,69 @@ impl GitCheckpointer {
                 skipped(id, reason)
             }
         }
+    }
+
+    /// Require one exact before-image. Never invoke Git or fall back to a
+    /// missing, oversized or secret-skipped file for a manual save.
+    pub async fn editor_snapshot(
+        &self,
+        req: CheckpointRequest,
+        expected: Vec<u8>,
+    ) -> io::Result<String> {
+        let _one = self.lock.lock().await;
+        if req.paths.len() != 1 || req.kind != ToolKind::Edit {
+            return Err(io::Error::other("expected one edit"));
+        }
+        let (id, stem) = names(&req);
+        let home = self.home.clone();
+        let roots = self.roots_fn(&req.project_dir);
+        let scan = self.scan.clone();
+        blocking(move || files::copy(&home, &roots()?, &req, &stem, true, &scan, Some(&expected)))
+            .await?;
+        Ok(id)
+    }
+
+    /// Read one previous version for a trusted local comparison. Callers must
+    /// verify the current visible file. Only a journalled path or a manual
+    /// single-file snapshot authorizes reading an old copy.
+    pub async fn snapshot_text(
+        &self,
+        project: &Path,
+        id: &str,
+        path: &str,
+        logged: bool,
+    ) -> Option<String> {
+        const LIMIT: usize = 64 * 1024;
+        if !self.scan.has_filter()
+            || project != self.run_roots.project
+            || path.contains(['\\', ':'])
+            || path.chars().any(char::is_control)
+            || path
+                .split('/')
+                .any(|p| p.is_empty() || p.starts_with('.') || secret_name(p))
+            || secret_name(path)
+        {
+            return None;
+        }
+        let _one = self.lock.lock().await;
+        let cp = self.find(project, id, true).await.ok()?;
+        let bytes = match cp.commit {
+            Some(commit) if logged => {
+                let (mut git, repo) = self.read_session(project, true).await?;
+                git.preview_blob(&repo, &commit, path, LIMIT).await?
+            }
+            Some(_) => return None,
+            None => {
+                let (home, id, path) = (self.home.clone(), id.to_owned(), path.to_owned());
+                blocking(move || Ok(files::preview_copy(&home, &id, &path, logged, LIMIT)))
+                    .await
+                    .ok()??
+            }
+        };
+        if self.scan.matches(&bytes) {
+            return None;
+        }
+        String::from_utf8(bytes).ok()
     }
 
     fn session(&self, program: PathBuf, timeout: Duration) -> git::Session {
@@ -411,14 +509,24 @@ impl GitCheckpointer {
         project: &Path,
         trusted: bool,
     ) -> Result<Vec<Checkpoint>, RestoreError> {
+        Ok(self.list_with_editor(project, trusted).await?.0)
+    }
+
+    /// List checkpoints and local editor metadata in the same manifest scan.
+    pub async fn list_with_editor(
+        &self,
+        project: &Path,
+        trusted: bool,
+    ) -> Result<(Vec<Checkpoint>, Vec<EditorSnapshot>), RestoreError> {
         let mut out = Vec::new();
         if let Some((mut s, repo)) = self.read_session(project, trusted).await {
             out.extend(s.refs(&repo, None).await?.into_iter().map(|r| r.cp));
         }
         let home = self.home.clone();
-        out.extend(blocking(move || files::list(&home)).await?);
+        let (files, edits) = blocking(move || files::list(&home)).await?;
+        out.extend(files);
         out.sort_by_key(|c| sort_key(&c.id));
-        Ok(out)
+        Ok((out, edits))
     }
 
     /// Чекпоинт по id `<run>/<step>-<seq>`; неверный, чужой или (без доверия) git —
@@ -456,6 +564,68 @@ impl GitCheckpointer {
 }
 
 impl Checkpointer for GitCheckpointer {
+    fn check_worker_edit(
+        &self,
+        request: CheckpointRequest,
+        args: serde_json::Value,
+        basis: String,
+    ) -> BoxFuture<'static, Result<String, &'static str>> {
+        let cp = self.clone();
+        Box::pin(async move {
+            let _one = cp.lock.lock().await;
+            if !request.trusted
+                || request.kind != ToolKind::Edit
+                || request.project_dir != cp.run_roots.project
+            {
+                return Err("denied: invalid worker scope");
+            }
+            let Some(program) = cp.git.clone() else {
+                return Err("worker needs Git");
+            };
+            let repo = cp.repo(&request.project_dir).await?;
+            cp.session(program, cp.create_timeout)
+                .check_candidate(repo, request, args, basis)
+                .await
+        })
+    }
+
+    fn tracking_divergence(
+        &self,
+        trusted: bool,
+        remote: String,
+        source: String,
+        branch: String,
+    ) -> BoxFuture<'static, Option<za_core::GitDivergence>> {
+        let cp = self.clone();
+        Box::pin(async move {
+            if !trusted {
+                return None;
+            }
+            tokio::time::timeout(
+                Duration::from_secs(8),
+                preview::divergence(&cp, &remote, &source, &branch),
+            )
+            .await
+            .ok()?
+        })
+    }
+
+    fn preview_git(
+        &self,
+        trusted: bool,
+        operation: za_core::GitOperation,
+    ) -> BoxFuture<'static, Option<za_core::GitImpact>> {
+        let cp = self.clone();
+        Box::pin(async move {
+            if !trusted {
+                return None;
+            }
+            tokio::time::timeout(Duration::from_secs(8), preview::inspect(&cp, operation))
+                .await
+                .ok()?
+        })
+    }
+
     fn create(&self, req: CheckpointRequest) -> BoxFuture<'static, Checkpoint> {
         Box::pin(self.clone().create_inner(req))
     }
@@ -526,8 +696,8 @@ pub async fn backup_before_restore(
         }
         checkpoint_kind::FILES => {
             let (home, cid) = (ck.home.clone(), cp.id.clone());
-            let (top, scan) = (project.to_path_buf(), ck.scan.clone());
-            let rels = blocking(move || files::paths(&home, &cid, &top, &scan)).await?;
+            let (roots, scan) = (ck.roots_fn(project), ck.scan.clone());
+            let rels = blocking(move || files::paths(&home, &cid, &roots()?, &scan)).await?;
             rels.iter().map(|rel| join_rel(project, rel)).collect()
         }
         _ => return Err(RestoreError::NotFound(cp.id.clone())),
@@ -558,10 +728,7 @@ pub async fn restore(
     trusted: bool,
 ) -> Result<Restored, RestoreError> {
     let _one = ck.lock.lock().await;
-    let roots = {
-        let (p, h) = (project.to_path_buf(), ck.home.za_home.clone());
-        blocking(move || Roots::canonical(&p, &h)).await?
-    };
+    let roots = blocking(ck.roots_fn(project)).await?;
     match cp.kind.as_str() {
         checkpoint_kind::GIT => {
             let (mut s, repo, commit) = git_parts(ck, project, cp, trusted).await?;

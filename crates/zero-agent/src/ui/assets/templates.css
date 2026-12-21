@@ -1,0 +1,7 @@
+.templates fieldset{margin:0;padding:0;min-width:0;border:0}
+.templates label{display:block;font-weight:600;overflow-wrap:anywhere;margin:12px 0}
+.templates :is(input,textarea,select){display:block;font-weight:400;background:var(--side);margin-top:5px;width:100%;border:1px solid var(--line);padding:10px;font-size:16px}
+.templates textarea{resize:vertical;min-height:100px;max-height:34dvh}
+.templates .prefs-actions{margin-top:12px}
+.templates [role=status]{color:var(--ink);overflow-wrap:anywhere}
+.templates [role=status]:empty{display:none}

@@ -2,15 +2,16 @@
 
 use crate::classify::{git_config_key, git_split, null_dev, parse_redirect};
 use crate::command::{analyze, pwsh_expression};
-use crate::{Lang, Segment};
+use crate::{Lang, Segment, home_rest};
 
-/// Похоже на путь наружу: абсолютный путь, `~`, UNC, компонент `..`.
+/// Похоже на путь наружу: абсолютный путь, начало домашнего каталога, UNC, компонент `..`.
 pub(crate) fn path_like(w: &str) -> bool {
     if w.is_empty() || w.contains("://") || null_dev(w) {
         return false;
     }
     let b = w.as_bytes();
-    w.starts_with(['/', '\\', '~'])
+    home_rest(w).is_some()
+        || w.starts_with(['/', '\\', '~'])
         || (b.len() >= 3
             && b[0].is_ascii_alphabetic()
             && b[1] == b':'

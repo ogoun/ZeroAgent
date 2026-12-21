@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use za_core::paths::Roots;
 use za_core::shell::Dialect;
 use za_core::{Access, Approval, BoxFuture, RiskClass, Tool, ToolCx, ToolKind, ToolOutput};
 use za_jail::{CommandSpec, DirectRunner, Exit, Output, Runner, RunnerError};
@@ -54,6 +55,8 @@ fn cx(root: &Path, run: RunId) -> ToolCx {
         call_id: "c1".into(),
         effect_key: EffectKey::derive(run, 1, 1),
         paths: Vec::new(),
+        // Корни run обязательны (по умолчанию закрыто): граница проекта теста.
+        roots: Arc::new(Roots::boundary(root).unwrap()),
         deadline: None,
         output_budget: None,
     }
@@ -106,6 +109,8 @@ async fn nonzero_exit_is_data_not_error() {
     );
     let o = bash("nonzero", json!({ "cmd": cmd })).await;
     assert!(!o.is_error, "{}", o.content);
+    assert_eq!(o.command_ok, Some(false));
+    assert_eq!(o.exit_code(), Some(3));
     assert_eq!(
         o.content,
         "exit code: 3\n--- stdout ---\nout\n--- stderr ---\nerr\n"
@@ -116,6 +121,8 @@ async fn nonzero_exit_is_data_not_error() {
 async fn success_omits_empty_sections() {
     let o = bash("ok", json!({ "cmd": "echo hi" })).await;
     assert!(!o.is_error);
+    assert_eq!(o.command_ok, Some(true));
+    assert_eq!(o.exit_code(), Some(0));
     assert_eq!(o.content, "exit code: 0\n--- stdout ---\nhi\n");
     let o = bash("silent", json!({ "cmd": os("true", "$null = 1") })).await;
     assert_eq!(o.content, "exit code: 0\n");
@@ -126,6 +133,8 @@ async fn timeout_is_error_with_partial_output() {
     let cmd = os("echo a; sleep 60", "Write-Output a; Start-Sleep 60");
     let o = bash("timeout", json!({ "cmd": cmd, "timeout": 10 })).await;
     assert!(o.is_error, "{}", o.content);
+    assert_eq!(o.command_ok, Some(false));
+    assert_eq!(o.exit_code(), None);
     assert!(
         o.content
             .starts_with("timeout after 10 s; process tree killed\n"),
@@ -423,6 +432,7 @@ async fn spawn_failure_is_error() {
     )
     .await;
     assert!(o.is_error);
+    assert_eq!(o.command_ok, None);
     assert!(o.content.starts_with("failed to start"), "{}", o.content);
     // m2: модели — вид ошибки (английский), не локализованный текст ОС.
     assert!(o.content.ends_with(": entity not found"), "{}", o.content);

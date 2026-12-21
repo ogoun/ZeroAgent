@@ -121,18 +121,14 @@ fn scripted() -> ScriptedModel {
 
 fn spec() -> RunSpec {
     RunSpec {
-        project_id: "p".into(),
-        project_dir: PathBuf::from("H:/p"),
         role: RunRole::Top,
         parent: None,
-        endpoint: za_llm::EndpointId("a".into()),
         run_mode: RunMode::Ask,
         work_mode: None,
         tier: None,
         budget: Budget::default(),
         priority: Priority::Top,
         max_wait: None,
-        task: "Задача".into(),
         agents_md: None,
         env: EnvInfo {
             os: "windows".into(),
@@ -147,6 +143,12 @@ fn spec() -> RunSpec {
         context: ContextConfig::default(),
         trusted: true,
         grants: Vec::new(),
+        ..RunSpec::new(
+            "p".into(),
+            PathBuf::from("H:/p"),
+            za_llm::EndpointId("a".into()),
+            "Задача".into(),
+        )
     }
 }
 
@@ -286,6 +288,21 @@ async fn inspection_reconstructs_request_exactly() {
     let last = inspect(&f.store, f.run, None).await.unwrap().unwrap();
     assert_eq!(last.turn, 4);
     assert_eq!(last.request, calls[3].request);
+    let overview = za_agent::context_overview(&f.store, f.run)
+        .await
+        .unwrap()
+        .unwrap();
+    let view = serde_json::to_value(overview).unwrap();
+    assert_eq!(view["turn"], 4);
+    assert_eq!(view["previous"], 3);
+    assert_eq!(
+        view["bytes"],
+        za_protocol::canonical_json(&json!(calls[3].request)).len()
+    );
+    assert_eq!(view["next_turn"], last.next_turn);
+    assert_eq!(view["forecast"]["window"], last.n_ctx);
+    assert!(view["input"].is_null());
+    assert!(!view.to_string().contains("готово"));
     // Размеры блоков system сходятся с самим system (разделители `\n\n`).
     let i = inspect(&f.store, f.run, Some(1)).await.unwrap().unwrap();
     let block = |n: &str| i.blocks.iter().find(|b| b.name == n).unwrap().clone();
@@ -327,6 +344,10 @@ async fn request_hash_mismatch_is_bad() {
     assert!(inspect(&f.store, f.run, Some(1)).await.unwrap().is_some());
     p["options"]["max_output_tokens"] = json!(1);
     append_request(&f.store, f.run, p).await;
+    assert!(matches!(
+        za_agent::context_overview(&f.store, f.run).await,
+        Err(InspectError::Bad(_))
+    ));
     let err = inspect(&f.store, f.run, Some(1)).await.unwrap_err();
     assert!(matches!(err, InspectError::Bad(_)), "{err:?}");
     // Без `options` (журнал R1-B1) — тоже `Bad`, а не чужой запрос.
@@ -462,6 +483,189 @@ async fn usage_event(s: &ProjectStore, run: RunId, turn: u32, u: Usage, ttft: u6
         "output_tps": tps,
     });
     s.record_usage(run, row, payload).await.unwrap();
+}
+
+#[tokio::test]
+async fn cache_metrics_separate_compaction_restarts_and_unmeasured_requests() {
+    let store = ProjectStore::open(&dir("metrics_phases")).unwrap();
+    let run = RunId::new();
+    store
+        .create_run(NewRun {
+            id: run,
+            project_id: "p".into(),
+            parent_id: None,
+            role: RunRole::Top,
+            model_profile: Some("a".into()),
+        })
+        .await
+        .unwrap();
+    let s = &store;
+    let add = |turn: u32, endpoint: &'static str, compact: bool, input: u64, cached: u64| async move {
+        let mut p = json!({"turn":turn,"effect_key":format!("k{turn}"),"endpoint":endpoint});
+        if compact {
+            p["kind"] = json!("compact");
+        }
+        event(s, run, EventKind::ModelRequest, p.clone()).await;
+        p["usage"] = json!({"input":input,"cached":cached});
+        s.record_usage(
+            run,
+            UsageRow {
+                model: endpoint.into(),
+                input,
+                cached,
+                output: 0,
+                reasoning: 0,
+                gpu_ms: None,
+                cost_usd: None,
+            },
+            p,
+        )
+        .await
+        .unwrap();
+    };
+    add(1, "a", false, 100, 0).await;
+    add(2, "a", false, 200, 180).await;
+    add(3, "a", true, 500, 40).await;
+    event(s, run, EventKind::ContextCompacted, json!({})).await;
+    add(4, "a", false, 110, 10).await;
+    add(5, "a", false, 100, 99).await;
+    event(s, run, EventKind::ContextPruned, json!({})).await;
+    add(6, "a", false, 120, 20).await;
+    add(7, "b", false, 130, 30).await;
+    add(8, "b", false, 100, 89).await;
+    let m = run_metrics(s, run).await.unwrap();
+    assert_eq!((m.input, m.cached), (1360, 468));
+    let phases = &json!(m)["cache_by_phase"];
+    assert_eq!(
+        phases["steady"],
+        json!({"requests":3,"measured":3,"input":400,"cached":368,"share":0.92})
+    );
+    assert_eq!(phases["initial"]["requests"], 4);
+    assert_eq!(phases["initial"]["input"], 460);
+    assert_eq!(
+        phases["compact"],
+        json!({"requests":1,"measured":1,"input":500,"cached":40,"share":0.08})
+    );
+    assert_eq!(phases["unmatched_usage"], 0);
+    assert_eq!(phases["non_compact_share"], 428.0 / 860.0);
+    assert!(phases["single_slot_ceiling"].is_null());
+    // Сжатие дороже. Среди четырёх равных максимумов берём первый запрос.
+    assert_eq!(
+        phases["peak_fresh"],
+        json!({"turn":1, "initial":true, "input":100, "fresh":100, "diff":null})
+    );
+    // Потерянное измерение не должно превращаться в успешную проверку порога.
+    event(
+        s,
+        run,
+        EventKind::ModelRequest,
+        json!({"turn":9,"effect_key":"k9","endpoint":"b"}),
+    )
+    .await;
+    let incomplete = json!(run_metrics(s, run).await.unwrap());
+    let steady = &incomplete["cache_by_phase"]["steady"];
+    assert_eq!(steady["requests"], 4);
+    assert_eq!(steady["measured"], 3);
+    assert!(steady["share"].is_null());
+    assert!(incomplete["cache_by_phase"]["non_compact_share"].is_null());
+    assert!(incomplete["cache_by_phase"]["single_slot_ceiling"].is_null());
+    assert!(incomplete["cache_by_phase"]["peak_fresh"].is_null());
+    usage_event(
+        s,
+        run,
+        9,
+        Usage {
+            input: 100,
+            cached: 95,
+            ..Usage::default()
+        },
+        10,
+        1.0,
+    )
+    .await;
+    let mismatched = json!(run_metrics(s, run).await.unwrap());
+    assert_eq!(mismatched["cache_by_phase"]["unmatched_usage"], 1);
+    assert!(mismatched["cache_by_phase"]["peak_fresh"].is_null());
+    assert_eq!(mismatched["cache_by_phase"]["steady"]["measured"], 3);
+    assert!(mismatched["cache_by_phase"]["initial"]["share"].is_null());
+    add(10, "b", false, 0, 0).await;
+    add(11, "b", false, 100, 101).await;
+    let invalid = run_metrics(s, run).await.unwrap().cache_by_phase;
+    assert_eq!((invalid.steady.requests, invalid.steady.measured), (6, 3));
+    assert_eq!((invalid.steady.input, invalid.steady.cached), (400, 368));
+    event(
+        s,
+        run,
+        EventKind::ModelRequest,
+        json!({"turn":12,"effect_key":"k12","endpoint":"a","kind":"compact"}),
+    )
+    .await;
+    for turn in [12, 8] {
+        usage_event(
+            s,
+            run,
+            turn,
+            Usage {
+                input: 100,
+                cached: 95,
+                ..Usage::default()
+            },
+            10,
+            1.0,
+        )
+        .await;
+    }
+    let extra = run_metrics(s, run).await.unwrap().cache_by_phase;
+    assert_eq!(extra.unmatched_usage, 3);
+    assert_eq!((extra.compact.requests, extra.compact.measured), (2, 1));
+}
+
+#[tokio::test]
+async fn stats_distinguishes_free_missing_partial_and_retried() {
+    let store = ProjectStore::open(&dir("pricing")).unwrap();
+    let run = RunId::new();
+    store
+        .create_run(NewRun {
+            id: run,
+            project_id: "p".into(),
+            parent_id: None,
+            role: RunRole::Top,
+            model_profile: Some("a".into()),
+        })
+        .await
+        .unwrap();
+    for (turn, cost_usd) in [(1, Some(0.0)), (2, Some(0.25)), (3, None)] {
+        let p = json!({"turn":turn,"endpoint":"a","effect_key":format!("k{turn}")});
+        event(&store, run, EventKind::ModelRequest, p.clone()).await;
+        if turn == 3 {
+            event(&store, run, EventKind::ModelRequest, p).await;
+        }
+        let pending = json!(run_metrics(&store, run).await.unwrap());
+        assert_eq!(pending["pricing"].get("total_usd"), Some(&Value::Null));
+        usage_event(
+            &store,
+            run,
+            turn,
+            Usage {
+                input: 20,
+                cost_usd,
+                ..Usage::default()
+            },
+            10,
+            1.0,
+        )
+        .await;
+        let m = json!(run_metrics(&store, run).await.unwrap());
+        let pricing = &m["pricing"];
+        assert_eq!(pricing["calls"], turn);
+        assert_eq!(pricing["known_usd"], m["cost_usd"]);
+        assert_eq!(pricing["total_usd"], json!(cost_usd));
+        if turn == 3 {
+            assert_eq!(pricing["requests"], 4);
+            assert_eq!(pricing["unpriced"], 1);
+            assert_eq!(pricing["known_usd"], 0.25);
+        }
+    }
 }
 
 #[tokio::test]

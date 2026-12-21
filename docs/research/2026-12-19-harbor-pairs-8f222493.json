@@ -1,0 +1,301 @@
+{
+  "date": "2026-12-19",
+  "scope": "Paired native Windows read-only tests on synthetic single-file questions. Harbor 0.30.0 SDK and Git Bash. No Docker or WSL2. Shared KV cache. Timings and fresh tokens depend on trial order.",
+  "runner": "fixture",
+  "config_digest": "c1c41d7a492f63005005ae2d67eb040fdc59cc06d447b49cd52ed4df6a3632d9",
+  "pairs_digest": "55d3855ed1e6267104651468656aa57ae482edd36da674f8c9b65351a6c0ef1e",
+  "wall_ms": 1110109,
+  "summary": {
+    "pairs": 150,
+    "invalid_pairs": [],
+    "invalid_rate": 0,
+    "verdict": "undecided",
+    "differences": [],
+    "new_failures": [],
+    "cost": {
+      "base": {
+        "input": 1081332,
+        "output": 7789,
+        "cached": 1063716,
+        "fresh": 17616,
+        "elapsed_ms": 334080
+      },
+      "candidate": {
+        "input": 1081332,
+        "output": 7789,
+        "cached": 1063681,
+        "fresh": 17651,
+        "elapsed_ms": 332894
+      }
+    },
+    "cost_delta": {
+      "input": 0,
+      "output": 0,
+      "cached": -35,
+      "fresh": 35,
+      "elapsed_ms": -1186
+    },
+    "successes": {
+      "base": 146,
+      "candidate": 146
+    },
+    "cost_per_success": {
+      "base": {
+        "input": 7406.3835616438355,
+        "output": 53.34931506849315,
+        "cached": 7285.726027397261,
+        "fresh": 120.65753424657534,
+        "elapsed_ms": 2288.219178082192
+      },
+      "candidate": {
+        "input": 7406.3835616438355,
+        "output": 53.34931506849315,
+        "cached": 7285.486301369863,
+        "fresh": 120.8972602739726,
+        "elapsed_ms": 2280.095890410959
+      }
+    },
+    "tasks": 50,
+    "delta": 0,
+    "ci": [
+      0,
+      0
+    ],
+    "draws": 10000,
+    "sign_p": 1,
+    "task_scores": {
+      "table-quote": [
+        1,
+        1
+      ],
+      "notes-target": [
+        1,
+        1
+      ],
+      "log-retry": [
+        0.6666666666666666,
+        0.6666666666666666
+      ],
+      "table-filter": [
+        1,
+        1
+      ],
+      "source-fallback": [
+        1,
+        1
+      ],
+      "table-rank": [
+        1,
+        1
+      ],
+      "log-error": [
+        1,
+        1
+      ],
+      "source-literal": [
+        1,
+        1
+      ],
+      "table-zero": [
+        1,
+        1
+      ],
+      "source-constant": [
+        1,
+        1
+      ],
+      "table-minimum": [
+        1,
+        1
+      ],
+      "source-aliasing": [
+        1,
+        1
+      ],
+      "log-order": [
+        1,
+        1
+      ],
+      "source-index": [
+        1,
+        1
+      ],
+      "config-attribute": [
+        0.6666666666666666,
+        0.6666666666666666
+      ],
+      "source-default": [
+        1,
+        1
+      ],
+      "log-tail": [
+        0.6666666666666666,
+        0.6666666666666666
+      ],
+      "source-branch": [
+        1,
+        1
+      ],
+      "config-section": [
+        1,
+        1
+      ],
+      "notes-checked": [
+        1,
+        1
+      ],
+      "notes-author": [
+        1,
+        1
+      ],
+      "notes-deadline": [
+        1,
+        1
+      ],
+      "notes-reverse": [
+        1,
+        1
+      ],
+      "log-sensor": [
+        1,
+        1
+      ],
+      "notes-old": [
+        1,
+        1
+      ],
+      "log-response": [
+        1,
+        1
+      ],
+      "config-inherit": [
+        1,
+        1
+      ],
+      "config-priority": [
+        1,
+        1
+      ],
+      "log-duration": [
+        1,
+        1
+      ],
+      "log-return": [
+        1,
+        1
+      ],
+      "table-lookup": [
+        1,
+        1
+      ],
+      "log-first": [
+        1,
+        1
+      ],
+      "notes-contact": [
+        1,
+        1
+      ],
+      "notes-accepted": [
+        1,
+        1
+      ],
+      "config-comment": [
+        1,
+        1
+      ],
+      "table-unit": [
+        1,
+        1
+      ],
+      "table-diagonal": [
+        1,
+        1
+      ],
+      "config-active": [
+        1,
+        1
+      ],
+      "config-nested": [
+        1,
+        1
+      ],
+      "log-warning": [
+        1,
+        1
+      ],
+      "notes-link": [
+        1,
+        1
+      ],
+      "config-list": [
+        0.6666666666666666,
+        0.6666666666666666
+      ],
+      "source-override": [
+        1,
+        1
+      ],
+      "table-empty": [
+        1,
+        1
+      ],
+      "table-right": [
+        1,
+        1
+      ],
+      "config-alias": [
+        1,
+        1
+      ],
+      "source-params": [
+        1,
+        1
+      ],
+      "source-switch": [
+        1,
+        1
+      ],
+      "notes-district": [
+        1,
+        1
+      ],
+      "config-enabled": [
+        1,
+        1
+      ]
+    },
+    "iqm_delta": 0,
+    "probability_improved": 0.5
+  },
+  "model": "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+  "seed": 29,
+  "k": 3,
+  "suite": "nightly",
+  "cases": 50,
+  "dataset_digest": "5e9443c9babe8f797d9aec3de8128eb75a9296f1b74b9309867e836dc23fc086",
+  "groups": [
+    "config",
+    "log",
+    "notes",
+    "source",
+    "table"
+  ],
+  "method": "Harbor SDK, native CLI, fixed fixture verifier, no Docker",
+  "agents": {
+    "base": "3e1f09779cd714a3ffea1c1f3aa8befe58c4d23f3409c0c3e7efeeb3de7efb74",
+    "candidate": "8f2224932de7a6def8754211ea344e5d3f99a4e37b872818de6cd41fcb9d5a29"
+  },
+  "recheck": {
+    "pairs": 150,
+    "trajectories": 300,
+    "correct": {
+      "candidate": 146,
+      "base": 146
+    },
+    "input_output_cache_recomputed": true,
+    "verified_read_receipts": true,
+    "config_digest": "c1c41d7a492f63005005ae2d67eb040fdc59cc06d447b49cd52ed4df6a3632d9",
+    "pairs_digest": "55d3855ed1e6267104651468656aa57ae482edd36da674f8c9b65351a6c0ef1e"
+  }
+}

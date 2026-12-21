@@ -1,0 +1,149 @@
+{
+  "agent_sha256": "b08e64edbe89732543bc33c3c9415f57bd86e720d20ccf7bc15eda4f9d619b40",
+  "runs": [
+    {
+      "case": "version",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    },
+    {
+      "case": "rate",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    },
+    {
+      "case": "flag",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    },
+    {
+      "case": "switch",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    },
+    {
+      "case": "toggle",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    },
+    {
+      "case": "date",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    },
+    {
+      "case": "duration",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    },
+    {
+      "case": "mass",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    },
+    {
+      "case": "distance",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    }
+  ]
+}

@@ -17,8 +17,8 @@ pub enum TrackError {
 }
 
 /// Общий на процесс трекер: `(run, канонический путь)` → BLAKE3 (hex) содержимого на
-/// момент чтения или своей правки. После перезапуска процесса он пуст — записанное
-/// ограничение D87: правка после resume требует нового чтения.
+/// момент чтения или своей правки. Сам трекер после перезапуска пуст. Среда может
+/// передать отпечаток последнего чтения или одобрения только для конкретной правки.
 #[derive(Debug, Default)]
 pub struct ReadTracker {
     seen: Mutex<HashMap<(RunId, PathBuf), String>>,
@@ -35,6 +35,17 @@ impl ReadTracker {
             .insert((run, path.to_path_buf()), hash.to_owned());
     }
 
+    /// Версия, уже прочитанная или записанная этим запуском. Без обращения к диску.
+    pub fn observed_hash(&self, run: RunId, path: &Path) -> Option<String> {
+        self.lock().get(&(run, path.to_owned())).cloned()
+    }
+
+    pub(crate) fn basis(&self, run: RunId, path: &Path) -> Option<String> {
+        self.lock()
+            .get(&(run, path.to_owned()))
+            .map(|h| read_basis(run, path, h))
+    }
+
     /// Совпадает ли текущий хэш файла с запомненным.
     pub fn check(&self, run: RunId, path: &Path, current: &str) -> Result<(), TrackError> {
         match self.lock().get(&(run, path.to_path_buf())) {
@@ -49,3 +60,5 @@ impl ReadTracker {
         self.seen.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
+
+pub(crate) use za_core::read_basis;

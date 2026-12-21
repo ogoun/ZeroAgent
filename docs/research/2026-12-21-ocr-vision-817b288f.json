@@ -1,0 +1,946 @@
+{
+  "date": "2026-12-21",
+  "tool": "ZeroAIMemory eval/tools/dialogue_ocr.py",
+  "agent_sha256": "817b288fb0fe992c5ca858616beee795c153c39d7b4bddadf611891abea0a05f",
+  "environment": "Windows x64, CPU memory server with ppocr-ru, one existing llama.cpp Qwen4 35B A3B vision slot for live tests. Temporary data only.",
+  "method": "Index a synthetic ru_clean.png in one project. Its file is absent from the agent workspace. Ask for the OCR model name on page 1 and the color of a separate, fixed-name local PNG. No expected values in the question. Same prompt for both colors. Use --condition red, blue or text, and --llama-port 8080 for live checks.",
+  "checks": [
+    "Search and read the OCR page via the real memory server. A chunk or a whole-document read alone does not satisfy the requested page.",
+    "Only the exact local image is present in the final model request. The text-only control has no images.",
+    "Check the observed memory request bodies and journal event payloads for the image. No database or filesystem forensics.",
+    "Scripted red and blue also require a filtered-search hint after an unrestricted match without exposing identifiers or the snippet. Attempt to read the page from another solution is refused.",
+    "Live combined output must be exactly PaddleOCR and the English color separated by one space, ignoring case of the color and outer whitespace."
+  ],
+  "limits": "One scanned sheet. Two color controls. Independent temporary server for each run. Cache and sampling vary. This does not establish a general OCR accuracy or cost improvement.",
+  "baseline": {
+    "agent_sha256": "fb24122ab032ede03a598067c8860069f1caf0c26e75746c44ef3f3f8a3d9143",
+    "scripted_before_hint_check": [
+      {
+        "agent_sha256": "fb24122ab032ede03a598067c8860069f1caf0c26e75746c44ef3f3f8a3d9143",
+        "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+        "index_seconds": 3.13,
+        "source": "ocr",
+        "ocr": "ppocr-ru",
+        "markdown_exact": false,
+        "page_read": true,
+        "chunk_read": true,
+        "foreign_denied": true,
+        "live": false,
+        "outcomes": [
+          "read",
+          "read",
+          "read"
+        ],
+        "condition": "blue",
+        "final_images": 1,
+        "image_in_memory_request": false,
+        "image_in_journal_events": false,
+        "answer_verified": null,
+        "usage": {
+          "input": 10000,
+          "cached": 0,
+          "output": 60,
+          "calls": 5,
+          "fresh": 10000
+        },
+        "server_build": {
+          "version": "0.0.43",
+          "git": "6061e46b3796",
+          "context_blocks_v2": true,
+          "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+        }
+      },
+      {
+        "agent_sha256": "fb24122ab032ede03a598067c8860069f1caf0c26e75746c44ef3f3f8a3d9143",
+        "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+        "index_seconds": 2.93,
+        "source": "ocr",
+        "ocr": "ppocr-ru",
+        "markdown_exact": false,
+        "page_read": true,
+        "chunk_read": true,
+        "foreign_denied": true,
+        "live": false,
+        "outcomes": [
+          "read",
+          "read",
+          "read"
+        ],
+        "condition": "red",
+        "final_images": 1,
+        "image_in_memory_request": false,
+        "image_in_journal_events": false,
+        "answer_verified": null,
+        "usage": {
+          "input": 10000,
+          "cached": 0,
+          "output": 60,
+          "calls": 5,
+          "fresh": 10000
+        },
+        "server_build": {
+          "version": "0.0.42",
+          "git": "1506dfacab97",
+          "context_blocks_v2": true,
+          "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+        }
+      },
+      {
+        "agent_sha256": "fb24122ab032ede03a598067c8860069f1caf0c26e75746c44ef3f3f8a3d9143",
+        "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+        "index_seconds": 3.1,
+        "source": "ocr",
+        "ocr": "ppocr-ru",
+        "markdown_exact": false,
+        "page_read": true,
+        "chunk_read": true,
+        "foreign_denied": true,
+        "live": false,
+        "outcomes": [
+          "read",
+          "read",
+          "read"
+        ],
+        "condition": "text",
+        "final_images": 0,
+        "image_in_memory_request": false,
+        "image_in_journal_events": false,
+        "answer_verified": null,
+        "usage": {
+          "input": 8000,
+          "cached": 0,
+          "output": 48,
+          "calls": 4,
+          "fresh": 8000
+        },
+        "server_build": {
+          "version": "0.0.43",
+          "git": "6061e46b3796",
+          "context_blocks_v2": true,
+          "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+        }
+      },
+      {
+        "agent_sha256": "fb24122ab032ede03a598067c8860069f1caf0c26e75746c44ef3f3f8a3d9143",
+        "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+        "index_seconds": 3.65,
+        "source": "ocr",
+        "ocr": "ppocr-ru",
+        "markdown_exact": false,
+        "page_read": true,
+        "chunk_read": true,
+        "foreign_denied": true,
+        "live": false,
+        "outcomes": [
+          "read",
+          "read",
+          "read"
+        ],
+        "condition": "text",
+        "final_images": 0,
+        "image_in_memory_request": false,
+        "image_in_journal_events": false,
+        "answer_verified": null,
+        "usage": {
+          "input": 8000,
+          "cached": 0,
+          "output": 48,
+          "calls": 4,
+          "fresh": 8000
+        },
+        "server_build": {
+          "version": "0.0.42",
+          "git": "1506dfacab97",
+          "context_blocks_v2": true,
+          "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+        }
+      }
+    ],
+    "live": [
+      {
+        "agent_sha256": "fb24122ab032ede03a598067c8860069f1caf0c26e75746c44ef3f3f8a3d9143",
+        "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+        "index_seconds": 3.34,
+        "source": "ocr",
+        "ocr": "ppocr-ru",
+        "markdown_exact": false,
+        "page_read": true,
+        "chunk_read": false,
+        "foreign_denied": null,
+        "live": true,
+        "outcomes": [
+          "read",
+          "read"
+        ],
+        "condition": "blue",
+        "final_images": 1,
+        "image_in_memory_request": false,
+        "image_in_journal_events": false,
+        "answer_verified": true,
+        "usage": {
+          "input": 19632,
+          "cached": 14354,
+          "output": 209,
+          "calls": 4,
+          "fresh": 5278
+        },
+        "server_build": {
+          "version": "0.0.43",
+          "git": "6061e46b3796",
+          "context_blocks_v2": true,
+          "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+        }
+      },
+      {
+        "server": "0.0.42",
+        "condition": "red",
+        "failed": "Seven memory outcomes without the required page read."
+      },
+      {
+        "server": "0.0.42",
+        "condition": "red",
+        "failed": "bfg run exited 4. No diagnostic breakdown on this attempt."
+      },
+      {
+        "agent_sha256": "fb24122ab032ede03a598067c8860069f1caf0c26e75746c44ef3f3f8a3d9143",
+        "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+        "index_seconds": 3.16,
+        "source": "ocr",
+        "ocr": "ppocr-ru",
+        "markdown_exact": false,
+        "page_read": true,
+        "chunk_read": false,
+        "foreign_denied": null,
+        "live": true,
+        "outcomes": [
+          "read",
+          "read",
+          "read"
+        ],
+        "condition": "red",
+        "searches": [
+          {
+            "attachment": false,
+            "exact": false,
+            "hit": true
+          },
+          {
+            "attachment": true,
+            "exact": true,
+            "hit": true
+          }
+        ],
+        "attempts": [
+          {
+            "doc": true,
+            "chunk": false,
+            "page": true,
+            "found": true
+          }
+        ],
+        "final_images": 1,
+        "image_in_memory_request": false,
+        "image_in_journal_events": false,
+        "answer_verified": true,
+        "usage": {
+          "input": 19366,
+          "cached": 18018,
+          "output": 372,
+          "calls": 4,
+          "fresh": 1348
+        },
+        "server_build": {
+          "version": "0.0.43",
+          "git": "6061e46b3796",
+          "context_blocks_v2": true,
+          "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+        }
+      },
+      {
+        "agent_sha256": "fb24122ab032ede03a598067c8860069f1caf0c26e75746c44ef3f3f8a3d9143",
+        "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+        "index_seconds": 2.88,
+        "source": "ocr",
+        "ocr": "ppocr-ru",
+        "markdown_exact": false,
+        "page_read": true,
+        "chunk_read": false,
+        "foreign_denied": null,
+        "live": true,
+        "outcomes": [
+          "read",
+          "read"
+        ],
+        "condition": "blue",
+        "searches": [
+          {
+            "attachment": true,
+            "exact": false,
+            "hit": true
+          }
+        ],
+        "attempts": [
+          {
+            "doc": true,
+            "chunk": false,
+            "page": true,
+            "found": true
+          }
+        ],
+        "final_images": 1,
+        "image_in_memory_request": false,
+        "image_in_journal_events": false,
+        "answer_verified": true,
+        "usage": {
+          "input": 14463,
+          "cached": 13174,
+          "output": 244,
+          "calls": 3,
+          "fresh": 1289
+        },
+        "server_build": {
+          "version": "0.0.42",
+          "git": "1506dfacab97",
+          "context_blocks_v2": true,
+          "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+        }
+      },
+      {
+        "server": "0.0.43",
+        "condition": "blue",
+        "failed": "Attachment search matched. Agent read the chunk and document without the requested page locator."
+      }
+    ]
+  },
+  "scripted": [
+    {
+      "agent_sha256": "817b288fb0fe992c5ca858616beee795c153c39d7b4bddadf611891abea0a05f",
+      "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+      "index_seconds": 3.22,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": true,
+      "foreign_denied": true,
+      "live": false,
+      "outcomes": [
+        "read",
+        "read",
+        "read",
+        "read"
+      ],
+      "condition": "blue",
+      "searches": [
+        {
+          "attachment": false,
+          "exact": true,
+          "hit": true
+        },
+        {
+          "attachment": true,
+          "exact": true,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": false,
+          "chunk": true,
+          "page": false,
+          "found": true
+        },
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": true,
+      "final_images": 1,
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": null,
+      "usage": {
+        "input": 12000,
+        "cached": 0,
+        "output": 72,
+        "calls": 6,
+        "fresh": 12000
+      },
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "agent_sha256": "817b288fb0fe992c5ca858616beee795c153c39d7b4bddadf611891abea0a05f",
+      "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+      "index_seconds": 2.89,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": true,
+      "foreign_denied": true,
+      "live": false,
+      "outcomes": [
+        "read",
+        "read",
+        "read",
+        "read"
+      ],
+      "condition": "red",
+      "searches": [
+        {
+          "attachment": false,
+          "exact": true,
+          "hit": true
+        },
+        {
+          "attachment": true,
+          "exact": true,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": false,
+          "chunk": true,
+          "page": false,
+          "found": true
+        },
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": true,
+      "final_images": 1,
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": null,
+      "usage": {
+        "input": 12000,
+        "cached": 0,
+        "output": 72,
+        "calls": 6,
+        "fresh": 12000
+      },
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "agent_sha256": "817b288fb0fe992c5ca858616beee795c153c39d7b4bddadf611891abea0a05f",
+      "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+      "index_seconds": 3.64,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": true,
+      "foreign_denied": true,
+      "live": false,
+      "outcomes": [
+        "read",
+        "read",
+        "read"
+      ],
+      "condition": "text",
+      "searches": [
+        {
+          "attachment": true,
+          "exact": true,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": false,
+          "chunk": true,
+          "page": false,
+          "found": true
+        },
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": false,
+      "final_images": 0,
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": null,
+      "usage": {
+        "input": 8000,
+        "cached": 0,
+        "output": 48,
+        "calls": 4,
+        "fresh": 8000
+      },
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "agent_sha256": "817b288fb0fe992c5ca858616beee795c153c39d7b4bddadf611891abea0a05f",
+      "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+      "index_seconds": 3.6,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": true,
+      "foreign_denied": true,
+      "live": false,
+      "outcomes": [
+        "read",
+        "read",
+        "read"
+      ],
+      "condition": "text",
+      "searches": [
+        {
+          "attachment": true,
+          "exact": true,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": false,
+          "chunk": true,
+          "page": false,
+          "found": true
+        },
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": false,
+      "final_images": 0,
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": null,
+      "usage": {
+        "input": 8000,
+        "cached": 0,
+        "output": 48,
+        "calls": 4,
+        "fresh": 8000
+      },
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    }
+  ],
+  "live": [
+    {
+      "agent_sha256": "817b288fb0fe992c5ca858616beee795c153c39d7b4bddadf611891abea0a05f",
+      "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+      "index_seconds": 3.42,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "live": true,
+      "outcomes": [
+        "read",
+        "read"
+      ],
+      "condition": "red",
+      "searches": [
+        {
+          "attachment": true,
+          "exact": false,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": false,
+      "final_images": 1,
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 19682,
+        "cached": 18397,
+        "output": 231,
+        "calls": 4,
+        "fresh": 1285
+      },
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "server": "0.0.43",
+      "condition": "red",
+      "failed": "Missing or unexpected image(s) in context. Counts per call were not captured in this series."
+    },
+    {
+      "server": "0.0.42",
+      "condition": "blue",
+      "failed": "Answer contained PaddleOCR but did not match the required single line with the color."
+    },
+    {
+      "agent_sha256": "817b288fb0fe992c5ca858616beee795c153c39d7b4bddadf611891abea0a05f",
+      "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+      "index_seconds": 3.26,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "live": true,
+      "outcomes": [
+        "read",
+        "read",
+        "read"
+      ],
+      "condition": "blue",
+      "searches": [
+        {
+          "attachment": true,
+          "exact": false,
+          "hit": true
+        },
+        {
+          "attachment": true,
+          "exact": false,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": false,
+      "final_images": 1,
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 14688,
+        "cached": 13229,
+        "output": 256,
+        "calls": 3,
+        "fresh": 1459
+      },
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    }
+  ],
+  "diagnostics": "The first series overlapped local browser and scripted tests. A PowerShell process-list filter printed an invalid regex warning during that series. Agent paths were checked separately, the single slot was checked by the runner. Results come from the individual Python logs. No measured impact attributed to concurrency.",
+  "live_repeat": [
+    {
+      "agent_sha256": "817b288fb0fe992c5ca858616beee795c153c39d7b4bddadf611891abea0a05f",
+      "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+      "index_seconds": 3.21,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "live": true,
+      "outcomes": [
+        "read",
+        "read",
+        "read"
+      ],
+      "condition": "red",
+      "searches": [
+        {
+          "attachment": false,
+          "exact": false,
+          "hit": true
+        },
+        {
+          "attachment": true,
+          "exact": true,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": true,
+      "final_images": 1,
+      "image_counts": [
+        0,
+        0,
+        1
+      ],
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 14480,
+        "cached": 13124,
+        "output": 207,
+        "calls": 3,
+        "fresh": 1356
+      },
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "agent_sha256": "817b288fb0fe992c5ca858616beee795c153c39d7b4bddadf611891abea0a05f",
+      "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+      "index_seconds": 3.15,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "live": true,
+      "outcomes": [
+        "read",
+        "read"
+      ],
+      "condition": "blue",
+      "searches": [
+        {
+          "attachment": true,
+          "exact": false,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": false,
+      "final_images": 1,
+      "image_counts": [
+        0,
+        0,
+        1
+      ],
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 14436,
+        "cached": 13118,
+        "output": 239,
+        "calls": 3,
+        "fresh": 1318
+      },
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "agent_sha256": "817b288fb0fe992c5ca858616beee795c153c39d7b4bddadf611891abea0a05f",
+      "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+      "index_seconds": 2.96,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "live": true,
+      "outcomes": [
+        "read",
+        "read"
+      ],
+      "condition": "red",
+      "searches": [
+        {
+          "attachment": true,
+          "exact": false,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": false,
+      "final_images": 1,
+      "image_counts": [
+        0,
+        1,
+        1
+      ],
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 14695,
+        "cached": 13291,
+        "output": 386,
+        "calls": 3,
+        "fresh": 1404
+      },
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "agent_sha256": "817b288fb0fe992c5ca858616beee795c153c39d7b4bddadf611891abea0a05f",
+      "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+      "index_seconds": 2.93,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "live": true,
+      "outcomes": [
+        "read",
+        "read"
+      ],
+      "condition": "blue",
+      "searches": [
+        {
+          "attachment": true,
+          "exact": false,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": false,
+      "final_images": 1,
+      "image_counts": [
+        0,
+        0,
+        1
+      ],
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 14362,
+        "cached": 13066,
+        "output": 230,
+        "calls": 3,
+        "fresh": 1296
+      },
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    }
+  ],
+  "totals": {
+    "before": {
+      "exact": 3,
+      "attempts": 6
+    },
+    "after": {
+      "exact": 6,
+      "attempts": 8,
+      "first": 2,
+      "repeat": 4
+    },
+    "scripted": {
+      "exact": 4,
+      "attempts": 4
+    }
+  },
+  "indexed_regression": [
+    {
+      "server": "0.0.42",
+      "contexts": [
+        8192,
+        16384,
+        32768,
+        65536
+      ]
+    },
+    {
+      "server": "0.0.43",
+      "contexts": [
+        8192,
+        16384,
+        32768,
+        65536
+      ]
+    }
+  ],
+  "other_checks": {
+    "za_memory_tests": 196,
+    "dialogue_unit_tests": 253,
+    "browser_scripted": 22,
+    "browser_skipped_without_live_server": 12
+  }
+}

@@ -31,6 +31,12 @@ pub enum LoadError {
 /// [`LoadError::Changed`]. Заглушка `Catalog::bundled_for_tests` (признак `test-hooks`)
 /// несёт свой текст и сверяется с хэшем так же.
 pub fn load(meta: &SkillMeta, file: Option<&str>) -> Result<String, LoadError> {
+    if let Some(lock) = meta.files.get(crate::managed::LOCK) {
+        let dir = meta.dir.as_deref().ok_or(LoadError::Changed)?;
+        if !crate::managed::verify(dir, &meta.name, lock) {
+            return Err(LoadError::Changed);
+        }
+    }
     let Some(file) = file else {
         return load_body(meta);
     };

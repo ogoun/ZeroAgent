@@ -1,0 +1,176 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "922e1be9fe80fb8781e7883fd795967de18e8318456164be605f6d3e60976f9c",
+  "probe": "web/sqlite-mcp.spec.js",
+  "backend": "llama.cpp Qwen4 on the existing local server for live, synthetic for allow and deny",
+  "prior": {
+    "versions": [
+      "c",
+      "d"
+    ],
+    "sha256": "3e43916fe0836ea78cb055e946d65c8ba408e3e85fe533e6e9ecaba3b0b4805a",
+    "live_exact": 1,
+    "live_trials": 2,
+    "miss": "The second live response reversed the two names."
+  },
+  "current": {
+    "version": "e",
+    "sha256": "95bf21811c559577ae560b1a3db108ccf5b551f3fd2d8d70f713b4161be7f18d",
+    "change": "One-based ordinal of each visible column separate from position in primary key.",
+    "live_exact": 3,
+    "live_trials": 3,
+    "passed": 9,
+    "failed": 0,
+    "expected": "id title",
+    "checks": [
+      "Original SQLite bytes unchanged",
+      "Esc prevented invocation",
+      "Only one approved schema call for книги in allowed runs",
+      "All result events marked tainted and successful",
+      "Private markers absent from journal and synthetic requests"
+    ]
+  },
+  "runs": [
+    {
+      "version": "c",
+      "mode": "deny",
+      "starts": 0
+    },
+    {
+      "version": "c",
+      "mode": "live",
+      "starts": 1,
+      "answer": "id title",
+      "usage": [
+        {
+          "input": 3352,
+          "cached": 0,
+          "output": 30
+        },
+        {
+          "input": 3478,
+          "cached": 3381,
+          "output": 153
+        }
+      ]
+    },
+    {
+      "version": "c",
+      "mode": "allow",
+      "starts": 1
+    },
+    {
+      "version": "d",
+      "mode": "deny",
+      "starts": 0
+    },
+    {
+      "version": "d",
+      "mode": "live",
+      "starts": 1,
+      "answer": "title id",
+      "usage": [
+        {
+          "input": 3348,
+          "cached": 0,
+          "output": 30
+        },
+        {
+          "input": 3474,
+          "cached": 3377,
+          "output": 4
+        }
+      ]
+    },
+    {
+      "version": "d",
+      "mode": "allow",
+      "starts": 1
+    },
+    {
+      "version": "e",
+      "mode": "deny",
+      "starts": 0
+    },
+    {
+      "version": "e",
+      "mode": "deny",
+      "starts": 0
+    },
+    {
+      "version": "e",
+      "mode": "deny",
+      "starts": 0
+    },
+    {
+      "version": "e",
+      "mode": "live",
+      "starts": 1,
+      "answer": "id title",
+      "usage": [
+        {
+          "input": 3348,
+          "cached": 0,
+          "output": 30
+        },
+        {
+          "input": 3482,
+          "cached": 3377,
+          "output": 4
+        }
+      ]
+    },
+    {
+      "version": "e",
+      "mode": "live",
+      "starts": 1,
+      "answer": "id title",
+      "usage": [
+        {
+          "input": 3349,
+          "cached": 0,
+          "output": 30
+        },
+        {
+          "input": 3483,
+          "cached": 3378,
+          "output": 4
+        }
+      ]
+    },
+    {
+      "version": "e",
+      "mode": "live",
+      "starts": 1,
+      "answer": "id title",
+      "usage": [
+        {
+          "input": 3347,
+          "cached": 0,
+          "output": 47
+        },
+        {
+          "input": 3498,
+          "cached": 3393,
+          "output": 4
+        }
+      ]
+    },
+    {
+      "version": "e",
+      "mode": "allow",
+      "starts": 1
+    },
+    {
+      "version": "e",
+      "mode": "allow",
+      "starts": 1
+    },
+    {
+      "version": "e",
+      "mode": "allow",
+      "starts": 1
+    }
+  ]
+}

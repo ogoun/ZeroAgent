@@ -164,7 +164,7 @@ fn write_file(path: &Path, data: &[u8]) -> Result<(), StoreError> {
 
 /// Сбрасывает на диск запись каталога (Unix); на других ОС ничего не делает.
 #[cfg(unix)]
-fn sync_dir(dir: &Path) -> Result<(), StoreError> {
+pub(crate) fn sync_dir(dir: &Path) -> Result<(), StoreError> {
     tolerate_dir_sync(File::open(dir).and_then(|f| f.sync_all()))?;
     Ok(())
 }
@@ -185,7 +185,7 @@ pub(crate) fn tolerate_dir_sync(r: std::io::Result<()>) -> std::io::Result<()> {
 
 /// Сбрасывает на диск запись каталога (Unix); на других ОС ничего не делает.
 #[cfg(not(unix))]
-fn sync_dir(_dir: &Path) -> Result<(), StoreError> {
+pub(crate) fn sync_dir(_dir: &Path) -> Result<(), StoreError> {
     Ok(())
 }
 

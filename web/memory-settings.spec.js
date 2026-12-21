@@ -1,0 +1,710 @@
+import {test, expect} from '@playwright/test';
+import {spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
+import {mkdirSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {once} from 'node:events';
+import {createServer} from 'node:http';
+import {randomUUID} from 'node:crypto';
+import {withLocalModel} from './test-model.js';
+
+test('denied external client shows a policy notice without exposing arguments or claiming access',async({page},info)=>{
+  const marker='private-'+randomUUID();
+  await withLocalModel(page,info,()=>({
+    index:0,id:'personal-cli',type:'function',
+    function:{name:'bash',arguments:JSON.stringify({cmd:'zam search '+marker})}
+  }),async({ready})=>{
+    const input=page.getByLabel('Задача',{exact:true});
+    await input.fill('Проверь запись');
+    await input.press('Enter');
+    const feed=page.locator('.feed');
+    await expect(feed).toContainText('ZeroAIMemory · Запуск zam заблокирован. Проверьте доступ в разделе «Состояние памяти».');
+    await ready();
+    await expect(feed.getByText('Запуск zam заблокирован.',{exact:false})).toHaveCount(1);
+    await expect(feed).not.toContainText(marker);
+    await expect(feed).not.toContainText('доступны встроенные поиск и чтение');
+    await page.reload();await ready();
+    await input.fill('/memory activity');
+    await input.press('Enter');
+    const history=page.getByRole('dialog',{name:'История памяти',exact:true});
+    await history.getByRole('button',{name:'Связь',exact:true}).click();
+    await expect(history).toContainText('Запуск zam заблокирован');
+    await expect(history).toContainText('Проверьте доступ');
+    await expect(history).not.toContainText(marker);
+    await expect(history).not.toContainText('были доступны');
+    await page.keyboard.press('Escape');
+    await expect(history).toHaveCount(0);
+  });
+});
+
+const fixture=async()=>{
+  const token=['zam',randomUUID().replaceAll('-','')].join('_');
+  const hits=[];
+  const solution={agent_solution_id:randomUUID(),space_id:randomUUID(),name:'Тестовый проект',role:'owner',access:'rw'};
+  const other={...solution,agent_solution_id:randomUUID(),name:'Ещё один'};
+  const state={mismatch:false,sessions:[],events:[],maps:[]};
+  const server=createServer(async(req,res)=>{
+    const health=req.url==='/api/v1/health';
+    const ok=!state.revoked&&req.headers.authorization==='Bearer '+token;
+    hits.push({path:req.url,auth:!!req.headers.authorization,ok,machine:req.headers['x-zam-machine']});
+    const registration=req.url==='/api/v1/sessions';
+    if(ok&&req.method==='GET'&&req.url.startsWith('/api/v1/sessions/')){
+      const found=req.url==='/api/v1/sessions/'+state.session?.id;
+      res.writeHead(found?200:404,{'content-type':found?'application/json':'application/problem+json'});
+      return res.end(JSON.stringify(found?state.session:{title:'not found',status:404}));
+    }
+    if(ok&&state.denied&&req.url==='/api/v1/solutions/'+solution.agent_solution_id){
+      res.writeHead(403,{'content-type':'application/problem+json'});
+      return res.end(JSON.stringify({title:'Forbidden',status:403}));
+    }
+    res.writeHead(health||ok?(registration?201:200):401,{'content-type':'application/json'});
+    if(ok&&req.url.startsWith('/api/v1/agent-setup?')){
+      const {searchParams:q}=new URL(req.url,'http://localhost');
+      if(q.get('solution')!==solution.agent_solution_id||q.get('migrate')!=='true'||q.get('lang')!=='ru')return res.end('{}');
+      return res.end(JSON.stringify({solution:state.badAssignment?other:solution,
+        migration_prompt:'ZeroAIMemory <img src=x> '+solution.agent_solution_id}));
+    }
+    if(ok&&req.url.startsWith('/api/v1/code/')){
+      const {pathname,searchParams}=new URL(req.url,'http://localhost');
+      const binding=req.headers['x-zam-solution'];
+      state.maps.push([pathname,binding,req.method,searchParams.get('area')]);
+      if(binding!==solution.agent_solution_id||req.method!=='GET')return res.end('{}');
+      if(pathname==='/api/v1/code/status')return res.end(JSON.stringify({
+        solution:state.otherMap?other.agent_solution_id:binding,exists:!state.emptyMap,files:27,symbols:140,age_s:3675,machine:token
+      }));
+      if(pathname!=='/api/v1/code/map'||searchParams.get('format')!=='json')return res.end('{}');
+      const files=[
+        {id:8,path:'src/a & b/ui.rs',lang:'Rust',symbols:[{line:10,qual:'render',kind:'fn',sig:'fn render() -> <img src=x>'}]},
+        {id:4,path:'src/lib.rs',lang:'Rust',symbols:[{line:1,qual:'Library',kind:'struct',sig:token}]},
+        {id:6,path:'src/'+token,symbols:[]}
+      ];
+      return res.end(JSON.stringify({format:'json',header:token,files:files.filter(f=>f.path.startsWith(searchParams.get('area')||'')),edges:[{src:8,dst:4}]}));
+    }
+    if(ok&&req.method==='POST'&&(registration||req.url==='/api/v1/recall')){
+      let payload='';
+      for await(const part of req)payload+=part;
+      const body=JSON.parse(payload);
+      if(registration){
+        state.session=body;
+        state.sessions.push(body.solution);
+        return res.end(JSON.stringify({id:body.id}));
+      }
+      state.events.push(body.event);
+      return res.end(JSON.stringify({text:'FROST-ORCHARD-731',tokens:8,items:[],rules_tokens:0,warnings:[],
+        timings:{collect_ms:0,record_ms:null,total_ms:0},hooks:{session_start:true,prompt:true}}));
+    }
+    if(ok&&req.url==='/api/v1/solutions'){
+      res.end(JSON.stringify([solution,other,{...other,name:token},{...other,agent_solution_id:'invalid'}]));
+      return;
+    }
+    if(ok&&req.url==='/api/v1/solutions/'+solution.agent_solution_id){
+      res.end(JSON.stringify(state.mismatch?other:state.limited?{...solution,effective_access:'ro'}:solution));
+      return;
+    }
+    res.end(JSON.stringify(health?{version:'0.0.41',features:[]}:ok?[]:{error:'refused'}));
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  return {token,hits,solution,state,address:'http://127.0.0.1:'+server.address().port,stop:()=>{server.closeAllConnections();server.close()}};
+};
+
+test('project memory keeps the working directory, transfer draft, rights and persistent disconnect separate',async({page},info)=>{
+  test.setTimeout(80000);
+  const srv=await fixture(), group=srv.solution.agent_solution_id;
+  const home=info.outputPath('profile'),cwd=info.outputPath('book');
+  const link=resolve(cwd,'.zeroaimemory/solution.toml'),book=resolve(cwd,'README.md');
+  mkdirSync(cwd,{recursive:true});
+  writeFileSync(book,'already here');
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const modal=page.getByRole('dialog'),infoBar=page.locator('.info');
+  const connect='Подключить ZeroAgentMemory', settings='Настройки ZeroAgentMemory';
+  const input=page.getByLabel('Задача',{exact:true}),question=page.locator('.answer');
+  const confirm=async text=>{await expect(question).toContainText(text);await button('Да (y)').click()};
+  let calls=0;
+  const unexpected=(_,r)=>{calls++;r.end()};
+  const access=modal.getByLabel('Доступ к памяти проекта');
+  const transfer=modal.getByLabel('Подключить с переносом данных');
+  const open=async name=>{
+    const menu=button('Меню');
+    if(await menu.isVisible())await menu.click();
+    await button(name).click();
+  };
+  try{
+    await withLocalModel(page,info,unexpected,async({ready})=>{
+      await open(connect);
+      await button('Подключить сервер').click();
+      await modal.getByLabel('Адрес сервера').fill(srv.address);
+      await modal.getByLabel('Токен агента').fill(srv.token);
+      if(process.platform==='win32')await modal.getByLabel('Запомнить в Windows').check();
+      await modal.getByRole('button',{name:'Подключить',exact:true}).click();
+      await expect(infoBar).toContainText('выберите решение');
+      await ready();
+      await expect(modal).toHaveAccessibleName(connect);
+      await transfer.check();
+      await expect(access).toHaveValue('full');
+      await transfer.uncheck();
+      await expect(access).toHaveValue('read');
+      await page.keyboard.press('Escape');
+      await input.fill('Не потеряй черновик');
+      await input.press('Enter');
+      await expect(modal).toHaveAccessibleName(connect);
+      await expect(access).toHaveValue('read');
+      await page.keyboard.press('Escape');
+      await expect(input).toHaveValue('Не потеряй черновик');
+      await input.fill('');
+      await page.setViewportSize({width:360,height:740});
+      await open('Полный доступ');
+      await expect(modal).toHaveAccessibleName(connect);
+      await expect(access).toHaveValue('full');
+      const picker=modal.getByLabel('Решение проекта');
+      await expect(picker).toHaveValue('new');
+      await picker.selectOption(group);
+      await transfer.check();
+      await page.screenshot({path:info.outputPath('connect.png')});
+      expect(await modal.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+      await button('Подготовить перенос').click();
+      await confirm(group);
+      await confirm('Включить поиск и запись');
+      await expect(modal).toHaveAccessibleName('Задание агенту на перенос');
+      const source=modal.getByLabel('Текст задания на перенос');
+      await expect(button('Обновить карту кода перед переносом')).toHaveCount(0);
+      await expect(source).toHaveValue('ZeroAIMemory <img src=x> '+group);
+      await expect(modal.locator('img')).toHaveCount(0);
+      await page.screenshot({path:info.outputPath('transfer.png')});
+      await button('В черновик bfg').click();
+      await expect(input).toHaveValue(/Перенеси в ZeroAIMemory/);
+      const draft=await input.inputValue();
+      expect(draft).toContain('memory_search с непустым query');
+      expect(draft).toContain('Один запрос на тему');
+      expect(draft).toContain('written и unchanged');
+      for(const field of ['memory_log','data.refs.files','memory_write','kind=changelog','.zeroaimemory','feat, fix, refactor, docs, research, ops, other'])expect(draft).toContain(field);
+      for(const value of [srv.token,srv.address,group,'<img'])expect(draft.includes(value)).toBe(false);
+      expect(readFileSync(book,'utf8')).toBe('already here');
+      const binding=readFileSync(link,'utf8');
+      expect(binding).toContain(group);
+      await open(settings);
+      await expect(access).toHaveValue('full');
+      await transfer.check();
+      srv.state.badAssignment=true;
+      await button('Подготовить перенос').click();
+      await expect(modal).toContainText('Сервер не вернул');
+      await expect(button('В черновик bfg')).toBeDisabled();
+      await page.keyboard.press('Escape');
+      srv.state.badAssignment=false;
+      await expect(input).toHaveValue(draft);
+      await open(settings);
+      await access.selectOption('read');
+      await button('Применить').click();
+      await confirm('Разрешить поиск и чтение');
+      await expect(infoBar).toContainText('чтение');
+      await open(settings);
+      await button('Отключить для проекта').click();
+      await confirm('после перезапуска');
+      await expect(infoBar).toContainText('выключена для задач');
+      await ready();
+      expect(readFileSync(link,'utf8')).toBe(binding);
+      await open(connect);
+      await expect(modal).toContainText(group);
+      await page.keyboard.press('Escape');
+      await page.setViewportSize({width:1280,height:850});
+    },{home,cwd});
+    if(process.platform==='win32'){
+      await withLocalModel(page,info,unexpected,async()=>{
+        await expect(infoBar).toContainText('выключена для задач');
+        await open(connect);
+        await expect(modal).toContainText(group);
+        await modal.getByRole('button',{name:'Подключить',exact:true}).click();
+        await confirm('Разрешить поиск и чтение');
+        await expect(infoBar).toContainText('чтение');
+        await open(settings);
+        await expect(access).toHaveValue('read');
+        await page.keyboard.press('Escape');
+      },{home,cwd,trusted:true});
+    }
+    expect(calls).toBe(0);
+  }finally{srv.stop()}
+});
+
+test('address edited in the UI, protected token, restart, no command or echo',async({page},info)=>{
+  test.setTimeout(90000);
+  const a=await fixture(),b=await fixture();
+  const home=info.outputPath('profile'),cwd=info.outputPath('work');
+  const conf=resolve(home,'config.toml'),saved=resolve(home,'ui-memory.bin');
+  for(const dir of [home,cwd])mkdirSync(dir,{recursive:true});
+  const original='# Keep the CLI settings\n[memory]\nurl = "'+a.address+'/"\n';
+  writeFileSync(conf,original);
+  const delivered=[];
+  const requests=[];
+  const model=createServer(async(req,res)=>{
+    if(req.url==='/props')return res.end(JSON.stringify({default_generation_settings:{n_ctx:32768},total_slots:1,model_path:'/models/Qwen3.8-27B-Q4_K_M.gguf',build_info:'b7100-abc'}));
+    if(req.method!=='POST')return res.end(JSON.stringify({data:[{id:'fixture',context_length:32768}]}));
+    let payload='';
+    for await(const part of req)payload+=part;
+    if(req.url==='/apply-template')return res.end(JSON.stringify({prompt:'fixture'}));
+    if(req.url.startsWith('/slots/'))return res.end('{}');
+    if(req.url!=='/v1/chat/completions'){res.writeHead(404);return res.end()}
+    const body=JSON.parse(payload);
+    requests.push({task:payload.includes('Назови цвет неба.'),native:(body.tools||[]).map(t=>t.function?.name).filter(n=>n?.startsWith('memory')),
+      guidance:payload.includes('Never run zam.')});
+    delivered.push({hint:payload.includes('FROST-ORCHARD-731'),leak:[a.token,b.token].some(t=>payload.includes(t))});
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    for(const [delta,finish_reason] of [[{role:'assistant',content:'Ответ готов.'},null],[{},'stop']])
+      res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+    res.end('data: [DONE]\n\n');
+  });
+  model.listen(0,'127.0.0.1');
+  await once(model,'listening');
+  const env={...process.env,ZA_HOME:home,LLAMA_URL:'http://127.0.0.1:'+model.address().port};
+  delete env.ZA_MEMORY_TOKEN;delete env.ZAM_TOKEN;
+  const settings=page.getByRole('dialog',{name:'Подключение ZeroAIMemory'});
+  const address=settings.getByLabel('Адрес сервера');
+  const machine=settings.getByLabel('Имя компьютера');
+  const account=settings.locator('a');
+  const token=settings.getByLabel('Токен агента');
+  const submit=settings.getByRole('button',{name:'Подключить',exact:true});
+  const probe=settings.getByRole('button',{name:'Проверить',exact:true});
+  const ready=page.locator('.badge');
+  const status=settings.getByRole('status');
+  const task=page.getByLabel('Задача',{exact:true});
+  let child,lastId;
+  const direct=data=>page.evaluate(async body=>{
+    const r=await fetch('/api/memory',{method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify(body)});
+    return {code:r.status,error:r.ok?(await r.json()).error:''};
+  },{id:lastId,...data});
+  const errors=[],leaks=[];
+  page.on('pageerror',e=>errors.push(e.name));
+  page.on('request',req=>{
+    if(req.url().endsWith('/api/memory')){
+      const {id,action}=req.postDataJSON();
+      if(action==='info')lastId=id;
+    }else if([a.token,b.token].some(t=>req.url().includes(t)||req.postData()?.includes(t)))leaks.push('request');
+  });
+  page.on('response',async res=>{
+    if(res.url().endsWith('/api/memory')){
+      const body=await res.text().catch(()=>'');
+      if([a.token,b.token].some(t=>body.includes(t)))leaks.push('response');
+    }
+  });
+  const start=async()=>{
+    child=spawn(process.env.BFG_TEST_BIN||'bfg',['ui'],{cwd,env,windowsHide:true});
+    const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
+    const link=(await lines.next()).value,pin=(await lines.next()).value.match(/\d{8}/)[0];
+    await page.addInitScript(() => window === window.top && localStorage.setItem('zero.appearance.v1', JSON.stringify({language:'ru'})));
+    await page.goto(link);
+    await page.getByLabel('Одноразовый код').fill(pin);
+    await page.getByText('Подключиться →').click();
+    await expect(page.locator('button[title="/memory project"]')).toHaveText(/(Подключить|Настройки) ZeroAgentMemory/);
+    await expect(ready).toHaveText('Готов к работе');
+  };
+  const open=async()=>{
+    await expect(ready).toHaveText('Готов к работе');
+    await page.getByRole('button',{name:'Подключить',exact:true}).click();
+    await expect(settings).toBeVisible();
+    await expect(token).toHaveValue('');
+  };
+  const submitTask=async text=>{
+    await expect(ready).toHaveText('Готов к работе');
+    await task.fill(text);
+    await page.getByRole('button',{name:'Отправить',exact:true}).click();
+  };
+  const close=async()=>{
+    await submitTask('/exit');
+    await expect.poll(()=>child.exitCode,{timeout:10000}).toBe(0);
+  };
+  try{
+    await start();
+    expect(await page.evaluate(async()=> (await fetch('/api/memory',{method:'POST',body:'{}'})).status)).toBe(401);
+    await open();
+    await expect(address).toHaveValue(a.address);
+    await expect(submit).toBeDisabled();
+    await expect(machine).toHaveValue('');
+    await expect(account).toHaveAttribute('href',a.address+'/#/account');
+    await expect(account).toHaveAttribute('rel','noopener noreferrer');
+    await expect(account).toHaveAttribute('target','_blank');
+    await address.fill(a.address+'/base/');
+    await expect(account).toHaveAttribute('href',a.address+'/base/#/account');
+    for(const bad of ['file:///empty','https://user@example.org',a.address+'/?foo',a.address+'/#x',a.address+'/api/v1']){
+      await address.fill(bad);
+      await expect(account).toBeHidden();
+      expect(await account.getAttribute('href')).toBeNull();
+    }
+    await address.fill(a.address);
+    await settings.screenshot({path:info.outputPath('form.png')});
+    await token.fill('wrong-'+randomUUID());
+    await submit.click();
+    await expect(status).toContainText('отклонил');
+    await expect(settings).toBeVisible();
+    await token.fill(a.token);
+    await probe.click();
+    await expect(status).toContainText('токен принят');
+    await page.keyboard.press('Escape');
+    await open();await expect(submit).toBeDisabled();
+    await token.fill(a.token);
+    await submit.click();
+    await expect(settings).toHaveCount(0);
+    await expect(page.locator('.feed')).toContainText('Подключение ZeroAIMemory проверено');
+    expect(existsSync(saved)).toBe(false);
+    expect((await direct({action:'forget'})).code).toBe(409);
+    await page.reload();
+    await open();
+    await expect(submit).toBeEnabled();
+    await token.fill(a.token);
+    await address.fill(b.address);
+    await expect(token).toHaveValue('');
+    await expect(submit).toBeDisabled();
+    await expect(settings).toContainText('нужен новый токен');
+    expect((await direct({action:'test',url:b.address})).error).toContain('отдельный токен');
+    expect(b.hits).toHaveLength(0);
+    await token.fill(b.token);
+    await expect(account).toHaveAttribute('href',b.address+'/#/account');
+    await machine.fill('x'.repeat(129));
+    await probe.click();
+    await expect(status).toContainText('128');
+    expect((await direct({action:'test',url:b.address,token:b.token,machine:b.token})).error).toContain('Имя компьютера');
+    expect(b.hits).toHaveLength(0);
+    await machine.fill('  workstation-ui  ');
+    const windows=process.platform==='win32';
+    if(windows)await settings.getByRole('checkbox').check();
+    await submit.click();
+    await expect(settings).toHaveCount(0);
+    expect(b.hits.some(h=>h.ok&&h.machine==='workstation-ui')).toBe(true);
+    expect(b.hits.some(h=>h.auth&&!h.ok)).toBe(false);
+    expect(readFileSync(conf,'utf8')).toBe(original);
+    if(windows){
+      const disk=readFileSync(saved);
+      expect(disk.includes(b.address)||disk.includes(b.token)||disk.includes('workstation-ui')).toBe(false);
+      await close();
+      await start();
+    }
+    await open();
+    await expect(address).toHaveValue(b.address);
+    await expect(machine).toHaveValue('workstation-ui');
+    await probe.click();await expect(status).toContainText('токен принят');
+    const access=settings.getByLabel('Доступ к памяти проекта');
+    await expect(access).toHaveValue('read');
+    await expect(status).toContainText('Для применения нажмите');
+    await submit.click();
+    await expect(settings).toHaveCount(0);
+    await expect(page.locator('.feed')).toContainText('После привязки подтвердите');
+    await expect(ready).toHaveText('Готов к работе');
+    await expect(page.locator('.info')).toContainText('сервер настроен · выберите решение');
+    const shortcut=page.locator('.info').getByRole('button',{name:/Память ·/});
+    await shortcut.click();
+    await expect(page.getByRole('dialog',{name:'Решение проекта'})).toBeVisible();
+    await page.keyboard.press('Escape');
+    const before=b.hits.length;
+    await submitTask('/memory status');
+    await expect.poll(()=>b.hits.length).toBeGreaterThan(before);
+    await expect(ready).toHaveText('Готов к работе');
+    const binding=resolve(cwd,'.zeroaimemory/solution.toml');
+    const menu=page.getByRole('button',{name:'Решение проекта',exact:true});
+    const picker=page.getByRole('dialog',{name:'Решение проекта'});
+    const choose=async()=>{
+      await menu.click();
+      await expect(picker.locator('option')).toHaveCount(2);
+      await picker.getByLabel('Поиск по названию').fill('естов');
+      await expect(picker.locator('option')).toHaveCount(1);
+      await picker.getByLabel('Доступные решения').selectOption(b.solution.agent_solution_id);
+      await expect(picker).toContainText(b.solution.agent_solution_id);
+      await picker.screenshot({path:info.outputPath('solution.png')});
+      await picker.getByText('Привязать',{exact:true}).click();
+      await expect(picker).toHaveCount(0);
+    };
+    const yes=page.getByText('Да (y)',{exact:true});
+    const question=page.locator('.answer');
+    await choose();
+    await expect(question).toContainText('Доверять этой папке?');
+    await yes.click();
+    await expect(question).toContainText(b.solution.agent_solution_id);
+    await expect(question).toContainText('[y/N]');
+    await page.getByText('Нет (N)',{exact:true}).click();
+    await expect(ready).toHaveText('Готов к работе');
+    expect(existsSync(binding)).toBe(false);
+    b.state.mismatch=true;
+    await choose();
+    await expect(page.locator('.feed')).toContainText('не подтвердил идентификатор');
+    expect(existsSync(binding)).toBe(false);
+    b.state.mismatch=false;
+    await choose();
+    await expect(question).toContainText(b.solution.name);
+    await yes.click();
+    await expect(page.locator('.feed')).toContainText('Привязка сохранена');
+    await expect(question).toContainText('Разрешить поиск и чтение');
+    await expect(shortcut).toContainText('подтвердите доступ');
+    await expect(shortcut).toBeDisabled();
+    await expect(question).toContainText('[y/N]');
+    await page.getByText('Нет (N)',{exact:true}).click();
+    await expect(page.locator('.feed')).toContainText('Доступ проекта к памяти не предоставлен');
+    await expect(ready).toHaveText('Готов к работе');
+    await expect(page.locator('.info')).toContainText('сервер настроен · выберите доступ');
+    await shortcut.click();
+    await expect(address).toHaveValue(b.address);
+    await expect(token).toHaveValue('');
+    await expect(access).toHaveValue('read');
+    await page.keyboard.press('Escape');
+    const contents=readFileSync(binding,'utf8');
+    expect(contents).toBe('agent_solution_id = "'+b.solution.agent_solution_id+'"\nname = "'+b.solution.name+'"\n');
+    const viewBinding=async()=>{
+      const count=b.hits.length;
+      await menu.click();
+      await expect(picker).toContainText(b.solution.name);
+      await expect(picker.locator('output')).toHaveText(b.solution.agent_solution_id);
+      await expect(picker.locator('select')).toHaveCount(0);
+      await expect(picker).toContainText('Доступ на сервере не проверялся');
+      expect(b.hits.length).toBe(count);
+      await page.keyboard.press('Escape');
+    };
+    await viewBinding();
+    const changed='Untrusted-'+randomUUID();
+    writeFileSync(binding,contents.replace(b.solution.name,changed));
+    await menu.click();
+    await expect(picker).toContainText('Проверьте доверие');
+    await expect(picker).not.toContainText(changed);
+    await expect(picker).not.toContainText(b.solution.agent_solution_id);
+    await page.keyboard.press('Escape');
+    writeFileSync(binding,contents);
+    expect(readFileSync(binding,'utf8')).toBe(contents);
+    expect(b.state.sessions).toHaveLength(0);
+    const prefs=page.getByRole('dialog',{name:'Настройки',exact:true});
+    const showPrefs=async()=>{
+      await expect(ready).toHaveText('Готов к работе');
+      await page.getByRole('button',{name:'Настройки',exact:true}).click();
+      await expect(prefs).toBeVisible();
+      await expect(prefs).toContainText(windows?'Профиль Windows':'Это окно');
+      for(const value of [a.address,b.address,a.token,b.token,'workstation-ui'])
+        expect((await prefs.textContent()).includes(value)).toBe(false);
+    };
+    await showPrefs();
+    await expect(prefs).toContainText('Файл привязкиЕсть · '+b.solution.name);
+    await expect(prefs).toContainText('Папка уже привязана.');
+    await expect(prefs).toContainText('Режим памятиВыберите доступ');
+    await expect(prefs).toContainText('Сервер памятиНастроен');
+    const wiki=page.getByRole('dialog',{name:'Вики кода'});
+    const openWiki=()=>prefs.getByRole('button',{name:'Вики кода'}).click();
+    const closeWiki=()=>wiki.getByRole('button',{name:'Закрыть вики'}).click();
+    const noWiki=async()=>{
+      const count=b.hits.length;
+      await openWiki();
+      await expect(wiki).toContainText('Выберите «Только чтение»');
+      await closeWiki();
+      expect(b.hits).toHaveLength(count);
+    };
+    await noWiki();
+    const check=async text=>{
+      await prefs.getByRole('button',{name:'Состояние памяти'}).click();
+      await expect(page.locator('.feed')).toContainText(text);
+      await showPrefs();
+    };
+    b.state.denied=true;
+    await check('Токен принят, но сервер запретил доступ к этому решению');
+    b.state.denied=false;
+    b.state.mismatch=true;
+    await check('Не удалось проверить привязку');
+    b.state.mismatch=false;
+    b.state.revoked=true;
+    await check('Сервер отклонил токен. Замените его');
+    b.state.revoked=false;
+    b.state.limited=true;
+    await check('Решение доступно только для чтения. Выберите «Только чтение»');
+    await prefs.getByRole('button',{name:'Полный доступ',exact:true}).click();
+    await expect(question).toContainText('Включить поиск и запись');
+    await yes.click();
+    await expect(page.locator('.feed')).toContainText('Запись недоступна. Выберите «Только чтение»');
+    await showPrefs();
+    await expect(prefs).toContainText('Режим памятиВыберите доступ');
+    b.state.limited=false;
+    await check('Решение доступно. Выберите «Только чтение»');
+    expect(b.state.sessions).toHaveLength(0);
+    await prefs.getByRole('button',{name:'Память',exact:true}).click();
+    await access.selectOption('full');
+    await submit.click();
+    await expect(question).toContainText('Включить поиск и запись');
+    await expect(question).toContainText('[y/N]');
+    await page.reload();
+    await expect(question).toContainText('Включить поиск и запись');
+    await yes.click();
+    await showPrefs();
+    await expect(prefs).toContainText('Режим памятиполный доступ');
+    await expect(prefs).toContainText('Чтение и запись включены в этом окне.');
+    await expect(page.locator('.info')).toContainText('Память · полный доступ');
+    await prefs.getByRole('button',{name:'Состояние памяти'}).click();
+    await expect(page.locator('.feed')).toContainText('Сервер ZeroAIMemory настроен');
+    await expect(page.locator('.feed')).toContainText('Режим памяти · полный');
+    await shortcut.click();
+    await expect(access).toHaveValue('full');
+    await page.keyboard.press('Escape');
+    await showPrefs();
+    b.state.limited=true;
+    await check('Доступ изменился. Память выключена для новых задач.');
+    await expect(prefs).toContainText('Режим памятиВыберите доступ');
+    await expect(page.locator('.info')).toContainText('сервер настроен · выберите доступ');
+    expect(b.state.sessions).toHaveLength(0);
+    await prefs.getByRole('button',{name:'Подсказки',exact:true}).click();
+    await expect(question).toContainText('[y/N]');
+    await yes.click();
+    await expect(page.locator('.feed')).toContainText('Подсказки включены');
+    await showPrefs();
+    await expect(prefs).toContainText('Режим памятиподсказки');
+    await noWiki();
+    await prefs.getByRole('button',{name:'Только чтение',exact:true}).click();
+    await expect(question).toContainText('[y/N]');
+    await yes.click();
+    await expect(page.locator('.feed')).toContainText('Чтение памяти включено');
+    await showPrefs();
+    await expect(prefs).toContainText('Режим памятичтение');
+    await check('Решение доступно только для чтения. Для записи проверьте права токена');
+    await expect(prefs).toContainText('Режим памятичтение');
+    const calls=delivered.length;
+    await openWiki();
+    await expect(wiki).toContainText('файлов 27 · символов 140 · 1 ч назад');
+    await expect(wiki.locator('details')).toHaveCount(2);
+    await expect(wiki.locator('code')).toHaveText('fn render() -> <img src=x>');
+    await expect(wiki.locator('img')).toHaveCount(0);
+    await wiki.getByRole('button',{name:'src/lib.rs',exact:true}).click();
+    await expect(wiki.locator('strong').filter({hasText:'Library'})).toBeVisible();
+    const filter=wiki.getByLabel('Поиск в подборке');
+    await filter.fill('RENDER');
+    await expect(wiki.locator('details:visible')).toHaveCount(1);
+    await expect(wiki.locator('code')).toBeVisible();
+    await filter.fill('');
+    await wiki.locator('summary').first().click();
+    await wiki.getByRole('button',{name:'Открыть папку src/a & b'}).click();
+    await expect(wiki.locator('details')).toHaveCount(1);
+    expect(b.state.maps.at(-1)).toEqual(['/api/v1/code/map',b.solution.agent_solution_id,'GET','src/a & b']);
+    const originalSize=page.viewportSize();
+    await page.setViewportSize({width:390,height:844});
+    expect(await wiki.evaluate(d=>d.scrollWidth<=d.clientWidth+1)).toBe(true);
+    await wiki.screenshot({path:info.outputPath('wiki.png')});
+    await page.setViewportSize(originalSize);
+    const n=b.state.maps.length;
+    await wiki.getByLabel('Папка в решении').fill('../outside');
+    await wiki.getByRole('button',{name:'Открыть',exact:true}).click();
+    await expect(wiki).toContainText('путь папки от корня проекта');
+    expect(b.state.maps).toHaveLength(n);
+    b.state.otherMap=true;
+    const root=wiki.getByRole('button',{name:'Весь проект'});
+    await root.click();
+    await expect(wiki).toContainText('Проверьте подключение и доступ');
+    b.state.otherMap=false;
+    b.state.emptyMap=true;
+    await root.click();
+    await expect(wiki).toContainText('ещё нет карты');
+    b.state.emptyMap=false;
+    writeFileSync(binding,contents.replace(b.solution.name,changed));
+    await root.click();
+    await expect(wiki).toContainText('Проверьте доверие');
+    writeFileSync(binding,contents);
+    expect(b.state.maps).toHaveLength(n+2);
+    await closeWiki();
+    expect(b.state.sessions).toHaveLength(0);
+    expect(delivered).toHaveLength(calls);
+    await prefs.getByRole('button',{name:'Полный доступ',exact:true}).click();
+    await expect(question).toContainText('Включить поиск и запись');
+    await yes.click();
+    await showPrefs();
+    await expect(prefs).toContainText('Режим памятичтение');
+    b.state.limited=false;
+    await prefs.getByRole('button',{name:'Автообновление карты',exact:true}).click();
+    await expect(question).toContainText('Обновлять карту в фоне');
+    await expect(question).toContainText('[y/N]');
+    await page.getByText('Нет (N)',{exact:true}).click();
+    await expect(ready).toHaveText('Готов к работе');
+    expect(b.hits.filter(h=>h.ok).every(h=>h.machine==='workstation-ui')).toBe(true);
+    await page.getByLabel('Режим работы').selectOption('auto');
+    await expect(page.getByLabel('Режим работы')).toHaveValue('auto');
+    await showPrefs();
+    await prefs.getByRole('button',{name:'Сохранить режим',exact:true}).click();
+    await expect(question).toContainText('Запомнить');
+    await expect(question).toContainText('[y/N]');
+    await yes.click();
+    await expect(page.locator('.feed')).toContainText('Режим сохранён');
+    if(windows){
+      await close();await start();
+      await expect(page.getByLabel('Режим работы')).toHaveValue('auto');
+      await viewBinding();
+      await showPrefs();
+      await expect(prefs).toContainText('Режим памятиВыберите доступ');
+      await page.keyboard.press('Escape');
+      const choose=name=>question.getByRole('button',{name,exact:true}).click();
+      const before=b.hits.length;
+      await submitTask('Отмени до отправки.');
+      await expect(question).toContainText('доступ ещё не выбран');
+      await choose('Отменить задачу');
+      await expect(ready).toHaveText('Готов к работе');
+      await submitTask('Назови цвет неба.');
+      await expect(question).toContainText('доступ ещё не выбран');
+      await page.reload();
+      await expect(question).toContainText('доступ ещё не выбран');
+      await choose('Только чтение');
+      await expect(question).toContainText('[y/N]');
+      await page.getByText('Нет (N)',{exact:true}).click();
+      await expect(question).toContainText('доступ ещё не выбран');
+      expect(delivered).toHaveLength(0);
+      expect(b.hits).toHaveLength(before);
+      b.state.limited=true;
+      await choose('Полный доступ');
+      await expect(question).toContainText('Включить поиск и запись');
+      await yes.click();
+      await expect(page.locator('.feed')).toContainText('Запись недоступна');
+      await expect(question).toContainText('доступ ещё не выбран');
+      expect(delivered).toHaveLength(0);
+      await choose('Только чтение');
+      await expect(question).toContainText('[y/N]');
+      await yes.click();
+      await expect(page.locator('.feed')).toContainText('Чтение памяти включено');
+    }else await submitTask('Назови цвет неба.');
+    await expect(page.locator('.feed')).toContainText('Ответ готов.',{timeout:15000}).catch(async e=>{
+      console.log(JSON.stringify({badge:await ready.innerText(),question:await question.count(),delivered,
+        paths:b.hits.map(h=>h.path.split('?')[0]),events:b.state.events,sessions:b.state.sessions.length}));
+      throw e;
+    });
+    expect(b.state.sessions).toContain(b.solution.agent_solution_id);
+    expect(b.state.events).toContain('prompt');
+    expect(delivered).toEqual([{hint:true,leak:false}]);
+    expect(requests[0].task).toBe(true);
+    expect(requests[0].guidance).toBe(true);
+    expect(requests[0].native.sort()).toEqual(['memory_code','memory_read','memory_search','memory_tree']);
+    await expect(page.locator('.feed')).toContainText(/ZeroAIMemory · Подсказки для модели · ≈[1-9]/);
+    await expect(page.locator('.feed')).not.toContainText('FROST-ORCHARD-731');
+    await expect(page.locator('.info')).toContainText('Память · чтение');
+    expect(a.state.sessions).toHaveLength(0);
+    if(windows){
+      await close();await start();
+      await submitTask('Первый локальный вопрос.');
+      await question.getByRole('button',{name:'Без памяти',exact:true}).click();
+      await expect(page.locator('.feed')).toContainText('Задача без ZeroAIMemory');
+      await expect(ready).toHaveText('Готов к работе');
+      await expect(page.locator('.info')).toContainText('выключена для задач');
+      await submitTask('Второй локальный вопрос.');
+      await expect.poll(()=>delivered.length).toBe(3);
+      expect(delivered.slice(1)).toEqual(Array(2).fill({hint:false,leak:false}));
+      expect(requests.slice(1).map(r=>r.native)).toEqual([[],[]]);
+    }
+    await showPrefs();
+    await prefs.getByRole('button',{name:'Отозвать доверие',exact:true}).click();
+    await expect(question).toContainText('Отозвать доверие к этой папке?');
+    await yes.click();
+    await showPrefs();
+    await expect(prefs).toContainText('Файл привязкиНужно доверие');
+    await expect(prefs).toContainText('Режим памятиПодтвердите доверие');
+    await expect(prefs).not.toContainText(b.solution.name);
+    await page.keyboard.press('Escape');
+    await expect(page.getByLabel('Режим работы')).toHaveValue('ask');
+    await page.setViewportSize({width:360,height:720});
+    await submitTask('/memory setup');
+    await expect(settings).toBeVisible();
+    await expect(token).toHaveValue('');
+    expect(await settings.evaluate(d=>d.scrollWidth<=d.clientWidth)).toBe(true);
+    await expect(submit).toBeInViewport({ratio:1});
+    await expect(settings.locator('.forget')).toBeInViewport({ratio:1});
+    await settings.screenshot({path:info.outputPath('mobile.png')});
+    await settings.getByRole('button',{name:'Отключить',exact:true}).click();
+    await settings.getByText('Да, отключить').click();
+    await expect(settings).toHaveCount(0);
+    expect(existsSync(saved)).toBe(false);
+    const state=await page.evaluate(()=>[document.body.innerText,JSON.stringify(sessionStorage),JSON.stringify(localStorage)].join(' '));
+    expect([a.token,b.token].some(t=>state.includes(t))).toBe(false);
+    expect(leaks).toEqual([]);expect(errors).toEqual([]);
+    await close();
+  }finally{if(child?.exitCode===null)child.kill();a.stop();b.stop();model.closeAllConnections();model.close()}
+});

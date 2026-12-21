@@ -6,8 +6,13 @@
 //!
 //! Разбор аргументов отвергает флаги до любой работы: ни конфигурации, ни сети, ни
 //! журнала; `ZA_HOME` — пустой каталог теста.
+//!
+//! R1-M D143 (решение владельца 1): обычная сборка `ZA_SECRET_*` не читает — без `[memory]`
+//! облачный эндпоинт `inactive` с причиной «память не настроена», запасного источника нет.
 
 #![cfg(not(feature = "test-hooks"))]
+
+mod support;
 
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
@@ -24,7 +29,9 @@ fn home(name: &str) -> PathBuf {
 
 fn run(name: &str, args: &[&str]) -> Output {
     let home = home(name);
-    let out = Command::new(env!("CARGO_BIN_EXE_zero-agent"))
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bfg"));
+    support::process::strip_private_env(&mut cmd);
+    let out = cmd
         .args(args)
         .env("ZA_HOME", &home)
         .env_remove("LLAMA_URL")
@@ -40,6 +47,13 @@ fn run(name: &str, args: &[&str]) -> Output {
     out
 }
 
+#[test]
+fn memory_compare_requires_test_hooks() {
+    let out = run("memory-compare", &["memory", "compare", "--help"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unrecognized subcommand 'compare'"));
+}
+
 /// Флаг отвергнут разбором аргументов: код не 0 и `unexpected argument '<флаг>'`.
 fn assert_rejected(out: &Output, flag: &str) {
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -48,6 +62,13 @@ fn assert_rejected(out: &Output, flag: &str) {
         stderr.contains(&format!("unexpected argument '{flag}'")),
         "{flag}: {stderr}"
     );
+}
+
+#[test]
+fn run_test_default_subscription_is_unknown() {
+    let flag = "--test-default-subscription";
+    let out = run("subscription", &["run", flag, "x"]);
+    assert_rejected(&out, flag);
 }
 
 #[test]
@@ -69,6 +90,41 @@ fn run_web_resolve_is_unknown() {
 
 #[test]
 fn extract_hang_and_crash_are_unknown() {
-    assert_rejected(&run("hang", &["extract", "--hang", "html"]), "--hang");
-    assert_rejected(&run("crash", &["extract", "--crash", "html"]), "--crash");
+    // У обычной сборки ошибка должна возникнуть до --help. При регрессии
+    // справка прервёт разбор, не запуская зависание или аварийный выход.
+    for (name, flag) in [("hang", "--hang"), ("crash", "--crash")] {
+        assert_rejected(&run(name, &["extract", flag, "html", "--help"]), flag);
+    }
+}
+
+/// R1-M D143: с `ZA_SECRET_X` и без `[memory]` облачный эндпоинт — `inactive` с причиной
+/// «память не настроена»; до провайдера (несуществующий порт) дело не доходит.
+#[test]
+fn env_secret_not_read_without_test_hooks() {
+    let home = home("no-env-secret");
+    std::fs::write(
+        home.join("config.toml"),
+        "[models]\n[[models.endpoints]]\nid = \"cloud\"\nbackend = \"anthropic\"\nbase_url = \"http://127.0.0.1:9/v1\"\nmodel = \"m\"\nkey_ref = \"x\"\n",
+    )
+    .unwrap();
+    let value = ["env", "-value-", "0123456789abcdef"].concat();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bfg"));
+    support::process::strip_private_env(&mut cmd);
+    let out = cmd
+        .args(["models", "probe", "cloud", "--json"])
+        .env("ZA_HOME", &home)
+        .env("ZA_SECRET_X", &value)
+        .env_remove("LLAMA_URL")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let v: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(v["state"], "inactive", "{v}");
+    assert_eq!(
+        v["reason"], "ключ x недоступен: память не настроена ([memory] url)",
+        "{v}"
+    );
+    assert!(!stdout.contains(&value));
 }

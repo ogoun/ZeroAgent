@@ -1,0 +1,161 @@
+{
+  "date_utc": "2026-12-19",
+  "agent_sha256": "73c322db170d8002ec47f15891fe64e4e06a073c532cadd5544c42276290002a",
+  "platform": "Windows x64",
+  "browser": "Chromium",
+  "filter": "playwright test --workers=1 templates.spec.js markdown.spec.js memory-settings.spec.js access.spec.js mobile.spec.js settings.spec.js packs.spec.js backups.spec.js worker-control.spec.js latency.spec.js --grep-invert loopback UI startup",
+  "passed": 28,
+  "method": "Synthetic SSE reply to browser frames. Independent daemon startup samples with two projects. Three separate UI profiles use scripted replies. The restricted token was tested against the source build, not the issued .41.",
+  "fragment_to_frame_ms": {
+    "n": 30,
+    "first": 49.820299999999406,
+    "p95": 50.54980000000069,
+    "max": 50.822699999996985
+  },
+  "daemon": {
+    "sha256": "73c322db170d8002ec47f15891fe64e4e06a073c532cadd5544c42276290002a",
+    "startupMs": [
+      43.58600000000115,
+      30.496800000000803,
+      29.22030000000086,
+      28.778100000003178,
+      29.46140000000014,
+      31.64419999999882,
+      30.96339999999691,
+      32.2531999999992,
+      30.806400000001304,
+      38.02969999999914
+    ],
+    "rssBytes": [
+      14086144,
+      14229504,
+      14172160,
+      14254080,
+      14184448,
+      14184448,
+      14168064,
+      14213120,
+      14151680,
+      14118912
+    ],
+    "projects": 2
+  },
+  "memory_profiles": {
+    "read": {
+      "connect": true,
+      "existing_solution": true,
+      "created_solution": false,
+      "previous_runs": 0,
+      "approvals": 1,
+      "file_changes": 1,
+      "one_time_only": true,
+      "reloaded_pending": true,
+      "exact_reply": true,
+      "exact_file": true,
+      "task_unchanged": true,
+      "tools": [
+        "read",
+        "edit"
+      ],
+      "usage": {
+        "input": 6300,
+        "cached": 0,
+        "output": 3,
+        "calls": 3,
+        "fresh": 6300
+      },
+      "read": true,
+      "server_receipts": 0,
+      "context_match": true,
+      "other_solution_excluded": true,
+      "generations": 3,
+      "cli_settings_unchanged": true,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "access_from_connection": "read",
+      "binding_from_button": true,
+      "settings": true,
+      "mode_retained": true,
+      "project_access_verified": true,
+      "agent_sha256": "73c322db170d8002ec47f15891fe64e4e06a073c532cadd5544c42276290002a",
+      "server_build": {
+        "version": "0.0.41",
+        "git": "3f708ff63ff8",
+        "context_blocks_v2": true,
+        "sha256": "476102099319cb2856a12400f57a9ca9b714225761f496ab962d6670cfdbce72"
+      }
+    },
+    "write": {
+      "connect": true,
+      "existing_solution": false,
+      "created_solution": true,
+      "read": true,
+      "server_receipts": 1,
+      "context_match": true,
+      "other_solution_excluded": true,
+      "generations": 2,
+      "cli_settings_unchanged": true,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "access_from_connection": "full",
+      "binding_from_button": true,
+      "settings": true,
+      "mode_retained": true,
+      "project_access_verified": true,
+      "agent_sha256": "73c322db170d8002ec47f15891fe64e4e06a073c532cadd5544c42276290002a",
+      "server_build": {
+        "version": "0.0.41",
+        "git": "3f708ff63ff8",
+        "context_blocks_v2": true,
+        "sha256": "476102099319cb2856a12400f57a9ca9b714225761f496ab962d6670cfdbce72"
+      }
+    },
+    "limited": {
+      "connect": true,
+      "existing_solution": true,
+      "created_solution": false,
+      "previous_runs": 0,
+      "approvals": 1,
+      "file_changes": 1,
+      "one_time_only": true,
+      "reloaded_pending": true,
+      "exact_reply": true,
+      "exact_file": true,
+      "task_unchanged": true,
+      "tools": [
+        "read",
+        "edit"
+      ],
+      "usage": {
+        "input": 6300,
+        "cached": 0,
+        "output": 3,
+        "calls": 3,
+        "fresh": 6300
+      },
+      "read": true,
+      "server_receipts": 0,
+      "context_match": true,
+      "other_solution_excluded": true,
+      "generations": 3,
+      "cli_settings_unchanged": true,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "access_from_connection": "read",
+      "binding_from_button": true,
+      "settings": true,
+      "mode_retained": true,
+      "project_access_verified": true,
+      "token_access": "ro",
+      "member_access": "rw",
+      "write_mode_blocked": true,
+      "agent_sha256": "73c322db170d8002ec47f15891fe64e4e06a073c532cadd5544c42276290002a",
+      "server_build": {
+        "version": "0.0.41",
+        "git": "3f708ff63ff8",
+        "context_blocks_v2": true,
+        "sha256": "c6956fc804499b23439e47c2c718e9fb1c50d57354d136033e326061d96f7bfd"
+      }
+    }
+  }
+}

@@ -15,12 +15,12 @@
 
 use std::collections::BTreeMap;
 
-use serde_json::Value;
-use za_core::{Recovery, RunCtx, recover};
+use serde_json::{Value, json};
+use za_core::{Journal, Recovery, RunCtx, recover};
 use za_llm::EndpointId;
 use za_protocol::{
-    Budget, EffectClass, EffectKey, EventKind, RunId, RunMode, RunStatus, Seq, canonical_json,
-    pause_reason,
+    Actor, Budget, EffectClass, EffectKey, EventKind, NewEvent, RunId, RunMode, RunStatus, Seq,
+    canonical_json, pause_reason,
 };
 use za_store::{INTERRUPT_RESOLVED, ProjectStore, StoreError};
 
@@ -29,19 +29,23 @@ use crate::context::UserInput;
 use crate::control::{ControlRx, InputMode, submit_input};
 use crate::conversation::{Conversation, LoadError};
 use crate::driver::{
-    BOUNDARY, DEFAULT_N_CTX, LoopDeps, LoopError, LoopOutcome, MODEL, STATE_EFFECT, fail,
-    n_ctx_changed, n_ctx_unknown, run_graph, run_registry, run_tools_of,
+    BOUNDARY, CONTEXT_EFFECT, DEFAULT_N_CTX, LoopDeps, LoopError, LoopOutcome, MODEL, STATE_EFFECT,
+    fail, n_ctx_changed, n_ctx_unknown, run_graph, run_registry, run_tools_of,
 };
 use crate::policy::{Grant, PolicySnapshot};
 use crate::prompt::escape_untrusted;
-use crate::state::{AtBoundary, LoopState, Next, PendingExit, SNAPSHOT_V, Snapshot};
+use crate::state::{AtBoundary, LoopState, MemoryState, Next, PendingExit, SNAPSHOT_V, Snapshot};
 use crate::turn::{COMPACT_EFFECT, MODEL_EFFECT};
 use za_llm::{Message, Part, Role};
 
 /// Изменения run при resume (CORE-110).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ResumeChange {
-    /// Новый эндпоинт: только со снимка `Boundary` (D6), иначе `ChangeMidStep`.
+    /// Только явная команда владельца задачи. Реплей сбоя и автоматический
+    /// возврат после ответа на вопрос не создают новую команду.
+    pub explicit: bool,
+    /// Новый эндпоинт: только со снимка `Boundary`, следующий шаг которого не начат (D6,
+    /// D161), иначе `ChangeMidStep`.
     pub endpoint: Option<EndpointId>,
     /// Новый бюджет (выход из `blocked_on_budget`, D19).
     pub budget: Option<Budget>,
@@ -54,6 +58,10 @@ pub struct ResumeChange {
     pub trusted: Option<bool>,
     /// Новые гранты (`run --grant` при resume, D78): с границы.
     pub grants_add: Vec<Grant>,
+    /// Раскрытия ключей Vault памяти до продолжения (R1-M D143): payload событий
+    /// `secret.revealed {name, scope, item, cached}` — первые события продолжения, без
+    /// значений.
+    pub secrets_revealed: Vec<Value>,
 }
 
 /// Длина аргументов вызова в блоке `<state>`, символы.
@@ -66,12 +74,89 @@ const SNAPSHOT_V1: u32 = 1;
 const SNAPSHOT_V2: u32 = 2;
 /// Версия снимка R1-C1 (R1-C2 D130): читается, экспозиция и скиллы — по умолчанию.
 const SNAPSHOT_V3: u32 = 3;
+/// Версия снимка R1-C2 (R1-M D140): читается, состояние памяти — по умолчанию, шаги кода
+/// R1-C2 — без эффектов памяти R1-M (D161).
+const SNAPSHOT_V4: u32 = 4;
 /// Начало управляющего сообщения рантайма: не ввод пользователя (D66).
 pub(crate) const RUNTIME_CONTROL: &str = "<control from=\"runtime\"";
 /// Начало поправки пользователя (A.6, `prompts/control.txt`).
 const USER_CORRECT: &str = "<control from=\"user\" action=\"correct\"";
 /// Конец управляющего сообщения.
 const CONTROL_END: &str = "\n</control>";
+
+/// После перезапуска явная команда управления выполняется до загрузки
+/// конфигурации модели. Внешние сессии учитывает вызывающий через очередь.
+pub async fn recover_local_stop(
+    journal: &Journal,
+    run: RunId,
+) -> Result<Option<LoopOutcome>, LoopError> {
+    let store = journal.store();
+    let saved = store
+        .get_run(run)
+        .await?
+        .ok_or(StoreError::UnknownRun(run))?;
+    recover_stop(journal, &saved, None).await
+}
+
+async fn recover_stop(
+    j: &Journal,
+    saved: &za_store::Run,
+    deps: Option<&LoopDeps>,
+) -> Result<Option<LoopOutcome>, LoopError> {
+    if saved.role != za_protocol::RunRole::Top || saved.parent_id.is_some() {
+        return Ok(None);
+    }
+    let run = saved.id;
+    let store = j.store();
+    let Some(request) = store.pending_stop(run).await? else {
+        return Ok(None);
+    };
+    let (target, terminal, reason, outcome) = match request.action {
+        za_store::StopAction::Resume | za_store::StopAction::Correct => {
+            return Err(LoopError::NotResumable(saved.status));
+        }
+        za_store::StopAction::Cancel => (
+            RunStatus::Cancelling,
+            RunStatus::Cancelled,
+            None,
+            LoopOutcome::Cancelled,
+        ),
+        za_store::StopAction::Pause => (
+            RunStatus::Pausing,
+            RunStatus::Paused,
+            Some(pause_reason::COMMAND),
+            LoopOutcome::Paused {
+                reason: pause_reason::COMMAND.into(),
+                interrupt: None,
+            },
+        ),
+    };
+    let mut generation = saved.generation;
+    if saved.status != target {
+        generation = j.set_status(run, target, generation, reason).await?;
+    }
+    for worker in crate::reviewer::ids(run) {
+        if let Some(deps) = deps {
+            crate::reviewer::retire(deps, run, worker).await?;
+        } else if crate::reviewer::stop_worker(store, run, worker)
+            .await?
+            .is_some()
+        {
+            store
+                .mailbox(run, str::to_owned)
+                .retire_worker(worker, None)
+                .await?;
+        }
+    }
+    crate::driver::stop_applied(j, run, request.action).await?;
+    j.set_status(run, terminal, generation, reason).await?;
+    if terminal == RunStatus::Cancelled
+        && let Some(deps) = deps
+    {
+        deps.model.finish_run(run);
+    }
+    Ok(Some(outcome))
+}
 
 /// CORE-006, CORE-110. Статусы: Running (сбой процесса) — реплей; Pausing — сначала Paused(command), затем как Paused;
 /// Cancelling — Cancelled и finish_run без шагов; Paused, BlockedOnBudget — → Running; прочие — NotResumable.
@@ -83,6 +168,12 @@ pub async fn resume_run(
 ) -> Result<LoopOutcome, LoopError> {
     let j = &deps.journal;
     let store = j.store().clone();
+    let limited = store
+        .latest_event(run, za_protocol::EventKind::TeamPlanned)
+        .await?
+        .map(|_| crate::reviewer::team_deps(deps))
+        .transpose()?;
+    let deps = limited.as_ref().unwrap_or(deps);
     // Флаг паузы канала не снимается: `ControlRx` одноразовый (его забирает цикл), и
     // пауза на канале, переданном сюда, — новая команда пользователя (решение
     // контроллера, I2 ревью задачи 15). Её применит первая граница.
@@ -94,6 +185,21 @@ pub async fn resume_run(
         .ok_or(StoreError::UnknownRun(run))?;
     let mut generation = r.generation;
     let mut status = r.status;
+    if r.parent_id
+        .is_some_and(|p| crate::reviewer::ids(p).contains(&run))
+    {
+        return Err(LoopError::NotResumable(status));
+    }
+    // Сбой после фиксации команды, но до обработки сигнала. Сначала
+    // восстанавливаем управляющий переход, до модели и любых эффектов.
+    if let Some(outcome) = recover_stop(j, &r, Some(deps)).await? {
+        return Ok(outcome);
+    }
+    if r.role == za_protocol::RunRole::Top && !status.is_terminal() {
+        for worker in crate::reviewer::ids(run) {
+            crate::reviewer::retire(deps, run, worker).await?;
+        }
+    }
     match status {
         RunStatus::Running | RunStatus::Paused | RunStatus::BlockedOnBudget => {}
         RunStatus::Pausing => {
@@ -142,9 +248,15 @@ pub async fn resume_run(
         return Err(fail_broken(deps, run, status, generation, e).await);
     };
     let ver = v.get("v").and_then(Value::as_u64);
-    if ![SNAPSHOT_V, SNAPSHOT_V3, SNAPSHOT_V2, SNAPSHOT_V1]
-        .iter()
-        .any(|v| ver == Some(u64::from(*v)))
+    if ![
+        SNAPSHOT_V,
+        SNAPSHOT_V4,
+        SNAPSHOT_V3,
+        SNAPSHOT_V2,
+        SNAPSHOT_V1,
+    ]
+    .iter()
+    .any(|v| ver == Some(u64::from(*v)))
     {
         let shown = ver.map_or_else(|| "?".to_owned(), |n| n.to_string());
         return Err(LoopError::Snapshot(format!("версия снимка {shown}")));
@@ -186,22 +298,56 @@ pub async fn resume_run(
     if next == Next::Model && change.endpoint.is_some() {
         return Err(LoopError::ChangeMidStep);
     }
-    // Шаг после снимка `Boundary` уже начат без блока `<state>` (Ruling I1): его эффекты
-    // реплеятся, а пороги по новому окну могли бы разойтись с журналом (m-new1).
+    // Шаг после снимка `Boundary` уже начат (в журнале есть его эффекты): они реплеятся, а
+    // аргументы, зависящие от окна, разошлись бы с журналом — пороги (m-new1) и `budget`
+    // эффектов памяти R1-M (I2 ревью задачи 3, D161). Как у шага посреди хода (D6).
+    if next == Next::Boundary
+        && change.endpoint.is_some()
+        && store.step_has_effects(run, snap.step + 1).await?
+    {
+        return Err(LoopError::ChangeMidStep);
+    }
+    // Тот же шаг начат без блока `<state>` на обычном месте (Ruling I1): блок — в конце
+    // границы.
     let late = match next {
         Next::Boundary => state_late(&store, run, snap.step + 1).await?,
         Next::Model => None,
     };
-    if late.is_some() && change.endpoint.is_some() {
-        return Err(LoopError::ChangeMidStep);
-    }
-    let mut st = match restore(deps, run, seq, snap, ctl).await {
+    // D161: шаги кода прежней версии (снимок ниже v5) — без эффектов памяти R1-M.
+    let legacy = match legacy_of(&store, run, seq, &snap).await {
+        Ok(l) => l,
+        Err(e @ LoopError::Snapshot(_)) => {
+            return Err(fail_broken(deps, run, status, generation, e).await);
+        }
+        Err(e) => return Err(e),
+    };
+    let mut st = match restore(deps, run, seq, snap, legacy.map(|l| l.until), ctl).await {
         Ok(st) => st,
         Err(e @ LoopError::Snapshot(_)) => {
             return Err(fail_broken(deps, run, status, generation, e).await);
         }
         Err(e) => return Err(e),
     };
+    // R1-M D143: раскрытия ключей Vault этого продолжения — первые его события (значений нет).
+    for p in change.secrets_revealed {
+        st.last_seq = j
+            .append(NewEvent {
+                run_id: run,
+                parent_seq: None,
+                actor: Actor::Runtime,
+                kind: EventKind::SecretRevealed,
+                payload: p,
+                tainted: false,
+            })
+            .await?;
+    }
+    // Вычисленное значение — в журнал до первого нового эффекта (уточнение D161): журнал
+    // дальше дописывает код R1-M, повторный resume того же снимка берёт записанное.
+    if let Some(l) = legacy
+        && !l.recorded
+    {
+        st.last_seq = legacy_recorded(j, run, seq, l).await?;
+    }
     // D19: простой между процессами и время в паузе — не активное время.
     st.counters.last_boundary_ms = None;
     let at = match next {
@@ -240,6 +386,11 @@ pub async fn resume_run(
                 }
                 // База счётчика посчитана токенизатором прежней модели (D41).
                 st.meter.reset();
+                // Сохраняем тир префикса, но не переносим бюджет другой модели.
+                st.setup.reasoning = deps
+                    .model
+                    .endpoint_reasoning(&ep)
+                    .unwrap_or_else(|| crate::prompt::reasoning_for(st.setup.tier));
                 st.setup.endpoint = ep;
             }
             if let Some(b) = change.budget {
@@ -260,25 +411,148 @@ pub async fn resume_run(
     }
     st.generation = if status == RunStatus::Running {
         generation
+    } else if change.explicit {
+        j.resume_top(run, generation).await?
     } else {
         j.set_status(run, RunStatus::Running, generation, None)
             .await?
     };
     tracing::info!(run = %run, step = st.ctx.step(), ?next, "resume run");
+    if next == Next::Boundary && st.turn == 0 && r.role == za_protocol::RunRole::Top {
+        crate::reviewer::work::recover(deps, &st).await?;
+    }
     run_graph(deps, &mut st, at).await
 }
 
-/// Шаг `step`, начатый до resume без блока `<state>` (Ruling I1): после `boundary`
-/// (ключ `{step}:0`) у него уже есть эффект и это не `state` — первая попытка шага шла
-/// без блока. Тогда блок встаёт в конец границы, его ключ — после записанных эффектов.
-/// Чтение журнала до цикла, как `step_has_effects` в (4).
+/// Шаг `step`, начатый до resume без блока `<state>` на его обычном месте (Ruling I1):
+/// после `boundary` (ключ `{step}:0`) у шага есть эффекты, а `state` среди них до первой
+/// оценки `context` нет — первая попытка шага шла без блока (или с поздним блоком). Тогда
+/// блок встаёт в конец границы, его ключ — после записанных эффектов.
+///
+/// Обычное место блока — после эффектов ввода (`skill.load`, `memory.prompt` R1-M), до
+/// `context`: поэтому смотрится не ключ `{step}:1`, а весь записанный префикс шага (R1-M:
+/// у ввода с подсказкой `{step}:1` — `memory.prompt`). Чтение журнала до цикла, как
+/// `step_has_effects` в (4).
 async fn state_late(
     store: &ProjectStore,
     run: RunId,
     step: u64,
 ) -> Result<Option<u64>, StoreError> {
-    let row = store.effect(run, &EffectKey::derive(run, step, 1)).await?;
-    Ok(row.filter(|r| r.name != STATE_EFFECT).map(|_| step))
+    let mut seq = 1;
+    let mut started = false;
+    while let Some(row) = store
+        .effect(run, &EffectKey::derive(run, step, seq))
+        .await?
+    {
+        if row.name == STATE_EFFECT {
+            return Ok(None);
+        }
+        if row.name == CONTEXT_EFFECT {
+            return Ok(Some(step));
+        }
+        started = true;
+        seq += 1;
+    }
+    Ok(started.then_some(step))
+}
+
+/// Признак шагов прежней версии у снимка ниже v5 (D161): последний такой шаг и записан ли
+/// он уже в журнал событием `memory.legacy`.
+#[derive(Clone, Copy, Debug)]
+struct Legacy {
+    /// Снимок, по которому значение вычислено.
+    v: u32,
+    until: u64,
+    recorded: bool,
+}
+
+/// D161 (уточнение 2026-11-17): у снимка v5 признак — в самом снимке (`None`). У снимка ниже
+/// v5 значение вычисляется **один раз**, при первом resume снимка, и пишется в журнал
+/// событием ([`legacy_recorded`]); повторный resume того же снимка (снимка v5 ещё нет) берёт
+/// первое такое событие после `seq` снимка, а не пересчитывает: журнал после первого resume
+/// дописывает код R1-M, и пересчёт отнёс бы его шаги к шагам прежней версии (I1 ревью
+/// задачи 3). Событие без `until` — нарушенный инвариант (`LoopError::Snapshot`).
+async fn legacy_of(
+    store: &ProjectStore,
+    run: RunId,
+    seq: Seq,
+    snap: &Snapshot,
+) -> Result<Option<Legacy>, LoopError> {
+    if snap.v >= SNAPSHOT_V {
+        return Ok(None);
+    }
+    let (until, recorded) = match recorded_legacy(store, run, seq).await? {
+        Some(until) => (until, true),
+        None => (legacy_until(store, run, snap).await?, false),
+    };
+    tracing::info!(run = %run, v = snap.v, legacy_until = until, recorded,
+        "снимок прежней версии: шаги до legacy_until — без эффектов памяти R1-M");
+    Ok(Some(Legacy {
+        v: snap.v,
+        until,
+        recorded,
+    }))
+}
+
+/// Последний шаг, начатый кодом со снимком ниже v5 (D161): шаг снимка и шаги после него, у
+/// которых в журнале уже есть эффекты — у снимка `Model` шага `s` граница шага `s + 1`
+/// могла быть записана до сбоя, у снимка `Boundary` — тоже. Эффекты памяти R1-M в этих
+/// шагах сдвинули бы ключи записанных эффектов. Шаг после снимка без эффектов целиком
+/// проходит код R1-M. Верно только до первого нового эффекта: вызывает его [`legacy_of`],
+/// когда значение ещё не записано.
+async fn legacy_until(
+    store: &ProjectStore,
+    run: RunId,
+    snap: &Snapshot,
+) -> Result<u64, StoreError> {
+    let mut until = snap.step;
+    while store.step_has_effects(run, until + 1).await? {
+        until += 1;
+    }
+    Ok(until)
+}
+
+/// `until` первого события `memory.legacy` снимка `seq` после него; `None` — события нет
+/// (первый resume снимка или журнал R1-C2).
+async fn recorded_legacy(
+    store: &ProjectStore,
+    run: RunId,
+    seq: Seq,
+) -> Result<Option<u64>, LoopError> {
+    let mut cursor = seq;
+    loop {
+        let page = store.read_run(run, cursor, STATE_PAGE).await?;
+        let n = page.len();
+        for e in page {
+            cursor = e.seq;
+            if e.kind == EventKind::MemoryLegacy && e.payload["snapshot_seq"] == seq.0 {
+                return match e.payload["until"].as_u64() {
+                    Some(until) => Ok(Some(until)),
+                    None => Err(LoopError::Snapshot(format!(
+                        "событие memory.legacy без until: seq {}",
+                        e.seq.0
+                    ))),
+                };
+            }
+        }
+        if n < STATE_PAGE {
+            return Ok(None);
+        }
+    }
+}
+
+/// Событие `memory.legacy {until, snapshot_seq, snapshot_v}` (D161): значение, вычисленное
+/// первым resume снимка `seq`, — до первого нового эффекта.
+async fn legacy_recorded(j: &Journal, run: RunId, seq: Seq, l: Legacy) -> Result<Seq, StoreError> {
+    j.append(NewEvent {
+        run_id: run,
+        parent_seq: None,
+        actor: Actor::Runtime,
+        kind: EventKind::MemoryLegacy,
+        payload: json!({ "until": l.until, "snapshot_seq": seq.0, "snapshot_v": l.v }),
+        tainted: false,
+    })
+    .await
 }
 
 /// Снимка нет или он испорчен: `failed` с причиной `snapshot` (D4, D11). Из `paused` и
@@ -308,12 +582,14 @@ async fn fail_broken(
     fail(deps, run, generation, e).await
 }
 
-/// [`LoopState`] из снимка на `seq`.
+/// [`LoopState`] из снимка на `seq`; `legacy` — `legacy_until` снимка ниже v5
+/// ([`legacy_of`]).
 async fn restore(
     deps: &LoopDeps,
     run: RunId,
     seq: Seq,
     snap: Snapshot,
+    legacy: Option<u64>,
     ctl: ControlRx,
 ) -> Result<LoopState, LoopError> {
     let store = deps.journal.store().clone();
@@ -342,7 +618,17 @@ async fn restore(
     } else {
         (snap.task, snap.env_text, snap.user_inputs)
     };
+    // D161: снимок ниже v5 — шаги кода прежней версии доигрываются без эффектов памяти
+    // R1-M; у снимка v5 признак — из снимка (повторный сбой его не теряет).
+    let memory = match legacy {
+        Some(until) => MemoryState {
+            legacy_until: Some(until),
+            ..snap.memory
+        },
+        None => snap.memory,
+    };
     Ok(LoopState {
+        images: Default::default(),
         run,
         ctx: RunCtx::resume_at(store, run, snap.step, snap.effect_seq),
         conv,
@@ -375,6 +661,7 @@ async fn restore(
         epoch: snap.epoch,
         last_next_step: snap.last_next_step,
         policy: snap.policy,
+        operator_scope: snap.operator_scope,
         trusted: snap.trusted,
         trust_refused: snap.trust_refused,
         grants: snap.grants,
@@ -384,6 +671,7 @@ async fn restore(
         // D106: снимок до R1-C2 — без флагов; `untrusted` следует меткам (`exposure_now`).
         exposure: snap.exposure,
         skills: snap.skills,
+        memory,
         detectors: {
             // D62: кэш сервера за время паузы или на новом эндпоинте не тот, что был.
             let mut d = snap.detectors;
@@ -490,8 +778,11 @@ pub async fn state_block(store: &ProjectStore, run: RunId) -> Result<String, Sto
     let mut last_pause = String::from("none");
     let mut changes = Vec::new();
     let mut cursor = Seq(0);
-    loop {
-        let page = store.read_run(run, cursor, STATE_PAGE).await?;
+    let through = store.last_event_seq(run).await?;
+    while cursor < through {
+        let page = store
+            .resume_events(run, cursor, through, STATE_PAGE)
+            .await?;
         let n = page.len();
         for e in page {
             cursor = e.seq;

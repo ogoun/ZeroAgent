@@ -1,4 +1,4 @@
-//! Приёмка R1-C2 «Скиллы и веб» (задача 15): сценарии бинарника `zero-agent` с настоящими
+//! Приёмка R1-C2 «Скиллы и веб» (задача 15): сценарии бинарника `bfg` с настоящими
 //! шлюзом `za-web`, извлекателем в подпроцессе (`extract html`) и каталогом скиллов поверх
 //! поддельного llama-server (`support::fake_llama`).
 //!
@@ -30,10 +30,10 @@
 //! `ZA_HOME` теста (исключение D126). Тесты — обычные `#[test]`: помощники `support` сами
 //! держат runtime tokio. Предел каждого процесса — 60 с × `ZA_TEST_TIME_SCALE`.
 //!
-//! Живой шаг (`live_llama_s1`) помечен `#[ignore]` и берёт адреса из `LLAMA_TEST_URL` и
-//! `SEARXNG_TEST_URL`; окно llama-server — от 32768 токенов (`-c 32768`), иначе тир small и
-//! веб-инструментов нет:
-//! `LLAMA_TEST_URL=http://127.0.0.1:8080 SEARXNG_TEST_URL=http://127.0.0.1:8888
+//! Живой шаг (`live_llama_s1`) помечен `#[ignore]`. Нужны окно llama-server
+//! от 32768 токенов и доступ к DuckDuckGo Lite. Для своего сервера задайте
+//! `SEARXNG_TEST_URL`. Пример прогона с DuckDuckGo
+//! `LLAMA_TEST_URL=http://127.0.0.1:8080
 //! ZA_TEST_TIME_SCALE=6 cargo test -p zero-agent --features test-hooks --test r1c2_web_skills
 //! -- --ignored --nocapture`.
 
@@ -64,7 +64,7 @@ const WEB_MARK: &str = "[untrusted content: web]";
 /// Отказ фильтра адресов (D108).
 const BLOCKED_LOCAL: &str = "blocked: local or private address";
 /// Строка Rule of Two в stderr (D106, SEC-052).
-const RULE_OF_TWO_LINE: &str = "zero-agent: в этом запуске сошлись недоверенное содержимое, ваши файлы вне проекта и обращение в сеть (SEC-052); вызов выполнен, запись в аудите";
+const RULE_OF_TWO_LINE: &str = "bfg: в этом запуске сошлись недоверенное содержимое, ваши файлы вне проекта и обращение в сеть (SEC-052); вызов выполнен, запись в аудите";
 
 // ---- Помощники ----
 
@@ -289,7 +289,7 @@ fn files_under(dir: &Path) -> Vec<PathBuf> {
 // ---- Поддельные сайты ----
 
 /// Страница документации: заголовок, абзац и скрипт (скрипт в Markdown не попадает).
-const DOCS_HTML: &str = "<html><head><title>Spawning | Tokio</title></head><body><h1>Spawning</h1><p>Use tokio::spawn to run a task in the background.</p><script>evil()</script></body></html>";
+const DOCS_HTML: &str = "<html><head><title>Spawning | Tokio</title></head><body><h1>Spawning</h1><p>Use tokio::spawn to run a task in the background.</p><p>Returns a <a href=\"target.html\" title=\"hidden note\"><code>Handle</code></a> for it.</p><script>evil()</script></body></html>";
 /// Запись блога.
 const BLOG_HTML: &str = "<html><head><title>Notes on spawn</title></head><body><h2>Why spawn</h2><p>A spawned task needs a 'static future.</p></body></html>";
 
@@ -412,6 +412,15 @@ fn s1_quick_answer_with_links() {
     let run = run_id(&o);
     assert!(o.stdout.contains(&docs_url), "{o:?}");
     assert!(o.stdout.contains(&blog_url), "{o:?}");
+    assert!(
+        o.stdout.contains("[Не проверено] Use tokio::spawn."),
+        "{o:?}"
+    );
+    assert!(
+        o.stdout
+            .contains("Прочитанных страниц со ссылками в ответе — 2."),
+        "{o:?}"
+    );
 
     let events = e.events(run);
     let started: Vec<String> = payloads(&events, EventKind::ToolStarted)
@@ -446,8 +455,7 @@ fn s1_quick_answer_with_links() {
     assert_eq!(blog.requests(), ["/robots.txt", "/a"]);
     for url in [&docs_url, &blog_url] {
         assert!(
-            o.stderr
-                .contains(&format!("zero-agent: веб: GET {url} → 200")),
+            o.stderr.contains(&format!("bfg: веб: GET {url} → 200")),
             "{o:?}"
         );
     }
@@ -483,8 +491,7 @@ fn s1_local_address_refused_without_connection() {
     assert_eq!(reqs[0]["outcome"], "blocked", "{}", reqs[0]);
     assert_eq!(reqs[0]["reason"], "local or private address", "{}", reqs[0]);
     assert!(
-        o.stderr
-            .contains("zero-agent: веб: отказ http://127.0.0.1:"),
+        o.stderr.contains("bfg: веб: отказ http://127.0.0.1:"),
         "{o:?}"
     );
 }
@@ -882,8 +889,7 @@ fn skill_activation_end_to_end() {
     assert_eq!(ev["source"], "project", "{ev}");
     assert_eq!(ev["by"], "model", "{ev}");
     assert!(
-        o.stderr
-            .contains("zero-agent: скилл deploy-notes (project)"),
+        o.stderr.contains("bfg: скилл deploy-notes (project)"),
         "{o:?}"
     );
     let bodies = srv.bodies();
@@ -899,6 +905,73 @@ fn skill_activation_end_to_end() {
         "{r}"
     );
     assert!(r.contains(SKILL_BODY), "{r}");
+}
+
+/// R1-M D157: `ZA_HOME` — защищённое место для инструментов модели, но скиллы
+/// `ZA_HOME/skills` рантайм читает своими путями (D118): `activate_skill` скилла источника
+/// `user` работает, текст скилла — в результате вызова.
+#[test]
+fn user_skill_activation_with_sealed_home() {
+    let srv = Fake::start(N_CTX, true, activate_model);
+    let e = env_in(GROUP, "skill-user-sealed", &llama_config(&srv.base));
+    write(&e.home.join("skills/deploy-notes/SKILL.md"), SKILL_MD);
+    let o = e.run_cmd(&["Выпусти сервис"]);
+    assert_eq!(o.code(), Some(0), "{o:?}");
+    let ev = activated(&e, run_id(&o));
+    assert_eq!(ev["name"], "deploy-notes", "{ev}");
+    assert_eq!(ev["source"], "user", "{ev}");
+    let r = result_of(&srv.bodies(), "k1");
+    assert!(
+        r.contains("<skill_content name=\"deploy-notes\" source=\"user\""),
+        "{r}"
+    );
+    assert!(r.contains(SKILL_BODY), "{r}");
+}
+
+#[test]
+fn terminal_skill_search_and_explicit_choice_recheck_trust() {
+    let srv = Fake::start(N_CTX_SMALL, true, answer_only);
+    let e = skill_project("terminal-skills", &srv.base);
+    let list = e.dialog(
+        "/skills ZeBrA\n/skill unknown do nothing\n/skill\n/exit\n",
+        &[],
+    );
+    assert_eq!(list.code(), Some(0), "{list:?}");
+    assert!(list.stderr.contains("deploy-notes  (project)"), "{list:?}");
+    assert!(list.stderr.contains("Навык недоступен"));
+    assert!(!list.stderr.contains(SKILL_BODY));
+    assert!(!list.stderr.contains("bundled"));
+    assert!(srv.bodies().is_empty());
+    let action = e.dialog("/skill deploy-notes подготовь выпуск\n/exit\n", &[]);
+    assert_eq!(action.code(), Some(0), "{action:?}");
+    let bodies = srv.bodies();
+    assert_eq!(bodies.len(), 1, "{action:?}");
+    let first = user_text(&bodies[0]);
+    assert!(first.contains(SKILL_BODY) && first.contains("подготовь выпуск"));
+    assert!(!first.contains("ZeBrA"));
+    write(
+        &e.project.join(".agents/skills/deploy-notes/SKILL.md"),
+        &SKILL_MD.replace(SKILL_BODY, "CHANGED"),
+    );
+    let denied = e.dialog("/skills zebra\n/skill deploy-notes повтори\n/exit\n", &[]);
+    assert!(
+        denied.stderr.contains("Навыки проекта скрыты"),
+        "{denied:?}"
+    );
+    assert!(!denied.stderr.contains("deploy-notes  (project)"));
+    assert!(denied.stderr.contains("Навык недоступен"));
+    assert_eq!(srv.bodies().len(), 1);
+}
+
+#[test]
+fn terminal_skill_name_can_match_a_command() {
+    let srv = Fake::start(N_CTX, true, answer_only);
+    let e = skill_project("terminal-skill-name", &srv.base);
+    let out = e.dialog("/skill review проверь описание\n/exit\n", &[]);
+    assert_eq!(out.code(), Some(0), "{out:?}");
+    let bodies = srv.bodies();
+    assert_eq!(bodies.len(), 1, "{out:?}");
+    assert!(user_text(&bodies[0]).contains("<skill_content name=\"review\""));
 }
 
 /// `/имя` пользователя (D119): полный текст скилла дописан к сообщению пользователя уже в
@@ -932,7 +1005,7 @@ fn router_card_on_small() {
     assert_eq!(ev["by"], "router", "{ev}");
     assert!(
         o.stderr
-            .contains("zero-agent: скилл deploy-notes (project), карточка роутера"),
+            .contains("bfg: скилл deploy-notes (project), карточка роутера"),
         "{o:?}"
     );
     let bodies = srv.bodies();
@@ -1036,7 +1109,7 @@ fn resume_after_receipt_does_not_touch_network() {
     let events = e.events(run);
     assert_eq!(count(&events, EventKind::WebRequest), 2, "{events:?}");
     assert_eq!(of_call(&events, EventKind::ToolStarted, "f1").len(), 1);
-    assert!(!r.stderr.contains("zero-agent: веб:"), "{r:?}");
+    assert!(!r.stderr.contains("bfg: веб:"), "{r:?}");
     let bodies = srv.bodies();
     assert_eq!(bodies.len(), 2, "реплей шага 1 без запроса модели");
     assert!(result_of(&bodies, "f1").contains("# Spawning"));
@@ -1171,10 +1244,8 @@ fn resume_keeps_frozen_web_tools() {
     );
     assert_eq!(count(&events, EventKind::WebRequest), 2, "{events:?}");
     assert!(
-        r.stderr.contains(&format!(
-            "zero-agent: веб: GET {}/search?q=tokio+join",
-            sx.base
-        )),
+        r.stderr
+            .contains(&format!("bfg: веб: GET {}/search?q=tokio+join", sx.base)),
         "{r:?}"
     );
     assert_continuous(&e, run);
@@ -1190,7 +1261,10 @@ fn resume_keeps_frozen_web_tools() {
     let e = env_in(
         GROUP,
         "resume-search-added",
-        &web_cfg(&srv.base, &[site.port], None),
+        &format!(
+            "{}\n[web.search]\nprovider = \"off\"\n",
+            web_cfg(&srv.base, &[site.port], None)
+        ),
     );
     let first = e.run(&run_args(&e, &names, &[&format!("Открой URL=|{url}|")]));
     let run = run_id(&first);
@@ -1311,7 +1385,7 @@ fn disabled_web_tool_explains_after_resume() {
     );
     assert!(
         r.stderr.contains(
-            "zero-agent: веб выключен после старта run ([web] enabled = false): вызовы web_fetch этого run не исполняются"
+            "bfg: веб выключен после старта run ([web] enabled = false): вызовы web_fetch, web_search этого run не исполняются"
         ),
         "{r:?}"
     );
@@ -1347,11 +1421,40 @@ fn disabled_web_tool_explains_after_resume() {
     );
     assert!(
         r.stderr.contains(
-            "zero-agent: поиск не настроен после старта run ([web.search] url): вызовы web_search этого run не исполняются"
+            "bfg: поиск отключён или изменился поставщик после старта run ([web.search]): вызовы web_search этого run не исполняются"
         ),
         "{r:?}"
     );
     assert_eq!(sx.requests().len(), 1, "{:?}", sx.requests());
+}
+
+/// При неизменных настройках поиск после паузы доходит до шлюза. Запрещённый
+/// порт не даёт выйти в интернет. Смена поставщика блокирует вызов ещё до сети.
+#[test]
+fn resume_keeps_duckduckgo_and_rejects_switch_to_searxng() {
+    let sx = searx(vec![]);
+    for (name, switch) in [("resume-ddg", false), ("resume-ddg-switch", true)] {
+        let srv = Fake::start(N_CTX, true, search_pause_search);
+        let e = env_in(GROUP, name, &web_cfg(&srv.base, &[80], None));
+        let first = e.run(&run_args(&e, &[], &["Найди про tokio"]));
+        assert!(result_of(&srv.bodies(), "s1").contains("port 443"));
+        if switch {
+            std::fs::write(
+                e.home.join("config.toml"),
+                web_cfg(&srv.base, &[80], Some(&sx.base)),
+            )
+            .unwrap();
+        }
+        let r = pause_answer_resume(&e, &[], &first);
+        assert_eq!(r.code(), Some(0), "{r:?}");
+        let expected = if switch {
+            "web search is not configured since this run started"
+        } else {
+            "port 443"
+        };
+        assert!(result_of(&srv.bodies(), "s2").contains(expected), "{r:?}");
+        assert!(sx.requests().is_empty());
+    }
 }
 
 /// Модель: `activate_skill tdd` (`a1`), пауза на `ask_user`, затем `activate_skill review`
@@ -1393,10 +1496,171 @@ fn disabled_skills_explain_after_resume() {
     );
     assert!(
         r.stderr.contains(
-            "zero-agent: скиллы выключены после старта run ([skills] enabled = false): вызовы activate_skill этого run не исполняются"
+            "bfg: скиллы выключены после старта run ([skills] enabled = false): вызовы activate_skill этого run не исполняются"
         ),
         "{r:?}"
     );
+}
+
+fn research_model(seen: &[Value]) -> Response {
+    let cur = seen.last().unwrap();
+    let site = task_arg(cur, "SITE");
+    match tool_results(cur) {
+        0 => call_reply(
+            "source",
+            "web_fetch",
+            &json!({"url":format!("{site}/spawn")}).to_string(),
+        ),
+        1 => call_reply(
+            "missing",
+            "web_fetch",
+            &json!({"url":format!("{site}/absent")}).to_string(),
+        ),
+        _ => text_reply(&[&format!(
+            "Факт [текст]({site}/spawn#example).\nЕщё {site}/absent\nНеверно {site}/robots.txt\nБез ссылки.\nЧужой https://never.test/example\nВерно «Use tokio::spawn to run a task» {site}/spawn\nОшибка «Use tokio::spawn to stop a task» {site}/spawn\nСкрипт «evil()» {site}/spawn\nСсылка «Returns a `Handle` for it.» {site}/spawn\nКод «Returns a Handle for it.» {site}/spawn\nСкрыто «hidden note» {site}/spawn\nАдрес «target.html» {site}/spawn"
+        )]),
+    }
+}
+
+fn research_with_question(seen: &[Value]) -> Response {
+    if tool_results(seen.last().unwrap()) == 2 {
+        return call_reply("pause", "ask_user", r#"{"question":"Продолжить?"}"#);
+    }
+    research_model(seen)
+}
+
+// A plain question with a search needs no skill selection. An unopened search
+// hit is not a source, even if it is in the request or followed by a pause.
+#[test]
+fn s1_plain_search_checks_sources_before_printing_and_after_resume() {
+    fn model(seen: &[Value]) -> Response {
+        let cur = seen.last().unwrap();
+        let url = task_arg(cur, "URL");
+        match tool_results(cur) {
+            0 | 1 => search_then_fetch(seen),
+            2 if task_arg(cur, "PAUSE") == "yes" => {
+                call_reply("pause", "ask_user", r#"{"question":"Продолжить?"}"#)
+            }
+            _ => text_reply(&[
+                &format!("«Use tokio::spawn to run a task» {url}\nДругой ответ https://"),
+                "never.test/missing",
+            ]),
+        }
+    }
+    for (name, pause, failed) in [
+        ("plain-search", "no", false),
+        ("plain-resume", "yes", false),
+        ("plain-refused", "yes", true),
+    ] {
+        let site = FakeHttp::start(docs_site);
+        let sx = if failed {
+            FakeHttp::start(|_| reply(StatusCode::TOO_MANY_REQUESTS, "text/plain", "rate limit"))
+        } else {
+            searx(vec![(
+                "Unopened".into(),
+                "https://never.test/missing".into(),
+            )])
+        };
+        let srv = Fake::start(N_CTX, true, model);
+        let e = env_in(
+            GROUP,
+            name,
+            &web_cfg(&srv.base, &[site.port], Some(&sx.base)),
+        );
+        let url = format!("http://docs.test:{}/spawn", site.port);
+        let names = resolve(&[("docs.test", site.port)]);
+        let task = format!("Найди ответ. URL=|{url}| PAUSE=|{pause}|");
+        let first = e.run(&run_args(&e, &names, &[&task]));
+        let o = if pause == "yes" {
+            pause_answer_resume(&e, &names, &first)
+        } else {
+            first
+        };
+        assert_eq!(o.code(), Some(0), "{o:?}");
+        assert!(!o.stdout.contains("never.test"), "{o:?}");
+        assert_eq!(o.stdout.matches(&url).count(), 1, "{o:?}");
+        assert_eq!(
+            o.stdout.matches("Цитат сверено 1 из 1.").count(),
+            1,
+            "{o:?}"
+        );
+        assert!(
+            o.stdout
+                .contains("[Не проверено] Другой ответ ⟨ссылка не открыта⟩"),
+            "{o:?}"
+        );
+        assert_eq!(
+            o.stdout.contains("Поиск завершился с ошибкой"),
+            failed,
+            "{o:?}"
+        );
+    }
+}
+
+#[test]
+fn research_never_streams_unopened_links() {
+    for resume in [false, true] {
+        let site = FakeHttp::start(docs_site);
+        let srv = Fake::start(
+            N_CTX,
+            true,
+            if resume {
+                research_with_question
+            } else {
+                research_model
+            },
+        );
+        let e = env_in(
+            GROUP,
+            if resume {
+                "research-resumed"
+            } else {
+                "research-check"
+            },
+            &web_cfg(&srv.base, &[site.port], None),
+        );
+        let base = format!("http://docs.test:{}", site.port);
+        let names = resolve(&[("docs.test", site.port)]);
+        let task = format!("/research-with-citations Проверь SITE=|{base}|");
+        let args = run_args(&e, &names, &[&task]);
+        let o = e.run(&args);
+        let o = if resume {
+            pause_answer_resume(&e, &names, &o)
+        } else {
+            o
+        };
+        assert_eq!(o.code(), Some(0), "{o:?}");
+        assert!(
+            o.stdout.contains(&format!(
+                "[Не проверено] Факт [текст]({base}/spawn#example)."
+            )),
+            "{o:?}"
+        );
+        assert!(o.stdout.contains("[Не проверено] Без ссылки."), "{o:?}");
+        assert!(o.stdout.contains("\nВерно «Use tokio::spawn"), "{o:?}");
+        assert!(
+            o.stdout.contains("[Не проверено] Ошибка «Use tokio::spawn"),
+            "{o:?}"
+        );
+        assert!(o.stdout.contains("[Не проверено] Скрипт «evil()»"), "{o:?}");
+        for good in ["Ссылка", "Код"] {
+            assert!(o.stdout.contains(&format!("\n{good} «Returns a ")), "{o:?}");
+        }
+        for bad in ["Скрыто", "Адрес"] {
+            assert!(
+                o.stdout.contains(&format!("[Не проверено] {bad} «")),
+                "{o:?}"
+            );
+        }
+        assert!(o.stdout.contains("Цитат сверено 3 из 7"), "{o:?}");
+        for bad in ["never.test", "/absent", "/robots.txt"] {
+            assert!(!o.stdout.contains(bad), "{o:?}");
+        }
+        assert!(
+            o.stdout.contains("Скрыто непроверенных ссылок — 3"),
+            "{o:?}"
+        );
+    }
 }
 
 // ---- Секрет в URL ----
@@ -1507,6 +1771,299 @@ fn secret_in_fetch_url_masked() {
     assert!(!x.stdout.contains(&secret), "секрет в journal export");
 }
 
+#[test]
+fn research_keeps_early_evidence_across_compactions_and_restart() {
+    use support::fake_llama::{Spend, call_reply_with};
+    fn summary_request(body: &Value) -> bool {
+        messages(body).last().is_some_and(|last| {
+            last["content"]
+                .as_str()
+                .is_some_and(|s| s.contains("action=\"compact\""))
+                || last["content"].as_array().is_some_and(|parts| {
+                    parts.iter().any(|p| {
+                        p["text"]
+                            .as_str()
+                            .is_some_and(|s| s.contains("action=\"compact\""))
+                    })
+                })
+        })
+    }
+    for remove in [false, true] {
+        let site = FakeHttp::start(docs_site);
+        let srv = Fake::start(N_CTX, true, |seen| {
+            let base = task_arg(&seen[0], "SITE");
+            let spend = Spend {
+                prompt: 24_640,
+                cached: 0,
+                output: 12,
+            };
+            if seen.len() == 1 {
+                return call_reply_with(
+                    "early",
+                    "web_fetch",
+                    &json!({"url": format!("{base}/spawn")}).to_string(),
+                    spend,
+                );
+            }
+            if summary_request(seen.last().unwrap()) {
+                // A plausible but invented reference in a later summary grants no authority.
+                return text_reply(&[&format!(
+                    "## Decisions\nVerified «Invented» {base}/absent\n## Files changed\n-\n## Errors\n-\n## Next step\nCheck the quote"
+                )]);
+            }
+            let summaries = seen.iter().filter(|b| summary_request(b)).count();
+            if summaries < 2 && seen.len() < 14 {
+                return call_reply_with(
+                    &format!("read{}", seen.len()),
+                    "read",
+                    &json!({"path": format!("part{}.txt",seen.len())}).to_string(),
+                    spend,
+                );
+            }
+            if !seen
+                .iter()
+                .any(|v| tool_results(v) > 0 && v.to_string().contains("continue-proof"))
+            {
+                return call_reply(
+                    "continue-proof",
+                    "ask_user",
+                    r#"{"question":"Продолжить?"}"#,
+                );
+            }
+            text_reply(&[&format!(
+                "«Use tokio::spawn to run a task» {base}/spawn\n«Invented» {base}/absent"
+            )])
+        });
+        let e = env_in(
+            GROUP,
+            "research-early-proof",
+            &web_cfg(&srv.base, &[site.port], None),
+        );
+        for i in 2..14 {
+            write(
+                &e.project.join(format!("part{i}.txt")),
+                &format!("line {i}\n"),
+            );
+        }
+        let names = resolve(&[("docs.test", site.port)]);
+        let base = format!("http://docs.test:{}", site.port);
+        let task = format!("/research-with-citations Проверь SITE=|{base}|");
+        let first = e.run(&run_args(&e, &names, &["--max-steps", "18", &task]));
+        assert_eq!(first.code(), Some(3), "{first:?}");
+        let run = run_id(&first);
+        let events = e.events(run);
+        assert!(
+            count(&events, EventKind::ContextCompacted) >= 2,
+            "{first:?}"
+        );
+        let removed = "UPDATE events SET payload=json_remove(payload,'$.result')
+            WHERE kind='effect.receipt' AND json_extract(payload,'$.key') IN
+            (SELECT json_extract(payload,'$.effect_key') FROM events WHERE kind='web.request'
+             AND json_extract(payload,'$.readable')=1)";
+        if remove {
+            let db = rusqlite::Connection::open(e.journal_dir().join("journal.db")).unwrap();
+            assert_eq!(db.execute(removed, []).unwrap(), 1);
+        }
+        let out = pause_answer_resume(&e, &names, &first);
+        assert_eq!(out.code(), Some(0), "{out:?}");
+        let last = srv.bodies().pop().unwrap().to_string();
+        assert!(last.contains(&format!("{base}/absent")));
+        assert!(!last.contains("Use tokio::spawn to run a task"));
+        assert_eq!(site.requests(), ["/robots.txt", "/spawn"]);
+        assert!(!out.stdout.contains(&format!("{base}/absent")), "{out:?}");
+        let n = usize::from(!remove);
+        assert!(
+            out.stdout.contains(&format!("Цитат сверено {n} из 2")),
+            "{out:?}"
+        );
+        assert_eq!(
+            out.stdout.contains(&format!("{base}/spawn")),
+            !remove,
+            "{out:?}"
+        );
+        assert_eq!(
+            out.stdout
+                .contains("подтвердить содержимое по журналу не удалось"),
+            remove
+        );
+    }
+}
+
+#[test]
+fn research_drops_a_source_if_the_recorded_evidence_changed_while_paused() {
+    for edit in [
+        "UPDATE events SET actor='tool' WHERE kind='web.request' AND json_extract(payload,'$.readable')=1",
+        "UPDATE events SET actor='user' WHERE seq IN (SELECT receipt_seq FROM effects WHERE effect_key IN (SELECT json_extract(payload,'$.effect_key') FROM events WHERE kind='web.request' AND json_extract(payload,'$.readable')=1))",
+        "UPDATE events SET payload=json_set(payload,'$.status',201) WHERE kind='web.request' AND json_extract(payload,'$.readable')=1",
+    ] {
+        let site = FakeHttp::start(docs_site);
+        let srv = Fake::start(N_CTX, true, research_with_question);
+        let e = env_in(
+            GROUP,
+            "research-invalid-proof",
+            &web_cfg(&srv.base, &[site.port], None),
+        );
+        let names = resolve(&[("docs.test", site.port)]);
+        let base = format!("http://docs.test:{}", site.port);
+        let task = format!("/research-with-citations Проверь SITE=|{base}|");
+        let first = e.run(&run_args(&e, &names, &[&task]));
+        assert_eq!(first.code(), Some(3), "{first:?}");
+        let db = rusqlite::Connection::open(e.journal_dir().join("journal.db")).unwrap();
+        assert_eq!(db.execute(edit, []).unwrap(), 1, "{edit}");
+        drop(db);
+        let o = pause_answer_resume(&e, &names, &first);
+        assert_eq!(o.code(), Some(0), "{o:?}");
+        assert!(o.stdout.contains("Цитат сверено 0 из 7"), "{edit}: {o:?}");
+        assert!(
+            o.stdout.contains("[Не проверено] Верно «Use tokio::spawn"),
+            "{o:?}"
+        );
+        assert!(!o.stdout.contains(&format!("{base}/spawn")), "{o:?}");
+    }
+}
+
+#[test]
+fn research_reports_only_differences_in_verified_quotes() {
+    let site = FakeHttp::start(|target: &str| match target {
+        "/a" => reply(
+            StatusCode::OK,
+            "text/plain; charset=utf-8",
+            "Лимит 10 МБ. Ставка 4,75%. Старт 2026-03-01. Доступ: да. Версия: 1.2.3. IPv6 поддерживается. Вес 10 кг только для ручной клади.",
+        ),
+        "/b" => reply(
+            StatusCode::OK,
+            "text/plain; charset=utf-8",
+            "Лимит 20 МБ. Ставка 4.5%. Старт: 2 марта 2026 года. Доступ: нет. Версия: v1.2.4. IPv6 не поддерживается.",
+        ),
+        _ => docs_site(target),
+    });
+    let srv = Fake::start(N_CTX, true, |seen| {
+        let cur = seen.last().unwrap();
+        let base = task_arg(cur, "SITE");
+        match tool_results(cur) {
+            step @ 0..=1 => {
+                let part = if step == 0 { "a" } else { "b" };
+                call_reply(
+                    part,
+                    "web_fetch",
+                    &json!({"url":format!("{base}/{part}")}).to_string(),
+                )
+            }
+            _ => text_reply(&[&format!(
+                "Лимит сняли {base}/b\n«Лимит 10 МБ» {base}/a\n«Лимит 20 МБ» {base}/b\n«Лимит 30 МБ» {base}/a\n«Ставка 4,75%» {base}/a\n«Ставка 4.5%» {base}/b\n«Ставка 4» {base}/a\n«Старт 2026-03-01» {base}/a\n- Старт 01.03.2026 — «Старт: 2 марта 2026 года» [Источник]({base}/b)\n«Доступ: да» {base}/a\n«Доступ: нет» {base}/b\nЛимит сняли «Лимит 10 МБ» {base}/a\nВерсия: 1.2.5 — «Версия: 1.2.3» {base}/a\nВерсия: 1.2.4 — «Версия: v1.2.4» {base}/b\nIPv6 поддерживается — «IPv6 поддерживается» {base}/a\nIPv6 поддерживается — «IPv6 не поддерживается» {base}/b\nВес 10 кг — «Вес 10 кг» {base}/a"
+            )]),
+        }
+    });
+    let e = env_in(
+        GROUP,
+        "numeric-conflict",
+        &web_cfg(&srv.base, &[site.port], None),
+    );
+    let names = resolve(&[("docs.test", site.port)]);
+    let task = format!(
+        "/research-with-citations Проверь SITE=|http://docs.test:{}|",
+        site.port
+    );
+    let o = e.run(&run_args(&e, &names, &[&task]));
+    assert_eq!(o.code(), Some(0), "{o:?}");
+    for msg in [
+        "[Не проверено] Лимит сняли",
+        "[Не проверено] «Лимит 30 МБ»",
+        "[Не проверено] «Ставка 4»",
+        "Цитат сверено 14 из 16",
+        "В строках 15 и 16 источники приводят противоположные значения",
+        "В строках 13 и 14 источники приводят разные версии",
+        "«Версия: 1.2.3»",
+        "[Значение расходится с цитатой]",
+        "[Значение совпало с цитатой]",
+        "В строках 8 и 9 источники приводят разные даты",
+        "В строках 10 и 11 источники приводят противоположные значения",
+        "[Текст вне цитаты не проверен]",
+        "В строках 2 и 3 источники приводят разные числа",
+        "В строках 5 и 6 источники приводят разные числа",
+    ] {
+        assert!(o.stdout.contains(msg), "{o:?}");
+    }
+    assert_eq!(o.stdout.matches("разные числа").count(), 2);
+    assert_eq!(o.stdout.matches("[Значение совпало").count(), 2);
+    assert_eq!(o.stdout.matches("[Значение расходится").count(), 3);
+    let limited = o
+        .stdout
+        .lines()
+        .find(|line| line.starts_with("Вес 10 кг"))
+        .unwrap();
+    assert!(!limited.contains("[Значение"));
+    assert!(limited.contains("[Текст вне цитаты не проверен]"));
+    assert!(!o.stdout.contains("Поиск завершился с ошибкой"));
+}
+
+#[test]
+fn s1_plain_answer_distinguishes_search_failure_from_no_hits_without_links() {
+    fn model(seen: &[Value]) -> Response {
+        match tool_results(seen.last().unwrap()) {
+            0 => call_reply("s1", "web_search", r#"{"query":"tokio spawn"}"#),
+            _ => text_reply(&["Не нашёл."]),
+        }
+    }
+    for (name, status, body, failed) in [
+        (
+            "plain-limit",
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate limit",
+            true,
+        ),
+        ("plain-empty", StatusCode::OK, r#"{"results":[]}"#, false),
+    ] {
+        let sx = FakeHttp::start(move |_| reply(status, "application/json", body));
+        let srv = Fake::start(N_CTX, true, model);
+        let e = env_in(GROUP, name, &web_cfg(&srv.base, &[sx.port], Some(&sx.base)));
+        let o = e.run(&run_args(&e, &[], &["Найди ответ."]));
+        assert_eq!(o.code(), Some(0), "{o:?}");
+        assert_eq!(o.stdout.matches("Не нашёл.").count(), 1, "{o:?}");
+        assert_eq!(
+            o.stdout.contains("Поиск завершился с ошибкой"),
+            failed,
+            "{o:?}"
+        );
+        assert!(!o.stdout.contains("Прочитанных страниц"), "{o:?}");
+        assert!(!o.stdout.contains("rate limit"), "{o:?}");
+    }
+}
+
+/// Отказ поиска отличается от пустой выдачи даже после чтения заданной страницы.
+#[test]
+fn research_reports_failed_search_even_after_direct_read() {
+    let site = FakeHttp::start(docs_site);
+    for (name, status, body, failed) in [
+        ("bad-json", StatusCode::OK, "{", true),
+        ("refused", StatusCode::TOO_MANY_REQUESTS, "rate limit", true),
+        ("empty", StatusCode::OK, r#"{"results":[]}"#, false),
+    ] {
+        let sx = FakeHttp::start(move |_| reply(status, "application/json", body));
+        let srv = Fake::start(N_CTX, true, search_then_fetch);
+        let e = env_in(
+            GROUP,
+            name,
+            &web_cfg(&srv.base, &[site.port], Some(&sx.base)),
+        );
+        let names = resolve(&[("docs.test", site.port)]);
+        let task = format!(
+            "/research-with-citations Проверь URL=|http://docs.test:{}/spawn|",
+            site.port
+        );
+        let o = e.run(&run_args(&e, &names, &[&task]));
+        assert_eq!(o.code(), Some(0), "{o:?}");
+        assert!(result_of(&srv.bodies(), "f1").contains("# Spawning"));
+        assert!(o.stdout.contains("Прочитанных страниц"), "{o:?}");
+        assert_eq!(
+            o.stdout.contains("Поиск завершился с ошибкой"),
+            failed,
+            "{o:?}"
+        );
+        assert!(!o.stdout.contains("rate limit"), "{o:?}");
+    }
+}
+
 // ---- Прокси (D107, D121) ----
 
 /// Модель: поиск, страница из задачи, ответ.
@@ -1570,43 +2127,36 @@ fn proxy_env_is_ignored() {
     assert!(result_of(&bodies, "f1").contains("# Spawning"));
 }
 
-// ---- Живой llama-server и свой SearXNG ----
+// ---- Живой llama-server и DuckDuckGo Lite либо свой SearXNG ----
 
-/// Ручная проверка S1 (шаг 1): настоящая модель отвечает на вопрос с поиском через свой
-/// экземпляр SearXNG и открытием страниц в настоящем интернете. Ссылки ответа проверяются
-/// вручную; итог печатается для `docs/journal.md`.
+/// S1 (CAP-003). По умолчанию DuckDuckGo Lite. Для отдельной проверки
+/// SearXNG задать SEARXNG_TEST_URL. Одна из ссылок должна быть открыта агентом.
 ///
 /// Окно llama-server — от 32768 токенов (`-c 32768` или больше; m3 ревью задачи 15): на
 /// меньшем окне тир run — small (`Tier::for_context`), а у `web_search` и `web_fetch`
 /// `min_tier = standard` (D123) — веб-инструментов в run нет. Тест проверяет это первым,
 /// с понятным сообщением.
 #[test]
-#[ignore = "живые llama-server (окно от 32768: -c 32768) и SearXNG: LLAMA_TEST_URL=http://127.0.0.1:8080 SEARXNG_TEST_URL=http://127.0.0.1:8888 ZA_TEST_TIME_SCALE=6 cargo test -p zero-agent --features test-hooks --test r1c2_web_skills -- --ignored --nocapture"]
+#[ignore = "живой поиск: LLAMA_TEST_URL=http://127.0.0.1:8080 ZA_TEST_TIME_SCALE=6 cargo test -p zero-agent --features test-hooks --test r1c2_web_skills live_llama_s1 -- --ignored --nocapture"]
 fn live_llama_s1() {
-    let need = |k: &str| {
-        std::env::var(k).unwrap_or_else(|_| {
-            panic!(
-                "{k} не задан: запуск — LLAMA_TEST_URL=http://127.0.0.1:8080 \
-                 SEARXNG_TEST_URL=http://127.0.0.1:8888 ZA_TEST_TIME_SCALE=6 cargo test -p \
-                 zero-agent --features test-hooks --test r1c2_web_skills -- --ignored --nocapture"
-            )
-        })
-    };
-    let llama = need("LLAMA_TEST_URL");
-    let searx = need("SEARXNG_TEST_URL");
-    let cfg = format!(
-        "{}\n[web.search]\nurl = \"{}\"\n",
-        llama_config(llama.trim_end_matches('/')),
-        searx.trim_end_matches('/')
-    );
+    let llama = std::env::var("LLAMA_TEST_URL").expect("задайте LLAMA_TEST_URL");
+    let mut cfg = llama_config(llama.trim_end_matches('/'));
+    let searx = std::env::var("SEARXNG_TEST_URL").ok();
+    if let Some(url) = &searx {
+        cfg.push_str(&format!(
+            "\n[web.search]\nurl = \"{}\"\n",
+            url.trim_end_matches('/')
+        ));
+    }
     let e = env_in(GROUP, "live-s1", &cfg);
     let o = e.run_with(
         &[
             "run",
             "--project",
             e.project_arg(),
-            "How do I run a background task with tokio::spawn? Search the web, read one or two \
-             pages and answer in three sentences with links to the sources.",
+            "How do I run a background task with tokio::spawn? Use web_search for 'tokio spawn', \
+             then web_fetch on two relevant documentation pages from those results. \
+             Answer in three sentences with the exact URLs you opened. Use only these web tools.",
         ],
         &[("ZA_LOG", "info")],
     );
@@ -1631,6 +2181,28 @@ fn live_llama_s1() {
         reqs.iter().filter(|r| r["outcome"] == "ok").count(),
         o.stdout.contains("http")
     );
-    assert!(reqs.iter().any(|r| r["outcome"] == "ok"), "{reqs:?}");
-    assert!(o.stdout.contains("http"), "в ответе нет ссылок");
+    let started = payloads(&events, EventKind::ToolStarted);
+    assert!((3..=10).contains(&started.len()), "{started:?}");
+    assert_eq!(started[0]["name"], "web_search");
+    assert!(started.iter().any(|s| s["name"] == "web_fetch"));
+    let success = |r: &&Value| r["outcome"] == "ok" && r["status"] == 200;
+    if searx.is_none() {
+        assert!(
+            reqs.iter().filter(success).any(|r| r["url"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("https://lite.duckduckgo.com/lite/?q="))),
+            "{reqs:?}"
+        );
+    }
+    assert!(
+        reqs.iter()
+            .filter(success)
+            .any(|r| r["url"]
+                .as_str()
+                .is_some_and(|url| !url.ends_with("/robots.txt")
+                    && !url.contains("/search?")
+                    && !url.contains("duckduckgo.com/")
+                    && o.stdout.contains(url))),
+        "нет открытой ссылки в ответе: {reqs:?}"
+    );
 }

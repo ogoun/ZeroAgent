@@ -6,6 +6,7 @@
 //! не дождавшаяся часть видна по пустой отметке времени (`*_sampled_at: null`).
 //! `--watch` печатает вид каждые [`WATCH_EVERY`] до прерывания (Ctrl+C).
 
+use crate::interactive::{copy, message};
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -30,10 +31,24 @@ fn complete(s: &ResourceSnapshot) -> bool {
         && s.categories_sampled_at.is_some()
 }
 
-/// `zero-agent resources [--json] [--watch]`.
+/// `bfg resources [--json] [--watch]`.
 pub async fn cmd_resources(home: &Path, json: bool, watch: bool) -> Result<ExitCode, CommandError> {
-    let cfg = load_config(home)?;
-    let s = start_gateway(home, &cfg, true).await?;
+    show(home, load_config(home)?, json, watch).await
+}
+
+pub(crate) async fn show(
+    home: &Path,
+    cfg: crate::config::AgentConfig,
+    json: bool,
+    watch: bool,
+) -> Result<ExitCode, CommandError> {
+    // Ресурсам ключи не нужны (D143).
+    let token = crate::config::memory_token_from_env();
+    let secrets = std::sync::Arc::new(crate::secret::StoreSecrets::unrevealed(
+        &cfg,
+        token.as_ref(),
+    ));
+    let s = start_gateway(home, &cfg, true, secrets).await?;
     let started = tokio::time::Instant::now();
     tokio::time::sleep(FIRST_CPU).await;
     while started.elapsed() < FIRST_SAMPLE_WAIT
@@ -51,7 +66,10 @@ pub async fn cmd_resources(home: &Path, json: bool, watch: bool) -> Result<ExitC
             };
             println!("{text}");
         } else {
-            print!("{}", render(&view));
+            let report = render(&view);
+            if !crate::ui::dialog::output("note", format_args!("{report}")) {
+                print!("{report}");
+            }
         }
         if !watch {
             return Ok(ExitCode::SUCCESS);
@@ -67,14 +85,14 @@ const MIB: u64 = 1 << 20;
 const GIB: f64 = (1u64 << 30) as f64;
 
 fn gib(bytes: u64) -> String {
-    format!("{:.1} ГиБ", bytes as f64 / GIB)
+    message!("{:.1} GiB", "{:.1} ГиБ", bytes as f64 / GIB)
 }
 
 fn size(bytes: u64) -> String {
     if bytes >= 1 << 30 {
         gib(bytes)
     } else {
-        format!("{:.1} МиБ", bytes as f64 / MIB as f64)
+        message!("{:.1} MiB", "{:.1} МиБ", bytes as f64 / MIB as f64)
     }
 }
 
@@ -86,7 +104,7 @@ fn snake<T: serde::Serialize>(v: &T) -> String {
 }
 
 fn opt<T: std::fmt::Display>(v: Option<T>, unit: &str) -> String {
-    v.map_or_else(|| "н/д".to_owned(), |x| format!("{x}{unit}"))
+    v.map_or_else(|| copy("n/a", "н/д").to_owned(), |x| format!("{x}{unit}"))
 }
 
 /// Строки GPU: по карте или причина недоступности.
@@ -95,19 +113,22 @@ pub fn render_gpu(g: &GpuStatus) -> Vec<String> {
         GpuStatus::Available(cards) => cards
             .iter()
             .map(|c| {
-                format!(
+                message!(
+                    "{} {}: {} MiB total, {} used, {} free, load {}, {}",
                     "{} {}: всего {} МиБ, занято {}, свободно {}, загрузка {}, {}",
                     c.index,
                     c.name,
                     c.mem_total_mib,
-                    opt(c.mem_used_mib, " МиБ"),
-                    opt(c.mem_free_mib, " МиБ"),
+                    opt(c.mem_used_mib, copy(" MiB", " МиБ")),
+                    opt(c.mem_free_mib, copy(" MiB", " МиБ")),
                     opt(c.util_percent, " %"),
                     opt(c.temp_c, " °C"),
                 )
             })
             .collect(),
-        GpuStatus::Unavailable { reason } => vec![format!("недоступен: {reason}")],
+        GpuStatus::Unavailable { reason } => {
+            vec![message!("unavailable: {reason}", "недоступен: {reason}")]
+        }
     }
 }
 
@@ -116,12 +137,20 @@ pub fn render(v: &ResourcesView) -> String {
     let mut out = String::new();
     match &v.resources {
         Some(s) => {
-            out.push_str(&format!("Ресурсы узла (замер {})\n", s.sampled_at));
-            out.push_str(&format!(
-                "  CPU  {:.1} % из {} ядер, занят подряд {} мс\n",
-                s.cpu.usage_percent, s.cpu.cores, s.cpu.busy_ms
+            out.push_str(&message!(
+                "Host resources (sampled at {})\n",
+                "Ресурсы узла (замер {})\n",
+                s.sampled_at
             ));
-            out.push_str(&format!(
+            out.push_str(&message!(
+                "  CPU  {:.1} % across {} cores, busy for {} ms\n",
+                "  CPU  {:.1} % из {} ядер, занят подряд {} мс\n",
+                s.cpu.usage_percent,
+                s.cpu.cores,
+                s.cpu.busy_ms
+            ));
+            out.push_str(&message!(
+                "  RAM  {} free of {}\n",
                 "  RAM  свободно {} из {}\n",
                 gib(s.ram.available),
                 gib(s.ram.total)
@@ -130,11 +159,15 @@ pub fn render(v: &ResourcesView) -> String {
                 out.push_str(&format!("  GPU  {line}\n"));
             }
             if s.volumes_sampled_at.is_none() {
-                out.push_str("  Тома: замер не завершён\n");
+                out.push_str(copy(
+                    "  Volumes: measurement in progress\n",
+                    "  Тома: замер не завершён\n",
+                ));
             }
             for vol in &s.volumes {
                 let roles: Vec<String> = vol.roles.iter().map(snake).collect();
-                out.push_str(&format!(
+                out.push_str(&message!(
+                    "  Volume  {} ({}, {}): {} free of {}{}\n",
                     "  Том  {} ({}, {}): свободно {} из {}{}\n",
                     vol.mount.display(),
                     vol.name,
@@ -149,15 +182,19 @@ pub fn render(v: &ResourcesView) -> String {
                 ));
             }
             if s.categories_sampled_at.is_none() {
-                out.push_str("  Категории данных: обход не завершён\n");
+                out.push_str(copy(
+                    "  Data categories: scan in progress\n",
+                    "  Категории данных: обход не завершён\n",
+                ));
             }
             for c in &s.categories {
-                out.push_str(&format!(
+                out.push_str(&message!(
+                    "  Data {:<16} {}{} {}\n",
                     "  Данные {:<16} {}{} {}\n",
                     snake(&c.category),
-                    c.bytes.map_or_else(|| "нет".to_owned(), size),
+                    c.bytes.map_or_else(|| copy("none", "нет").to_owned(), size),
                     if c.truncated {
-                        " (не меньше)"
+                        copy(" (lower bound)", " (не меньше)")
                     } else {
                         ""
                     },
@@ -165,26 +202,33 @@ pub fn render(v: &ResourcesView) -> String {
                 ));
             }
         }
-        None => out.push_str("Ресурсы узла: монитор не запущен\n"),
+        None => out.push_str(copy(
+            "Host resources: monitor not running\n",
+            "Ресурсы узла: монитор не запущен\n",
+        )),
     }
-    out.push_str("Очередь к моделям\n");
+    out.push_str(copy("Model queue\n", "Очередь к моделям\n"));
     if v.queue.groups.is_empty() {
-        out.push_str("  групп нет\n");
+        out.push_str(copy("  no groups\n", "  групп нет\n"));
     }
     for g in &v.queue.groups {
-        out.push_str(&format!(
+        out.push_str(&message!(
+            "  {} ({}): {} of {} in use, {} waiting{}, spent today {:.4} USD\n",
             "  {} ({}): занято {} из {}, ждут {}{}, потрачено сегодня {:.4} USD\n",
             g.id,
             snake(&g.kind),
             g.active,
             g.max_parallel,
             g.waiting.len(),
-            g.cooldown_ms
-                .map_or_else(String::new, |ms| format!(", пауза {ms} мс")),
+            g.cooldown_ms.map_or_else(String::new, |ms| message!(
+                ", cooldown {ms} ms",
+                ", пауза {ms} мс"
+            )),
             g.spent_today_usd
         ));
         for w in &g.waiting {
-            out.push_str(&format!(
+            out.push_str(&message!(
+                "    #{} run {} {} waiting for {} ms: {:?}\n",
                 "    #{} run {} {} ждёт {} мс: {:?}\n",
                 w.position,
                 w.run_id,
@@ -194,7 +238,7 @@ pub fn render(v: &ResourcesView) -> String {
             ));
         }
     }
-    out.push_str("Модели\n");
+    out.push_str(copy("Models\n", "Модели\n"));
     for line in render_endpoints(&v.endpoints, &v.warnings, None).lines() {
         out.push_str(&format!("  {line}\n"));
     }

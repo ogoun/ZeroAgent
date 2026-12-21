@@ -43,6 +43,8 @@ pub mod pause_reason {
     pub const RESOURCE: &str = "resource";
     /// Провайдер модели недоступен или отказал, повторы исчерпаны (MDL-016).
     pub const PROVIDER: &str = "provider";
+    /// Отправку облачной модели остановила локальная проверка данных (MDL-017).
+    pub const PRIVACY: &str = "privacy";
     /// Дневной бюджет облачной группы исчерпан (RES-004, `QueueError::BudgetExhausted`).
     pub const BUDGET: &str = "budget";
     /// Пауза по команде пользователя (`RunControl::pause`, Ctrl+C).
@@ -93,8 +95,12 @@ pub mod approval_reason {
 ///
 /// Значения — часть протокола, менять строки нельзя.
 pub mod deny_reason {
-    /// Нативная запись в защищённый путь (D79).
+    /// Нативная запись в защищённый путь (D79) или любой доступ к защищённому месту
+    /// памяти: `ZA_HOME`, `~/.zeroaimemory/` (R1-M D157).
     pub const PROTECTED_PATH: &str = "protected path";
+    /// Вызов клиента памяти `zam` в `bash` (R1-M D158): встроенный запрет, его не снимают
+    /// правила, гранты и `bypass`.
+    pub const MEMORY_CLIENT: &str = "memory client";
     /// Сработало правило `deny` (D80).
     pub const POLICY_RULE: &str = "policy rule";
     /// Пользователь отказал проекту в доверии (D83).
@@ -117,6 +123,8 @@ pub mod irreversible {
     pub const INFRA: &str = "infra";
     /// `DROP TABLE`, `TRUNCATE` в клиенте СУБД.
     pub const SQL_DROP: &str = "sql_drop";
+    /// Применение или откат миграций базы данных.
+    pub const MIGRATION: &str = "migration";
     /// Перенаправление `>` в путь вне проекта: там нет чекпоинта.
     pub const OVERWRITE: &str = "overwrite";
     /// Команда не разобрана: неизвестное считается необратимым.
@@ -142,6 +150,10 @@ pub mod taint_origin {
     pub const TOOL: &str = "tool";
     /// Содержимое из сети, полученное через шлюз `za-web` (R1-C2 D110).
     pub const WEB: &str = "web";
+    /// Неинструктивные данные от другого участника дерева.
+    pub const PEER: &str = "peer";
+    /// Текст, выбранный пользователем в браузере.
+    pub const ATTACHMENT: &str = "attachment";
 }
 
 /// Исход обращения сетевого шлюза (R1-C2 D112): поле `outcome` события `web.request`.
@@ -154,6 +166,67 @@ pub mod net_outcome {
     pub const BLOCKED: &str = "blocked";
     /// Сбой соединения, тайм-аут или ошибка ответа.
     pub const ERROR: &str = "error";
+}
+
+/// Причина L0 в поле reason события memory.unavailable. Старые события без причины.
+pub mod memory_l0 {
+    /// У запуска нет области чтения памяти.
+    pub const DISABLED: &str = "disabled";
+    /// Запуск в автономном режиме с отложенной записью.
+    pub const DEFERRED: &str = "deferred";
+    /// Чтение было запрошено, но при старте порт перешёл на L0.
+    pub const UNAVAILABLE: &str = "unavailable";
+}
+
+/// Optional diagnosis for a refused memory tool. Only fixed values cross
+/// the journal boundary. Missing and inaccessible references are indistinguishable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryRefusal {
+    Arguments,
+    AccessOrReference,
+    SearchRequired,
+    Unavailable,
+    Timeout,
+    Busy,
+    Authentication,
+    Request,
+    Response,
+    Write,
+}
+
+/// Исход записи в память (R1-M D153): поле `outcome` события `memory.write`.
+///
+/// Значения — часть протокола, менять строки нельзя.
+pub mod memory_outcome {
+    /// Сервер принял запись.
+    pub const WRITTEN: &str = "written";
+    /// Повтор с тем же ключом идемпотентности или ревизией: запись уже есть.
+    pub const UNCHANGED: &str = "unchanged";
+    /// Запись встала в outbox и уйдёт позже (D165).
+    pub const QUEUED: &str = "queued";
+    /// Шлюз записи отказал (D163), сеть не трогалась.
+    pub const REFUSED: &str = "refused";
+}
+
+/// Повод снимка сессии памяти (R1-M D138, D149, D167): поле `trigger` тела
+/// `PUT /sessions/{id}/snapshot` и события `memory.snapshot_sent`; значения — из списка
+/// ZAM (`manual`, `pre_compact`, `post_compact`, `stop`, `session_end`, `catch_up`).
+///
+/// Значения — часть протокола, менять строки нельзя.
+pub mod snapshot_trigger {
+    /// Промежуточный снимок при приближении к лимиту.
+    pub const MANUAL: &str = "manual";
+    /// История ещё доступна до вызова компакции.
+    pub const PRE_COMPACT: &str = "pre_compact";
+    /// После компакции истории.
+    pub const POST_COMPACT: &str = "post_compact";
+    /// Пауза run: Ctrl+C, `blocked`.
+    pub const STOP: &str = "stop";
+    /// Конец run (конечный статус).
+    pub const SESSION_END: &str = "session_end";
+    /// Догоняющий снимок брошенного прошлого run (D167).
+    pub const CATCH_UP: &str = "catch_up";
 }
 
 /// Источник скилла (R1-C2): поле `source` каталога и событий `skill.*`.
@@ -183,7 +256,8 @@ pub mod skill_by {
     pub const ROUTER: &str = "router";
 }
 
-/// Источник очищенного ввода (R1-C2 D102): поле `source` события `input.cleaned`.
+/// Источник очищенного ввода (R1-C2 D102): поле `source` событий `input.cleaned` и
+/// `input.masked` (R1-M).
 ///
 /// Значения — часть протокола, менять строки нельзя.
 pub mod input_source {
@@ -191,8 +265,9 @@ pub mod input_source {
     pub const TASK: &str = "task";
     /// Ввод пользователя или поправка из `inbox`.
     pub const INPUT: &str = "input";
-    /// Текст `AGENTS.md` проекта.
+    /// Текст файла инструкций проекта: `AGENTS.md`, без него — `CLAUDE.md`.
     pub const AGENTS_MD: &str = "agents_md";
+    pub const ATTACHMENT: &str = "attachment";
 }
 
 /// Вид чекпоинта (R1-C1 D89): поле `kind` события `checkpoint.created`.
@@ -235,6 +310,12 @@ pub mod checkpoint_reason {
 ///
 /// Значения — часть протокола, менять строки нельзя.
 pub mod audit_action {
+    /// Запрос к опубликованному проекту и квитанция команды через relay.
+    pub const PEER_ACCESS: &str = "peer.access";
+    pub const PEER_CONTROL: &str = "peer.control";
+    pub const PEER_TASK: &str = "peer.task";
+    pub const PEER_RESULT: &str = "peer.result";
+    pub const PEER_UPLOAD: &str = "peer.upload";
     /// Решение о прерывании одобрения.
     pub const APPROVAL_RESOLVED: &str = "approval.resolved";
     /// Выдан грант доступа вне проекта.
@@ -243,6 +324,12 @@ pub mod audit_action {
     pub const TRUST_GRANTED: &str = "trust.granted";
     /// Доверие к проекту отозвано.
     pub const TRUST_REVOKED: &str = "trust.revoked";
+    /// Явный выбор режима для следующих сеансов терминала в этом проекте.
+    pub const TERMINAL_MODE: &str = "terminal.mode";
+    /// Явное согласие на обновление карты при старте полной памяти.
+    pub const CODE_SYNC: &str = "terminal.code_sync";
+    /// Отпечаток области диалога и ссылки на завершённые запуски, без текста.
+    pub const TERMINAL_CONTEXT: &str = "terminal.context";
     /// Загружена политика с новым хэшем.
     pub const POLICY_LOADED: &str = "policy.loaded";
     /// Рабочая копия восстановлена из чекпоинта.
@@ -250,6 +337,9 @@ pub mod audit_action {
     /// Экспозиция Rule of Two (R1-C2 D106): запись аудита, не причина одобрения —
     /// вызов идёт по режиму (решение заказчика 2026-11-11).
     pub const RULE_OF_TWO: &str = "rule_of_two";
+    /// Раскрыт ключ из Vault памяти (R1-M D143): `name`, `scope`, `item`, `session`; значения
+    /// нет.
+    pub const SECRET_REVEALED: &str = "secret.revealed";
 }
 
 /// Детекторы зацикливания: поле `detector` события `loop.detected` (R1-B2 D63) и
@@ -302,6 +392,10 @@ pub mod detector_action {
 ///
 /// Значения — часть протокола (их читают UI и инспектор), менять строки нельзя.
 pub mod alert_kind {
+    /// Числовой ответ расходится с локальным OCR. В событие не попадают сами цифры.
+    pub const IMAGE_NUMBER_MISMATCH: &str = "image_number_mismatch";
+    /// Запрещён запуск внешнего клиента. Состояние сервера при этом не проверялось.
+    pub const MEMORY_CLIENT_DENIED: &str = "memory_client_denied";
     /// Эндпоинт не сообщил размер окна, принят по умолчанию (D43).
     pub const N_CTX_UNKNOWN: &str = "n_ctx_unknown";
     /// Окно сменилось на resume (D43).
@@ -445,6 +539,40 @@ mod tests {
             assert!(s.can_transition(Cancelling), "{s:?}");
         }
         assert!(!Cancelling.can_transition(Cancelling));
+    }
+
+    /// R1-M D153: коды памяти — строки протокола; `snapshot_trigger` — значения ZAM.
+    #[test]
+    fn memory_codes_are_stable() {
+        use super::{audit_action, memory_outcome, snapshot_trigger};
+        assert_eq!(
+            [
+                memory_outcome::WRITTEN,
+                memory_outcome::UNCHANGED,
+                memory_outcome::QUEUED,
+                memory_outcome::REFUSED
+            ],
+            ["written", "unchanged", "queued", "refused"]
+        );
+        assert_eq!(
+            [
+                snapshot_trigger::MANUAL,
+                snapshot_trigger::PRE_COMPACT,
+                snapshot_trigger::POST_COMPACT,
+                snapshot_trigger::STOP,
+                snapshot_trigger::SESSION_END,
+                snapshot_trigger::CATCH_UP
+            ],
+            [
+                "manual",
+                "pre_compact",
+                "post_compact",
+                "stop",
+                "session_end",
+                "catch_up"
+            ]
+        );
+        assert_eq!(audit_action::SECRET_REVEALED, "secret.revealed");
     }
 
     #[test]

@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-19",
+  "agent_sha256": "563ff76804957073992c777d534a6e1f95806e5e2ad2dee042a065f3c5666826",
+  "engine": "4.5.1.stable.official.f62fdbde1",
+  "engine_archive_sha256": "defccc78669e644861b4247626b01ae362cd9f23975edf19c8bfd2eb1f6a1783",
+  "pack_tree_sha256": "430203940fbd1a2cf3544a85f8748e660fa3e51df01f133027e79702d68f2986",
+  "project": "tower",
+  "template_sha256": {
+    "board.gd": "d9982080ba7df00cf61d80dfe33ade16cd3d3cdf6e2baffac171231eac91c0e1",
+    "check.gd": "adb6ab64fc070a342d46ad5f6850da0b65c904348005805378b4ea68151a2972",
+    "grid.gd": "e78dd8571106768361556ca758bea1f219c2f793ba7086c2e26bdcb063999023",
+    "main.tscn": "36a2bcad068e1fa03c1c215ad0d20ddcdb0f5e774d7166bef1da80f4ad65d787",
+    "project.godot": "eb7d83ebc81201ceb28612df9b86697838e3c90dca640eea557cbc70401010ab"
+  },
+  "stages": 3,
+  "errors": 0,
+  "editor_import": true,
+  "render": {
+    "method": "Godot --write-movie on a fresh copy of the same source template, second frame, visually reviewed",
+    "filename": "2026-12-19-polar.png",
+    "width": 1120,
+    "height": 760,
+    "sha256": "475402ce7f3eda24b798cbaf5864a3319f66c321114162af6357afd980a582c3"
+  },
+  "limitations": "CLI installation, import, native event handler and render checks. No autonomous generation claim."
+}

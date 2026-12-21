@@ -281,7 +281,7 @@ impl Tool for TextStub {
         Box::pin(async move {
             ToolOutput {
                 digest: args["digest"].as_str().map(str::to_owned),
-                taint: args["taint"].as_str().map(str::to_owned),
+                taint: args["taint"].as_str().map(Into::into),
                 ..ToolOutput::ok(args["out"].as_str().unwrap_or_default())
             }
         })
@@ -356,7 +356,7 @@ impl Tool for WebStub {
                 std::future::pending::<()>().await;
             }
             ToolOutput {
-                taint: Some(za_protocol::taint_origin::WEB.to_owned()),
+                taint: Some(za_protocol::taint_origin::WEB.into()),
                 ..ToolOutput::ok(format!("page {url}"))
             }
         })

@@ -46,8 +46,69 @@ pub struct Checkpoint {
     pub secret_skipped: Vec<String>,
 }
 
+/// Поддерживаемые операции SEC-039. Имена файлов нужны для сверки с индексом.
+/// Их нельзя подставлять в команду измерения.
+#[derive(Debug, Clone)]
+pub enum GitOperation {
+    Clean {
+        dirs: bool,
+        ignored: bool,
+    },
+    ResetHead,
+    Restore,
+    /// Относительный каталог с завершающим "/" для сравнения с именами в индексе.
+    RestoreUnder(String),
+    RestoreFiles(Vec<String>),
+}
+
+/// Результат проверки перед сбросом локальных изменений или очисткой.
+pub struct GitImpact {
+    pub paths: Vec<String>,
+    pub fingerprint: String,
+    pub staged: usize,
+}
+
+/// Локальные вершины при сравнении с отслеживаемой веткой. Не разрешение на push.
+pub struct GitDivergence {
+    pub tracking_tip: String,
+    pub source_tip: String,
+    pub missing_commits: u64,
+}
+
 /// Делает чекпоинт. Сбой — не ошибка, а `Checkpoint` вида `skipped` с причиной: вызов
 /// всё равно исполняется (D89).
 pub trait Checkpointer: Send + Sync {
+    /// Validate a worker's candidate against the checkpoint for this effect
+    /// and return the BLAKE3 digest of the bytes that passed validation.
+    /// No permission to write the live project is conveyed by a successful check.
+    fn check_worker_edit(
+        &self,
+        _request: CheckpointRequest,
+        _args: serde_json::Value,
+        _basis: String,
+    ) -> BoxFuture<'static, Result<String, &'static str>> {
+        Box::pin(async { Err("worker worktree is unavailable") })
+    }
+
+    /// Только локальный граф коммитов. Никаких обращений к remote.
+    fn tracking_divergence(
+        &self,
+        _trusted: bool,
+        _remote: String,
+        _source: String,
+        _branch: String,
+    ) -> BoxFuture<'static, Option<GitDivergence>> {
+        Box::pin(async { None })
+    }
+
+    /// Предпросмотр отдельно от создания чекпоинта. Без поддержки операция запрещена.
+    fn preview_git(
+        &self,
+        _trusted: bool,
+        _operation: GitOperation,
+    ) -> BoxFuture<'static, Option<GitImpact>> {
+        Box::pin(async { None })
+    }
+
     fn create(&self, req: CheckpointRequest) -> BoxFuture<'static, Checkpoint>;
 }

@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "c52791917811b0ddbe161152ad1566d8dd001d3575851aaf94659b0d1a68f95a",
+  "probe": "Chromium, 3 workers, 69 passed, 4 skipped by design. After installation 6 passed separately, 4 with the existing Qwen4 via llama.cpp (text selection, CSV row, CSV summary, SQLite catalog) and 2 scripted SQLite approvals. The separate text-pair study is on D532EC92.",
+  "files": {
+    "focus": "While a real tool is running with a scripted model, show last read and write, never fetch preview from these events. A write invalidates size and timestamp. Explicit refresh changes original (8 bytes) to saved (5 bytes). No implicit file attachment.",
+    "workspace_gzip_bytes": 9983,
+    "primary_gzip_bytes": 32645,
+    "tests": [
+      "web/workspace.spec.js",
+      "web/control.spec.js",
+      "web/text-pair.spec.js"
+    ]
+  },
+  "controls": {
+    "method": "web/control.spec.js, click until committed status and applied receipt. Milliseconds. Large run has 1M additional heartbeat rows. Durable samples from debug stderr received within this interval. Microseconds before COMMIT (prepareUs) and during COMMIT (commitUs). Not the competing-writers stress run.",
+    "three_workers": [
+      {
+        "command": "pause",
+        "large": false,
+        "dispatch": 14.941,
+        "requestVisible": 52.363,
+        "applied": 57.67,
+        "streamClosed": 53.3,
+        "durableSamples": [
+          {
+            "commitUs": 37068,
+            "prepareUs": 257,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": false,
+        "dispatch": 5.015,
+        "requestVisible": 108.131,
+        "applied": 112.952,
+        "streamClosed": 109.149,
+        "durableSamples": [
+          {
+            "commitUs": 102990,
+            "prepareUs": 286,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "pause",
+        "large": true,
+        "dispatch": 18.118,
+        "requestVisible": 110.91,
+        "applied": 148.692,
+        "streamClosed": 118.772,
+        "durableSamples": [
+          {
+            "commitUs": 92348,
+            "prepareUs": 397,
+            "durable": true
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": true,
+        "dispatch": 4.994,
+        "requestVisible": 92.078,
+        "applied": 97.186,
+        "streamClosed": 93.174,
+        "durableSamples": [
+          {
+            "commitUs": 86602,
+            "prepareUs": 322,
+            "durable": true
+          }
+        ]
+      }
+    ]
+  }
+}

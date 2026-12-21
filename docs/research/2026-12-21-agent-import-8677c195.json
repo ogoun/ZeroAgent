@@ -1,0 +1,114 @@
+{
+  "date": "2026-12-21",
+  "purpose": "CAP-082. Reviewed transfer of selected agent notes and safe preferences, not an import of executable configuration.",
+  "command": "eval/tools/dialogue_ui.py --server SERVER --agent BFG --chromium CHROME --create --transfer-project --review-report --review-import [--phone]",
+  "scope": "Two isolated CPU servers, desktop then emulated touch. Synthetic project and files, actual bfg UI and storage, scripted model. No real user settings or owner data.",
+  "checks": [
+    "Review Markdown and allowlisted JSON. No hooks, credentials, paths or filenames in submission.",
+    "Verify separate untrusted notes as owner, read through agent search and get, exclude second solution, retry without duplication.",
+    "Refuse omitted consent, stale UI, changed solution or server, hidden control and oversize."
+  ],
+  "runs": [
+    {
+      "strict_pass": true,
+      "source_unchanged": true,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "agent_sha256": "8677c195d23a459f2e7b7e13dab349f69801bb548ff84b71000fcb6851b98337",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      },
+      "provider": "scripted",
+      "done": true,
+      "report": {
+        "reviewed": true,
+        "blocked": 5,
+        "retry_same_id": true,
+        "owner_verified": true,
+        "english_review": true
+      },
+      "agent_import": {
+        "notes": 2,
+        "verified": true,
+        "retry_same_id": true,
+        "refused": 6,
+        "excluded_fields_sent": false,
+        "agent_search_read": true,
+        "other_project_excluded": true,
+        "english_preview": true
+      },
+      "viewport": "desktop"
+    },
+    {
+      "strict_pass": true,
+      "source_unchanged": true,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "agent_sha256": "8677c195d23a459f2e7b7e13dab349f69801bb548ff84b71000fcb6851b98337",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      },
+      "provider": "scripted",
+      "done": true,
+      "report": {
+        "reviewed": true,
+        "blocked": 5,
+        "retry_same_id": true,
+        "owner_verified": true,
+        "english_review": true
+      },
+      "agent_import": {
+        "notes": 2,
+        "verified": true,
+        "retry_same_id": true,
+        "refused": 6,
+        "excluded_fields_sent": false,
+        "agent_search_read": true,
+        "other_project_excluded": true,
+        "english_preview": true
+      },
+      "viewport": "360x740"
+    }
+  ],
+  "regression": {
+    "indexed": {
+      "script": "eval/tools/dialogue_indexed.py",
+      "versions": [
+        "0.0.42",
+        "0.0.43"
+      ],
+      "windows": [
+        8192,
+        16384,
+        32768,
+        65536
+      ],
+      "passed": 8,
+      "checks": [
+        "lost_response_recovered",
+        "chunk_read",
+        "foreign_refused"
+      ]
+    },
+    "browser": {
+      "passed": 21,
+      "skipped": 12
+    },
+    "qwen4": {
+      "script": "web/images.spec.js",
+      "passed": 8,
+      "total": 9,
+      "screenshots_passed": 3,
+      "error": "upload PNG, expected 5638 but decoded as 5038",
+      "file_tools": [
+        "read"
+      ]
+    }
+  }
+}

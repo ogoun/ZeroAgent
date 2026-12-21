@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "5c755766b4224134442e75450d2f07823f393d5b46428a49ca908f32420b00c2",
+  "probe": "Chromium on Windows. Local file history, selection of memory records and memory settings from a preview. 80 passed, 4 skipped with three workers. Separate study and Office export test with 250 sources and five pages passed.",
+  "controls": [
+    {
+      "command": "pause",
+      "large": false,
+      "dispatch": 15.205,
+      "requestVisible": 74.007,
+      "applied": 80.015,
+      "streamClosed": 75.171,
+      "durableSamples": [
+        {
+          "commitUs": 58452,
+          "prepareUs": 333,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": false,
+      "dispatch": 4.684,
+      "requestVisible": 42.139,
+      "applied": 42.139,
+      "streamClosed": 38.324,
+      "durableSamples": [
+        {
+          "commitUs": 32518,
+          "prepareUs": 286,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "pause",
+      "large": true,
+      "dispatch": 15.758,
+      "requestVisible": 155.278,
+      "applied": 198.988,
+      "streamClosed": 156.365,
+      "durableSamples": [
+        {
+          "commitUs": 139203,
+          "prepareUs": 309,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": true,
+      "dispatch": 4.933,
+      "requestVisible": 32.203,
+      "applied": 37.847,
+      "streamClosed": 33.317,
+      "durableSamples": [
+        {
+          "commitUs": 26923,
+          "prepareUs": 346,
+          "durable": true
+        }
+      ]
+    }
+  ],
+  "units": "Command measurements are milliseconds from click. Applied means committed status and matching acknowledgement. Durable samples in microseconds. The large case inserts one million events."
+}

@@ -1,15 +1,15 @@
 //! Команды `audit` и `journal export` (R1-C1 D91, SEC-090, SEC-091).
 //!
-//! `zero-agent audit --project P [--verify] [--json]` — записи журнала аудита проекта и
+//! `bfg audit --project P [--verify] [--json]` — записи журнала аудита проекта и
 //! проверка hash-цепочки: строка на запись (`--json` — JSONL [`AuditEntry`]), с
 //! `--verify` — только итог проверки. Разрыв цепочки — код 1.
 //!
-//! `zero-agent journal export --project P --run R` — события run в JSONL по порядку `seq`,
-//! строка на событие. Секреты маскируются [`SecretMasker`] (D90): известные значения
-//! секретов, прочитанных при старте команды (`ZA_SECRET_*`, от 8 символов), →
-//! `[secret masked: <key_ref>]`, и шаблоны ключей, токенов, приватных ключей и паролей в
-//! URL → `[secret masked: <вид>]`. Шаблоны работают и без переменных в окружении
-//! выгрузки (ревью задачи 4, m4). Те же маски — у записей `audit`.
+//! `bfg journal export --project P --run R` — события run в JSONL по порядку `seq`,
+//! строка на событие. Секреты маскируются [`SecretMasker`] (D90): шаблоны ключей, токенов
+//! (в том числе `zam_`), приватных ключей и паролей в URL → `[secret masked: <вид>]`.
+//! Известных значений у выгрузки нет (R1-M D144): ключи Vault команда не раскрывает, а
+//! журнал маскировался при записи (D100) — раскрытые в run значения в нём уже под маской.
+//! Те же маски — у записей `audit`.
 //!
 //! Журнал, занятый идущим run, — сообщение [`AuditCmdError::Busy`] и код 1.
 
@@ -22,6 +22,9 @@ use za_store::{AuditEntry, ProjectStore, StoreError};
 
 use crate::run::{RunError, canonical_project, open_existing};
 use crate::secret::mask_json;
+
+mod atif;
+pub use atif::cmd_atif;
 
 /// Размер страницы чтения журнала.
 const PAGE: usize = 1000;
@@ -38,6 +41,8 @@ pub enum AuditCmdError {
     Store(StoreError),
     #[error("вывод в JSON: {0}")]
     Json(serde_json::Error),
+    #[error("не удалось собрать ATIF из событий журнала. {0}")]
+    Trajectory(&'static str),
 }
 
 impl From<StoreError> for AuditCmdError {
@@ -59,19 +64,19 @@ impl From<RunError> for AuditCmdError {
 }
 
 /// Журнал существующего проекта: занят — [`AuditCmdError::Busy`].
-fn open(home: &Path, project: &Path) -> Result<ProjectStore, AuditCmdError> {
+async fn open(home: &Path, project: &Path) -> Result<ProjectStore, AuditCmdError> {
     let project = canonical_project(project)?;
-    Ok(open_existing(home, &project)?)
+    Ok(open_existing(home, &project).await?)
 }
 
-/// `zero-agent journal export`: события run в JSONL с маской секретов `masker`.
+/// `bfg journal export`: события run в JSONL с маской секретов `masker`.
 pub async fn cmd_journal_export(
     home: &Path,
     project: &Path,
     run: RunId,
     masker: &SecretMasker,
 ) -> Result<ExitCode, AuditCmdError> {
-    let store = open(home, project)?;
+    let store = open(home, project).await?;
     if store.get_run(run).await?.is_none() {
         return Err(StoreError::UnknownRun(run).into());
     }
@@ -91,7 +96,7 @@ pub async fn cmd_journal_export(
     Ok(ExitCode::SUCCESS)
 }
 
-/// `zero-agent audit`: записи аудита или (`verify`) итог проверки цепочки.
+/// `bfg audit`: записи аудита или (`verify`) итог проверки цепочки.
 pub async fn cmd_audit(
     home: &Path,
     project: &Path,
@@ -99,7 +104,7 @@ pub async fn cmd_audit(
     json: bool,
     masker: &SecretMasker,
 ) -> Result<ExitCode, AuditCmdError> {
-    let store = open(home, project)?;
+    let store = open(home, project).await?;
     // Сначала проверка: строка с `NULL` или не-JSON даёт текст разрыва D91, а не ошибку
     // разбора записи (ревью задачи 4, m3).
     let check = store.verify_audit().await?;
@@ -108,7 +113,7 @@ pub async fn cmd_audit(
         let count = store.audit_head().await?.map_or(0, |(seq, _)| seq);
         match (&check, json) {
             (Ok(()), false) => println!("цепочка аудита цела: записей {count}"),
-            (Err(b), false) => eprintln!("zero-agent: {b}"),
+            (Err(b), false) => eprintln!("bfg: {b}"),
             (Ok(()), true) => println!(
                 "{}",
                 canonical_json(&serde_json::json!({"ok": true, "entries": count}))
@@ -138,7 +143,7 @@ pub async fn cmd_audit(
         }
         print!("{out}");
         if let Err(b) = &check {
-            eprintln!("zero-agent: {b}");
+            eprintln!("bfg: {b}");
         }
     }
     Ok(if check.is_ok() {

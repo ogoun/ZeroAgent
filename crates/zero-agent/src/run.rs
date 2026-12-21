@@ -7,10 +7,12 @@
 //!
 //! Коды выхода (D28): 0 — `done` или `partial`; 1 — ошибка или `failed`; 3 — нужно
 //! решение (`needs_input`, `needs_approval`, `needs_decision`), в stderr строка
-//! `zero-agent: ответьте: zero-agent answer --interrupt <id> …`; 4 — прочая пауза или
-//! `blocked_on_budget`; 5 — `blocked`; 6 — `cancelled`. Аварийное завершение (`abort`)
-//! даёт на Windows `0xC0000409` (`__fastfail`), на Unix — SIGABRT; признак настоящего
-//! «нужно решение» — строка `ответьте:`.
+//! `bfg: ответьте: bfg answer --interrupt <id> …`; 4 — прочая пауза или
+//! `blocked_on_budget`; 5 — `blocked`; 6 — `cancelled`; 130 — ожидание Vault памяти
+//! отменено (Ctrl+C до старта run, R1-M D143): run не создан (у resume — не продолжен),
+//! строка `run <id> не создан`. Аварийное завершение (`abort`) даёт на Windows
+//! `0xC0000409` (`__fastfail`), на Unix — SIGABRT; признак настоящего «нужно решение» —
+//! строка `ответьте:`.
 //!
 //! `answer` открывает журнал, записывает решение прерывания и выходит; цикл продолжает
 //! `run --resume`. Ответ на одобрение (`appr-…`) и на доверие (`trust-…`) закрывает
@@ -28,7 +30,7 @@
 //!
 //! R1-C2 (задача 14): `run` строит сетевой шлюз один раз на процесс и регистрирует
 //! `web_fetch` и `web_search` ([`crate::web`]; веб не выключен глобально или проектом,
-//! поиск — только при `[web.search] url`), подключает извлекатель в подпроцессе
+//! поиск — DuckDuckGo Lite или настроенный SearXNG), подключает извлекатель в подпроцессе
 //! ([`crate::extract::RunExtractor`]: PDF в `read` и `web_fetch`, HTML у `web_fetch`) и
 //! каталог скиллов ([`crate::skills::catalog`] после проверки доверия; пустой каталог —
 //! без capability `skills` и `activate_skill`, m7 ревью задачи 13). Resume регистрирует
@@ -40,6 +42,24 @@
 //! `web_disabled` и `search_host` и сверяется с действующим снимком у нового run и у
 //! каждого resume (I1 ревью задачи 14). Печать: строки `web.request` (D112), `skill.activated`
 //! (D122) и предупреждение о тире standard на окне меньше 32k (D169).
+//!
+//! R1-M (задача 1): корни run знают домашний каталог пользователя (`Roots::with_home` по
+//! [`crate::home::user_home`]) — `ZA_HOME` и `~/.zeroaimemory/` защищены от любого доступа
+//! инструментов модели (D157); проект внутри защищённого места — [`RunError::SealedProject`].
+//!
+//! R1-M (задача 5, D143, D160): ключи моделей — из Vault памяти, порядок `cmd_run`:
+//! конфигурация → план ключей ([`KeyPlan`], порядок D24) → статические проверки
+//! ([`preflight`]: корни, защищённое место, гранты — до ожидания, M2 ревью задачи 5) →
+//! журнал проекта: доверие и привязка к решению (D135), журнал закрывается → память
+//! ([`memory_runtime`]: обнаружение, привязка) → ожидание и раскрытие ([`wait_for_keys`]) →
+//! маска процесса ([`za_secrets::MaskCell`]) → сверка доверия, если ключ из Vault решения
+//! (I2) → [`StoreSecrets`] (кэш, фильтр чекпоинтов) → `start_gateway` → `select` → журнал
+//! проекта снова (блокировка `journal.lock` на run), `prepare` и её сверка доверия (I2) →
+//! `start_run`. На время ожидания журнал не держится. Ctrl+C во время ожидания — код 130,
+//! run не создаётся. Доверие снято во время ожидания, а ключ — из Vault решения: run не
+//! создаётся, код 1, [`TRUST_CHANGED`]. Раскрытия — записи аудита `secret.revealed` и события
+//! `secret.revealed` шага 0 (или первые события resume), значений нет; старт сорвался после
+//! раскрытия — аудит всё равно пишется, журнал недоступен — строка stderr без значения.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -63,6 +83,8 @@ use za_core::{
 };
 use za_jail::DirectRunner;
 use za_llm::{EndpointId, SelectError, Selection};
+use za_memory::vault::SCOPE_SOLUTION;
+use za_memory::{Revealed, TokioClock, process_mask, session_id};
 use za_protocol::{
     Actor, Budget, BudgetKind, EventKind, Priority, RunId, RunMode, RunRole, RunStatus, Seq, Tier,
     audit_action, pause_reason,
@@ -78,8 +100,14 @@ use crate::config::{
 };
 use crate::extract::RunExtractor;
 use crate::home;
-use crate::journal::open_retrying;
+use crate::interactive::Dialog;
+use crate::journal::open_retrying_async;
+use crate::memory::{
+    JournalAccess, KeyPlan, KeyRing, MemoryMode, WaitError, memory_runtime, project_binding,
+    revealed_audit, revealed_event, wait_for_keys,
+};
 use crate::models::{CommandError, PROBE_WAIT, start_gateway, state_text, wait_endpoint};
+use crate::secret::StoreSecrets;
 use crate::trust::{
     TrustSet, current_set, project_instructions, read_trusted, trust_check, trust_set,
 };
@@ -92,10 +120,13 @@ pub const EXIT_ERROR: u8 = 1;
 pub const EXIT_NEEDS_DECISION: u8 = 3;
 /// Код выхода: прочая пауза или `blocked_on_budget`.
 pub const EXIT_PAUSED: u8 = 4;
+pub(crate) const PRIVACY_HINT: &str = "Локальная проверка остановила отправку запроса в облако. Начните новую задачу без персональных данных, секретов и вложений или выберите локальную модель.";
 /// Код выхода: `blocked`.
 pub const EXIT_BLOCKED: u8 = 5;
 /// Код выхода: `cancelled`.
 pub const EXIT_CANCELLED: u8 = 6;
+/// Код выхода: ожидание Vault памяти отменено (Ctrl+C) — run не создан (R1-M D143).
+pub const EXIT_INTERRUPTED: u8 = 130;
 /// Имя файла журнала в каталоге журнала проекта.
 pub const JOURNAL_FILE: &str = "journal.db";
 /// Поле payload прерывания доверия с хэшем показанного набора (`TrustSet::hash`).
@@ -104,14 +135,21 @@ pub const TRUST_SET_HASH: &str = "set_hash";
 const TRUST_REASK_MARK: &str = "-set";
 /// Actor записей аудита, которые пишет решение пользователя в `answer`.
 const AUDIT_ACTOR_USER: &str = "user";
-/// Actor записей аудита, которые пишет бинарник сам (`policy.loaded`, гранты `--grant`).
-const AUDIT_ACTOR_RUNTIME: &str = "runtime";
+/// Actor записей аудита, которые пишет бинарник сам (`policy.loaded`, гранты
+/// `[[policy.grants]]`, раскрытия ключей `secret.revealed`).
+pub(crate) const AUDIT_ACTOR_RUNTIME: &str = "runtime";
 /// Длина аргументов вызова в подсказке одобрения, символы (D96).
 const ARGS_SHOWN_CHARS: usize = 400;
 
 /// Ошибка команд `run` и `answer`.
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
+    #[error("терминал: {0}")]
+    Terminal(#[from] std::io::Error),
+    #[error("история диалога: {0}")]
+    Dialogue(&'static str),
+    #[error("ZeroAIMemory: {0}")]
+    Recall(&'static str),
     #[error(transparent)]
     Command(#[from] CommandError),
     #[error(transparent)]
@@ -147,12 +185,31 @@ pub enum RunError {
     Grant { path: String, reason: String },
     /// Запись аудита из снимка run не найдена в цепочке (D91, m1 ревью задачи 4).
     #[error(
-        "журнал аудита проекта изменён: записи {seq}, сохранённой при прошлом запуске run, нет в цепочке; проверка: zero-agent audit --verify"
+        "журнал аудита проекта изменён: записи {seq}, сохранённой при прошлом запуске run, нет в цепочке; проверка: bfg audit --verify"
     )]
     AuditAnchor { seq: u64 },
     /// Сетевой шлюз не построен (D107): неверные настройки `[web]`.
     #[error("веб: {0}")]
     Web(#[from] za_web::WebError),
+    /// Каталог проекта внутри защищённого места (R1-M D157): `ZA_HOME` или
+    /// `~/.zeroaimemory/` — там инструменты агента не работают.
+    #[error(
+        "каталог проекта {} внутри защищённого места (ZA_HOME или ~/.zeroaimemory): инструменты агента туда не обращаются; запустите run в другом каталоге",
+        display_path(.0)
+    )]
+    SealedProject(PathBuf),
+    /// Домашний каталог пользователя не канонизируется (R1-M D157, Minor 5 ревью задачи 1):
+    /// сетевой путь, висячая ссылка. Защищённое место `~/.zeroaimemory/` не построить —
+    /// run не стартует (fail-closed).
+    #[error(
+        "домашний каталог пользователя {} ({}): {source}; защищённое место ~/.zeroaimemory не построить — run не запускается",
+        display_path(path),
+        home::user_home_var()
+    )]
+    UserHome {
+        path: PathBuf,
+        source: std::io::Error,
+    },
 }
 
 /// Точка аварийного завершения `--crash-at` (D33; только для тестов).
@@ -208,6 +265,9 @@ fn crash_hook(crash: Option<RunCrash>) -> Option<za_agent::CrashHook> {
 /// Аргументы нового run.
 #[derive(Debug, Clone)]
 pub struct NewRunArgs {
+    pub attachment: Option<Box<za_agent::TextAttachment>>,
+    pub work: Option<Vec<String>>,
+    pub review: Option<za_agent::ReviewMode>,
     pub model: Option<String>,
     pub run_mode: RunMode,
     pub work_mode: Option<WorkMode>,
@@ -220,6 +280,7 @@ pub struct NewRunArgs {
 #[derive(Debug, Clone)]
 pub struct ResumeArgs {
     pub run: RunId,
+    pub explicit: bool,
     pub model: Option<String>,
     pub input: Option<String>,
 }
@@ -235,10 +296,13 @@ pub enum RunAction {
 #[derive(Debug, Clone)]
 pub struct RunArgs {
     pub project: PathBuf,
+    pub memory_mode: MemoryMode,
     pub action: RunAction,
     pub budget: BudgetFlags,
     /// `--grant <путь>[=ro|=rw]` (D78): у нового run и у resume (добавляются с границы).
     pub grants: Vec<(PathBuf, GrantMode)>,
+    /// Output policy for this invocation. Does not change the stored run.
+    pub final_only: bool,
     pub crash: Option<RunCrash>,
     /// Предел чекпоинта git при вызове инструмента вместо `CHECKPOINT_TIMEOUT` (скрытый
     /// `--checkpoint-timeout`, только для тестов под нагрузкой: × `ZA_TEST_TIME_SCALE`).
@@ -255,6 +319,9 @@ pub struct RunHooks {
     /// (`WebGateway::with_test_resolve`).
     #[cfg(feature = "test-hooks")]
     pub web_resolve: Vec<(String, std::net::SocketAddr)>,
+    /// Только локальный стенд, без копирования профиля в тестовый каталог.
+    #[cfg(all(feature = "test-hooks", debug_assertions))]
+    pub test_default_subscription: bool,
 }
 
 /// Разбор `--web-resolve host=addr` (D128): `addr` — `ip:port`.
@@ -329,6 +396,12 @@ pub enum Answer {
     Text(String),
     /// Одобрение вызова (`appr-…`) или доверие к проекту (`trust-…`).
     Approve,
+    /// Явное согласие на серию правок одного файла или применение этого согласия.
+    FileRule {
+        source: String,
+        run: RunId,
+        target: String,
+    },
     /// Отказ в вызове (`appr-…`) или в доверии (`trust-…`) с необязательной заметкой.
     Deny(Option<String>),
     /// Неизвестный исход (`unk-…`): действие выполнено.
@@ -398,7 +471,7 @@ pub(crate) fn canonical_project(p: &Path) -> Result<PathBuf, RunError> {
 }
 
 /// Каталог журнала проекта в `ZA_HOME`.
-fn journal_dir(home: &Path, project: &Path) -> Result<PathBuf, RunError> {
+pub(crate) fn journal_dir(home: &Path, project: &Path) -> Result<PathBuf, RunError> {
     home::journal_dir(home, project).map_err(|source| RunError::Io {
         what: "каталог проекта",
         path: project.to_path_buf(),
@@ -408,13 +481,23 @@ fn journal_dir(home: &Path, project: &Path) -> Result<PathBuf, RunError> {
 
 /// Журнал существующего проекта: наличие `journal.db` проверяется до открытия, иначе
 /// `ProjectStore::open` создал бы пустой журнал. Открытие — с повтором на `Locked`
-/// (Windows снимает блокировку убитого процесса не сразу).
-pub(crate) fn open_existing(home: &Path, project: &Path) -> Result<ProjectStore, RunError> {
-    Ok(open_retrying(&existing_journal(home, project)?)?)
+/// (Windows снимает блокировку убитого процесса не сразу), пауза — асинхронная (M1 ревью
+/// задачи 5 R1-M).
+pub(crate) async fn open_existing(home: &Path, project: &Path) -> Result<ProjectStore, RunError> {
+    Ok(open_retrying_async(&existing_journal(home, project)?).await?)
+}
+
+pub(crate) async fn inspect_resume(
+    home: &Path,
+    project: &Path,
+    recover: Option<RunId>,
+) -> Result<ProjectStore, RunError> {
+    let dir = existing_journal(home, project)?;
+    Ok(crate::journal::open_for_resume_async(&dir, recover).await?)
 }
 
 /// Каталог журнала проекта, если `journal.db` в нём есть; иначе [`RunError::NoJournal`].
-fn existing_journal(home: &Path, project: &Path) -> Result<PathBuf, RunError> {
+pub(crate) fn existing_journal(home: &Path, project: &Path) -> Result<PathBuf, RunError> {
     let dir = journal_dir(home, project)?;
     if !dir.join(JOURNAL_FILE).is_file() {
         return Err(RunError::NoJournal(dir));
@@ -481,30 +564,89 @@ struct Prepared {
     project_cfg: Option<ProjectConfig>,
 }
 
-/// Подготовка run (новый и resume). Порядок: доверие (D83: набор сейчас против
-/// последней записи аудита доверия; не доверен — сообщение и отличия), уборка остатков
-/// прошлых сбоев (`reap_leftovers` реестра групп в `ZA_HOME`, временные файлы правок,
-/// D84), проектная конфигурация — только у доверенного проекта, снимок политики
-/// (глобальная и проектная, ARC-041), гранты (`--grant` и глобальные
-/// `[[policy.grants]]`, пути канонизируются), корни (D76). Записи бинарника в аудит
-/// (`policy.loaded`, `grant.added`) и голова аудита — в [`record_start`], прямо перед
-/// циклом (m3, m4 ревью задачи 13).
-async fn prepare(
+/// Статические проверки run, не зависящие от журнала и доверия: корни (D76), домашний
+/// каталог, проект внутри защищённого места (D157), гранты (`--grant` и глобальные
+/// `[[policy.grants]]`, пути канонизируются, D78).
+struct Preflight {
+    roots: Roots,
+    grants: Vec<Grant>,
+}
+
+/// Дешёвые статические проверки до ожидания Vault (M2 ревью задачи 5 R1-M): незачем ждать
+/// Vault и раскрывать ключ ради run, который всё равно не стартует ([`RunError::SealedProject`],
+/// неверный грант, домашний каталог). Строки о защищённом месте внутри проекта — здесь же.
+async fn preflight(
     za_home: &Path,
     project: &Path,
-    store: &ProjectStore,
     cfg: &AgentConfig,
     cli_grants: &[(PathBuf, GrantMode)],
-) -> Result<Prepared, RunError> {
-    let check = trust_check(store, project).await?;
-    if !check.trusted {
-        untrusted_message(project, &check);
-    }
+) -> Result<Preflight, RunError> {
     let roots = blocking("корни проекта", project, {
         let (p, h) = (project.to_path_buf(), za_home.to_path_buf());
         move || Roots::canonical(&p, &h)
     })
     .await?;
+    // Домашний каталог — своя ошибка с его путём (Minor 5 ревью задачи 1 R1-M).
+    let roots = blocking("корни проекта", project, move || {
+        Ok(home::with_user_home(roots))
+    })
+    .await?
+    .map_err(|home::UserHomeError { path, source }| RunError::UserHome { path, source })?;
+    // Проект внутри защищённого места (D157): любой вызов был бы отказом.
+    if paths::sealed_place(&roots, &roots.project) {
+        return Err(RunError::SealedProject(roots.project.clone()));
+    }
+    // Защищённое место внутри проекта (проект — домашний каталог или предок `ZA_HOME`):
+    // команды `bash` внутри проекта его лексически не узнают (Minor 4 повторного ревью
+    // fix-1 задачи 1) — строка stderr на место.
+    let inside = blocking("защищённые места проекта", project, {
+        let r = roots.clone();
+        move || Ok(home::sealed_in_project(&r, true))
+    })
+    .await?;
+    for place in inside {
+        eprintln!("{}", home::sealed_in_project_line(&place));
+    }
+    let mut grants = Vec::new();
+    for (path, mode) in cli_grants {
+        grants.push(grant(&roots, path, *mode, GrantSource::Cli, String::new()).await?);
+    }
+    for g in &cfg.policy.grants {
+        grants.push(
+            grant(
+                &roots,
+                &g.path,
+                g.mode,
+                GrantSource::Config,
+                g.reason.clone(),
+            )
+            .await?,
+        );
+    }
+    Ok(Preflight { roots, grants })
+}
+
+/// Подготовка run (новый и resume) после [`preflight`]. Порядок: доверие (D83: набор сейчас
+/// против последней записи аудита доверия; не доверен — сообщение и отличия), уборка
+/// остатков прошлых сбоев (`reap_leftovers` реестра групп в `ZA_HOME`, временные файлы
+/// правок, D84), проектная конфигурация — только у доверенного проекта, снимок политики
+/// (глобальная и проектная, ARC-041). Записи бинарника в аудит (`policy.loaded`,
+/// `grant.added`) и голова аудита — в [`record_start`], прямо перед циклом (m3, m4 ревью
+/// задачи 13).
+async fn prepare(
+    project: &Path,
+    store: &ProjectStore,
+    cfg: &AgentConfig,
+    pre: Preflight,
+    interactive: bool,
+) -> Result<Prepared, RunError> {
+    let check = trust_check(store, project).await?;
+    if !check.trusted && !interactive {
+        untrusted_message(project, &check);
+    } else if !check.trusted && (check.chain_broken || check.diff.is_some()) {
+        eprintln!("Доверие к папке потеряно. Проверьте файлы проекта и журнал.");
+    }
+    let Preflight { roots, grants } = pre;
     let project_id = home::project_id(project).map_err(|source| RunError::Io {
         what: "каталог проекта",
         path: project.to_path_buf(),
@@ -532,28 +674,12 @@ async fn prepare(
         .is_some_and(|c| c.web_enabled == Some(false))
     {
         eprintln!(
-            "zero-agent: {PROJECT_CONFIG}: веб выключен проектом ([web] enabled = false): web_fetch и web_search в run нет"
+            "bfg: {PROJECT_CONFIG}: веб выключен проектом ([web] enabled = false): web_fetch и web_search в run нет"
         );
     }
     for _ in &policy.ignored {
         eprintln!(
-            "zero-agent: {PROJECT_CONFIG}: правило allow проекта не действует (только ask и deny, ARC-041)"
-        );
-    }
-    let mut grants = Vec::new();
-    for (path, mode) in cli_grants {
-        grants.push(grant(&roots, path, *mode, GrantSource::Cli, String::new()).await?);
-    }
-    for g in &cfg.policy.grants {
-        grants.push(
-            grant(
-                &roots,
-                &g.path,
-                g.mode,
-                GrantSource::Config,
-                g.reason.clone(),
-            )
-            .await?,
+            "bfg: {PROJECT_CONFIG}: правило allow проекта не действует (только ask и deny, ARC-041)"
         );
     }
     Ok(Prepared {
@@ -571,6 +697,7 @@ async fn prepare(
 /// Подключения run R1-C2 (задача 14): веб-инструменты, извлекатель, каталог скиллов и
 /// что из этого пишется в `policy.loaded`.
 struct Wiring {
+    tracker: Arc<ReadTracker>,
     web: Vec<Arc<dyn Tool>>,
     extractor: Option<Arc<dyn Extractor>>,
     /// `None` — `[skills] enabled = false`.
@@ -635,10 +762,10 @@ fn withdrawn_line(withdrawn: &[(String, String)], web_disabled: Option<&str>) ->
             format!("веб выключен после старта run ({PROJECT_CONFIG}: [web] enabled = false)")
         }
         Some(_) => "веб выключен после старта run ([web] enabled = false)".to_owned(),
-        None => "поиск не настроен после старта run ([web.search] url)".to_owned(),
+        None => "поиск отключён или изменился поставщик после старта run ([web.search])".to_owned(),
     };
     Some(format!(
-        "zero-agent: {why}: вызовы {} этого run не исполняются",
+        "bfg: {why}: вызовы {} этого run не исполняются",
         names.join(", ")
     ))
 }
@@ -674,8 +801,8 @@ fn gateway(
 /// `work_dir("tmp/<run>")` по первому вызову). Путь не определён (m2 ревью задачи 14):
 /// `read` без извлекателя (PDF — `binary file`), а `web_fetch` остаётся в наборе с
 /// [`za_core::extract::Unavailable`] — текст, JSON и XML читает, на HTML и PDF отвечает
-/// `html: …`/`pdf: extraction is unavailable in this session`; `web_search` извлекатель не
-/// нужен вовсе. Строка stderr называет, что не работает.
+/// `html: …`/`pdf: extraction is unavailable in this session`. DuckDuckGo Lite требует
+/// извлечения HTML, а SearXNG возвращает JSON и работает без извлекателя.
 fn extractors(
     exe: std::io::Result<PathBuf>,
     project: &Path,
@@ -694,7 +821,7 @@ fn extractors(
         Err(e) => {
             tracing::warn!(error = %e, "путь бинарника не определён: PDF и HTML не извлекаются");
             eprintln!(
-                "zero-agent: путь бинарника не определён ({e}): PDF и HTML не извлекаются — read отвечает на PDF «binary file», web_fetch читает текст, JSON и XML, а на HTML и PDF отвечает отказом"
+                "bfg: путь бинарника не определён ({e}): PDF и HTML не извлекаются — read отвечает на PDF «binary file», web_fetch читает текст, JSON и XML, а на HTML и PDF отвечает отказом"
             );
             (None, Arc::new(za_core::extract::Unavailable))
         }
@@ -702,7 +829,7 @@ fn extractors(
 }
 
 /// Подключения run: извлекатели ([`extractors`]), шлюз и веб-инструменты, если веб не выключен
-/// (`allowed` — имена из замороженного префикса при resume: только они), каталог скиллов
+/// (`snapshot` — замороженный префикс при resume), каталог скиллов
 /// после проверки доверия (проектные — у доверенного проекта по сверенному обходу, D116).
 async fn wire(
     home: &Path,
@@ -711,15 +838,33 @@ async fn wire(
     cfg: &AgentConfig,
     prep: &Prepared,
     hooks: &RunHooks,
-    allowed: Option<&BTreeSet<String>>,
+    snapshot: Option<&Value>,
 ) -> Result<Wiring, RunError> {
+    let names = snapshot.map(frozen_tools);
+    let allowed = names.as_ref();
     let (extractor, web_extractor) = extractors(std::env::current_exe(), project, run);
     let web_disabled = crate::web::web_disabled(cfg, prep.project_cfg.as_ref());
     let mut web = Vec::new();
     if web_disabled.is_none() {
-        web = crate::web::web_tools(&Arc::new(gateway(cfg, hooks)?), web_extractor);
+        web = crate::web::web_tools(&Arc::new(gateway(cfg, hooks)?), web_extractor, &cfg.web);
         if let Some(names) = allowed {
             web.retain(|t| names.contains(&t.spec().schema.name));
+        }
+        // Если убрали URL SearXNG, нельзя незаметно отправить старую задачу
+        // во внешний поиск. Новые сеансы получают текущие настройки.
+        if let Some(snap) = snapshot {
+            // Сверяем полное замороженное описание с получателем. Если старый
+            // формат неизвестен, безопаснее оставить поиск выключенным.
+            let description = snap["frozen"]["tools"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|t| t["name"] == za_web::WEB_SEARCH)
+                .and_then(|t| t["description"].as_str());
+            web.retain(|t| {
+                t.spec().schema.name != za_web::WEB_SEARCH
+                    || description == Some(t.spec().schema.description.as_str())
+            });
         }
     }
     let withdrawn = allowed.map_or_else(Vec::new, |names| withdrawn_web(names, &web, web_disabled));
@@ -746,7 +891,7 @@ async fn wire(
             .filter(|k| k.reason == crate::skills::TREE_CHANGED)
         {
             eprintln!(
-                "zero-agent: дерево скиллов {} изменилось после проверки доверия: его скиллы в run не читаются",
+                "bfg: дерево скиллов {} изменилось после проверки доверия: его скиллы в run не читаются",
                 k.path
             );
         }
@@ -763,12 +908,13 @@ async fn wire(
     let mut withdrawn = withdrawn;
     if let Some(off) = allowed.and_then(|names| withdrawn_skills(names, catalog.as_ref())) {
         eprintln!(
-            "zero-agent: скиллы выключены после старта run ([skills] enabled = false): вызовы {} этого run не исполняются",
+            "bfg: скиллы выключены после старта run ([skills] enabled = false): вызовы {} этого run не исполняются",
             off.0
         );
         withdrawn.push(off);
     }
     Ok(Wiring {
+        tracker: ReadTracker::new(),
         web,
         extractor,
         catalog,
@@ -783,7 +929,9 @@ async fn wire(
 /// `web_disabled` или `search_host` при том же хэше видна в аудите; дубликат последней
 /// записи [`policy_loaded`] не пишет), `grant.added` на каждый новый грант run (источник
 /// `cli` — actor `user`, `config` — `runtime`); затем голова цепочки — якорь снимка (после
-/// всех записей, m3 ревью задачи 13).
+/// всех записей, m3 ревью задачи 13). Аудит раскрытий ключей ([`audit_revealed`]) — после
+/// грантов; `audited` ставится, как только он записан.
+#[allow(clippy::too_many_arguments)]
 async fn record_start(
     store: &ProjectStore,
     project: &Path,
@@ -791,13 +939,31 @@ async fn record_start(
     policy: &PolicySnapshot,
     web: &Wiring,
     grants: &[Grant],
+    keys: &KeyRing,
+    session: Option<&str>,
+    audited: &mut bool,
 ) -> Result<Option<AuditHead>, RunError> {
     policy_loaded(store, project, policy, web).await?;
     grants_audit(store, run, grants).await?;
+    audit_revealed(store, keys, session).await?;
+    *audited = true;
     Ok(store
         .audit_head()
         .await?
         .map(|(seq, hash)| AuditHead { seq, hash }))
+}
+
+/// D143: каждое раскрытие с сервера — запись аудита проекта `secret.revealed` без значения
+/// (из кэша — нет: запроса к Vault не было).
+async fn audit_revealed(
+    store: &ProjectStore,
+    keys: &KeyRing,
+    session: Option<&str>,
+) -> Result<(), RunError> {
+    for r in keys.revealed.iter().filter(|r| !r.cached) {
+        store.append_audit(revealed_audit(r, session)).await?;
+    }
+    Ok(())
 }
 
 /// Блокирующая работа с ФС вне потоков tokio; ошибка — `RunError::Io` с `what` и путём.
@@ -822,17 +988,17 @@ async fn blocking<T: Send + 'static>(
 fn untrusted_message(project: &Path, check: &crate::trust::TrustCheck) {
     if check.chain_broken {
         eprintln!(
-            "zero-agent: цепочка журнала аудита проекта не сходится (zero-agent audit --verify): прежнее доверие не действует"
+            "bfg: цепочка журнала аудита проекта не сходится (bfg audit --verify): прежнее доверие не действует"
         );
     }
     if let Some(d) = check.diff.as_ref().filter(|d| !d.is_empty()) {
         eprintln!(
-            "zero-agent: доверенные файлы проекта изменились после доверия: {}",
+            "bfg: доверенные файлы проекта изменились после доверия: {}",
             d.describe()
         );
     }
     eprintln!(
-        "zero-agent: проект не доверен: AGENTS.md, CLAUDE.md, {PROJECT_CONFIG} и скиллы не читаются, команды — после разового доверия (вопрос при первой команде или zero-agent trust --project {})",
+        "bfg: проект не доверен: AGENTS.md, CLAUDE.md, {PROJECT_CONFIG} и скиллы не читаются, команды — после разового доверия (вопрос при первой команде или bfg trust --project {})",
         quoted(project)
     );
 }
@@ -904,7 +1070,7 @@ async fn cleanup_run_tmp(project: &Path, run: RunId) {
 /// `policy.loaded` (D91): вызывается у нового run и у каждого resume с действующим снимком
 /// политики, а пишется, только если хэш снимка, `web_disabled` (кто выключил веб: `config`,
 /// `project` или `null`, D105) или `search_host` (хост поставщика поиска, если `web_search`
-/// зарегистрирован: правила по домену к поиску не применяются, D126) отличаются от
+/// зарегистрирован) отличаются от
 /// последней такой записи аудита — дубликатов нет. Цепочка аудита не сходится — запись не
 /// пишется (`warn`): её сверит `audit --verify`.
 async fn policy_loaded(
@@ -1000,6 +1166,10 @@ async fn check_audit_anchor(store: &ProjectStore, snap: &Value) -> Result<(), Ru
     else {
         return Ok(());
     };
+    verify_head(store, &head).await
+}
+
+pub(crate) async fn verify_head(store: &ProjectStore, head: &AuditHead) -> Result<(), RunError> {
     let found = store
         .audit_entries(head.seq.saturating_sub(1), 1)
         .await?
@@ -1034,12 +1204,12 @@ fn resume_changes(
     let trusted = if p.trusted && !snap_trusted {
         Some(true)
     } else if snap_trusted && p.revoked {
-        eprintln!("zero-agent: доверие к проекту отозвано: команды run больше не выполняются");
+        eprintln!("bfg: доверие к проекту отозвано: команды run больше не выполняются");
         Some(false)
     } else {
         if snap_trusted && !p.trusted {
             eprintln!(
-                "zero-agent: доверие run к проекту сохраняется до его конца; следующий run спросит доверие заново"
+                "bfg: доверие run к проекту сохраняется до его конца; следующий run спросит доверие заново"
             );
         }
         None
@@ -1143,8 +1313,28 @@ fn trust_set_fn() -> TrustSetFn {
     })
 }
 
-/// `zero-agent run`.
+/// `bfg run`.
 pub async fn cmd_run(home: &Path, args: RunArgs) -> Result<ExitCode, RunError> {
+    run_once(home, args, None).await
+}
+
+pub(crate) async fn run_once(
+    home: &Path,
+    args: RunArgs,
+    dialog: Option<&mut Dialog>,
+) -> Result<ExitCode, RunError> {
+    run_checked(home, args, dialog, None).await
+}
+
+#[cfg(all(feature = "test-hooks", debug_assertions))]
+mod subscription_fixture;
+
+pub(crate) async fn run_checked(
+    home: &Path,
+    args: RunArgs,
+    dialog: Option<&mut Dialog>,
+    scheduled: Option<(RunId, &crate::schedule::Mandate)>,
+) -> Result<ExitCode, RunError> {
     let project = canonical_project(&args.project)?;
     // Первая строка stderr — `run <id>` (D28), раньше любых предупреждений и логов
     // (открытие журнала уже пишет `info`). Resume: наличие журнала проверяется до его
@@ -1155,21 +1345,113 @@ pub async fn cmd_run(home: &Path, args: RunArgs) -> Result<ExitCode, RunError> {
             existing_journal(home, &project)?;
             r.run
         }
-        RunAction::New(_) => RunId::new(),
+        RunAction::New(_) => scheduled.map_or_else(RunId::new, |s| s.0),
     };
-    announce(run);
-    let resume_store = match &args.action {
+    if dialog.is_none() {
+        announce(run);
+    }
+    // Resume: run есть в журнале, эндпоинт run — из последнего снимка (ключ, нужный без
+    // `--model`). Журнал закрывается до ожидания Vault (D160).
+    let resume_endpoint = match &args.action {
         RunAction::Resume(r) => {
-            let store = open_existing(home, &project)?;
-            if store.get_run(r.run).await?.is_none() {
-                return Err(StoreError::UnknownRun(r.run).into());
+            let store = inspect_resume(home, &project, Some(r.run)).await?;
+            if !store
+                .audit_by(za_protocol::audit_action::PEER_RESULT, &r.run.to_string())
+                .await?
+                .is_empty()
+                || !store
+                    .audit_by(za_protocol::audit_action::PEER_TASK, &r.run.to_string())
+                    .await?
+                    .is_empty()
+            {
+                return Err(RunError::Dialogue("для задачи узла создайте новый запрос"));
             }
-            Some(store)
+            let saved = store
+                .get_run(r.run)
+                .await?
+                .ok_or(StoreError::UnknownRun(r.run))?;
+            if saved.parent_id.is_some() {
+                return Err(RunError::Dialogue(
+                    "продолжайте основную задачу, а не отдельную проверку",
+                ));
+            }
+            let snapshot = store.latest_snapshot(r.run).await?;
+            if store.pending_stop(run).await?.is_some() {
+                let snap = snapshot.as_ref().map_or(&Value::Null, |(_, v)| v);
+                check_audit_anchor(&store, snap).await?;
+                let journal =
+                    Journal::new(store.clone(), EventBus::new(EventBus::DEFAULT_CAPACITY));
+                let mut deferred = false;
+                if let Some(scope) = snap.pointer("/memory/recall_scope").and_then(Value::as_str)
+                    && scope.starts_with("full:")
+                    && !scope.starts_with("full:offline:")
+                {
+                    for child in za_agent::reviewer_ids(run) {
+                        deferred |=
+                            za_memory::outbox::queue_worker_end(&store, run, child, scope).await?;
+                    }
+                }
+                if let Some(outcome) = za_agent::recover_local_stop(&journal, run).await? {
+                    if deferred {
+                        eprintln!(
+                            "Закрытие сессий исполнителей сохранено в очереди памяти. Для отправки введите /memory retry."
+                        );
+                    }
+                    let masker =
+                        za_memory::process_mask(crate::config::memory_token_from_env().as_ref())
+                            .current();
+                    return report(
+                        &store,
+                        &project,
+                        run,
+                        Ok(outcome),
+                        &masker,
+                        args.memory_mode,
+                        dialog,
+                    )
+                    .await;
+                }
+            }
+            #[cfg(all(feature = "test-hooks", debug_assertions))]
+            if args.hooks.test_default_subscription
+                && !snapshot.as_ref().is_some_and(|(_, v)| {
+                    v["setup"]["run_mode"] == serde_json::json!(RunMode::ReadOnly)
+                        || (v["setup"]["run_mode"] == serde_json::json!(RunMode::Ask)
+                            && subscription_fixture::bound(home, &project, &args))
+                })
+            {
+                return Err(CommandError::Subscription(
+                    "тест подписки требует чтения или изолированной пары файлов",
+                )
+                .into());
+            }
+            let ep = snapshot.and_then(|(_, v)| {
+                serde_json::from_value::<EndpointId>(v["setup"]["endpoint"].clone()).ok()
+            });
+            drop(store);
+            ep
         }
         RunAction::New(_) => None,
     };
 
-    let cfg = load_config(home).map_err(CommandError::from)?;
+    let mut cfg = if dialog.is_some() || scheduled.is_some() {
+        crate::interactive::config(home)?
+    } else {
+        load_config(home).map_err(CommandError::from)?
+    };
+    if let Some((_, mandate)) = scheduled {
+        mandate.apply(home, &project, &mut cfg).await?;
+    }
+    #[cfg(all(feature = "test-hooks", debug_assertions))]
+    if args.hooks.test_default_subscription {
+        cfg.skills.enabled = false;
+        cfg.web.enabled = false;
+    }
+    if dialog.as_ref().is_some_and(|d| d.targeted) {
+        cfg.policy.grants.clear();
+        cfg.skills.enabled = false;
+        cfg.web.enabled = false;
+    }
     // D80: `bypass` — только при `[policy] allow_bypass = true` глобальной конфигурации.
     if let RunAction::New(n) = &args.action {
         PolicySnapshot::build(&cfg.policy, None)?.check_mode(n.run_mode)?;
@@ -1177,10 +1459,249 @@ pub async fn cmd_run(home: &Path, args: RunArgs) -> Result<ExitCode, RunError> {
     if cfg.models.as_ref().is_none_or(|m| m.endpoints.is_empty()) {
         return Err(CommandError::NoModels.into());
     }
-    let started = start_gateway(home, &cfg, true).await?;
-    // Маска печати ответа — по секретам, прочитанным при старте вместе с ключами (D90).
-    let masker = started.secrets.masker();
-    let secret_filter = started.secrets.checkpoint_filter();
+    // D160: план ключей (D24) → доверие и привязка (журнал закрыт) → память → ожидание и
+    // раскрытие → маска → ключи → `Gateway`.
+    let plan = match &args.action {
+        RunAction::New(n) => KeyPlan::for_selection(
+            cfg.models.as_ref(),
+            n.model.clone().map(EndpointId).as_ref(),
+            Some(RunRole::Top),
+        ),
+        RunAction::Resume(r) => match r.model.clone().map(EndpointId).or(resume_endpoint) {
+            Some(ep) => KeyPlan::for_endpoint(cfg.models.as_ref(), &ep),
+            None => KeyPlan::default(),
+        },
+    };
+    // M2 ревью задачи 5: дешёвые статические проверки — до ожидания Vault.
+    let pre = preflight(home, &project, &cfg, &args.grants).await?;
+    let bound = project_binding(home, &project, JournalAccess::ReadWrite).await?;
+    let token = crate::config::memory_token_from_env();
+    let cell = Arc::new(process_mask(token.as_ref()));
+    let solution = bound.vault();
+    let mem = memory_runtime(&cfg, bound.binding, solution, token, &cell).await;
+    let session = mem
+        .runtime()
+        .map(|rt| session_id(&rt.binding.project_id, run));
+    let resume = matches!(args.action, RunAction::Resume(_));
+    let keys = match wait_for_keys(
+        &mem,
+        &plan,
+        session.as_deref(),
+        &TokioClock,
+        interrupt_request(true),
+    )
+    .await
+    {
+        Ok(k) => k,
+        Err(WaitError::Cancelled) => {
+            // M11 ревью задачи 5: строка называет id, показанный первой строкой.
+            eprintln!(
+                "bfg: ожидание Vault памяти отменено: {}",
+                not_started(run, resume)
+            );
+            return Ok(ExitCode::from(EXIT_INTERRUPTED));
+        }
+    };
+    let mut audited = false;
+    let unlocked = Unlocked {
+        expected_trust: scheduled.map(|(_, m)| m.trust.clone()),
+        peer: scheduled.and_then(|(_, m)| m.peer),
+        subscription: plan.subscription,
+        recall: (args.memory_mode != MemoryMode::Off).then_some(mem),
+        project: project.clone(),
+        run,
+        cfg,
+        pre,
+        trusted_before: bound.trusted,
+        keys,
+        cell,
+        session,
+    };
+    let keys = unlocked.keys.clone();
+    let session = unlocked.session.clone();
+    // Состояние старта и цикла — в куче: future `launch` велик, а `main` держит верхнюю
+    // future на стеке своего потока (1 МиБ на Windows).
+    let outcome = Box::pin(launch(home, args, unlocked, &mut audited, dialog)).await;
+    // M2 ревью задачи 5: старт сорвался после раскрытия — аудит раскрытий всё равно пишется.
+    if !audited {
+        audit_unstarted(home, &project, run, resume, &keys, session.as_deref()).await;
+    }
+    outcome
+}
+
+/// Что `cmd_run` знает после ожидания Vault.
+struct Unlocked {
+    peer: Option<crate::relay::TaskMode>,
+    subscription: Option<EndpointId>,
+    expected_trust: Option<String>,
+    recall: Option<crate::memory::Memory>,
+    project: PathBuf,
+    run: RunId,
+    cfg: AgentConfig,
+    pre: Preflight,
+    /// Доверие первой проверки (до ожидания Vault): по нему искались ключи в Vault решения.
+    trusted_before: bool,
+    keys: KeyRing,
+    cell: Arc<za_secrets::MaskCell>,
+    session: Option<String>,
+}
+
+/// Причина отказа старта, когда доверие к проекту снято во время ожидания Vault (I2 ревью
+/// задачи 5).
+pub const TRUST_CHANGED: &str =
+    "доверие к проекту изменилось во время ожидания Vault; запустите снова";
+
+/// I2 ревью задачи 5: ключ Vault решения раскрыт по первой проверке доверия, а сверка
+/// позже её не подтвердила — run с этим ключом не стартует.
+fn trust_lost(trusted_before: bool, trusted_now: bool, revealed: &[Revealed]) -> bool {
+    trusted_before && !trusted_now && from_solution(revealed)
+}
+
+/// Среди раскрытий есть ключ из Vault решения.
+fn from_solution(revealed: &[Revealed]) -> bool {
+    revealed.iter().any(|r| r.scope == SCOPE_SOLUTION)
+}
+
+/// «run <id> не создан» нового run или «run <id> не продолжен» у resume.
+fn not_started(run: RunId, resume: bool) -> String {
+    if resume {
+        format!("run {run} не продолжен")
+    } else {
+        format!("run {run} не создан")
+    }
+}
+
+/// Аудит раскрытий, если старт run сорвался до [`record_start`] (D143, M2 ревью задачи 5):
+/// журнал проекта открывается снова (у нового run — создаётся, как его создал бы сам run) и
+/// получает записи `secret.revealed`. Журнал недоступен — строка stderr на каждое раскрытие:
+/// имя и область, без значения.
+async fn audit_unstarted(
+    home: &Path,
+    project: &Path,
+    run: RunId,
+    resume: bool,
+    keys: &KeyRing,
+    session: Option<&str>,
+) {
+    if keys.revealed.iter().all(|r| r.cached) {
+        return;
+    }
+    let written = async {
+        let store = open_retrying_async(&journal_dir(home, project)?).await?;
+        audit_revealed(&store, keys, session).await
+    }
+    .await;
+    if let Err(e) = written {
+        tracing::warn!(error = %e, "аудит раскрытия ключей не записан");
+        let what = if resume {
+            format!("run {run} не продолжен")
+        } else {
+            "run не создан".to_owned()
+        };
+        for r in keys.revealed.iter().filter(|r| !r.cached) {
+            eprintln!("bfg: раскрыт ключ {} ({}); {what}", r.name, r.scope);
+        }
+    }
+}
+
+/// Старт run после ожидания Vault: сверка доверия до первого использования ключа решения
+/// (I2), ключи, `Gateway`, журнал, подготовка, цикл. `audited` — аудит раскрытий записан
+/// ([`record_start`] или отказ I2); иначе его пишет [`audit_unstarted`].
+async fn launch(
+    home: &Path,
+    args: RunArgs,
+    unlocked: Unlocked,
+    audited: &mut bool,
+    mut dialog: Option<&mut Dialog>,
+) -> Result<ExitCode, RunError> {
+    let Unlocked {
+        peer,
+        subscription,
+        expected_trust,
+        recall,
+        project,
+        run,
+        cfg,
+        pre,
+        trusted_before,
+        keys,
+        cell,
+        session,
+    } = unlocked;
+    let resume = matches!(args.action, RunAction::Resume(_));
+    // I2 ревью задачи 5: ключ Vault решения раскрыт по доверию до ожидания; оно могло
+    // смениться за время ожидания — сверка до того, как ключ уйдёт хоть в один запрос (зонд
+    // `Gateway`). Окончательная сверка — у `prepare`, ниже.
+    if trusted_before && from_solution(&keys.revealed) {
+        let now = project_binding(home, &project, JournalAccess::ReadWrite)
+            .await?
+            .trusted;
+        if trust_lost(trusted_before, now, &keys.revealed) {
+            eprintln!("bfg: {TRUST_CHANGED} ({})", not_started(run, resume));
+            return Ok(ExitCode::from(EXIT_ERROR));
+        }
+    }
+    let subscription_home = home;
+    #[cfg(all(feature = "test-hooks", debug_assertions))]
+    let test_edits = subscription_fixture::bound(home, &project, &args);
+    #[cfg(all(feature = "test-hooks", debug_assertions))]
+    let (pre, test_home) = if args.hooks.test_default_subscription {
+        let invalid = CommandError::Subscription(
+            "нужны изолированный ZA_HOME, локальный стенд памяти и профиль bfg по умолчанию",
+        );
+        let real = crate::home::default_test_home()
+            .ok()
+            .and_then(|p| p.canonicalize().ok());
+        let Some(real) = real else {
+            return Err(invalid.into());
+        };
+        let snapshot_target = std::env::var("ZA_TEST_SNAPSHOT_TARGET").ok();
+        if !matches!(args.memory_mode, MemoryMode::Read | MemoryMode::Full)
+            || !trusted_before
+            || !pre.grants.is_empty()
+            || !args.hooks.web_resolve.is_empty()
+            || matches!(&args.action, RunAction::New(n) if n.run_mode != RunMode::ReadOnly
+                && !(n.run_mode == RunMode::Ask && n.work.is_none() && n.review.is_none() && test_edits))
+            || (std::env::var_os("ZA_TEST_EDIT_PROJECT").is_some() && !test_edits)
+            || !cfg
+                .memory
+                .as_ref()
+                // Запись снимков требует явного --memory и отдельной привязки
+                // процесса к временному серверу.
+                .filter(|m| {
+                    args.memory_mode != MemoryMode::Full
+                        || snapshot_target.as_deref() == Some(m.url.as_str())
+                })
+                .and_then(|m| za_memory::config::base_url(&m.url).ok())
+                .is_some_and(|url| {
+                    url.host_str() == Some("127.0.0.1")
+                        && url.scheme() == "http"
+                        && url.port().is_some()
+                })
+            || !cfg.mcp.is_empty()
+            || [&pre.roots.project, &pre.roots.za_home]
+                .into_iter()
+                .any(|p| za_core::paths::within(p, &real) || za_core::paths::within(&real, p))
+        {
+            return Err(invalid.into());
+        }
+        let mut pre = pre;
+        pre.roots.sealed.push(real.clone());
+        (pre, Some(real))
+    } else {
+        (pre, None)
+    };
+    #[cfg(all(feature = "test-hooks", debug_assertions))]
+    let subscription_home = test_home.as_deref().unwrap_or(subscription_home);
+    let secrets = Arc::new(
+        StoreSecrets::for_model(subscription_home, subscription.as_ref(), &keys, &cell).await?,
+    );
+    let started = start_gateway(home, &cfg, true, Arc::clone(&secrets)).await?;
+    // Маска печати ответа, цикла и инструментов — снимок маски процесса после раскрытия
+    // (D160): раскрытий внутри run нет, снимок полон.
+    let masker: SecretMasker = (*cell.current()).clone();
+    let secret_filter = secrets.checkpoint_filter();
+    let revealed: Vec<Value> = keys.revealed.iter().map(revealed_event).collect();
     let gateway = Arc::new(started.gateway);
     let select = |model: Option<String>| -> Result<EndpointId, SelectError> {
         gateway.select(&Selection {
@@ -1200,6 +1721,23 @@ pub async fn cmd_run(home: &Path, args: RunArgs) -> Result<ExitCode, RunError> {
 
     match args.action {
         RunAction::New(n) => {
+            let mut goal = za_agent::quality::Goal::parse(&n.task).map_err(RunError::Dialogue)?;
+            if cfg.context.previews_replies() {
+                register_table(&mut tools);
+            }
+            if cfg.context.tool_search {
+                register_tool_search(&mut tools);
+            }
+            if goal.is_some()
+                && (expected_trust.is_some()
+                    || n.review.is_some()
+                    || n.work.is_some()
+                    || matches!(n.run_mode, RunMode::ReadOnly | RunMode::Plan))
+            {
+                return Err(RunError::Dialogue(
+                    "Для /goal нужен обычный запуск с возможностью выполнить команду проверки.",
+                ));
+            }
             let endpoint = select(n.model.clone()).map_err(CommandError::from)?;
             let Some(view) = wait_endpoint(&gateway, &endpoint, PROBE_WAIT).await else {
                 return Err(CommandError::from(SelectError::Unknown(endpoint)).into());
@@ -1207,9 +1745,18 @@ pub async fn cmd_run(home: &Path, args: RunArgs) -> Result<ExitCode, RunError> {
             if !matches!(view.state.as_str(), "ready" | "open") {
                 // Новый run к неготовому эндпоинту не создаётся (как `ask`).
                 eprintln!(
-                    "zero-agent: модель {endpoint} не готова: {}",
+                    "bfg: модель {endpoint} не готова: {}",
                     state_text(&view, Some(PROBE_WAIT))
                 );
+                return Ok(ExitCode::from(EXIT_ERROR));
+            }
+            if !crate::models::check_images(
+                &cfg,
+                &gateway,
+                &endpoint,
+                n.attachment.as_deref(),
+                Some(&n.task),
+            ) {
                 return Ok(ExitCode::from(EXIT_ERROR));
             }
             // D169: тир standard (и full) на окне меньше 32k или на неизвестном окне (run считает
@@ -1217,17 +1764,148 @@ pub async fn cmd_run(home: &Path, args: RunArgs) -> Result<ExitCode, RunError> {
             if let Some(line) =
                 crate::doctor::tier_window_warning(n.tier.or(cfg.context.tier), view.context_tokens)
             {
-                eprintln!("zero-agent: {line}");
+                eprintln!("bfg: {line}");
             }
             let dir = journal_dir(home, &project)?;
             let store = ProjectStore::open(&dir)?;
-            let prep = prepare(home, &project, &store, &cfg, &args.grants).await?;
+            let prep = prepare(&project, &store, &cfg, pre, dialog.is_some()).await?;
+            if let Some(editor) = dialog.as_ref().and_then(|d| d.editor.as_ref()) {
+                editor.check(&store, &prep.set, n.run_mode).await?;
+            }
+            if let Some(goal) = &mut goal {
+                goal.freeze_files(&prep.roots, prep.trusted)
+                    .await
+                    .map_err(RunError::Dialogue)?;
+            }
+            if dialog.as_ref().is_some_and(|d| d.targeted) && !prep.trusted {
+                return Err(RunError::Dialogue("доверие к выбранной папке изменилось"));
+            }
+            if expected_trust
+                .as_deref()
+                .is_some_and(|hash| !prep.trusted || prep.set.hash() != hash)
+            {
+                return Err(RunError::Dialogue(
+                    "настройки доверия изменились, задание остановлено",
+                ));
+            }
+            if let Some(d) = dialog.as_deref_mut()
+                && !d.mode_valid(&store, prep.trusted, n.run_mode).await?
+            {
+                eprintln!(
+                    "Доверие или сохранённый режим изменились. Задача не запущена. Включён ask."
+                );
+                return Ok(ExitCode::from(EXIT_ERROR));
+            }
+            if trust_lost(trusted_before, prep.trusted, &keys.revealed) {
+                audit_revealed(&store, &keys, session.as_deref()).await?;
+                *audited = true;
+                eprintln!("bfg: {TRUST_CHANGED} ({})", not_started(run, false));
+                return Ok(ExitCode::from(EXIT_ERROR));
+            }
             let wiring = wire(home, &project, run, &cfg, &prep, &args.hooks, None).await?;
+            let budget = run_budget(&cfg.budgets.run, &args.budget);
+            let review = n.review.map(|mode| {
+                za_agent::ReviewPlan::new(mode, gateway.review_capacity(&endpoint), &budget)
+                    .for_task(&n.task)
+            });
+            if prep.trusted
+                && n.work.is_none()
+                && review.is_none_or(|p| p.team() && p.selected() == 1)
+                && expected_trust.is_none()
+                && !dialog.as_ref().is_some_and(|d| d.targeted)
+            {
+                register_grant(&mut tools);
+            }
+            let mut operator_scope = None;
+            let mut skill_router = None;
+            if prep.trusted
+                && !matches!(n.run_mode, RunMode::ReadOnly | RunMode::Plan)
+                && n.work.is_none()
+                && expected_trust.is_none()
+                && !dialog.as_ref().is_some_and(|d| d.targeted)
+            {
+                crate::connectors::runtime::register(&mut tools, &cfg.mcp, &project, None);
+                if peer.is_none() && review.is_none() {
+                    skill_router = cfg.local_skill_router(&endpoint);
+                    crate::advisor::register(
+                        &mut tools,
+                        &cfg,
+                        Some(&endpoint),
+                        &gateway,
+                        &store,
+                        &masker,
+                        None,
+                    );
+                    operator_scope = crate::operator::tool::register(
+                        &mut tools,
+                        home,
+                        &project,
+                        &store,
+                        prep.set.hash(),
+                        None,
+                    );
+                }
+            }
             register(&mut tools, &wiring);
             // Бюджет нового run: `[budgets.run]`, поверх него флаги.
-            let budget = run_budget(&cfg.budgets.run, &args.budget);
+            let targets = match n.work {
+                Some(files) => {
+                    if !prep.trusted || !matches!(n.run_mode, RunMode::Auto | RunMode::AcceptEdits)
+                    {
+                        return Err(RunError::Dialogue(
+                            "для --work нужны доверие и режим accept-edits или auto",
+                        ));
+                    }
+                    eprintln!(
+                        "Два исполнителя на выбранной модели. Каждый может править только свой файл. Запись по очереди. Координатор проверяет результат."
+                    );
+                    Some(
+                        <[String; 2]>::try_from(files)
+                            .map_err(|_| RunError::Dialogue("для --work укажите два файла"))?,
+                    )
+                }
+                None => None,
+            };
+            let writing = targets.is_some();
+            if let Some(plan) = review {
+                if !prep.trusted {
+                    return Err(RunError::Dialogue(
+                        "для независимой проверки нужно доверие к проекту",
+                    ));
+                }
+                if plan.team() && plan.selected() == 1 {
+                    eprintln!(
+                        "Основной агент отвечает сам. Только чтение. Причина выбора — {}.",
+                        plan.explanation()
+                    );
+                } else {
+                    let min_share = 2 * u64::from(plan.selected());
+                    if budget
+                        .steps
+                        .is_some_and(|s| s <= u32::from(plan.selected()))
+                        || budget.tokens.is_some_and(|v| v < min_share)
+                        || budget.duration_ms.is_some_and(|v| v < min_share)
+                        || budget.gpu_ms.is_some_and(|v| v < min_share)
+                        || budget.usd == Some(0.)
+                    {
+                        return Err(RunError::Dialogue(
+                            "бюджета недостаточно для проверки и ответа",
+                        ));
+                    }
+                    eprintln!(
+                        "Независимая проверка на выбранной модели. Проверяющих {}. Правки и команды отключены.",
+                        plan.selected()
+                    );
+                    if matches!(
+                        n.review,
+                        Some(za_agent::ReviewMode::Auto | za_agent::ReviewMode::Team)
+                    ) {
+                        eprintln!("Автовыбор · {}", plan.explanation());
+                    }
+                }
+            }
             // D83, CAP-084: инструкции — только у доверенного проекта.
-            let agents_md = if prep.trusted {
+            let agents_md = if prep.trusted && peer != Some(crate::relay::TaskMode::Chat) {
                 let (p, set) = (project.clone(), prep.set.clone());
                 blocking(
                     "файл инструкций проекта",
@@ -1245,12 +1923,55 @@ pub async fn cmd_run(home: &Path, args: RunArgs) -> Result<ExitCode, RunError> {
                 Ok(env_info(&p))
             })
             .await?;
+            let recall = crate::memory::run_recall(
+                args.memory_mode,
+                recall,
+                &cfg,
+                &cell,
+                &store,
+                &project,
+                run,
+                None,
+            )
+            .await?;
+            let memory_cap = recall.as_ref().and_then(|r| {
+                r.capability(
+                    run,
+                    &cfg,
+                    &prep.policy,
+                    Some(&endpoint),
+                    view.context_tokens.unwrap_or(za_agent::DEFAULT_N_CTX),
+                    wiring.tracker.clone(),
+                )
+            });
+            let dialogue = if let Some(d) = dialog.as_deref_mut() {
+                let ep = cfg
+                    .models
+                    .as_ref()
+                    .and_then(|m| m.endpoint(&endpoint))
+                    .ok_or_else(|| CommandError::from(SelectError::Unknown(endpoint.clone())))?;
+                let context = crate::dialogue::Context {
+                    store: &store,
+                    endpoint: ep,
+                    trusted: prep.trusted,
+                    set: &prep.set,
+                    recall: recall.as_ref().map(|r| (r.scope.as_str(), r.port.as_ref())),
+                    masker: &masker,
+                    window: view.context_tokens.unwrap_or(za_agent::DEFAULT_N_CTX),
+                };
+                d.history.prepare(run, context).await?
+            } else {
+                Default::default()
+            };
             let spec = RunSpec {
-                project_id: prep.project_id.clone(),
-                project_dir: project.clone(),
+                from_peer: peer.is_some(),
+                attachment: n.attachment,
+                goal: goal.map(Box::new),
+                dialogue,
+                recall_scope: recall.as_ref().map(|r| r.scope.clone()),
+                operator_scope,
                 role: RunRole::Top,
                 parent: None,
-                endpoint,
                 run_mode: n.run_mode,
                 work_mode: n.work_mode,
                 // Порядок тира (D65): `--tier` > `[context].tier` > по окну; выбирает
@@ -1259,12 +1980,13 @@ pub async fn cmd_run(home: &Path, args: RunArgs) -> Result<ExitCode, RunError> {
                 budget,
                 priority: Priority::Top,
                 max_wait: n.max_wait,
-                task: n.task,
                 agents_md,
                 env,
                 context: cfg.context.clone(),
                 trusted: prep.trusted,
                 grants: prep.grants.clone(),
+                secrets_revealed: revealed,
+                ..RunSpec::new(prep.project_id.clone(), project.clone(), endpoint, n.task)
             };
             let (mut deps, bus) = deps(
                 &store,
@@ -1277,18 +1999,112 @@ pub async fn cmd_run(home: &Path, args: RunArgs) -> Result<ExitCode, RunError> {
                 args.checkpoint_timeout,
             );
             deps.crash = crash_hook(args.crash);
-            deps.audit_head =
-                record_start(&store, &project, run, &prep.policy, &wiring, &prep.grants).await?;
+            deps.skill_router = skill_router;
+            deps.local_vision = cfg.local_images(&spec.endpoint);
+            deps.audit_head = record_start(
+                &store,
+                &project,
+                run,
+                &prep.policy,
+                &wiring,
+                &prep.grants,
+                &keys,
+                session.as_deref(),
+                audited,
+            )
+            .await?;
             let (ctl, rx) = control_channel(store.clone(), run);
-            let fut = start_run(&deps, run, spec, rx);
-            let outcome = drive(&store, &bus, fut, &ctl, args.crash, masker.clone()).await;
+            if memory_cap.is_none() {
+                deps.capabilities.push(za_memory::tools::local_planning(
+                    store.clone(),
+                    cell.clone(),
+                ));
+            }
+            if let Some(r) = &recall {
+                if writing
+                    && args.memory_mode == MemoryMode::Full
+                    && prep.policy.permits_code_sync()
+                {
+                    crate::memory::sync::load_for_work(&store, &project, &r.port).await;
+                }
+                deps.memory = r.port.clone();
+                deps.capabilities.extend(memory_cap);
+            }
+            #[cfg(all(feature = "test-hooks", debug_assertions))]
+            if test_edits {
+                subscription_fixture::restrict(&mut deps);
+            }
+            if let Some(mode) = peer {
+                mode.restrict(&mut deps);
+            }
+            // Не переносим крупный автомат цикла по стеку в drive (Windows, debug).
+            let fut = Box::pin(async {
+                if let Some(paths) = targets {
+                    Box::pin(za_agent::start_work(&deps, run, spec, rx, paths)).await
+                } else if let Some(plan) = review {
+                    Box::pin(za_agent::start_planned_reviews(&deps, run, spec, rx, plan)).await
+                } else {
+                    Box::pin(start_run(&deps, run, spec, rx)).await
+                }
+            });
+            let work = drive(
+                &gateway,
+                &bus,
+                fut,
+                &ctl,
+                Printer::new(args.crash, masker.clone(), args.final_only),
+                dialog.as_deref(),
+            );
+            let outcome = if args.memory_mode == MemoryMode::Full
+                && !writing
+                && review.is_none()
+                && !matches!(n.run_mode, RunMode::ReadOnly | RunMode::Plan)
+                && prep.policy.permits_code_sync()
+                && let Some(r) = &recall
+            {
+                let mut sync = Box::pin(crate::memory::sync::background(&store, &project, &r.port));
+                let mut work = Box::pin(work);
+                tokio::select! {
+                    () = &mut sync => work.await,
+                    outcome = &mut work => {
+                        // Короткое задание не должно ждать долгого обхода дерева.
+                        // Бросок future останавливает процесс и потомков через Runner.
+                        if tokio::time::timeout(std::time::Duration::from_secs(2), sync).await.is_err() {
+                            eprintln!("Фоновая синхронизация не успела завершиться. Для полной проверки выполните /memory sync.");
+                        }
+                        outcome
+                    }
+                }
+            } else {
+                work.await
+            };
+            if let Some(r) = recall {
+                r.report();
+            }
             cleanup_run_tmp(&project, run).await;
-            report(&store, &project, run, outcome, &masker).await
+            if peer.is_some() {
+                let answer = match &outcome {
+                    Ok(LoopOutcome::Finished { answer, .. }) => {
+                        answer.as_deref().map(|s| masker.mask(s).into_owned())
+                    }
+                    _ => None,
+                };
+                crate::relay::record_result(&store, run, answer.as_deref()).await?;
+            }
+            report(
+                &store,
+                &project,
+                run,
+                outcome,
+                &masker,
+                args.memory_mode,
+                dialog,
+            )
+            .await
         }
         RunAction::Resume(r) => {
-            let Some(store) = resume_store else {
-                return Err(RunError::NoJournal(journal_dir(home, &project)?));
-            };
+            // Журнал снова — после ожидания Vault (D160).
+            let store = open_existing(home, &project).await?;
             // D91: якорь аудита прошлого запуска — до любых новых записей.
             let snap = store
                 .latest_snapshot(r.run)
@@ -1296,20 +2112,69 @@ pub async fn cmd_run(home: &Path, args: RunArgs) -> Result<ExitCode, RunError> {
                 .map(|(_, v)| v)
                 .unwrap_or(Value::Null);
             check_audit_anchor(&store, &snap).await?;
-            let prep = prepare(home, &project, &store, &cfg, &args.grants).await?;
+            let prep = prepare(&project, &store, &cfg, pre, dialog.is_some()).await?;
+            if trust_lost(trusted_before, prep.trusted, &keys.revealed) {
+                audit_revealed(&store, &keys, session.as_deref()).await?;
+                *audited = true;
+                eprintln!("bfg: {TRUST_CHANGED} ({})", not_started(r.run, true));
+                return Ok(ExitCode::from(EXIT_ERROR));
+            }
             let (mut change, policy) = resume_changes(&prep, &cfg, &snap)?;
-            // Веб-инструменты — только из замороженного префикса run: новых посреди run нет.
-            let frozen = frozen_tools(&snap);
-            let wiring = wire(
-                home,
-                &project,
-                r.run,
+            let recall = crate::memory::run_recall(
+                args.memory_mode,
+                recall,
                 &cfg,
-                &prep,
-                &args.hooks,
-                Some(&frozen),
+                &cell,
+                &store,
+                &project,
+                run,
+                Some(&snap),
             )
             .await?;
+            // Веб-инструменты — только из замороженного префикса run: новых посреди run нет.
+            let wiring = wire(home, &project, r.run, &cfg, &prep, &args.hooks, Some(&snap)).await?;
+            if frozen_tools(&snap).contains(za_agent::READ_TABLE_TOOL) {
+                register_table(&mut tools);
+            }
+            if frozen_tools(&snap).contains(za_agent::TOOL_SEARCH) {
+                register_tool_search(&mut tools);
+            }
+            if frozen_tools(&snap).contains(za_agent::REQUEST_GRANT_TOOL) {
+                if prep.trusted {
+                    register_grant(&mut tools);
+                } else {
+                    tools.withdraw(za_agent::REQUEST_GRANT_TOOL, "project trust changed");
+                }
+            }
+            let active = if prep.trusted
+                && matches!(
+                    snap["setup"]["run_mode"].as_str(),
+                    Some("auto" | "ask" | "accept-edits" | "bypass")
+                ) {
+                cfg.mcp.as_slice()
+            } else {
+                &[]
+            };
+            crate::connectors::runtime::register(&mut tools, active, &project, Some(&snap));
+            if frozen_tools(&snap).contains(crate::operator::tool::NAME)
+                && !(prep.trusted
+                    && snap["operator_scope"].as_str().is_some_and(|expected| {
+                        crate::operator::tool::register(
+                            &mut tools,
+                            home,
+                            &project,
+                            &store,
+                            prep.set.hash(),
+                            Some(expected),
+                        )
+                        .is_some()
+                    }))
+            {
+                tools.withdraw(
+                    crate::operator::tool::NAME,
+                    "Operator access must be checked in a new run.",
+                );
+            }
             register(&mut tools, &wiring);
             let endpoint = match r.model {
                 Some(m) => Some(select(Some(m)).map_err(CommandError::from)?),
@@ -1320,11 +2185,44 @@ pub async fn cmd_run(home: &Path, args: RunArgs) -> Result<ExitCode, RunError> {
             gateway.wait_probed(PROBE_WAIT).await;
             // D169 (m4 ревью задачи 14): `--model` на модель с окном меньше 32k или с
             // неизвестным окном при тире run standard или full — предупреждение.
+            let saved_endpoint =
+                serde_json::from_value::<EndpointId>(snap["setup"]["endpoint"].clone()).ok();
+            let advisor_allowed = prep.trusted
+                && matches!(
+                    snap["setup"]["run_mode"].as_str(),
+                    Some("auto" | "ask" | "accept-edits" | "bypass")
+                );
+            crate::advisor::register(
+                &mut tools,
+                &cfg,
+                endpoint
+                    .as_ref()
+                    .or(saved_endpoint.as_ref())
+                    .filter(|_| advisor_allowed),
+                &gateway,
+                &store,
+                &masker,
+                Some(&snap),
+            );
+            let memory_cap = recall.as_ref().and_then(|m| {
+                let n_ctx = snap["setup"]["n_ctx"]
+                    .as_u64()
+                    .and_then(|v| u32::try_from(v).ok())
+                    .unwrap_or(za_agent::DEFAULT_N_CTX);
+                m.capability(
+                    run,
+                    &cfg,
+                    &policy,
+                    endpoint.as_ref().or(saved_endpoint.as_ref()),
+                    n_ctx,
+                    wiring.tracker.clone(),
+                )
+            });
             let window = endpoint
                 .as_ref()
                 .and_then(|ep| za_llm::ModelPort::context_tokens(gateway.as_ref(), ep));
             if let Some(line) = resume_window_warning(&snap, endpoint.is_some(), window) {
-                eprintln!("zero-agent: {line}");
+                eprintln!("bfg: {line}");
             }
             // Бюджет resume: без флагов — бюджет run сохраняется; с флагами — флаги поверх
             // текущего бюджета run из последнего снимка. `[budgets.run]` применён при старте
@@ -1346,6 +2244,10 @@ pub async fn cmd_run(home: &Path, args: RunArgs) -> Result<ExitCode, RunError> {
                 args.checkpoint_timeout,
             );
             deps.crash = crash_hook(args.crash);
+            deps.local_vision = endpoint
+                .as_ref()
+                .or(saved_endpoint.as_ref())
+                .is_some_and(|ep| cfg.local_images(ep));
             // I1 ревью задачи 14: `policy.loaded` — с действующим снимком при каждом resume.
             deps.audit_head = record_start(
                 &store,
@@ -1354,6 +2256,9 @@ pub async fn cmd_run(home: &Path, args: RunArgs) -> Result<ExitCode, RunError> {
                 &policy,
                 &wiring,
                 &change.grants_add,
+                &keys,
+                session.as_deref(),
+                audited,
             )
             .await?;
             // Новый канал управления на каждый resume: `start_run` и `resume_run` забирают
@@ -1362,10 +2267,46 @@ pub async fn cmd_run(home: &Path, args: RunArgs) -> Result<ExitCode, RunError> {
             change.endpoint = endpoint;
             change.budget = budget;
             change.input = r.input;
-            let fut = resume_run(&deps, r.run, change, rx);
-            let outcome = drive(&store, &bus, fut, &ctl, args.crash, masker.clone()).await;
+            change.explicit = r.explicit;
+            change.secrets_revealed = revealed;
+            if memory_cap.is_none() {
+                deps.capabilities.push(za_memory::tools::local_planning(
+                    store.clone(),
+                    cell.clone(),
+                ));
+            }
+            if let Some(r) = &recall {
+                deps.memory = r.port.clone();
+                deps.capabilities.extend(memory_cap);
+            }
+            #[cfg(all(feature = "test-hooks", debug_assertions))]
+            if test_edits {
+                subscription_fixture::restrict(&mut deps);
+            }
+            let fut = Box::pin(resume_run(&deps, r.run, change, rx));
+            let outcome = drive(
+                &gateway,
+                &bus,
+                fut,
+                &ctl,
+                Printer::new(args.crash, masker.clone(), args.final_only),
+                dialog.as_deref(),
+            )
+            .await;
+            if let Some(r) = recall {
+                r.report();
+            }
             cleanup_run_tmp(&project, r.run).await;
-            report(&store, &project, r.run, outcome, &masker).await
+            report(
+                &store,
+                &project,
+                r.run,
+                outcome,
+                &masker,
+                args.memory_mode,
+                dialog,
+            )
+            .await
         }
     }
 }
@@ -1418,6 +2359,24 @@ fn register(reg: &mut ToolRegistry, wiring: &Wiring) {
     }
 }
 
+fn register_tool_search(reg: &mut ToolRegistry) {
+    if let Err(e) = reg.register(za_agent::tool_search_tool()) {
+        tracing::warn!(error=%e,"не удалось зарегистрировать tool_search");
+    }
+}
+
+fn register_table(reg: &mut ToolRegistry) {
+    if let Err(e) = reg.register(za_agent::read_table_tool()) {
+        tracing::warn!(error=%e,"не удалось зарегистрировать read_table");
+    }
+}
+
+fn register_grant(reg: &mut ToolRegistry) {
+    if let Err(e) = reg.register(za_agent::request_grant_tool()) {
+        tracing::warn!(error = %e, "не удалось зарегистрировать request_grant");
+    }
+}
+
 /// Первая строка stderr: `run <id>` — по нему продолжают после сбоя.
 fn announce(run: RunId) {
     eprintln!("run {run}");
@@ -1453,7 +2412,7 @@ fn deps(
     let runner: Arc<dyn za_jail::Runner> = Arc::new(DirectRunner);
     deps.capabilities = vec![native_capability(&NativeDeps {
         runner: Arc::clone(&runner),
-        tracker: ReadTracker::new(),
+        tracker: wiring.tracker.clone(),
         shell: shell(),
         home: agent_home.clone(),
         // Маркер повтора правки в `ZA_HOME` — с маскированным diff (ревью задачи 2 R1-C2).
@@ -1469,9 +2428,11 @@ fn deps(
         deps.capabilities.extend(skills_capability_of(cat));
         deps.skills = Some(Arc::clone(cat));
     }
-    // D103: секретные файлы (имя, известные значения, PEM) в чекпоинты не входят.
-    let mut checkpointer =
-        GitCheckpointer::new(runner, agent_home).with_secret_filter(secret_filter);
+    // D103: секретные файлы (имя, известные значения, PEM) в чекпоинты не входят. D157:
+    // обход файлов проекта для чекпоинта не заходит в `~/.zeroaimemory/` (проект — домашний
+    // каталог) — защищённые места корней run.
+    let mut checkpointer = GitCheckpointer::new(runner, agent_home, Arc::new(prep.roots.clone()))
+        .with_secret_filter(secret_filter);
     if let Some(t) = checkpoint_timeout {
         checkpointer = checkpointer.with_create_timeout_for_tests(t);
     }
@@ -1484,11 +2445,25 @@ fn deps(
     (deps, bus)
 }
 
+mod citations;
+
+/// Recheck stored links when a scheduled answer is reopened. No model or network.
+pub(crate) async fn report_sources(store: &ProjectStore, run: RunId, text: &str) -> String {
+    citations::check(store, run, text, citations::active(store, run).await).await
+}
+
 /// Печать ответа по `model.delta` шины (D35). Текст проходит маску секретов (D90):
 /// каждая дельта отдельно (секрет на границе двух дельт может проскочить, D100), ответ
 /// после отставания — целиком.
 #[derive(Default)]
-struct Printer {
+pub(crate) struct Printer {
+    final_only: bool,
+    editor: bool,
+    goal: bool,
+    memory_review: bool,
+    image_number_mismatch: bool,
+    research: bool,
+    searched: bool,
     masker: SecretMasker,
     /// Текст текущей попытки хода: с ним сравнивается `answer` после отставания.
     current: String,
@@ -1505,15 +2480,34 @@ struct Printer {
     /// Строка Rule of Two (D106): одна на run, по первому вызову с внешней связью при всех
     /// трёх свойствах.
     rule_of_two: RuleOfTwoNotice,
+    interactive: bool,
 }
 
 /// Строка D106 (SEC-052): вызов исполнен при всех трёх свойствах по решению заказчика
 /// «не спрашивать». Модели не уходит.
-const RULE_OF_TWO_LINE: &str = "zero-agent: в этом запуске сошлись недоверенное содержимое, ваши файлы вне проекта и обращение в сеть (SEC-052); вызов выполнен, запись в аудите";
+const RULE_OF_TWO_LINE: &str = "bfg: в этом запуске сошлись недоверенное содержимое, ваши файлы вне проекта и обращение в сеть (SEC-052); вызов выполнен, запись в аудите";
 
 impl Printer {
-    fn new(crash: Option<RunCrash>, masker: SecretMasker) -> Self {
+    // Both live events and a process resuming mid-turn use this decision.
+    // The memory reminder can discard the draft. The next turn can stream again.
+    fn begin_turn(&mut self, p: &Value) {
+        self.current.clear();
+        self.goal |= p["goal"] == true || p.get("open_plan").is_some() || p["answer_only"] == true;
+        self.memory_review = p["memory_review"] == true;
+    }
+
+    fn hold_answer(&self) -> bool {
+        self.final_only
+            || self.lagged
+            || self.research
+            || self.searched
+            || self.goal
+            || self.memory_review
+    }
+
+    fn new(crash: Option<RunCrash>, masker: SecretMasker, final_only: bool) -> Self {
         Self {
+            final_only,
             masker,
             at_line_start: true,
             crash,
@@ -1522,12 +2516,24 @@ impl Printer {
     }
 
     fn write(&mut self, s: &str) {
-        if s.is_empty() {
+        if self.editor || s.is_empty() {
             return;
         }
         let mut out = std::io::stdout();
-        let _ = out.write_all(s.as_bytes());
-        let _ = out.flush();
+        let safe;
+        let s = if self.interactive {
+            safe = s
+                .chars()
+                .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+                .collect::<String>();
+            safe.as_str()
+        } else {
+            s
+        };
+        if !crate::ui::dialog::output("delta", format_args!("{s}")) {
+            let _ = out.write_all(s.as_bytes());
+            let _ = out.flush();
+        }
         self.any = true;
         self.at_line_start = s.ends_with('\n');
     }
@@ -1535,7 +2541,26 @@ impl Printer {
     fn event(&mut self, ev: &AgentEvent) {
         let p = &ev.event.payload;
         match ev.event.kind {
-            EventKind::TurnStarted => self.current.clear(),
+            EventKind::ControlApplied if p["action"] == "input" => {
+                if let Some(seq) = p["seq"].as_u64() {
+                    crate::ui::dialog::output("applied", format_args!("{seq}"));
+                }
+            }
+            EventKind::TurnStarted => self.begin_turn(p),
+            EventKind::ContextAlert
+                if ev.event.actor == Actor::Runtime
+                    && !ev.event.tainted
+                    && p["kind"] == za_protocol::alert_kind::IMAGE_NUMBER_MISMATCH =>
+            {
+                self.image_number_mismatch = true;
+            }
+            EventKind::MemoryTool
+                if ev.event.actor == Actor::Tool
+                    && !ev.event.tainted
+                    && crate::phases::rejected(p) =>
+            {
+                eprintln!("{}", crate::phases::REJECTED)
+            }
             EventKind::ModelRequest => {
                 self.compacting =
                     p.get("kind").and_then(Value::as_str) == Some(za_agent::COMPACT_KIND);
@@ -1547,7 +2572,7 @@ impl Printer {
                     // D33: эквивалент `kill -9` посреди хода, событие уже в журнале.
                     std::process::abort();
                 }
-                if self.lagged || self.compacting {
+                if self.compacting || self.hold_answer() {
                     return;
                 }
                 if let Some(t) = p.get("text").and_then(Value::as_str) {
@@ -1559,26 +2584,30 @@ impl Printer {
                         self.write("\n");
                     }
                     self.current.clear();
-                    eprintln!("zero-agent: повтор запроса к модели, ответ печатается заново");
+                    eprintln!("bfg: повтор запроса к модели, ответ печатается заново");
                 }
             }
             // D106, Ruling I1 ревью задачи 5: отметка `rule_of_two` вызова.
             EventKind::ToolStarted | EventKind::ToolFinished => {
+                self.searched |= p["name"] == "web_search";
                 if self.rule_of_two.on_event(&ev.event.kind, p) {
                     eprintln!("{RULE_OF_TWO_LINE}");
                 }
             }
             // D112: сетевое обращение нативного инструмента — строка на запрос.
             EventKind::WebRequest => eprintln!("{}", crate::web::request_line(p)),
+            // R1-M: секреты файла инструкций замаскированы до промпта — число, без значений.
+            EventKind::InputMasked => eprintln!("{}", masked_line(p)),
             // D122: загруженный скилл.
             EventKind::SkillActivated => {
+                self.research |= citations::selected(p);
                 let s = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or("?");
                 let by = if s("by") == za_protocol::skill_by::ROUTER {
-                    ", карточка роутера"
+                    ", карточка роутера. Для полной инструкции введите /skill ИМЯ ЗАДАНИЕ"
                 } else {
                     ""
                 };
-                eprintln!("zero-agent: скилл {} ({}){by}", s("name"), s("source"));
+                eprintln!("bfg: скилл {} ({}){by}", s("name"), s("source"));
             }
             // D96: исполненный вызов с путями вне проекта — строка на путь.
             EventKind::BoundaryOutside => {
@@ -1597,6 +2626,7 @@ impl Printer {
     }
 
     fn lag(&mut self, n: u64) {
+        crate::ui::dialog::count(|c| c.skipped(n));
         if !self.lagged {
             tracing::warn!(
                 skipped = n,
@@ -1608,7 +2638,7 @@ impl Printer {
 
     /// Конец run: после отставания — остаток ответа (D35); перевод строки в конце.
     fn finish(&mut self, answer: Option<&str>) {
-        if self.lagged
+        if self.hold_answer()
             && let Some(a) = answer
         {
             let a = self.masker.mask(a).into_owned();
@@ -1632,8 +2662,16 @@ impl Printer {
     }
 }
 
+async fn interrupt_request(first: bool) {
+    if first && crate::schedule::daemon::background() {
+        crate::schedule::daemon::shutdown().await;
+    } else {
+        ctrl_c().await;
+    }
+}
+
 /// Ctrl+C; если обработчик не ставится — никогда.
-async fn ctrl_c() {
+pub(crate) async fn ctrl_c() {
     if let Err(e) = tokio::signal::ctrl_c().await {
         tracing::warn!(error = %e, "обработчик Ctrl+C не установлен");
         std::future::pending::<()>().await;
@@ -1658,48 +2696,135 @@ async fn rule_of_two_recorded(store: &ProjectStore, run: RunId) -> bool {
 /// Ведёт цикл: печатает ответ по шине, обрабатывает Ctrl+C. Строка SEC-052 — одна на run
 /// (Ruling I1, m4 ревью задачи 5): resume run с записью `rule_of_two` её не повторяет, а
 /// событие, потерянное при отставании шины, восполняет проверка аудита в конце.
-async fn drive(
-    store: &ProjectStore,
+pub(crate) async fn drive(
+    gateway: &za_llm::Gateway,
     bus: &EventBus,
     fut: impl std::future::Future<Output = Result<LoopOutcome, LoopError>>,
     ctl: &za_agent::RunControl,
-    crash: Option<RunCrash>,
-    masker: SecretMasker,
+    mut printer: Printer,
+    dialog: Option<&Dialog>,
 ) -> Result<LoopOutcome, LoopError> {
     // Подписка до первого опроса цикла: future ленив, ни одно событие не теряется.
+    let store = ctl.store();
     let mut rx = bus.subscribe();
-    let mut printer = Printer::new(crash, masker);
+    let interactive = dialog.is_some();
+    // У нового запуска до первого опроса fut ещё нет строки в runs.
+    // После running сразу доступны и дерево, и адресные команды.
+    // У возобновляемого запуска запись уже есть до чтения плана.
+    let ui = crate::ui::dialog::connected();
+    let activate = |masker: &SecretMasker| {
+        crate::ui::dialog::active(ctl, dialog.is_some_and(|d| !d.targeted), gateway, masker)
+    };
+    let mut active = if ui && store.get_run(ctl.run_id()).await?.is_some() {
+        activate(&printer.masker)
+    } else {
+        None
+    };
+    printer.interactive = interactive;
+    let mut editor_stop = dialog
+        .and_then(|d| d.editor.as_ref())
+        .map(|e| e.stop.clone());
+    printer.editor = editor_stop.is_some();
+    if let Some(ev) = store
+        .latest_event(ctl.run_id(), EventKind::TurnStarted)
+        .await?
+    {
+        printer.begin_turn(&ev.payload);
+        // A resumed search may finish without another network request.
+        printer.searched = store.has_tool_start(ctl.run_id(), "web_search").await?;
+    }
+    printer.research = citations::active(store, ctl.run_id()).await;
+    crate::ui::activity::plan(store, ctl.run_id(), &printer.masker).await;
     printer.rule_of_two = RuleOfTwoNotice::new(rule_of_two_recorded(store, ctl.run_id()).await);
     let mut fut = std::pin::pin!(fut);
-    let mut interrupt = Box::pin(ctrl_c());
+    let mut interrupt = Box::pin(interrupt_request(true));
     let mut presses = 0u32;
+    let mut stops = Vec::new();
+    let mut corrections = crate::ui::dialog::Corrections::default();
+    if active.is_some() {
+        corrections.restore(ctl).await;
+    }
+    let mut next_ack = tokio::time::Instant::now();
+    // У relay отдельный процесс. Канал RunControl локален, поэтому сигнализируем
+    // циклу по уже подтверждённой транзакции. Не задерживаем опрос модели чтением SQLite.
+    let remote = crate::home::za_home().is_ok_and(|home| home.join("relay.toml").is_file());
+    let mut remote_stop = std::pin::pin!(crate::relay::observe_stop(ctl));
     let mut bus_open = true;
     let outcome = loop {
         tokio::select! {
             biased;
             ev = rx.recv(), if bus_open => match ev {
-                Ok(ev) => printer.event(&ev),
+                Ok(ev) => {
+                    // Journal публикует событие только после COMMIT. При
+                    // отставании шины достаточно первого уцелевшего события корня.
+                    if ui && active.is_none() && ev.event.run_id == ctl.run_id() {
+                        active = activate(&printer.masker);
+                    }
+                    // Дочерние запросы идут по отдельной шине. До первого
+                    // запроса координатора пользователь уже может изменить
+                    // задание, как только в его журнале появится план работы.
+                    if ev.event.run_id==ctl.run_id()
+                        && matches!(ev.event.kind, EventKind::ModelRequest
+                            | EventKind::ReviewPlanned | EventKind::WorkPlanned)
+                        && let Some(a)=&mut active {a.enable();}
+                    printer.event(&ev);
+                    crate::ui::activity::observe(store,&ev,&printer.masker).await;
+                },
                 Err(RecvError::Lagged(n)) => printer.lag(n),
                 Err(RecvError::Closed) => bus_open = false,
             },
+            () = crate::acp::cancelled(&mut editor_stop), if editor_stop.is_some() => {
+                editor_stop = None;
+                if ctl.request_stop(za_store::StopAction::Cancel).await.is_err() {
+                    ctl.cancel();
+                }
+            }
             () = &mut interrupt => {
                 presses += 1;
                 if presses == 1 {
-                    ctl.pause();
-                    eprintln!("\nzero-agent: пауза run (второй Ctrl+C — выход без ожидания)");
-                    interrupt = Box::pin(ctrl_c());
+                    if let Err(e)=ctl.request_interactive_pause().await {
+                        eprintln!("bfg: команду не удалось сохранить ({e}), отправлен сигнал паузы");
+                        ctl.pause();
+                    }
+                    eprintln!("\nbfg: пауза run (второй Ctrl+C — выход без ожидания)");
+                    interrupt = Box::pin(interrupt_request(false));
                 } else {
-                    eprintln!("\nzero-agent: выход без ожидания паузы; продолжить: run --resume {}", ctl.run_id());
+                    if interactive {
+                        eprintln!("\nВыход без ожидания паузы. Для продолжения введите /resume в ZeroAgent.");
+                    } else {
+                        eprintln!("\nbfg: выход без ожидания паузы; продолжить: run --resume {}", ctl.run_id());
+                    }
                     std::process::exit(i32::from(EXIT_PAUSED));
                 }
             },
+            Some(command)=crate::ui::dialog::Active::next(&mut active)=>{
+                match command {
+                    crate::ui::dialog::Command::Input(input)=>input.submit(ctl,&printer.masker,&mut corrections).await,
+                    crate::ui::dialog::Command::Stop(stop)=>{
+                        if let Some(request)=stop.submit(ctl,&printer.masker).await && !stops.contains(&request) {
+                            stops.push(request);
+                        }
+                    }
+                }
+            }
+            _ = tokio::time::sleep_until(next_ack), if !stops.is_empty() || corrections.pending() => {
+                corrections.confirm(ctl).await;
+                crate::ui::dialog::confirm_stops(store, ctl.run_id(), &mut stops).await;
+                next_ack=tokio::time::Instant::now()+std::time::Duration::from_millis(200);
+            }
+            ()=&mut remote_stop, if remote=>unreachable!("наблюдатель завершается вместе с запуском"),
             out = &mut fut => break out,
         }
     };
+    corrections.confirm(ctl).await;
+    crate::ui::dialog::confirm_stops(store, ctl.run_id(), &mut stops).await;
     // Дочитать опубликованное до конца цикла.
     loop {
         match rx.try_recv() {
-            Ok(ev) => printer.event(&ev),
+            Ok(ev) => {
+                printer.event(&ev);
+                crate::ui::activity::observe(store, &ev, &printer.masker).await;
+            }
             Err(tokio::sync::broadcast::error::TryRecvError::Lagged(n)) => printer.lag(n),
             Err(_) => break,
         }
@@ -1708,7 +2833,39 @@ async fn drive(
         Ok(LoopOutcome::Finished { answer, .. }) => answer.as_deref(),
         _ => None,
     };
-    printer.finish(answer);
+    if printer.lagged && answer.is_some() {
+        printer.research |= citations::active(store, ctl.run_id()).await;
+        printer.searched |= store.has_tool_start(ctl.run_id(), "web_search").await?;
+    }
+    if let Some(text) = answer
+        && (printer.research || printer.searched)
+    {
+        let result = citations::check(store, ctl.run_id(), text, printer.research).await;
+        printer.finish(Some(&result));
+    } else {
+        printer.finish(answer);
+    }
+    if printer.image_number_mismatch && answer.is_some() {
+        crate::ui::dialog::number_warning();
+    }
+    if ui
+        && active.is_some()
+        && let Ok(LoopOutcome::Finished {
+            status,
+            answer: Some(text),
+            finish,
+        }) = &outcome
+        && !text.trim().is_empty()
+    {
+        crate::ui::important::show(
+            store,
+            ctl.run_id(),
+            *status,
+            finish.as_ref(),
+            &printer.masker,
+        )
+        .await;
+    }
     if printer.rule_of_two.pending()
         && printer
             .rule_of_two
@@ -1719,7 +2876,22 @@ async fn drive(
     outcome
 }
 
-/// Строка `zero-agent: вне проекта: <tool> <access> <path>` (D96) по элементу `paths`
+/// Строка stderr по событию `input.masked {source, masked}` (R1-M, Important 2 ревью
+/// задачи 1): сколько секретов замаскировано во вводе до промпта; значений в событии нет.
+fn masked_line(p: &Value) -> String {
+    let n = p.get("masked").and_then(Value::as_u64).unwrap_or(0);
+    match p.get("source").and_then(Value::as_str) {
+        Some(za_protocol::input_source::AGENTS_MD) => format!(
+            "bfg: в файле инструкций проекта замаскировано секретов: {n} — модель видит метки вместо значений; уберите секреты из AGENTS.md / CLAUDE.md"
+        ),
+        source => format!(
+            "bfg: во вводе {} замаскировано секретов: {n}",
+            source.unwrap_or("?")
+        ),
+    }
+}
+
+/// Строка `bfg: вне проекта: <tool> <access> <path>` (D96) по элементу `paths`
 /// события `boundary.outside` или payload прерывания (`{path, access, …}`).
 fn outside_line(tool: &str, path: &Value) {
     let access = path.get("access").and_then(Value::as_str).unwrap_or("?");
@@ -1728,7 +2900,7 @@ fn outside_line(tool: &str, path: &Value) {
         .and_then(Value::as_str)
         .map(|p| display_path(Path::new(p)))
         .unwrap_or_default();
-    eprintln!("zero-agent: вне проекта: {tool} {access} {shown}");
+    eprintln!("bfg: вне проекта: {tool} {access} {shown}");
 }
 
 /// Текст не длиннее `n` символов: длиннее — обрезка и `…`.
@@ -1740,7 +2912,7 @@ fn cut_chars(s: &str, n: usize) -> String {
 }
 
 /// Подробности решения в stderr (D96): у одобрения — инструмент, аргументы (до
-/// [`ARGS_SHOWN_CHARS`] символов, с маской секретов), причины, метки необратимости и
+/// [`ARGS_SHOWN_CHARS`] символов, для MCP полностью, с маской секретов), причины, метки необратимости и
 /// пути вне проекта; у запроса гранта — путь, режим и причина; у доверия — проект и
 /// доверенные файлы.
 fn decision_lines(kind: &str, p: &Value, masker: &SecretMasker) {
@@ -1755,6 +2927,13 @@ fn decision_lines(kind: &str, p: &Value, masker: &SecretMasker) {
             })
             .unwrap_or_default()
     };
+    if kind == InterruptKind::Input.as_str() && p["task_choice"] == true {
+        for label in list("options") {
+            let value = za_core::text::clean_invisible(&label, za_core::text::Clean::Untrusted).0;
+            eprintln!("  {}", masker.mask(&value));
+        }
+        return;
+    }
     if kind == InterruptKind::Trust.as_str() {
         let project = p.get("project").and_then(Value::as_str).unwrap_or_default();
         let files: Vec<String> = p
@@ -1763,7 +2942,7 @@ fn decision_lines(kind: &str, p: &Value, masker: &SecretMasker) {
             .map(|f| f.keys().cloned().collect())
             .unwrap_or_default();
         eprintln!(
-            "zero-agent: нужна команда в недоверенном проекте {}: доверить проект один раз? доверенные файлы: {}",
+            "bfg: нужна команда в недоверенном проекте {}: доверить проект один раз? доверенные файлы: {}",
             display_path(Path::new(project)),
             if files.is_empty() {
                 "нет".to_owned()
@@ -1782,7 +2961,7 @@ fn decision_lines(kind: &str, p: &Value, masker: &SecretMasker) {
         let mode = g.get("mode").and_then(Value::as_str).unwrap_or("?");
         let reason = g.get("reason").and_then(Value::as_str).unwrap_or_default();
         eprintln!(
-            "zero-agent: модель просит грант: {mode} {}: {}",
+            "bfg: модель просит грант: {mode} {}: {}",
             display_path(Path::new(path)),
             cut_chars(&masker.mask(reason), ARGS_SHOWN_CHARS)
         );
@@ -1791,18 +2970,28 @@ fn decision_lines(kind: &str, p: &Value, masker: &SecretMasker) {
             .get("arguments")
             .map(za_protocol::canonical_json)
             .unwrap_or_default();
-        eprintln!(
-            "zero-agent: вызов: {name} {}",
-            cut_chars(&masker.mask(&args), ARGS_SHOWN_CHARS)
-        );
+        let masked = masker.mask(&args);
+        if name.starts_with("mcp_") && p["connection"].is_string() {
+            // The approved binding already limits the size of the entire object.
+            eprintln!("bfg: вызов: {name} {masked}");
+        } else {
+            eprintln!(
+                "bfg: вызов: {name} {}",
+                cut_chars(&masked, ARGS_SHOWN_CHARS)
+            );
+        }
+    }
+    if let Some(connection) = p["connection"].as_str() {
+        eprintln!("bfg: {}", masker.mask(connection))
     }
     let reasons = list("reasons");
     if !reasons.is_empty() {
-        eprintln!("zero-agent: причины: {}", reasons.join(", "));
+        eprintln!("bfg: причины: {}", reasons.join(", "));
     }
+    impact_preview(p);
     let irreversible = list("irreversible");
     if !irreversible.is_empty() {
-        eprintln!("zero-agent: необратимо: {}", irreversible.join(", "));
+        eprintln!("bfg: необратимо: {}", irreversible.join(", "));
     }
     for path in p
         .get("paths")
@@ -1816,8 +3005,71 @@ fn decision_lines(kind: &str, p: &Value, masker: &SecretMasker) {
     }
 }
 
+pub(crate) fn impact_preview(p: &Value) {
+    use std::fmt::Write as _;
+    if let Some(preview) = p.get("impact") {
+        let mut text = String::new();
+        if preview["kind"] == "sqlx" {
+            let versions = preview["pending"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_i64)
+                .map(|v| v.to_string())
+                .collect::<Vec<_>>();
+            let _ = writeln!(
+                text,
+                "SQLx изменит SQLite в проекте. Ожидают применения ({}) — {}. Объём {} Б. Новых таблиц — {}, индексов — {}. Проверьте резервную копию. При изменении базы, сценариев или программы потребуется новый запрос.",
+                versions.len(),
+                versions.join(", "),
+                preview["bytes"],
+                preview["tables"].as_u64().unwrap_or(versions.len() as u64),
+                preview["indexes"].as_u64().unwrap_or_default()
+            );
+        } else if let Some(kind) = preview["kind"].as_str() {
+            let effect = match kind {
+                "clean" => "Git удалит неотслеживаемые пути.",
+                "reset" => "Git сбросит рабочее дерево и индекс к HEAD.",
+                _ => "Git вернёт файлы к состоянию в индексе.",
+            };
+            let _ = writeln!(
+                text,
+                "{effect} Путей затронуто {}. Файлов на диске {}, папок {}, объём {} байт. Отсутствующих путей {}, изменений в индексе к сбросу {}.",
+                preview["count"],
+                preview["files"],
+                preview["dirs"],
+                preview["bytes"],
+                preview["missing"],
+                preview["staged"]
+            );
+            if let Some(names) = preview["paths"].as_array() {
+                for name in names.iter().filter_map(Value::as_str) {
+                    let _ = writeln!(
+                        text,
+                        "  {}",
+                        za_core::text::clean_invisible(name, za_core::text::Clean::Untrusted).0
+                    );
+                }
+                if preview["count"].as_u64().unwrap_or_default() > names.len() as u64 {
+                    let _ = writeln!(text, "  … показаны первые {} путей", names.len());
+                }
+            }
+        } else {
+            let _ = writeln!(
+                text,
+                "Будут удалены файлы ({}) и папки ({}). Объём файлов {} байт. При изменении данных команда остановится.",
+                preview["files"], preview["dirs"], preview["bytes"]
+            );
+        }
+        let text = text.trim_end();
+        if !crate::ui::dialog::output("impact", format_args!("{text}")) {
+            eprintln!("{text}");
+        }
+    }
+}
+
 /// Причина паузы, требующая решения пользователя (код 3).
-fn needs_answer(reason: &str) -> bool {
+pub(crate) fn needs_answer(reason: &str) -> bool {
     [
         pause_reason::NEEDS_INPUT,
         pause_reason::NEEDS_APPROVAL,
@@ -1874,10 +3126,22 @@ async fn report(
     run: RunId,
     outcome: Result<LoopOutcome, LoopError>,
     masker: &SecretMasker,
+    memory: MemoryMode,
+    dialog: Option<&mut Dialog>,
 ) -> Result<ExitCode, RunError> {
+    let flag = memory.flag();
+    if memory == MemoryMode::Full
+        && !matches!(&outcome, Ok(LoopOutcome::Paused { reason, .. }) if needs_answer(reason))
+    {
+        crate::memory::report_delivery(store, dialog.is_some()).await;
+    }
     let resume_hint = || {
+        if dialog.is_some() {
+            eprintln!("Для продолжения введите /resume.");
+            return;
+        }
         eprintln!(
-            "zero-agent: продолжить: zero-agent run --project {} --resume {run}",
+            "bfg: продолжить: bfg run --project {} --resume {run}{flag}",
             quoted(project)
         );
     };
@@ -1886,8 +3150,8 @@ async fn report(
         Err(e) => {
             // Цикл записал `failed` с кодом причины (`fail_reason`): он и показывается.
             if let Some(reason) = failed_reason(store, run).await? {
-                eprintln!("zero-agent: run завершился ошибкой: {reason}");
-                eprintln!("zero-agent: подробность: {e}");
+                eprintln!("bfg: run завершился ошибкой: {reason}");
+                eprintln!("bfg: подробность: {e}");
                 return Ok(ExitCode::from(EXIT_ERROR));
             }
             // Статус не записался (сбой журнала, R1-C1 D72): run не конечный, resume
@@ -1900,20 +3164,27 @@ async fn report(
             return Err(e.into());
         }
     };
+    if let Some(ui) = dialog {
+        return ui.report(store, run, outcome, masker).await;
+    }
     let code = match outcome {
         LoopOutcome::Finished { status, .. } => match status {
             RunStatus::Done | RunStatus::Partial => EXIT_DONE,
             RunStatus::Blocked => {
-                eprintln!("zero-agent: run заблокирован (blocked): задача не продвигается");
+                eprintln!("bfg: run заблокирован (blocked): задача не продвигается");
                 EXIT_BLOCKED
             }
             other => {
-                eprintln!("zero-agent: run завершён в статусе {}", status_name(other));
+                eprintln!("bfg: run завершён в статусе {}", status_name(other));
                 EXIT_ERROR
             }
         },
         LoopOutcome::Paused { reason, interrupt } => {
-            eprintln!("zero-agent: run на паузе: {reason}");
+            eprintln!("bfg: run на паузе: {reason}");
+            if reason == pause_reason::PRIVACY {
+                eprintln!("bfg: {PRIVACY_HINT}");
+                return Ok(ExitCode::from(EXIT_PAUSED));
+            }
             if needs_answer(&reason) {
                 let ids = match interrupt {
                     Some(id) => vec![id],
@@ -1934,13 +3205,21 @@ async fn report(
                         .and_then(|p| p.get("question"))
                         .and_then(Value::as_str)
                     {
-                        eprintln!("zero-agent: вопрос модели: {q}");
+                        if row
+                            .as_ref()
+                            .and_then(|r| r.payload.as_ref())
+                            .is_some_and(|p| p["task_choice"] == true)
+                        {
+                            eprintln!("bfg: {q}");
+                        } else {
+                            eprintln!("bfg: вопрос модели: {q}");
+                        }
                     }
                     if let Some(p) = row.as_ref().and_then(|r| r.payload.as_ref()) {
                         decision_lines(&kind, p, masker);
                     }
                     eprintln!(
-                        "zero-agent: ответьте: zero-agent answer --interrupt {id} --project {} {}",
+                        "bfg: ответьте: bfg answer --interrupt {id} --project {} {}",
                         quoted(project),
                         answer_flags(&kind)
                     );
@@ -1958,18 +3237,18 @@ async fn report(
                 .and_then(|v| v.as_str().map(str::to_owned))
                 .unwrap_or_default();
             eprintln!(
-                "zero-agent: run на паузе: {}: исчерпан предел {name}",
+                "bfg: run на паузе: {}: исчерпан предел {name}",
                 pause_reason::BUDGET
             );
             eprintln!(
-                "zero-agent: продолжить с новым бюджетом: zero-agent run --project {} --resume {run} {}",
+                "bfg: продолжить с новым бюджетом: bfg run --project {} --resume {run}{flag} {}",
                 quoted(project),
                 budget_flag(kind)
             );
             EXIT_PAUSED
         }
         LoopOutcome::Cancelled => {
-            eprintln!("zero-agent: run отменён");
+            eprintln!("bfg: run отменён");
             EXIT_CANCELLED
         }
     };
@@ -1984,18 +3263,36 @@ fn decision_flag(d: UnknownDecision) -> &'static str {
     }
 }
 
-/// `zero-agent answer`: решение прерывания; цикл не запускается.
+/// `bfg answer`: решение прерывания; цикл не запускается.
 pub async fn cmd_answer(
     home: &Path,
     project: &Path,
     interrupt: &str,
     answer: Answer,
 ) -> Result<ExitCode, RunError> {
+    answer_once(home, project, interrupt, answer, false).await
+}
+
+pub(crate) async fn answer_once(
+    home: &Path,
+    project: &Path,
+    interrupt: &str,
+    answer: Answer,
+    interactive: bool,
+) -> Result<ExitCode, RunError> {
     let project = canonical_project(project)?;
-    let store = open_existing(home, &project)?;
+    let store = open_existing(home, &project).await?;
     let Some(row) = store.interrupt(interrupt).await? else {
         return Err(RunError::UnknownInterrupt(interrupt.to_owned()));
     };
+    let recall = store
+        .latest_snapshot(row.run)
+        .await?
+        .map(|(_, snap)| {
+            let scope = snap.pointer("/memory/recall_scope").and_then(Value::as_str);
+            MemoryMode::from_scope(scope).flag()
+        })
+        .unwrap_or_default();
     let wrong = |hint| RunError::WrongAnswer {
         id: interrupt.to_owned(),
         kind: row.kind.clone(),
@@ -2003,14 +3300,71 @@ pub async fn cmd_answer(
     };
     let approval = InterruptKind::Approval.as_str();
     let trust = InterruptKind::Trust.as_str();
+    let mask = za_memory::process_mask(crate::config::memory_token_from_env().as_ref()).current();
+    let answer = match answer {
+        Answer::Text(t) => Answer::Text(mask.mask(&t).into_owned()),
+        Answer::Deny(Some(t)) => Answer::Deny(Some(mask.mask(&t).into_owned())),
+        _ => answer,
+    };
     let response = match (&answer, row.kind.as_str()) {
-        (Answer::Text(t), k) if k == InterruptKind::Input.as_str() => Some(json!({"answer": t})),
+        (Answer::Text(t), k) if k == InterruptKind::Input.as_str() => {
+            if let Some(p) = row.payload.as_ref().filter(|p| p["task_choice"] == true) {
+                let count = p["options"].as_array().map_or(0, Vec::len);
+                if za_agent::task_selection(t, count).is_none() {
+                    return Err(wrong("введите номер задачи из списка через --text"));
+                }
+            }
+            Some(json!({"answer": t}))
+        }
+        (
+            Answer::FileRule {
+                source,
+                run,
+                target,
+            },
+            k,
+        ) if k == approval && interactive => {
+            let valid = |payload: Option<&Value>| {
+                payload.is_some_and(|p| {
+                    p["name"] == "edit"
+                        && p["file_target"] == *target
+                        && p["read_basis"].is_string()
+                        && p["reasons"] == json!([za_protocol::approval_reason::MODE])
+                })
+            };
+            if row.run != *run || !valid(row.payload.as_ref()) {
+                return Err(wrong("правило не относится к этой правке"));
+            }
+            if *source != row.id {
+                let first = store.interrupt(source).await?;
+                if !first.is_some_and(|r| {
+                    r.run == row.run
+                        && r.kind == approval
+                        && valid(r.payload.as_ref())
+                        && r.response
+                            .is_some_and(|v| v["approved"] == true && v["file_rule"] == *source)
+                }) {
+                    return Err(wrong("нет подтверждения правила для этого файла"));
+                }
+            }
+            let audit = decision_audit(&row, &answer, &project, None)?;
+            let response = json!({"approved":true,"note":"","file_rule":source});
+            let applied = store.resolve_with_audit(interrupt, response, audit).await?;
+            return Ok(answered(
+                applied,
+                interrupt,
+                &project,
+                row.run,
+                recall,
+                interactive,
+            ));
+        }
         (Answer::Approve | Answer::Deny(_), k) if k == approval || k == trust => {
             let mut set = None;
             if k == trust && answer == Answer::Approve && row.status == INTERRUPT_OPEN {
                 let now = current_set(&project).await?;
                 if !shown_trust_matches(row.payload.as_ref(), &now) {
-                    return reask_trust(&store, &row, &project, now).await;
+                    return reask_trust(&store, &row, &project, now, interactive).await;
                 }
                 set = Some(now);
             }
@@ -2022,7 +3376,14 @@ pub async fn cmd_answer(
                 a => json!({"approved": false, "note": deny_note(a)}),
             };
             let applied = store.resolve_with_audit(interrupt, response, audit).await?;
-            return Ok(answered(applied, interrupt, &project, row.run));
+            return Ok(answered(
+                applied,
+                interrupt,
+                &project,
+                row.run,
+                recall,
+                interactive,
+            ));
         }
         (Answer::Done | Answer::NotDone, k) if k == InterruptKind::UnknownOutcome.as_str() => None,
         (_, k) if k == InterruptKind::Input.as_str() => return Err(wrong("ответ — --text")),
@@ -2047,7 +3408,7 @@ pub async fn cmd_answer(
             if recorded != d {
                 // Действует уже записанное решение (квитанция эффекта или прежний ответ).
                 eprintln!(
-                    "zero-agent: прерывание {interrupt} уже решено: действует решение {}, ответ не изменён",
+                    "bfg: прерывание {interrupt} уже решено: действует решение {}, ответ не изменён",
                     decision_flag(recorded)
                 );
                 return Ok(ExitCode::from(EXIT_ERROR));
@@ -2055,20 +3416,37 @@ pub async fn cmd_answer(
             was_open
         }
     };
-    Ok(answered(applied, interrupt, &project, row.run))
+    Ok(answered(
+        applied,
+        interrupt,
+        &project,
+        row.run,
+        recall,
+        interactive,
+    ))
 }
 
 /// Итог `answer`: подсказка продолжения или «уже решено» (код 1).
-fn answered(applied: bool, interrupt: &str, project: &Path, run: RunId) -> ExitCode {
+fn answered(
+    applied: bool,
+    interrupt: &str,
+    project: &Path,
+    run: RunId,
+    recall: &str,
+    interactive: bool,
+) -> ExitCode {
     if !applied {
-        eprintln!("zero-agent: прерывание {interrupt} уже решено, ответ не изменён");
+        eprintln!("bfg: прерывание {interrupt} уже решено, ответ не изменён");
         return ExitCode::from(EXIT_ERROR);
     }
-    eprintln!(
-        "zero-agent: ответ записан; продолжить: zero-agent run --project {} --resume {}",
-        quoted(project),
-        run
-    );
+    if !interactive {
+        eprintln!(
+            "bfg: ответ записан; продолжить: bfg run --project {} --resume {}{}",
+            quoted(project),
+            run,
+            recall
+        );
+    }
     ExitCode::from(EXIT_DONE)
 }
 
@@ -2081,7 +3459,7 @@ fn decision_audit(
     project: &Path,
     set: Option<&TrustSet>,
 ) -> Result<Vec<AuditNew>, RunError> {
-    let approved = *answer == Answer::Approve;
+    let approved = matches!(answer, Answer::Approve | Answer::FileRule { .. });
     let mut audit = vec![AuditNew {
         actor: AUDIT_ACTOR_USER.to_owned(),
         action: audit_action::APPROVAL_RESOLVED.to_owned(),
@@ -2093,6 +3471,12 @@ fn decision_audit(
             "note": deny_note(answer),
         }),
     }];
+    if let Answer::FileRule { source, .. } = answer {
+        audit[0].payload["file_rule"] = json!(source);
+        if *source != row.id {
+            audit[0].actor = AUDIT_ACTOR_RUNTIME.to_owned();
+        }
+    }
     if let Some(set) = set {
         let payload = serde_json::to_value(set)
             .map_err(|e| StoreError::Serde(format!("набор доверенных файлов: {e}")))?;
@@ -2136,6 +3520,7 @@ async fn reask_trust(
     row: &InterruptRow,
     project: &Path,
     set: TrustSet,
+    interactive: bool,
 ) -> Result<ExitCode, RunError> {
     let hash = set.hash();
     let base = row.id.split(TRUST_REASK_MARK).next().unwrap_or(&row.id);
@@ -2152,23 +3537,70 @@ async fn reask_trust(
         .resolve_interrupt_as(&row.id, json!({"superseded_by": new_id}), Actor::Runtime)
         .await?;
     if !closed {
-        eprintln!(
-            "zero-agent: прерывание {} уже решено, ответ не изменён",
-            row.id
-        );
+        eprintln!("bfg: прерывание {} уже решено, ответ не изменён", row.id);
         return Ok(ExitCode::from(EXIT_ERROR));
     }
-    eprintln!("zero-agent: доверенные файлы проекта изменились после вопроса, доверие не записано");
-    eprintln!(
-        "zero-agent: ответьте: zero-agent answer --project {} --interrupt {new_id} --approve|--deny",
-        quoted(project)
-    );
+    eprintln!("bfg: доверенные файлы проекта изменились после вопроса, доверие не записано");
+    if !interactive {
+        eprintln!(
+            "bfg: ответьте: bfg answer --project {} --interrupt {new_id} --approve|--deny",
+            quoted(project)
+        );
+    }
     Ok(ExitCode::from(EXIT_NEEDS_DECISION))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn revealed(scope: &str) -> Revealed {
+        Revealed {
+            name: "demo-key".into(),
+            scope: scope.into(),
+            item: "01M8SYNTHVAULT000000000001".into(),
+            cached: false,
+            solution_skipped: None,
+            short: false,
+        }
+    }
+
+    /// I2 ревью задачи 5: run не стартует, только если ключ из Vault решения раскрыт при
+    /// доверии, которого теперь нет.
+    #[test]
+    fn trust_lost_only_for_solution_key() {
+        let solution = [revealed(SCOPE_SOLUTION)];
+        let knowledge = [revealed("knowledge")];
+        assert!(trust_lost(true, false, &solution));
+        assert!(!trust_lost(true, true, &solution));
+        assert!(!trust_lost(false, false, &solution));
+        assert!(!trust_lost(false, true, &solution));
+        assert!(!trust_lost(true, false, &knowledge));
+        assert!(!trust_lost(true, false, &[]));
+    }
+
+    /// M11 ревью задачи 5: строка отмены ожидания называет id, показанный первой строкой.
+    #[test]
+    fn not_started_names_shown_run() {
+        let run = RunId::new();
+        assert_eq!(not_started(run, false), format!("run {run} не создан"));
+        assert_eq!(not_started(run, true), format!("run {run} не продолжен"));
+    }
+
+    #[test]
+    fn memory_review_holds_only_a_replaceable_draft() {
+        let mut p = Printer::default();
+        p.begin_turn(&json!({"turn":1}));
+        assert!(!p.hold_answer());
+        p.begin_turn(&json!({"turn":2,"memory_review":true}));
+        assert!(p.hold_answer());
+        p.begin_turn(&json!({"turn":3}));
+        assert!(!p.hold_answer());
+        p.begin_turn(&json!({"turn":4,"goal":true}));
+        p.begin_turn(&json!({"turn":5,"memory_review":true}));
+        p.begin_turn(&json!({"turn":6}));
+        assert!(p.hold_answer());
+    }
 
     /// D106, Ruling I1 ревью задачи 5: строка Rule of Two — одна на run, по отметке
     /// `rule_of_two` вызова (`tool.started`), а не по `exposure.changed`; два вызова при
@@ -2227,13 +3659,24 @@ mod tests {
     #[test]
     fn resume_model_window_warning() {
         let snap = json!({"setup": {"tier": "standard", "n_ctx": 32768}});
-        let w = resume_window_warning(&snap, true, Some(16_384)).unwrap();
-        assert!(w.contains("тир standard выбран на окне 16384"), "{w}");
-        assert!(
-            resume_window_warning(&snap, true, None)
-                .unwrap()
-                .contains("неизвестно")
-        );
+        for (ru, prefix, unknown) in [
+            (true, "тир standard выбран на окне 16384", "неизвестно"),
+            (
+                false,
+                "tier standard selected for a context window of 16384",
+                "unknown",
+            ),
+        ] {
+            crate::ui::dialog::with_language(ru, || {
+                let w = resume_window_warning(&snap, true, Some(16_384)).unwrap();
+                assert!(w.contains(prefix), "{w}");
+                assert!(
+                    resume_window_warning(&snap, true, None)
+                        .unwrap()
+                        .contains(unknown)
+                );
+            });
+        }
         assert!(resume_window_warning(&snap, false, Some(16_384)).is_none());
         assert!(resume_window_warning(&snap, true, Some(32_768)).is_none());
         let small = json!({"setup": {"tier": "small"}});
@@ -2262,16 +3705,12 @@ mod tests {
         let cfg =
             crate::config::parse_config("[web.search]\nurl = \"http://127.0.0.1:8888\"\n").unwrap();
         let gw = Arc::new(za_web::WebGateway::new(crate::web::web_config(&cfg.web)).unwrap());
-        let names: Vec<String> = crate::web::web_tools(&gw, web)
+        let names: Vec<String> = crate::web::web_tools(&gw, web, &cfg.web)
             .iter()
             .map(|t| t.spec().schema.name.clone())
             .collect();
         assert_eq!(names, ["web_fetch", "web_search"]);
-        let (native, _) = extractors(
-            Ok(PathBuf::from("zero-agent")),
-            Path::new("."),
-            RunId::new(),
-        );
+        let (native, _) = extractors(Ok(PathBuf::from("bfg")), Path::new("."), RunId::new());
         assert!(native.is_some());
     }
 

@@ -1,0 +1,93 @@
+{
+  "date": "2026-12-19",
+  "model": "Qwen4, llama.cpp, one 65536-token slot on Windows",
+  "method": "scripts/cache_probe.py with six short replies, one generated CSV batch of about 30 KB to trigger compaction, three short replies and stop. Recomputed the phases from a disposable SQLite journal for each run. The first run allows an older stats response without cache_by_phase. The second requires an exact match. The steady measure excludes cold start and the first call after compaction, pruning or endpoint change. The additional measure without_summary_request retains those calls. Calls and model output can vary across runs. No comparison of savings or speed.",
+  "before": {
+    "agent_sha256": "3138a9766fe40e005efa5e6b08c3ae7377d5c6fff5048d332fbdeaf0db5f71f9",
+    "window": 65536,
+    "stats_checked": false,
+    "batches": 1,
+    "compacted": 1,
+    "total": {
+      "turns": 12,
+      "input": 194272,
+      "cached": 126009,
+      "output": 559,
+      "cache_share": 0.6486215203426124
+    },
+    "cache_by_phase": {
+      "initial": {
+        "requests": 3,
+        "measured": 3,
+        "input": 40374,
+        "cached": 5848,
+        "share": 0.14484569277257642
+      },
+      "steady": {
+        "requests": 9,
+        "measured": 9,
+        "input": 120399,
+        "cached": 120161,
+        "share": 0.998023239395676
+      },
+      "compact": {
+        "requests": 1,
+        "measured": 1,
+        "input": 33499,
+        "cached": 0,
+        "share": 0
+      },
+      "unmatched_usage": 0
+    },
+    "steady_at_least_90_percent": true,
+    "without_summary_request": {
+      "input": 160773,
+      "cached": 126009,
+      "share": 0.7837696628165177
+    }
+  },
+  "after": {
+    "agent_sha256": "9d7825c7d16052ca3e282af52d290cb854ba1c9afe2932bcf197b27926927ebd",
+    "window": 65536,
+    "stats_checked": true,
+    "batches": 1,
+    "compacted": 1,
+    "total": {
+      "turns": 13,
+      "input": 198174,
+      "cached": 132611,
+      "output": 776,
+      "cache_share": 0.6691644716259448
+    },
+    "cache_by_phase": {
+      "initial": {
+        "requests": 3,
+        "measured": 3,
+        "input": 40373,
+        "cached": 8772,
+        "share": 0.21727392068956977
+      },
+      "steady": {
+        "requests": 10,
+        "measured": 10,
+        "input": 124091,
+        "cached": 123839,
+        "share": 0.9979692322569728
+      },
+      "compact": {
+        "requests": 1,
+        "measured": 1,
+        "input": 33710,
+        "cached": 0,
+        "share": 0
+      },
+      "unmatched_usage": 0
+    },
+    "steady_at_least_90_percent": true,
+    "without_summary_request": {
+      "input": 164464,
+      "cached": 132611,
+      "share": 0.8063223562603367
+    }
+  }
+}

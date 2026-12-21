@@ -1,0 +1,586 @@
+{
+  "date": "2026-12-19",
+  "method": "Qwen4, one running llama.cpp slot, 65536 context, no reset between runs. ABBA, A defaults, B budget 5120. Identical scripted CSV replies verified by digest. Model can make extra calls. No price or speed comparison.",
+  "trials": [
+    {
+      "agent_sha256": "0cced9c1eb4fc7e2058af2ab890e429e37d0d4e9e6a5441a9ce6bc8ad14f5c5a",
+      "window": 65536,
+      "stats_checked": true,
+      "batches": 1,
+      "compacted": 1,
+      "budget": null,
+      "done": true,
+      "calls": [
+        {
+          "turn": 1,
+          "kind": null,
+          "input": 3106,
+          "output": 29,
+          "cached": 0
+        },
+        {
+          "turn": 2,
+          "kind": null,
+          "input": 3152,
+          "output": 29,
+          "cached": 3134
+        },
+        {
+          "turn": 3,
+          "kind": null,
+          "input": 3198,
+          "output": 29,
+          "cached": 3180
+        },
+        {
+          "turn": 4,
+          "kind": null,
+          "input": 3244,
+          "output": 79,
+          "cached": 3226
+        },
+        {
+          "turn": 5,
+          "kind": null,
+          "input": 3340,
+          "output": 29,
+          "cached": 3322
+        },
+        {
+          "turn": 6,
+          "kind": null,
+          "input": 3424,
+          "output": 92,
+          "cached": 3368
+        },
+        {
+          "turn": 7,
+          "kind": null,
+          "input": 3541,
+          "output": 29,
+          "cached": 3515
+        },
+        {
+          "turn": 7,
+          "kind": "compact",
+          "input": 33621,
+          "output": 311,
+          "cached": 0
+        },
+        {
+          "turn": 8,
+          "kind": null,
+          "input": 33546,
+          "output": 29,
+          "cached": 2924
+        },
+        {
+          "turn": 9,
+          "kind": null,
+          "input": 33592,
+          "output": 29,
+          "cached": 33574
+        },
+        {
+          "turn": 10,
+          "kind": null,
+          "input": 33638,
+          "output": 29,
+          "cached": 33620
+        },
+        {
+          "turn": 11,
+          "kind": null,
+          "input": 33684,
+          "output": 29,
+          "cached": 33666
+        },
+        {
+          "turn": 12,
+          "kind": null,
+          "input": 3872,
+          "output": 23,
+          "cached": 2924
+        }
+      ],
+      "transcript_sha256": "5261071713ac95c307d7a7530f45a1e35a51763adb8f3ce07d11a4ff2facddf5",
+      "pricing": {
+        "requests": 13,
+        "calls": 13,
+        "unpriced": 13,
+        "known_usd": null,
+        "total_usd": null
+      },
+      "non_compact_share": 0.7837817735547332,
+      "non_compact_at_least_90_percent": false,
+      "total": {
+        "turns": 12,
+        "input": 194958,
+        "cached": 126453,
+        "output": 766,
+        "cache_share": 0.6486166251192564
+      },
+      "cache_by_phase": {
+        "initial": {
+          "requests": 3,
+          "measured": 3,
+          "input": 40524,
+          "cached": 5848,
+          "share": 0.14430954496101076
+        },
+        "steady": {
+          "requests": 9,
+          "measured": 9,
+          "input": 120813,
+          "cached": 120605,
+          "share": 0.9982783309743157
+        },
+        "compact": {
+          "requests": 1,
+          "measured": 1,
+          "input": 33621,
+          "cached": 0,
+          "share": 0
+        },
+        "unmatched_usage": 0,
+        "non_compact_share": 0.7837817735547332
+      },
+      "steady_at_least_90_percent": true
+    },
+    {
+      "agent_sha256": "0cced9c1eb4fc7e2058af2ab890e429e37d0d4e9e6a5441a9ce6bc8ad14f5c5a",
+      "window": 65536,
+      "stats_checked": true,
+      "batches": 1,
+      "compacted": 0,
+      "budget": 5120,
+      "done": true,
+      "calls": [
+        {
+          "turn": 1,
+          "kind": null,
+          "input": 3105,
+          "output": 107,
+          "cached": 2924
+        },
+        {
+          "turn": 2,
+          "kind": null,
+          "input": 3229,
+          "output": 29,
+          "cached": 3211
+        },
+        {
+          "turn": 3,
+          "kind": null,
+          "input": 3275,
+          "output": 29,
+          "cached": 3257
+        },
+        {
+          "turn": 4,
+          "kind": null,
+          "input": 3321,
+          "output": 29,
+          "cached": 3303
+        },
+        {
+          "turn": 5,
+          "kind": null,
+          "input": 3367,
+          "output": 29,
+          "cached": 3349
+        },
+        {
+          "turn": 6,
+          "kind": null,
+          "input": 3451,
+          "output": 486,
+          "cached": 3395
+        },
+        {
+          "turn": 7,
+          "kind": null,
+          "input": 3950,
+          "output": 29,
+          "cached": 3936
+        },
+        {
+          "turn": 8,
+          "kind": null,
+          "input": 3996,
+          "output": 29,
+          "cached": 3978
+        },
+        {
+          "turn": 9,
+          "kind": null,
+          "input": 33993,
+          "output": 29,
+          "cached": 4024
+        },
+        {
+          "turn": 10,
+          "kind": null,
+          "input": 34039,
+          "output": 29,
+          "cached": 34021
+        },
+        {
+          "turn": 11,
+          "kind": null,
+          "input": 34085,
+          "output": 29,
+          "cached": 34067
+        },
+        {
+          "turn": 12,
+          "kind": null,
+          "input": 34169,
+          "output": 74,
+          "cached": 34113
+        },
+        {
+          "turn": 13,
+          "kind": null,
+          "input": 34256,
+          "output": 29,
+          "cached": 34242
+        },
+        {
+          "turn": 14,
+          "kind": null,
+          "input": 34297,
+          "output": 3,
+          "cached": 34284
+        }
+      ],
+      "transcript_sha256": "5261071713ac95c307d7a7530f45a1e35a51763adb8f3ce07d11a4ff2facddf5",
+      "pricing": {
+        "requests": 14,
+        "calls": 14,
+        "unpriced": 14,
+        "known_usd": null,
+        "total_usd": null
+      },
+      "non_compact_share": 0.8691411541587646,
+      "non_compact_at_least_90_percent": false,
+      "total": {
+        "turns": 14,
+        "input": 232533,
+        "cached": 202104,
+        "output": 960,
+        "cache_share": 0.8691411541587646
+      },
+      "cache_by_phase": {
+        "initial": {
+          "requests": 1,
+          "measured": 1,
+          "input": 3105,
+          "cached": 2924,
+          "share": 0.94170692431562
+        },
+        "steady": {
+          "requests": 13,
+          "measured": 13,
+          "input": 229428,
+          "cached": 199180,
+          "share": 0.8681590738706697
+        },
+        "compact": {
+          "requests": 0,
+          "measured": 0,
+          "input": 0,
+          "cached": 0,
+          "share": null
+        },
+        "unmatched_usage": 0,
+        "non_compact_share": 0.8691411541587646
+      },
+      "steady_at_least_90_percent": false
+    },
+    {
+      "agent_sha256": "0cced9c1eb4fc7e2058af2ab890e429e37d0d4e9e6a5441a9ce6bc8ad14f5c5a",
+      "window": 65536,
+      "stats_checked": true,
+      "batches": 1,
+      "compacted": 0,
+      "budget": 5120,
+      "done": true,
+      "calls": [
+        {
+          "turn": 1,
+          "kind": null,
+          "input": 3108,
+          "output": 29,
+          "cached": 2590
+        },
+        {
+          "turn": 2,
+          "kind": null,
+          "input": 3154,
+          "output": 29,
+          "cached": 3136
+        },
+        {
+          "turn": 3,
+          "kind": null,
+          "input": 3200,
+          "output": 29,
+          "cached": 3182
+        },
+        {
+          "turn": 4,
+          "kind": null,
+          "input": 3246,
+          "output": 29,
+          "cached": 3228
+        },
+        {
+          "turn": 5,
+          "kind": null,
+          "input": 3292,
+          "output": 29,
+          "cached": 3274
+        },
+        {
+          "turn": 6,
+          "kind": null,
+          "input": 3376,
+          "output": 29,
+          "cached": 3320
+        },
+        {
+          "turn": 7,
+          "kind": null,
+          "input": 3422,
+          "output": 29,
+          "cached": 3404
+        },
+        {
+          "turn": 8,
+          "kind": null,
+          "input": 33419,
+          "output": 29,
+          "cached": 3450
+        },
+        {
+          "turn": 9,
+          "kind": null,
+          "input": 33465,
+          "output": 29,
+          "cached": 33447
+        },
+        {
+          "turn": 10,
+          "kind": null,
+          "input": 33511,
+          "output": 29,
+          "cached": 33493
+        },
+        {
+          "turn": 11,
+          "kind": null,
+          "input": 33595,
+          "output": 99,
+          "cached": 33539
+        },
+        {
+          "turn": 12,
+          "kind": null,
+          "input": 33714,
+          "output": 3,
+          "cached": 33693
+        }
+      ],
+      "transcript_sha256": "5261071713ac95c307d7a7530f45a1e35a51763adb8f3ce07d11a4ff2facddf5",
+      "pricing": {
+        "requests": 12,
+        "calls": 12,
+        "unpriced": 12,
+        "known_usd": null,
+        "total_usd": null
+      },
+      "non_compact_share": 0.8386053689725043,
+      "non_compact_at_least_90_percent": false,
+      "total": {
+        "turns": 12,
+        "input": 190502,
+        "cached": 159756,
+        "output": 392,
+        "cache_share": 0.8386053689725043
+      },
+      "cache_by_phase": {
+        "initial": {
+          "requests": 1,
+          "measured": 1,
+          "input": 3108,
+          "cached": 2590,
+          "share": 0.8333333333333334
+        },
+        "steady": {
+          "requests": 11,
+          "measured": 11,
+          "input": 187394,
+          "cached": 157166,
+          "share": 0.838692807667268
+        },
+        "compact": {
+          "requests": 0,
+          "measured": 0,
+          "input": 0,
+          "cached": 0,
+          "share": null
+        },
+        "unmatched_usage": 0,
+        "non_compact_share": 0.8386053689725043
+      },
+      "steady_at_least_90_percent": false
+    },
+    {
+      "agent_sha256": "0cced9c1eb4fc7e2058af2ab890e429e37d0d4e9e6a5441a9ce6bc8ad14f5c5a",
+      "window": 65536,
+      "stats_checked": true,
+      "batches": 1,
+      "compacted": 1,
+      "budget": null,
+      "done": true,
+      "calls": [
+        {
+          "turn": 1,
+          "kind": null,
+          "input": 3107,
+          "output": 94,
+          "cached": 2590
+        },
+        {
+          "turn": 2,
+          "kind": null,
+          "input": 3218,
+          "output": 29,
+          "cached": 3200
+        },
+        {
+          "turn": 3,
+          "kind": null,
+          "input": 3264,
+          "output": 62,
+          "cached": 3246
+        },
+        {
+          "turn": 4,
+          "kind": null,
+          "input": 3343,
+          "output": 29,
+          "cached": 3325
+        },
+        {
+          "turn": 5,
+          "kind": null,
+          "input": 3389,
+          "output": 39,
+          "cached": 3371
+        },
+        {
+          "turn": 6,
+          "kind": null,
+          "input": 3483,
+          "output": 520,
+          "cached": 3427
+        },
+        {
+          "turn": 7,
+          "kind": null,
+          "input": 4028,
+          "output": 36,
+          "cached": 3479
+        },
+        {
+          "turn": 7,
+          "kind": "compact",
+          "input": 34115,
+          "output": 221,
+          "cached": 0
+        },
+        {
+          "turn": 8,
+          "kind": null,
+          "input": 33464,
+          "output": 29,
+          "cached": 2924
+        },
+        {
+          "turn": 9,
+          "kind": null,
+          "input": 33510,
+          "output": 29,
+          "cached": 33492
+        },
+        {
+          "turn": 10,
+          "kind": null,
+          "input": 33556,
+          "output": 29,
+          "cached": 33538
+        },
+        {
+          "turn": 11,
+          "kind": null,
+          "input": 33602,
+          "output": 29,
+          "cached": 33584
+        },
+        {
+          "turn": 12,
+          "kind": null,
+          "input": 3787,
+          "output": 3,
+          "cached": 2924
+        }
+      ],
+      "transcript_sha256": "5261071713ac95c307d7a7530f45a1e35a51763adb8f3ce07d11a4ff2facddf5",
+      "pricing": {
+        "requests": 13,
+        "calls": 13,
+        "unpriced": 13,
+        "known_usd": null,
+        "total_usd": null
+      },
+      "non_compact_share": 0.7981403515279658,
+      "non_compact_at_least_90_percent": false,
+      "total": {
+        "turns": 12,
+        "input": 195866,
+        "cached": 129100,
+        "output": 1149,
+        "cache_share": 0.6591240950445713
+      },
+      "cache_by_phase": {
+        "initial": {
+          "requests": 3,
+          "measured": 3,
+          "input": 40358,
+          "cached": 8438,
+          "share": 0.2090787452301898
+        },
+        "steady": {
+          "requests": 9,
+          "measured": 9,
+          "input": 121393,
+          "cached": 120662,
+          "share": 0.9939782359773628
+        },
+        "compact": {
+          "requests": 1,
+          "measured": 1,
+          "input": 34115,
+          "cached": 0,
+          "share": 0
+        },
+        "unmatched_usage": 0,
+        "non_compact_share": 0.7981403515279658
+      },
+      "steady_at_least_90_percent": true
+    }
+  ]
+}

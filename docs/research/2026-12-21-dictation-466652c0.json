@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-21",
+  "criterion": "CAP-065",
+  "binary_sha256": "466652C0CD9EE7C979401267805212A109CA5BB418B38285BDF6B2785E4E0E72",
+  "environment": "Windows, full Chrome 159.0.8154.108, on-device ru-RU in a new browser profile per test",
+  "test": "web/dictation.spec.js",
+  "sequence": "--workers=1 --repeat-each=2",
+  "observations": {
+    "passed": 10,
+    "failed": 0,
+    "simulated_ui": 6,
+    "native_availability": 2,
+    "native_asr": 2
+  },
+  "native_input": {
+    "format": "48 kHz mono 16-bit PCM WAV fed into Web Audio at 16 kHz. Starts on audiostart. The harness supplies a MediaStreamTrack to the native SpeechRecognition.start method. The app creates and handles the recognizer.",
+    "voice": "Microsoft Irina Desktop",
+    "synthetic": true,
+    "physical_microphone": false,
+    "reference": "Проверка связи сегодня хорошая погода и завтра тоже будет светить солнце.",
+    "wav_sha256": "E77725C12AB9EFA554A61C4D7C157C95FDF752C456C8DFA671B99CAEAEB18E28"
+  },
+  "native_output": [
+    {
+      "trial": 1,
+      "transcript": "проверка связи Сегодня хорошая погода и завтра тоже будет светить солнце",
+      "exact_words_ignoring_case_and_terminal_period": true,
+      "words": 11,
+      "inserted_after_click": true,
+      "chat_completion_requests": 0
+    },
+    {
+      "trial": 2,
+      "transcript": "проверка связи Сегодня хорошая погода и завтра тоже будет светить солнце",
+      "exact_words_ignoring_case_and_terminal_period": true,
+      "words": 11,
+      "inserted_after_click": true,
+      "chat_completion_requests": 0
+    }
+  ],
+  "diagnostics": [
+    "Chrome reported downloadable before installation. The native test downloads the language pack into its temporary profile.",
+    "The fake browser microphone alone returned no-speech. Captured Web Audio levels were nonzero. Some configurations delivered speech events without a final transcript. A diagnostic run produced only interim text. No interim text entered the draft.",
+    "Using the browser's own startup settings, an isolated profile, local recognition and the synthetic track produced final results. Both final trials began playback on audiostart."
+  ],
+  "limits": "One repeated synthetic phrase. No user audio, physical microphone, noise, accents or latency benchmark. This does not demonstrate general transcription accuracy."
+}

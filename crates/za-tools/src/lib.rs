@@ -45,6 +45,7 @@ mod native;
 mod nearest;
 mod patch;
 mod rules;
+pub mod sqlx;
 mod tracker;
 #[cfg(test)]
 #[path = "../../../test-support/unique_dir.rs"]
@@ -55,17 +56,18 @@ pub use bash::{
 };
 pub use checkpoint::{
     CHECKPOINT_MAX_FILE, CHECKPOINT_MAX_TOTAL, CHECKPOINT_REF_PREFIX, CHECKPOINT_TIMEOUT,
-    GitCheckpointer, RestoreError, Restored, SECRET_SCAN_MAX, SecretFilter, backup_before_restore,
-    restore, secret_name,
+    CommitSummary, EditorSnapshot, GitCheckpointer, RestoreError, Restored, SECRET_SCAN_MAX,
+    SecretFilter, backup_before_restore, restore, secret_name,
 };
 pub use digest::digest;
 pub use edit::{
     EditHook, EditPoint, TextMask, clean_edit_leftovers, clean_leftovers_older, edit_tool,
-    edit_tool_with_hook, multi_edit_tool, multi_edit_tool_with_hook,
+    edit_tool_masked, edit_tool_with_hook, multi_edit_tool, multi_edit_tool_with_hook,
 };
 
 pub use fs::{
     WalkLimits, glob_in, glob_split, glob_tool, read_at, read_tool, search_in, search_tool,
+    visit_project_files,
 };
 pub use home::AgentHome;
 pub use native::{NATIVE_CAPABILITY, NativeDeps, native_capability};

@@ -35,7 +35,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use za_core::paths::{Roots, display, remove_checked};
+use za_core::paths::{Roots, display, remove_checked, sealed_place};
 use za_core::{Checkpoint, CheckpointRequest};
 use za_jail::{CommandSpec, EnvMode, Exit, Runner, RunnerError};
 use za_protocol::{RunId, checkpoint_kind, checkpoint_reason};
@@ -47,6 +47,8 @@ use super::{
     is_oid, join_rel, sort_key, valid_id,
 };
 use crate::AgentHome;
+
+mod worker;
 
 /// Предел вывода git со списками файлов и ссылок.
 const LIST_CAPTURE: usize = 64 << 20;
@@ -77,9 +79,21 @@ const SECRET_TRAILER: &str = "zero-agent-skipped-secret: ";
 const MODE_FILE: &str = "100644";
 const MODE_EXEC: &str = "100755";
 
-/// Проект: корень рабочего дерева (канонический).
+/// Проект: корень рабочего дерева (канонический) и корни, по которым обход файлов
+/// проекта пропускает защищённые места (R1-M D157).
 pub(super) struct Repo {
     pub top: PathBuf,
+    pub roots: Arc<Roots>,
+}
+
+impl Repo {
+    /// Проект корней `roots`: корень рабочего дерева — `roots.project`.
+    pub fn new(roots: Roots) -> Self {
+        Self {
+            top: roots.project.clone(),
+            roots: Arc::new(roots),
+        }
+    }
 }
 
 /// Сделанный (или найденный) чекпоинт git и пути, вошедшие в его дерево.
@@ -444,9 +458,9 @@ impl Session {
 
     /// Файлы проекта (от корня, через `/`) — обход агента, не git.
     async fn project_rels(&self, repo: &Repo) -> Result<Vec<String>, Skip> {
-        let (top, timeout) = (repo.top.clone(), self.timeout);
+        let (top, roots, timeout) = (repo.top.clone(), Arc::clone(&repo.roots), self.timeout);
         let (files, stopped) = blocking(move || {
-            let walk = crate::fs::project_files(&top, Instant::now() + timeout);
+            let walk = crate::fs::project_files(&roots, Instant::now() + timeout);
             Ok((
                 walk.files
                     .iter()
@@ -921,6 +935,57 @@ impl Session {
         Ok(res)
     }
 
+    /// Fetch one ordinary blob by verified object id. No checkout or filters.
+    pub(super) async fn preview_blob(
+        &mut self,
+        repo: &Repo,
+        commit: &str,
+        path: &str,
+        limit: usize,
+    ) -> Option<Vec<u8>> {
+        let meta = self.message_of(repo, commit).await.ok()?;
+        if meta.skipped.iter().chain(&meta.secret).any(|p| p == path) {
+            return None;
+        }
+        let tree = self
+            .listing(
+                repo,
+                &[
+                    "--literal-pathspecs",
+                    "ls-tree",
+                    "-z",
+                    "-l",
+                    "--full-tree",
+                    commit,
+                    "--",
+                    path,
+                ],
+            )
+            .await
+            .ok()?;
+        let entries = parse_tree(&tree.stdout).ok()?;
+        let [entry] = entries.as_slice() else {
+            return None;
+        };
+        if entry.rel != path
+            || !is_oid(&entry.oid)
+            || entry.size > limit as u64
+            || !(entry.mode == MODE_FILE || entry.mode == MODE_EXEC)
+        {
+            return None;
+        }
+        let call = Call {
+            capture: Some(limit + 1),
+            ..Call::default()
+        };
+        let bytes = self
+            .run(repo, &["cat-file", "blob", &entry.oid], call, &[])
+            .await
+            .ok()?
+            .stdout;
+        (bytes.len() as u64 == entry.size).then_some(bytes)
+    }
+
     /// Сведения сообщения чекпоинта `commit`: пропущенные сверх предела и секреты.
     async fn message_of(&mut self, repo: &Repo, commit: &str) -> Result<Message, RestoreError> {
         let out = self.listing(repo, &["cat-file", "commit", commit]).await?;
@@ -931,7 +996,10 @@ impl Session {
     /// Что тронет восстановление `commit` ([`RestoreSet`]). Секрет не пишется и не
     /// удаляется (D103; ревью задачи 2: I1, I2): пропущенный чекпоинтом (трейлер), с
     /// именем секрета (и блоб чекпоинта R1-C1) и файл, который секрет сейчас по
-    /// содержимому.
+    /// содержимому. Запись дерева в защищённом месте корней проекта (R1-M D157:
+    /// `~/.zeroaimemory/` в дереве чекпоинта, сделанного до R1-M или без домашнего
+    /// каталога) отбрасывается сразу: её нет ни в наборе изменений, ни в копии «до»
+    /// (Minor 3 повторного ревью fix-1 задачи 1).
     async fn restore_set(
         &mut self,
         repo: &Repo,
@@ -947,6 +1015,10 @@ impl Session {
         let files: Vec<TreeEntry> = all
             .into_iter()
             .filter(|e| {
+                if sealed_place(&repo.roots, &join_rel(&repo.top, &e.rel)) {
+                    tracing::warn!(path = %e.rel, "защищённое место: восстановление не трогает");
+                    return false;
+                }
                 let ok = e.mode == MODE_FILE || e.mode == MODE_EXEC;
                 if !ok {
                     tracing::warn!(path = %e.rel, mode = %e.mode, "ссылка или подмодуль не восстанавливается");

@@ -16,6 +16,7 @@ za-protocol = { path = "../za-protocol" }
 # и очистка невидимых символов описаний (`text::clean_invisible`, D102).
 za-core = { path = "../za-core" }
 blake3.workspace = true
+sha2.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 

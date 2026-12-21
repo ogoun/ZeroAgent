@@ -1,0 +1,125 @@
+{
+  "date": "2026-12-21",
+  "platform": "Windows",
+  "agent_sha256": "FD60918E6BCE3BD472199A700B07FDD51315C445252B9E3BCD5D98F55E80C03A",
+  "before": {
+    "agent_sha256": "651557035294A3408FCF8AE0E77AA63DB587924841C8A5E727F7D4312AE11929",
+    "vision_disabled_diagnostics_found": 0,
+    "trials": 3
+  },
+  "gateway": {
+    "test": "vision_follows_the_live_probe_and_rejects_images_before_http",
+    "server_fixture": "llama.cpp",
+    "sequence": [
+      true,
+      false,
+      "false",
+      true
+    ],
+    "recognized": [
+      true,
+      false,
+      null,
+      true
+    ],
+    "props_requests": 4,
+    "chat_requests_while_disabled_with_image": 0,
+    "plain_text_while_disabled": true,
+    "image_after_reenable": true
+  },
+  "checks": {
+    "earlier_build": {
+      "passed": 1512,
+      "ignored": 10,
+      "scope": "za-llm, za-agent, zero-agent --lib --tests after preflight, before shared doctor and settings probe changes"
+    },
+    "release_sources": {
+      "za_llm": 110,
+      "za_agent": 160,
+      "zero_agent": 229,
+      "extra": [
+        "live_probe",
+        "live_llama",
+        "offline_script_is_verified_and_reusable"
+      ],
+      "clippy": "--all-targets -D warnings",
+      "fmt": true
+    }
+  },
+  "browser": {
+    "live": {
+      "passed": 12,
+      "total": 12,
+      "profile": {
+        "context": 65536,
+        "slots": 1,
+        "free": 1,
+        "vision": true
+      },
+      "probe_only": [
+        "picker",
+        "settings"
+      ],
+      "vision": [
+        {
+          "case": "upload",
+          "formats": [
+            "png",
+            "jpeg",
+            "webp"
+          ],
+          "tools": []
+        },
+        {
+          "case": "path",
+          "formats": [
+            "png",
+            "jpeg",
+            "webp"
+          ],
+          "tools": [
+            "read"
+          ]
+        },
+        {
+          "case": "project screenshot",
+          "tools": [
+            "read"
+          ]
+        },
+        {
+          "case": "external screenshot",
+          "tools": [
+            "request_grant",
+            "read"
+          ]
+        },
+        {
+          "case": "compare",
+          "tools": [
+            "read"
+          ]
+        },
+        {
+          "case": "chat paste",
+          "tools": []
+        }
+      ]
+    },
+    "scripted": {
+      "suite": "attachment, gpu, images, memory-settings, models, settings",
+      "passed": 30,
+      "conditional_skips": 17,
+      "notes": [
+        "Disabled input reported for upload, general chat and project file. No model request for the two rejected uploads, only metadata for the project file. Subsequent text works without image data.",
+        "Absent flag treated as unknown. Enabled, disabled and unknown in RU. English server reply for enabled also tested. No server path, extra fields or slot data exposed.",
+        "Does not exercise system file manager drag gestures. Browser transfer events are simulated."
+      ]
+    }
+  },
+  "install": {
+    "path_copy_verified": true,
+    "local_copy_verified": true,
+    "previous_process_stopped": false
+  }
+}

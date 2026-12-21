@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-19",
+  "agent_sha256": "cc27b26c13b4a51001dc0f8a3624b1f70a4f0a0fa8403597ea3db83b8a389d83",
+  "platform": "Windows, local Playwright Chromium headless shell 1243",
+  "scope": "AC-UI-1 local check. Frame callback intervals, not a physical display measurement.",
+  "test": "web/journal.spec.js",
+  "inputs": {
+    "inserted": 100002,
+    "deleted": 1,
+    "unknown_kind_at_head": true,
+    "rows": 100000,
+    "snapshot_requests": 1,
+    "model_requests": 0
+  },
+  "guards": {
+    "unauthenticated": 401,
+    "expired": 409,
+    "foreign_path": 400
+  },
+  "method": "Per viewport: 120 scroll steps of 110 px, then 60 jumps up to the oldest row. Intervals in milliseconds. slow counts intervals above 1.5 times the observed median. wrong counts mismatches of top visible sequence. DOM counts list items.",
+  "frames": [
+    {
+      "width": 1280,
+      "wrong": 0,
+      "dom": 35,
+      "n": 180,
+      "median": 16.699999999999818,
+      "p95": 16.700000000000273,
+      "max": 16.800000000000182,
+      "slow": 0
+    },
+    {
+      "width": 390,
+      "wrong": 0,
+      "dom": 35,
+      "n": 180,
+      "median": 16.699999999999818,
+      "p95": 16.800000000000182,
+      "max": 16.800000000000182,
+      "slow": 0
+    }
+  ],
+  "assets": {
+    "initial_raw": 89205,
+    "initial_gzip": 32713,
+    "deferred_raw": 5019,
+    "deferred_gzip_combined": 2194
+  }
+}

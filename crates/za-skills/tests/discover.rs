@@ -47,7 +47,7 @@ fn skill(root: &Path, rel: &str, name: &str, desc: &str) {
 }
 
 fn roots(p: &Path) -> Roots {
-    Roots::canonical(p, p).unwrap()
+    Roots::boundary(p).unwrap()
 }
 
 /// Списки деревьев проекта — так, как их даст бинарник после сверки доверия.
@@ -68,6 +68,209 @@ fn reasons(cat: &Catalog) -> Vec<(String, String)> {
 }
 
 static NO_BUNDLED: &[(&str, &str)] = &[];
+
+#[test]
+fn optional_packages_route_without_explicit_names() {
+    let project = dir("pack-routing");
+    for &name in za_skills::managed::NAMES {
+        let base = project.join(".zero-agent").join("skills").join(name);
+        for (rel, data) in za_skills::managed::package(name).unwrap().files {
+            let path = base.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, data).unwrap();
+        }
+    }
+    let catalog = discover(&DiscoverInput {
+        project: Some(project_skills(&project)),
+        bundled: za_skills::bundled(),
+        ..DiscoverInput::default()
+    });
+    let cases = [
+        (
+            "docs-office",
+            [
+                "Собери отчёт в DOCX и PDF",
+                "Render page previews for my slides",
+                "Transcribe my short WAV recording",
+            ],
+            [
+                "Fix the bug in a PDF viewer",
+                "Write JSON tests for the parser",
+            ],
+        ),
+        (
+            "mcp-adapt",
+            [
+                "Создай адаптер из tools/list",
+                "Generate a connector for my existing client",
+                "Map requested operations onto this MCP service",
+            ],
+            [
+                "How does MCP work?",
+                "Review the existing permission checks",
+            ],
+        ),
+        (
+            "gamedev",
+            [
+                "Сделай проверку уровней и управления в Godot",
+                "Create a playable puzzle",
+                "Verify game controls in my project",
+            ],
+            [
+                "Исправь импорт модели в Godot",
+                "Add a screenshot to the manual",
+            ],
+        ),
+        (
+            "design",
+            [
+                "Сделай макет афиши для фестиваля",
+                "Create a vector poster",
+                "Export an editable OpenPencil file",
+            ],
+            ["Fix the SVG parser", "How to install OpenPencil?"],
+        ),
+        (
+            "re",
+            [
+                "Проверь заголовок собственного бинарника",
+                "Уточни архитектуру файла сборки",
+                "Inspect executable headers",
+            ],
+            ["Переименуй заголовок страницы", "Проверь логи сборки"],
+        ),
+        (
+            "deploy",
+            [
+                "Сборка статического сайта",
+                "Нужна выкладка приложения через Coolify",
+                "Build a static website",
+            ],
+            ["Подскажи версию Coolify", "Проверь сборку Rust"],
+        ),
+        (
+            "pm",
+            [
+                "Определи критический путь",
+                "Уточни влияние задержки на сроки",
+                "Compute delay impact",
+            ],
+            ["Исправь путь к бинарнику", "Обнови зависимости Rust"],
+        ),
+        (
+            "marketing-seo",
+            [
+                "Проверь метаданные страниц",
+                "Найди пустые описания сайта",
+                "Audit page titles",
+            ],
+            ["Проверь заголовок бинарника", "Измени логотип сайта"],
+        ),
+        (
+            "career",
+            [
+                "Подбери примеры опыта",
+                "Сопоставь резюме и требования вакансии",
+                "Find interview examples",
+            ],
+            ["Объясни требования к проекту", "Напиши резюме книги"],
+        ),
+        (
+            "compliance-finance",
+            [
+                "Сверка операций",
+                "Есть расхождения сумм по валютам",
+                "Ledger reconciliation",
+            ],
+            ["Разбор арифметических операций", "Find duplicate imports"],
+        ),
+        (
+            "docuseal",
+            [
+                "Проверь черновик на подпись",
+                "Проверка ролей шаблона",
+                "Validate signature requests",
+            ],
+            ["Подпись метода", "Change email address"],
+        ),
+        (
+            "comfy",
+            [
+                "Подготовка иллюстрации по описанию",
+                "Генерация изображения",
+                "Try image generation",
+            ],
+            ["Resize photo", "Описание функций рендера"],
+        ),
+    ];
+    assert_eq!(cases.len(), za_skills::managed::NAMES.len());
+    for (name, positive, negative) in cases {
+        let package = catalog.skills.iter().find(|s| s.name == name).unwrap();
+        assert!(package.warnings.is_empty(), "{:?}", package.warnings);
+        for prompt in positive {
+            assert!(!prompt.contains(name));
+            assert_eq!(
+                za_skills::route(&catalog, prompt).map(|s| s.name.as_str()),
+                Some(name),
+                "{prompt}"
+            );
+        }
+        for prompt in negative {
+            assert_ne!(
+                za_skills::route(&catalog, prompt).map(|s| s.name.as_str()),
+                Some(name),
+                "{prompt}"
+            );
+        }
+    }
+}
+
+#[test]
+fn installed_package_checks_scripts_and_lock_again_on_activation() {
+    use za_skills::managed;
+    assert!(managed::package("../docs-office").is_none());
+    for &name in managed::NAMES {
+        let project = dir("managed");
+        let base = project.join(".zero-agent").join("skills").join(name);
+        let pack = managed::package(name).unwrap();
+        let catalog = || {
+            discover(&DiscoverInput {
+                project: Some(project_skills(&project)),
+                ..DiscoverInput::default()
+            })
+        };
+        for (rel, data) in &pack.files {
+            let path = base.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, data).unwrap();
+        }
+        let cat = catalog();
+        let meta = cat
+            .get(name)
+            .unwrap_or_else(|| panic!("{:?}", reasons(&cat)));
+        assert!(!load(meta, None).unwrap().is_empty());
+        let lock = base.join(managed::LOCK);
+        if name == "docs-office" {
+            let script = "scripts/office.py";
+            let path = base.join(script);
+            write(&path, "changed");
+            assert_eq!(load(meta, None), Err(LoadError::Changed));
+            assert!(catalog().get(name).is_none());
+            std::fs::write(path, &pack.files[script]).unwrap();
+        }
+        write(&lock, "{}");
+        assert!(catalog().get(name).is_none());
+        assert_eq!(load(meta, None), Err(LoadError::Changed));
+        std::fs::remove_file(&lock).unwrap();
+        assert!(catalog().get(name).is_none());
+        std::fs::write(&lock, &pack.files[managed::LOCK]).unwrap();
+        assert!(catalog().get(name).is_some());
+        write(&base.join("added.py"), "changed");
+        assert_eq!(load(meta, None), Err(LoadError::Changed));
+        assert!(catalog().get(name).is_none());
+    }
+}
 
 /// Ссылка на каталог: junction на Windows (`mklink /J` прав не требует), символическая
 /// ссылка на Unix (как в `zero-agent/tests/trust.rs`).

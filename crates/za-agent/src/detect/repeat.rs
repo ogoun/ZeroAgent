@@ -16,6 +16,10 @@
 //! решение о повторе для них не принимается) и на следующие ходы (Ruling I-2, I-3).
 //! Ввод пользователя тоже сбрасывает окно ([`RepeatState::on_user_input`]); ответ на
 //! `ask_user` драйвер передаёт как вызов, меняющий состояние (Ruling N-2).
+//! Отдельно запоминается только отпечаток последней успешной правки. Немедленный
+//! дубль отклоняется до запроса согласия. Новое чтение позволяет править снова.
+//! Для MCP два одинаковых одиночных вызова с одинаковыми успешными ответами
+//! считаются началом цикла. Результат внешнего действия никогда не переиспользуем.
 //!
 //! «Новый факт» — хэш содержимого исполненного результата, которого нет среди
 //! результатов последних [`SEEN_WINDOW`] ходов. Цикл ABAB — повтор пары ходов, вторая
@@ -52,6 +56,11 @@ pub(super) struct RepeatState {
     results: BTreeMap<String, Prev>,
     /// Вызовы хода между `on_calls` и `on_results`: `call_id` → вызов.
     pending: BTreeMap<String, Pending>,
+    /// Цепочка одинаковых правок без промежуточного исполнения или ввода.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_edit: Option<EditStreak>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_mcp: Option<McpStreak>,
     /// Отпечаток хода из `on_calls` (D55: `on_results` берёт его отсюда).
     current: Option<Current>,
     /// Окно цикла: последние отпечатки ходов (не больше [`CYCLE_WINDOW`]).
@@ -62,6 +71,61 @@ pub(super) struct RepeatState {
     seen: Vec<SeenTurn>,
     /// Ходов подряд без прогресса (D56).
     stall: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct EditStreak {
+    turn: u32,
+    fingerprint: String,
+    count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct McpStreak {
+    turn: u32,
+    fingerprint: String,
+    result: BlobHash,
+    count: u32,
+}
+
+impl McpStreak {
+    fn follows(&self, turn: u32, fingerprint: &str) -> bool {
+        self.turn.checked_add(1) == Some(turn) && self.fingerprint == fingerprint
+    }
+
+    fn advance(
+        previous: Option<Self>,
+        turn: u32,
+        pending: &BTreeMap<String, Pending>,
+        results: &[(String, ToolKind, bool, BlobHash)],
+    ) -> Option<Self> {
+        let [(id, kind, is_error, result)] = results else {
+            return None;
+        };
+        let call = pending.get(id).filter(|p| p.single_mcp)?;
+        let last = previous.filter(|s| s.follows(turn, &call.fingerprint));
+        if call.intercepted {
+            let last = last.filter(|s| s.count == 2)?;
+            return Some(Self {
+                turn,
+                count: 3,
+                ..last
+            });
+        }
+        if *is_error || *kind != ToolKind::Exec {
+            return None;
+        }
+        Some(Self {
+            turn,
+            fingerprint: call.fingerprint.clone(),
+            result: result.clone(),
+            count: if last.is_some_and(|s| s.result == *result) {
+                2
+            } else {
+                1
+            },
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -83,6 +147,8 @@ struct Prev {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Pending {
     fingerprint: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    single_mcp: bool,
     /// Вызов меняет состояние (класс эффекта не `ReadOnly` и не `Pure`).
     mutating: bool,
     /// Детектор перехватил вызов (повтор или отказ): он не исполняется.
@@ -140,12 +206,36 @@ impl RepeatState {
         self.pending.clear();
         for (id, name, args, class) in calls {
             let fp = call_fingerprint(name, args);
+            let single_mcp = calls.len() == 1 && name.starts_with("mcp_") && mutating(*class);
             let reaction = if after_mutation {
                 Reaction::None
+            } else if single_mcp
+                && let Some(s) = &self.last_mcp
+                && s.follows(turn, &fp)
+                && s.count >= 2
+            {
+                if s.count == 2 {
+                    Reaction::Reject(
+                        "Two identical MCP calls returned the same result. This attempt was not executed. Check the state, change the arguments, or finish.".into(),
+                    )
+                } else {
+                    Reaction::Block(detector::REPEAT)
+                }
             } else {
-                let seen = self.calls.iter().filter(|c| c.calls.contains(&fp)).count();
+                let duplicate = self.last_edit.as_ref().filter(|e| {
+                    matches!(name.as_str(), "edit" | "multi_edit")
+                        && e.turn.checked_add(1) == Some(turn)
+                        && e.fingerprint == fp
+                });
+                let seen = duplicate.map_or_else(
+                    || self.calls.iter().filter(|c| c.calls.contains(&fp)).count(),
+                    |e| e.count as usize,
+                );
                 match seen + 1 {
                     1 => Reaction::None,
+                    2 if duplicate.is_some() => Reaction::Reject(
+                        "The identical edit already succeeded. It was not repeated. Finish the task or read the file before editing again.".into(),
+                    ),
                     2 => match self.results.get(&fp) {
                         Some(p) => Reaction::ReusePrevious {
                             call_id: p.call_id.clone(),
@@ -168,6 +258,7 @@ impl RepeatState {
                 id.clone(),
                 Pending {
                     fingerprint: fp.clone(),
+                    single_mcp,
                     mutating: mutating(*class),
                     intercepted: reaction != Reaction::None,
                 },
@@ -190,6 +281,8 @@ impl RepeatState {
     /// Ввод пользователя: состояние мира могло измениться — окно повтора и прошлые
     /// результаты сбрасываются (Ruling I-3).
     pub(super) fn on_user_input(&mut self) {
+        self.last_edit = None;
+        self.last_mcp = None;
         self.calls.clear();
         self.results.clear();
     }
@@ -202,21 +295,42 @@ impl RepeatState {
     ) -> Reaction {
         let current = self.current.take().filter(|c| c.turn == turn);
         let pending = std::mem::take(&mut self.pending);
+        let previous = self.last_edit.take();
+        self.last_mcp = McpStreak::advance(self.last_mcp.take(), turn, &pending, results);
 
         // Окно повтора — по результатам в порядке исполнения.
         let mut turn_calls: Vec<String> = Vec::new();
         // Исполненные результаты: факты хода (повтор и отказ детектора — не факты).
         let mut executed: Vec<&(String, ToolKind, bool, BlobHash)> = Vec::new();
         for r in results {
-            let (id, _, is_error, hash) = r;
+            let (id, kind, is_error, hash) = r;
             let Some(p) = pending.get(id) else {
                 continue;
             };
             if p.intercepted {
+                if let Some(e) = &previous
+                    && e.fingerprint == p.fingerprint
+                    && e.turn.checked_add(1) == Some(turn)
+                {
+                    if executed.is_empty() {
+                        self.last_edit = Some(EditStreak {
+                            turn,
+                            fingerprint: p.fingerprint.clone(),
+                            count: e.count.saturating_add(1),
+                        });
+                    }
+                    continue;
+                }
                 turn_calls.push(p.fingerprint.clone());
                 continue;
             }
             executed.push(r);
+            self.last_edit =
+                (p.mutating && *kind == ToolKind::Edit && !is_error).then(|| EditStreak {
+                    turn,
+                    fingerprint: p.fingerprint.clone(),
+                    count: 1,
+                });
             if p.mutating {
                 self.calls.clear();
                 self.results.clear();

@@ -1,0 +1,243 @@
+{
+  "date": "2026-12-21",
+  "agent_sha256": "9d525f9e5074b1e8119dfd6396f6e86bb6f6d236294922e2614ae00fe398f9dd",
+  "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+  "versions": [
+    {
+      "version": "0.0.42",
+      "git": "1506dfacab97",
+      "context_blocks_v2": true,
+      "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+    },
+    {
+      "version": "0.0.43",
+      "git": "6061e46b3796",
+      "context_blocks_v2": true,
+      "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+    }
+  ],
+  "method": [
+    "Windows. Synthetic ru_clean.png indexed in disposable servers using CPU ppocr-ru. A second PNG in the disposable project is red or blue. Only the local PNG should reach Qwen4. Do not send it to memory. Do not store pixels in journal events.",
+    "Live jobs use the existing 65536-token llama.cpp Qwen4 slot with vision. No script-window or predefined tool calls. The named model from the OCR page and the English color of the independent PNG must be the entire response. Same prompt for both colors. The user question calls out the document type and the locator. Does not measure free-form requests, overall OCR precision or the benefit of memory vs a baseline.",
+    "All trials retained, including any tool refusals before success. Cached input is part of total input. No comparison to an agent with memory disabled. No quality gain or token saving inferred from this small series."
+  ],
+  "controls": [],
+  "totals": {
+    "exact": 4,
+    "trials": 4,
+    "refusals": 0,
+    "usage": {
+      "input": 62650,
+      "cached": 57289,
+      "output": 1010,
+      "calls": 13,
+      "fresh": 5361
+    }
+  },
+  "direct": [
+    {
+      "version": "0.0.43",
+      "condition": "blue",
+      "index_seconds": 3.64,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "outcomes": [
+        "read",
+        "read"
+      ],
+      "refusals": [],
+      "negative_controls": null,
+      "searches": [
+        {
+          "attachment": true,
+          "exact": true,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": false,
+      "final_images": 1,
+      "image_counts": [
+        0,
+        1,
+        1
+      ],
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 14534,
+        "cached": 13205,
+        "output": 241,
+        "calls": 3,
+        "fresh": 1329
+      }
+    },
+    {
+      "version": "0.0.42",
+      "condition": "red",
+      "index_seconds": 3.33,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "outcomes": [
+        "read",
+        "read"
+      ],
+      "refusals": [],
+      "negative_controls": null,
+      "searches": [
+        {
+          "attachment": true,
+          "exact": false,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": false,
+      "final_images": 1,
+      "image_counts": [
+        0,
+        0,
+        1
+      ],
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 14333,
+        "cached": 13050,
+        "output": 214,
+        "calls": 3,
+        "fresh": 1283
+      }
+    },
+    {
+      "version": "0.0.43",
+      "condition": "red",
+      "index_seconds": 3.4,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "outcomes": [
+        "read",
+        "read",
+        "read"
+      ],
+      "refusals": [],
+      "negative_controls": null,
+      "searches": [
+        {
+          "attachment": false,
+          "exact": false,
+          "hit": true
+        },
+        {
+          "attachment": true,
+          "exact": true,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": true,
+      "final_images": 1,
+      "image_counts": [
+        0,
+        1,
+        1,
+        1
+      ],
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 19310,
+        "cached": 17872,
+        "output": 265,
+        "calls": 4,
+        "fresh": 1438
+      }
+    },
+    {
+      "version": "0.0.42",
+      "condition": "blue",
+      "index_seconds": 3.15,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "outcomes": [
+        "read",
+        "read"
+      ],
+      "refusals": [],
+      "negative_controls": null,
+      "searches": [
+        {
+          "attachment": true,
+          "exact": true,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": false,
+      "final_images": 1,
+      "image_counts": [
+        0,
+        1,
+        1
+      ],
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 14473,
+        "cached": 13162,
+        "output": 290,
+        "calls": 3,
+        "fresh": 1311
+      }
+    }
+  ],
+  "reverse": []
+}

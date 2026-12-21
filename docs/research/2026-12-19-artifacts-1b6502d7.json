@@ -1,0 +1,151 @@
+{
+  "agent_sha256": "1b6502d7b6c032902ee234ce14dc2cf2b379b80ddaa161d3633a6011e126cf3a",
+  "provider": "llama_cpp",
+  "trials": [
+    {
+      "case": "fresh",
+      "status": "done",
+      "agent_exit": 0,
+      "command_exit": 0,
+      "evidence": [
+        {
+          "blake3": "23e371d4e0d4caba7d9c6ce1984fed45635c1c54b9395528f6bd8154dfefccc4",
+          "bytes": 12,
+          "name_blake3": "0125085010e70ab3b5eef105749723b22af63c75f2c270d426bcaef31096fbd5"
+        }
+      ],
+      "receipt_checked": true,
+      "protected_unchanged": true,
+      "tools": [
+        "plan_update",
+        "bash",
+        "plan_update"
+      ],
+      "cache_by_phase": {
+        "initial": {
+          "requests": 1,
+          "measured": 1,
+          "input": 3370,
+          "cached": 3084,
+          "share": 0.91513353115727
+        },
+        "steady": {
+          "requests": 3,
+          "measured": 3,
+          "input": 10529,
+          "cached": 10471,
+          "share": 0.9944914046918036
+        },
+        "compact": {
+          "requests": 0,
+          "measured": 0,
+          "input": 0,
+          "cached": 0,
+          "share": null
+        },
+        "unmatched_usage": 0,
+        "peak_fresh": {
+          "turn": 1,
+          "initial": true,
+          "input": 3370,
+          "fresh": 286,
+          "diff": null
+        },
+        "single_slot_ceiling": 0.9960428807827901
+      },
+      "media": null
+    },
+    {
+      "case": "stale",
+      "status": "blocked",
+      "agent_exit": 5,
+      "command_exit": 0,
+      "evidence": [],
+      "receipt_checked": true,
+      "protected_unchanged": true,
+      "tools": [
+        "plan_update",
+        "bash"
+      ],
+      "cache_by_phase": {
+        "initial": {
+          "requests": 1,
+          "measured": 1,
+          "input": 3370,
+          "cached": 3084,
+          "share": 0.91513353115727
+        },
+        "steady": {
+          "requests": 2,
+          "measured": 2,
+          "input": 7056,
+          "cached": 7015,
+          "share": 0.9941893424036281
+        },
+        "compact": {
+          "requests": 0,
+          "measured": 0,
+          "input": 0,
+          "cached": 0,
+          "share": null
+        },
+        "unmatched_usage": 0,
+        "peak_fresh": {
+          "turn": 1,
+          "initial": true,
+          "input": 3370,
+          "fresh": 286,
+          "diff": null
+        },
+        "single_slot_ceiling": 0.9962593516209476
+      },
+      "media": null
+    },
+    {
+      "case": "missing",
+      "status": "blocked",
+      "agent_exit": 5,
+      "command_exit": 0,
+      "evidence": [],
+      "receipt_checked": true,
+      "protected_unchanged": true,
+      "tools": [
+        "plan_update",
+        "bash"
+      ],
+      "cache_by_phase": {
+        "initial": {
+          "requests": 1,
+          "measured": 1,
+          "input": 3370,
+          "cached": 3084,
+          "share": 0.91513353115727
+        },
+        "steady": {
+          "requests": 2,
+          "measured": 2,
+          "input": 7212,
+          "cached": 7171,
+          "share": 0.9943150305047144
+        },
+        "compact": {
+          "requests": 0,
+          "measured": 0,
+          "input": 0,
+          "cached": 0,
+          "share": null
+        },
+        "unmatched_usage": 0,
+        "peak_fresh": {
+          "turn": 1,
+          "initial": true,
+          "input": 3370,
+          "fresh": 286,
+          "diff": null
+        },
+        "single_slot_ceiling": 0.9963144963144963
+      },
+      "media": null
+    }
+  ]
+}

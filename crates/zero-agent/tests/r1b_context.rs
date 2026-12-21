@@ -122,10 +122,17 @@ fn long_run_usage(seen: &[Value]) -> Response {
     long_run_with(seen, spend_of)
 }
 
-/// Ответ пользователя номер `k`: 2400 байт ASCII, свой для каждого `k`.
+/// При принудительном standard на 8K описания инструментов и первый ответ
+/// на 2400 байт уже достигают порога сжатия. Первая пара остаётся в хвосте
+/// целиком. Короткий первый ответ даёт накопить историю, которую можно сжать.
 fn answer_text(k: usize) -> String {
+    let bytes = if k == 1 {
+        ANSWER_BYTES / 2
+    } else {
+        ANSWER_BYTES
+    };
     let line = format!("answer {k:02}: the quick brown fox jumps over the lazy dog\n");
-    line.repeat(ANSWER_BYTES.div_ceil(line.len()))[..ANSWER_BYTES].to_owned()
+    line.repeat(bytes.div_ceil(line.len()))[..bytes].to_owned()
 }
 
 /// Паузы с причиной `context` в журнале.
@@ -149,7 +156,7 @@ fn text_at(m: &Value) -> String {
     }
 }
 
-/// Длинный run: 6 ответов по 2400 байт, затем «готово»; события run и тела запросов.
+/// Длинный run с шестью ответами и завершением «готово».
 fn long_scenario(
     name: &str,
     handler: ChatHandler,
@@ -198,6 +205,13 @@ fn assert_compacted_and_done(events: &[(EventKind, Value)], bodies: &[Value]) {
         .expect("после компакции нет хода");
     let msgs = next["messages"].as_array().unwrap();
     assert!(msgs.len() < comp.len(), "{} ≥ {}", msgs.len(), comp.len());
+    // Сравниваем размер самой истории без добавленной к запросу сжатия рубрики.
+    let before = serde_json::to_vec(&comp[..comp.len() - 1]).unwrap().len();
+    let after = serde_json::to_vec(msgs).unwrap().len();
+    assert!(
+        after < before,
+        "история не сократилась: {after} ≥ {before} байт"
+    );
     let first = msgs
         .iter()
         .find(|m| m["role"] == "user")
@@ -234,6 +248,123 @@ fn assert_compacted_and_done(events: &[(EventKind, Value)], bodies: &[Value]) {
         .find(|(k, _)| *k == EventKind::RunStatus)
         .unwrap();
     assert_eq!(last.1["to"], "done", "{last:?}");
+}
+
+#[test]
+fn probe_previews_the_new_run_reasoning_without_generation() {
+    let srv = Fake::start(32_768, true, |_| text_reply(&["unexpected"]));
+    for (name, setting, source, requested, planned, max) in [
+        (
+            "probe-configured",
+            "reasoning = { budget = 12000 }",
+            "endpoint",
+            serde_json::json!({"budget": 12000}),
+            serde_json::json!({"budget": 8192}),
+            9216,
+        ),
+        (
+            "probe-tier",
+            "",
+            "tier",
+            serde_json::json!({"effort":"medium"}),
+            serde_json::json!({"effort":"medium"}),
+            9216,
+        ),
+        (
+            "probe-off",
+            "reasoning = \"off\"",
+            "endpoint",
+            serde_json::json!("off"),
+            serde_json::json!("off"),
+            4000,
+        ),
+    ] {
+        let e = env(name, &format!("{}{setting}\n", llama_config(&srv.base)));
+        let result = e.run(&["models", "probe", "local", "--json"]);
+        assert_eq!(result.code(), Some(0), "{name}: {result:?}");
+        let data: Value = serde_json::from_str(&result.stdout).unwrap();
+        assert_eq!(
+            data["run_defaults"],
+            serde_json::json!({
+                "tier":"standard", "source":source, "requested":requested,
+                "planned":planned, "max_output_tokens":max
+            }),
+            "{name}"
+        );
+        let result = e.run(&["models", "probe", "local"]);
+        assert_eq!(result.code(), Some(0), "{name}: {result:?}");
+        assert!(
+            result.stdout.contains(&format!("лимит ответа {max}")),
+            "{result:?}"
+        );
+    }
+    assert!(srv.bodies().is_empty());
+}
+
+#[test]
+fn endpoint_reasoning_precedes_tier_and_sizes_the_output_reserve() {
+    for (name, window, setting, max, budget, off) in [
+        ("small-off", 16_384, "reasoning = \"off\"", 2000, None, true),
+        (
+            "standard-budget",
+            32_768,
+            "reasoning = { budget = 5120 }",
+            6144,
+            Some(5120),
+            false,
+        ),
+        (
+            "full-limit",
+            65_536,
+            "reasoning = { budget = 32000 }",
+            17408,
+            Some(16384),
+            false,
+        ),
+        ("full-off", 65_536, "reasoning = \"off\"", 8000, None, true),
+        ("small-fallback", 16_384, "", 3072, None, false),
+    ] {
+        let srv = Fake::start(window, true, |_| text_reply(&["ok"]));
+        let e = env(name, &format!("{}{setting}\n", llama_config(&srv.base)));
+        let result = e.run_cmd(&["Reply ok"]);
+        assert_eq!(result.code(), Some(0), "{name}: {result:?}");
+        let bodies = srv.bodies();
+        assert_eq!(bodies.len(), 1);
+        let b = &bodies[0];
+        assert_eq!(b["max_tokens"], max, "{name}");
+        assert_eq!(b["reasoning_budget_tokens"].as_u64(), budget, "{name}");
+        assert_eq!(
+            b["chat_template_kwargs"]["enable_thinking"].as_bool(),
+            off.then_some(false),
+            "{name}"
+        );
+        assert_eq!(b["reasoning_effort"] == "none", off, "{name}");
+    }
+}
+
+#[test]
+fn endpoint_reasoning_changes_only_at_a_model_boundary() {
+    let first = Fake::start(32_768, true, |_| {
+        support::fake_llama::call_reply("list", "glob", r#"{"pattern":"*.rs"}"#)
+    });
+    let next = Fake::start(32_768, true, |_| text_reply(&["ok"]));
+    let cfg = format!(
+        "{}reasoning = \"off\"\n[[models.endpoints]]\nid = \"next\"\nbackend = \"llama_cpp\"\nbase_url = \"{}\"\nreasoning = {{ budget = 5120 }}\n",
+        llama_config(&first.base),
+        next.base
+    );
+    let e = env("reasoning-switch", &cfg);
+    let pause = e.run_cmd(&["--max-steps", "1", "List Rust files"]);
+    assert_eq!(pause.code(), Some(4), "{pause:?}");
+    let id = run_id(&pause).to_string();
+    let result = e.run_cmd(&["--resume", &id, "--model", "next", "--max-steps", "5"]);
+    assert_eq!(result.code(), Some(0), "{result:?}");
+    assert_eq!(first.bodies()[0]["reasoning_effort"], "none");
+    let bodies = next.bodies();
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0]["reasoning_budget_tokens"], 5120);
+    assert_eq!(bodies[0]["max_tokens"], 6144);
+    assert!(bodies[0].get("chat_template_kwargs").is_none());
 }
 
 #[test]
@@ -325,6 +456,17 @@ fn inspect_and_stats_print_tables() {
     assert!(m["turns"].as_u64().is_some_and(|n| n > 0), "{m}");
     assert_eq!(m["input"], 0, "{m}");
     assert_eq!(m["cache_share"], 0.0, "{m}");
+    let first = &m["cache_by_phase"]["initial"];
+    assert_eq!(first["requests"], 1, "{m}");
+    assert_eq!(first["measured"], 0, "{m}");
+    assert!(first["share"].is_null(), "{m}");
+    assert!(m["cache_by_phase"]["peak_fresh"].is_null(), "{m}");
+    assert_eq!(m["pricing"]["unpriced"], 1, "{m}");
+    assert!(m["pricing"]["known_usd"].is_null(), "{m}");
+    assert!(m["pricing"]["total_usd"].is_null(), "{m}");
+    let stats = e.run(&["stats", "--project", p, "--run", &run]);
+    assert!(stats.stdout.contains("стоимость неизвестна"), "{stats:?}");
+    assert!(!stats.stdout.contains("$0.0000"), "{stats:?}");
 
     // Сервер с расходом и кэшем: доля кэша больше 0 и не больше 1.
     let srv = Fake::start(N_CTX, true, empty_then_paris);
@@ -335,6 +477,26 @@ fn inspect_and_stats_print_tables() {
     assert_eq!(m["turns"], 2, "{m}");
     let share = m["cache_share"].as_f64().unwrap();
     assert!(share > 0.0 && share <= 1.0, "{m}");
+    let phases = &m["cache_by_phase"];
+    for kind in ["initial", "steady"] {
+        assert_eq!(phases[kind]["requests"], 1, "{m}");
+        assert_eq!(phases[kind]["measured"], 1, "{m}");
+        assert!(phases[kind]["share"].is_number(), "{m}");
+    }
+    assert_eq!(phases["compact"]["requests"], 0, "{m}");
+    assert_eq!(phases["unmatched_usage"], 0, "{m}");
+    assert!(phases["peak_fresh"]["turn"].is_number(), "{m}");
+    let stats = e.run(&[
+        "stats",
+        "--project",
+        e.project_arg(),
+        "--run",
+        &run_id(&o).to_string(),
+    ]);
+    assert!(
+        stats.stdout.contains("Больше всего новых токенов"),
+        "{stats:?}"
+    );
 }
 
 // ---- Живой llama-server (вручную) ----
@@ -383,16 +545,29 @@ fn share(turns: &[(u64, u64)]) -> (f64, usize) {
 
 /// Ответ живого сценария: `bytes` байт ASCII, свой для раунда `k`.
 fn live_answer(k: usize, bytes: usize) -> String {
-    let line = format!("answer {k:02}: the quick brown fox jumps over the lazy dog\n");
-    line.repeat(bytes.div_ceil(line.len()))[..bytes].to_owned()
+    let mut batch = format!("batch {k:02}\nrow,site,reading\n");
+    for row in 0..bytes {
+        let site = (k * 103 + row * 13) % 449;
+        let reading = (row * 17 + k * 5) % 10000;
+        let line = format!("{row},{site},{reading}\n");
+        if batch.len() + line.len() + 32 > bytes {
+            break;
+        }
+        batch.push_str(&line);
+    }
+    batch.push_str(&format!("end batch {k:02}, continue\n"));
+    batch
 }
 
 /// Коротких ответов фазы замера NFR-06.
 const LIVE_SHORT: usize = 6;
-/// Длина длинного ответа фазы компакции, байт.
-const LIVE_LONG_BYTES: usize = 16000;
-/// Предел длинных раундов до компакции.
-const LIVE_LONG_MAX: usize = 6;
+/// Половина размера окна в байтах остаётся ниже лимита выгрузки.
+/// Для Windows оставляем место для остальных аргументов команды answer.
+fn long_rounds(n_ctx: u32) -> (usize, usize) {
+    let bytes = (n_ctx as usize / 2).clamp(1024, 30_000);
+    let rounds = (n_ctx as usize * 4).div_ceil(bytes).clamp(6, 24);
+    (bytes, rounds)
+}
 
 /// R1-B2 задача 9, шаг 5: живой llama-server (Qwen, `n_ctx` 32768), три фазы.
 ///
@@ -407,11 +582,9 @@ const LIVE_LONG_MAX: usize = 6;
 ///    `ask_user` и разметка шаблона: N ≈ 50–150 токенов. Доля кэша хода
 ///    ≈ 1 − N / (P + история) ≥ 1 − 150 / 2500 = 0,94 > 0,90 — цель достижима на
 ///    корректной реализации; первый запрос run (холодный кэш) в замер не входит.
-/// 2. **Компакция — длинные ответы** по 16000 байт (≈ 3600–4000 токенов, ниже лимита
-///    выгрузки). Удаление D45 их не трогает: результаты фазы 1 короче 1024 байт, а длинные
-///    — в последних 4 ходах. Оценка ≈ P + 600 + k × 3800 ≥ 15360 при k = 4 (k = 3 — на
-///    границе), окно не переполняется: 3500 + 600 + 4 × 4000 + 9216 = 29316 < 32768.
-///    Не больше `LIVE_LONG_MAX` раундов.
+/// 2. **Компакция — длинные ответы** в виде нумерованных пакетов показаний.
+///    На 32K каждый пакет до 16384 байт, ниже лимита выгрузки.
+///    На 64K — по 30000 байт, не более девяти раундов.
 /// 3. **После компакции** — снова короткие ответы (3 раунда), доля печатается, затем
 ///    `stop` и ответ `done`.
 ///
@@ -427,8 +600,20 @@ fn live_llama_long_dialog() {
              ZA_TEST_TIME_SCALE=6 cargo test -p zero-agent --test r1b_context -- --ignored --nocapture"
         );
     };
+    let probe = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(za_llm::probe_llama(&url))
+        .unwrap();
+    let (long_bytes, max_rounds) = long_rounds(probe.n_ctx);
+    println!(
+        "окно {}, длинный ответ {long_bytes} байт, до {max_rounds} раундов",
+        probe.n_ctx
+    );
     let e = env("live", &llama_config(url.trim_end_matches('/')));
-    let task = "Call the ask_user tool with the question \"next?\" and wait for the answer. \
+    let task = "This is a finite context and cache test. Expect short acknowledgements and large numbered CSV batches. They are intentional. Do not analyze them. A stop message will arrive after the test. \
+        Call the ask_user tool with the question \"next?\" and wait for the answer. \
         After each answer call ask_user again with the same question. When the answer is \
         exactly \"stop\", reply with the single word \"done\" and call no tools.";
     let mut o = e.run_cmd(&[task]);
@@ -457,10 +642,10 @@ fn live_llama_long_dialog() {
 
     // Фаза 2: длинные ответы до компакции.
     let mut long = 0;
-    while count(&e.events(run), EventKind::ContextCompacted) == 0 && long < LIVE_LONG_MAX {
+    while count(&e.events(run), EventKind::ContextCompacted) == 0 && long < max_rounds {
         long += 1;
         round += 1;
-        answer(&mut o, live_answer(round, LIVE_LONG_BYTES), "фаза 2");
+        answer(&mut o, live_answer(round, long_bytes), "фаза 2");
     }
     let compactions = count(&e.events(run), EventKind::ContextCompacted);
     println!("фаза 2: длинных ответов {long}, компакций {compactions}");

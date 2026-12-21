@@ -1,0 +1,107 @@
+{
+  "date": "2026-12-19",
+  "scope": "Two Windows read suites, same station and UTC day. Each run restored from a single local JSON file in a new directory. No executables or weights in the file. Runtime fingerprints checked separately for the second bundle.",
+  "packs": [
+    {
+      "bundle": "06095abd4d9acf5a404c4f7065ef8de7a1151c158bc9c9f413e5d90e6dc105c0",
+      "files": 109,
+      "key": "173898fffe41bcb74cf1795cc0b8732c837cdd5efca8fb2952f90c03eb6a0fc1",
+      "pairs": "2f9b2edd3650f0918783373a58ef0bf3129832fcf3acb2da00bfcfb9944589f3",
+      "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+      "size": 4196551,
+      "verified": 42
+    },
+    {
+      "bundle": "5ea965dc337971c69734d8d606be297bd5f0fbe5a9447ce765e28b88619f4825",
+      "files": 109,
+      "key": "d61a5c3c5f6f0385e669cb07e98489a83a5b84f1d155d5e876ba1c98332fbf27",
+      "pairs": "7da09186e31a5abdb90dc2397465ac08dc8156fd2b9b2a102893cd949b971e1d",
+      "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+      "size": 4199363,
+      "verified": 42
+    }
+  ],
+  "runs": [
+    {
+      "bundle": "06095abd4d9acf5a404c4f7065ef8de7a1151c158bc9c9f413e5d90e6dc105c0",
+      "executed_tools": 0,
+      "files": null,
+      "judge": "4d308e3f8aba358450b1370a13adeae6a89c8a841a2a4ab97fa80ca09e2353a5",
+      "key": "173898fffe41bcb74cf1795cc0b8732c837cdd5efca8fb2952f90c03eb6a0fc1",
+      "live_inference_requests": 0,
+      "pairs": "2f9b2edd3650f0918783373a58ef0bf3129832fcf3acb2da00bfcfb9944589f3",
+      "passed": 42,
+      "replay": {
+        "adapter": "fa0066abc89f0044e3913f195a7f394c9ef66cd1ab9f4726374e9658ecd92e74",
+        "day": "2026-12-19",
+        "key": "173898fffe41bcb74cf1795cc0b8732c837cdd5efca8fb2952f90c03eb6a0fc1",
+        "live_inference_requests": 0,
+        "pairs": "2f9b2edd3650f0918783373a58ef0bf3129832fcf3acb2da00bfcfb9944589f3",
+        "passed": 42,
+        "projected": {
+          "dates": 0,
+          "environments": 128,
+          "grants": 18
+        },
+        "recorded_day": "2026-12-19",
+        "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+        "verified": 42
+      },
+      "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+      "summary": "ec59b50988a4473e3c56c5625f8812364fdccc9473928285070efe9a2a4fd4c0",
+      "verified": 42,
+      "verifier": "ed368630589fc0558346b6587961ea339d630a65817a16ad8de5f5e09dcc52b7"
+    },
+    {
+      "bundle": "5ea965dc337971c69734d8d606be297bd5f0fbe5a9447ce765e28b88619f4825",
+      "executed_tools": 0,
+      "files": null,
+      "judge": "4d308e3f8aba358450b1370a13adeae6a89c8a841a2a4ab97fa80ca09e2353a5",
+      "key": "d61a5c3c5f6f0385e669cb07e98489a83a5b84f1d155d5e876ba1c98332fbf27",
+      "live_inference_requests": 0,
+      "pairs": "7da09186e31a5abdb90dc2397465ac08dc8156fd2b9b2a102893cd949b971e1d",
+      "passed": 42,
+      "replay": {
+        "adapter": "fa0066abc89f0044e3913f195a7f394c9ef66cd1ab9f4726374e9658ecd92e74",
+        "day": "2026-12-19",
+        "key": "d61a5c3c5f6f0385e669cb07e98489a83a5b84f1d155d5e876ba1c98332fbf27",
+        "live_inference_requests": 0,
+        "pairs": "7da09186e31a5abdb90dc2397465ac08dc8156fd2b9b2a102893cd949b971e1d",
+        "passed": 42,
+        "projected": {
+          "dates": 0,
+          "environments": 128,
+          "grants": 18
+        },
+        "recorded_day": "2026-12-19",
+        "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+        "verified": 42
+      },
+      "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+      "summary": "d38b65b67066e5c2e21868a71c394a03a397f64473293a6c5254a0f44232b96b",
+      "verified": 42,
+      "verifier": "ed368630589fc0558346b6587961ea339d630a65817a16ad8de5f5e09dcc52b7"
+    }
+  ],
+  "check_files": {
+    "bundle": "5ea965dc337971c69734d8d606be297bd5f0fbe5a9447ce765e28b88619f4825",
+    "executed_tools": 0,
+    "files": {
+      "agents": 2,
+      "cpu_match": true,
+      "os_match": true,
+      "python_match": true,
+      "runtime": 5,
+      "utc_day_match": true
+    },
+    "judge": "4d308e3f8aba358450b1370a13adeae6a89c8a841a2a4ab97fa80ca09e2353a5",
+    "key": "d61a5c3c5f6f0385e669cb07e98489a83a5b84f1d155d5e876ba1c98332fbf27",
+    "live_inference_requests": 0,
+    "pairs": "7da09186e31a5abdb90dc2397465ac08dc8156fd2b9b2a102893cd949b971e1d",
+    "passed": 42,
+    "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+    "summary": "d38b65b67066e5c2e21868a71c394a03a397f64473293a6c5254a0f44232b96b",
+    "verified": 42,
+    "verifier": "ed368630589fc0558346b6587961ea339d630a65817a16ad8de5f5e09dcc52b7"
+  }
+}

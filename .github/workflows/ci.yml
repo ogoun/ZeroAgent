@@ -25,6 +25,41 @@ jobs:
     steps:
       # v7 (последняя на 2026-11-09) работает на Node 24; v4 — на устаревшем Node 20.
       - uses: actions/checkout@v7
+      - run: python -B crates/zero-markdown/check.py
+      - run: python -B crates/zero-markdown/test_check.py
+      - name: Размер встроенного интерфейса
+        run: node web/check-size.mjs
+      - name: Validate release staging with ephemeral signing identities
+        run: python -B -X utf8 -m unittest discover -s scripts -p test_release_bundle.py
+      - name: Проверка эталонной трассы и её искажений
+        run: python -B -X utf8 -m unittest discover -s scripts -p test_trace_check.py
+      - name: Verify reviewed office skill sources and dependency versions
+        run: python -B -X utf8 scripts/check_office_sources.py
+      - name: Validate office skill sources, inputs and output boundaries
+        run: python -B -X utf8 -m unittest discover -s scripts -p 'test_office*.py'
+      - name: Verify CSV and prefix cache measurements
+        run: python -B -X utf8 -m unittest discover -s scripts -p test_cache_probe.py
+      - name: Verify DocuSeal preview and operator consent with a local service
+        run: python -B -X utf8 -m unittest discover -s scripts -p test_docuseal.py
+      - name: Verify ComfyUI request and output boundaries with a local service
+        run: python -B -X utf8 -m unittest discover -s scripts -p test_comfy.py
+      - name: Check paired skill scoring without a model
+        run: python -B -X utf8 -m unittest discover -s scripts -p test_arena_packs.py
+      - name: Boundary measurement tests
+        run: python -B -X utf8 -m unittest discover -s scripts -p test_boundary_suite.py
+      - name: ATIF tree accounting tests
+        run: python -B -X utf8 -m unittest discover -s scripts -p test_arena_metrics.py
+      - name: Windows rank-0 verifier tests
+        run: python -B -X utf8 -m unittest discover -s scripts -p test_windows_arena.py
+      - name: Paired arena and offline response replay
+        run: python -B -X utf8 -m unittest discover -s scripts -p test_arena_pair.py
+      - name: Reader routing cost and evidence
+        run: python -B -X utf8 -m unittest discover -s scripts -p test_swarm_cost.py
+      - name: Offline experiment recovery and scoring
+        run: python -B -X utf8 -m unittest discover -s scripts -p test_arena_restore.py
+      - name: Offline arena bundles and MCP adapters
+        working-directory: scripts
+        run: python -B -X utf8 -m unittest test_arena_bundle test_arena_snapshot test_arena_portable test_arena_mcp test_mcpmark_continue test_mcpmark_fs
       # С rustup 1.28 `rustup show` больше не ставит тулчейн; без аргументов
       # `rustup toolchain install` читает канал и компоненты из rust-toolchain.toml.
       - name: Тулчейн Rust
@@ -47,6 +82,12 @@ jobs:
       # проверял `za-tools`, `za-web`, `zero-agent` после одного падения, 2026-11-16).
       - if: ${{ !cancelled() }}
         run: cargo test --workspace --locked --no-fail-fast
+      - name: Windows rank-0 oracle and nop
+        if: runner.os == 'Windows' && !cancelled()
+        run: |
+          cargo build --locked -p zero-agent --bin bfg
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B -X utf8 scripts/windows_arena.py --agent target/debug/bfg.exe
       # Тесты шлюза с тестовыми подменами резолвера (R1-C2 D128): только с признаком
       # `test-hooks`, обычная сборка его не содержит. Полная проверка задачи 15 —
       # `--features za-web/test-hooks,zero-agent/test-hooks` по всему workspace.
@@ -66,9 +107,17 @@ jobs:
         run: cargo clippy -p za-extract --all-targets --features test-hooks --locked -- -D warnings
       - if: ${{ !cancelled() }}
         run: cargo test -p za-extract --features test-hooks --locked --no-fail-fast
+      # Клиент памяти (R1-M D165): ручные часы `ManualClock` — только с признаком
+      # `test-hooks`; поддельный ZeroAIMemory — на 127.0.0.1, живые тесты (#[ignore]) не идут.
+      - if: ${{ !cancelled() }}
+        run: cargo clippy -p za-memory --all-targets --features test-hooks --locked -- -D warnings
+      - if: ${{ !cancelled() }}
+        run: cargo test -p za-memory --features test-hooks --locked --no-fail-fast
       # Бинарник с тестовыми крюками (D128): `extract --hang`/`--crash` (D113, D127,
       # задача 10), `run --web-resolve` — цели `extract`, `skills` (задача 14) и
-      # `r1c2_web_skills` (приёмка R1-C2) есть только с признаком `test-hooks`. Запускается
+      # `r1c2_web_skills` (приёмка R1-C2), строка `memory` команды `doctor` на поддельном
+      # ZeroAIMemory (`doctor_memory`, R1-M) есть только с признаком `test-hooks`, он же
+      # включает `za-memory/test-hooks`. Запускается
       # весь пакет, а не одна цель (I1 ревью задачи 15): иначе приёмка этапа не шла бы ни на
       # одной платформе. Страж обычной сборки (`tests/hooks_absent.rs`) идёт в шаге
       # `cargo test --workspace` выше.
@@ -79,6 +128,47 @@ jobs:
       # Чистые части `za-llm` без функций — так его подключает `za-core`.
       - if: ${{ !cancelled() }}
         run: cargo test -p za-llm --no-default-features --locked --no-fail-fast
+      - name: Standalone agent control with the HTTP-only model client
+        run: cargo test -p za-agent --test control --locked
+      - name: Lost control reply through TLS relay
+        env:
+          BFG_TEST_RELAY: ${{ github.workspace }}/target/debug/zero-agent-relay${{ runner.os == 'Windows' && '.exe' || '' }}
+        run: |
+          cargo build --locked -p zero-agent-relay
+          cargo test --locked -p zero-agent --test relay_control -- --ignored
+      - name: Verify Windows application manifests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --locked -p zero-agent --bin bfg
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/check_manifests.ps1 -Agent target/debug/bfg.exe -Relay target/debug/zero-agent-relay.exe
+      - name: Project MCP and editor ACP over stdio
+        env:
+          BFG_TEST_BIN: ${{ github.workspace }}/target/debug/bfg${{ runner.os == 'Windows' && '.exe' || '' }}
+        run: |
+          cargo build --locked -p zero-agent --bin bfg
+          python -B -X utf8 -m unittest discover -s scripts -p test_mcp_project.py
+          python -B -X utf8 -m unittest discover -s scripts -p test_acp.py
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c  # v6.0.0
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.12'
+      - name: Harbor adapter with an isolated model fixture
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked -p zero-agent --bin bfg
+          python -m venv target/harbor-check
+          target/harbor-check/bin/python -m pip install --only-binary=:all: harbor==0.30.0
+          BFG_HARBOR_TEST_BIN="$PWD/target/debug/bfg" target/harbor-check/bin/python -B -X utf8 scripts/harbor_check.py -v
+          target/harbor-check/bin/python -B -X utf8 scripts/test_arena_harbor.py -v
+      - name: Memory settings through an isolated Chromium profile
+        if: runner.os == 'Linux'
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          ./node_modules/.bin/playwright install --with-deps chromium --only-shell
+          BFG_TEST_BIN="$GITHUB_WORKSPACE/target/debug/bfg" npm test -- memory-settings.spec.js settings.spec.js table-replies.spec.js
       # Ядро отдельно: при --workspace функции объединяются, и za-core видел бы za-llm
       # с gateway/http (ARC-011).
       - if: ${{ !cancelled() }}

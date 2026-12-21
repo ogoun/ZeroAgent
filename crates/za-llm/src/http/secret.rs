@@ -45,18 +45,43 @@ impl std::fmt::Debug for Secret {
     }
 }
 
+/// Отдельный профиль и выделенный посредник. Эти значения недоступны через key_ref.
+#[derive(Clone, Debug)]
+pub struct CodexSession {
+    pub port: u16,
+    pub key: Secret,
+    pub access: Secret,
+    pub account: Secret,
+}
+
 /// Источник ключей по ссылке `key_ref` из конфигурации (D3, D4).
 pub trait SecretSource: Send + Sync {
+    fn subscription(&self, _id: &crate::EndpointId) -> Option<CodexSession> {
+        None
+    }
+
     /// Ключ по ссылке; `None` — ключ не настроен.
     fn get(&self, key_ref: &str) -> Option<Secret>;
+
+    /// Причина `Inactive`, когда [`SecretSource::get`] ключа не дал (R1-M D143): источник
+    /// знает её лучше шлюза — Vault памяти называет «ждёт Vault», «не найден», «память не
+    /// настроена». По умолчанию — [`missing_key_reason`] с именем переменной окружения.
+    /// Значения ключа в тексте нет.
+    fn missing_reason(&self, key_ref: &str) -> String {
+        missing_key_reason(key_ref)
+    }
 }
 
 /// Ключи из переменных окружения `ZA_SECRET_<KEY_REF>` (D4), читаемые при каждом `get`.
-/// Бинарник с R1-C1 берёт ключи через кэш `StoreSecrets` поверх `za_secrets::SecretStore`
-/// (D90: `EnvStore`, позже Vault памяти ZeroAIMemory) с тем же правилом имён.
+/// Бинарник с R1-C1 берёт ключи через кэш `StoreSecrets` поверх `za_secrets::SecretStore`,
+/// с R1-M — только из Vault памяти (решение владельца 1, D143). Поэтому источник из окружения
+/// — только под признаком `env-secrets` (тесты и CI, M6 ревью задачи 5): release-сборка
+/// `zero-agent` его не содержит.
+#[cfg(feature = "env-secrets")]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct EnvSecrets;
 
+#[cfg(feature = "env-secrets")]
 impl SecretSource for EnvSecrets {
     fn get(&self, key_ref: &str) -> Option<Secret> {
         std::env::var(secret_env_name(key_ref))

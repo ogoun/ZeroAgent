@@ -22,6 +22,40 @@ use za_protocol::{
 use crate::blobs::{self, BLOB_THRESHOLD};
 use crate::{ProjectStore, StoreError};
 
+// Один и тот же предикат для частичного индекса и его читателя.
+const BOUNDARY: &str = "kind IN ('turn.input','control.requested','work.planned','work.measured')";
+const RESUME: &str = "kind IN ('turn.finished','run.status','effect.intent')";
+pub(crate) const CONTEXT: &str = "kind IN ('model.request','model.usage','context.alert')";
+pub(crate) const IMPORTANT: &str = "kind IN ('tool.started','tool.finished','interrupt.resolved',
+    'grant.added','budget.exceeded','checkpoint.created','boundary.outside','memory.write','web.request')";
+pub(crate) const MEMORY: &str = "kind IN ('memory.connected','memory.unavailable','memory.tool',
+    'memory.recall','memory.write','memory.snapshot_sent','memory.session_ended')";
+
+/// Индексы совместимы с прежними читателями. На первой паузе проверяем
+/// повтор control.applied и считаем вызовы после team.planned. Оба поиска
+/// должны оставаться быстрыми и при отсутствии этих событий.
+pub(crate) fn ensure_indexes(c: &mut Connection) -> Result<(), StoreError> {
+    // Install the optional indexes together. A deferred transaction stays
+    // read-only when all indexes are already present.
+    let tx = c.transaction()?;
+    tx.execute_batch(&format!(
+        "CREATE INDEX IF NOT EXISTS events_stop_acks
+         ON events(run_id,seq) WHERE kind='control.ack';
+         CREATE INDEX IF NOT EXISTS events_run_kind ON events(run_id,kind,seq)
+         WHERE kind='control.applied' OR kind='team.planned' OR kind='model.request'
+            OR kind='tool.started' OR kind='work.planned' OR kind='work.measured'
+            OR kind='review.planned' OR kind='review.measured'
+            OR kind='plan.updated' OR kind='swarm.revised';
+         CREATE INDEX IF NOT EXISTS events_boundary ON events(run_id,seq) WHERE {BOUNDARY};
+         CREATE INDEX IF NOT EXISTS events_important ON events(run_id,seq) WHERE {IMPORTANT};
+         CREATE INDEX IF NOT EXISTS events_memory ON events(run_id,seq) WHERE {MEMORY};
+         CREATE INDEX IF NOT EXISTS events_context ON events(run_id,seq) WHERE {CONTEXT};
+         CREATE INDEX IF NOT EXISTS events_resume ON events(run_id,seq) WHERE {RESUME};"
+    ))?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// MIME-тип blob с вынесенным payload.
 const PAYLOAD_MIME: &str = "application/json";
 
@@ -31,6 +65,22 @@ impl ProjectStore {
     /// событие переживает падение процесса, но может пропасть при отключении питания.
     pub async fn append(&self, e: NewEvent) -> Result<Seq, StoreError> {
         let dir = self.dir();
+        if e.kind == EventKind::ControlApplied
+            && e.actor == za_protocol::Actor::Runtime
+            && !e.tainted
+            && e.payload["action"] == "correct"
+            && e.payload["command"]
+                .as_str()
+                .is_some_and(|s| matches!(s.len(), 16 | 32))
+        {
+            return self
+                .write_durable(move |c| {
+                    let seq = insert(c, &dir, &e)?;
+                    crate::control::applied_correction(c, &dir, e.run_id, &e.payload)?;
+                    Ok(seq)
+                })
+                .await;
+        }
         self.write(move |c| insert(c, &dir, &e)).await
     }
 
@@ -60,6 +110,203 @@ impl ProjectStore {
                 &dir,
                 &format!("{SELECT} WHERE seq > ?1 ORDER BY seq LIMIT ?2"),
                 params![seq_sql(after), limit_sql(limit)],
+            )
+        })
+        .await
+    }
+
+    /// Последняя запись заданного типа, включая содержимое из хранилища блоков.
+    pub async fn latest_event(
+        &self,
+        run: RunId,
+        kind: EventKind,
+    ) -> Result<Option<Event>, StoreError> {
+        let dir = self.dir();
+        self.read(move |c| {
+            Ok(query(
+                c,
+                &dir,
+                &format!("{SELECT} WHERE run_id = ?1 AND kind = ?2 ORDER BY seq DESC LIMIT 1"),
+                params![run.0.as_bytes().as_slice(), kind.as_str()],
+            )?
+            .pop())
+        })
+        .await
+    }
+
+    /// Был ли инструмент запущен в этой задаче. При восстановлении не загружаем
+    /// сообщения и ответы. Вынесенные аргументы проверяем по одному.
+    pub async fn has_tool_start(&self, run: RunId, name: &str) -> Result<bool, StoreError> {
+        let dir = self.dir();
+        let name = name.to_owned();
+        self.read(move |c| {
+            let mut query = c.prepare(
+                "SELECT seq, blob_ref IS NULL FROM events
+                 WHERE run_id=?1 AND kind='tool.started'
+                   AND (blob_ref IS NOT NULL OR json_extract(payload,'$.name')=?2)
+                 ORDER BY seq DESC",
+            )?;
+            let mut rows = query.query(params![run.0.as_bytes().as_slice(), name])?;
+            while let Some(row) = rows.next()? {
+                if row.get::<_, bool>(1)?
+                    || payload_at(c, &dir, seq_from(row.get(0)?)?)?
+                        .is_some_and(|p| p["name"] == name)
+                {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })
+        .await
+    }
+
+    /// Недавние изменения файлов во всех запусках проекта, новые первыми.
+    pub async fn recent_file_changes(&self, limit: usize) -> Result<Vec<Event>, StoreError> {
+        self.recent_project_events(EventKind::FileChanged, limit)
+            .await
+    }
+
+    /// Недавние события одного вида во всех запусках этого проекта, новые первыми.
+    pub async fn recent_project_events(
+        &self,
+        kind: EventKind,
+        limit: usize,
+    ) -> Result<Vec<Event>, StoreError> {
+        let dir = self.dir();
+        self.read(move |c| {
+            query(
+                c,
+                &dir,
+                &format!("{SELECT} WHERE kind=?1 ORDER BY seq DESC LIMIT ?2"),
+                params![kind.as_str(), limit_sql(limit)],
+            )
+        })
+        .await
+    }
+
+    /// Последние события заданного типа, новые первыми. Для проверки источников
+    /// после продолжения без чтения всех сообщений и фрагментов ответа.
+    pub async fn recent_by_kind(
+        &self,
+        run: RunId,
+        kind: EventKind,
+        limit: usize,
+    ) -> Result<Vec<Event>, StoreError> {
+        let dir = self.dir();
+        self.read(move |c| {
+            query(
+                c,
+                &dir,
+                &format!("{SELECT} WHERE run_id=?1 AND kind=?2 ORDER BY seq DESC LIMIT ?3"),
+                params![run.0.as_bytes().as_slice(), kind.as_str(), limit_sql(limit)],
+            )
+        })
+        .await
+    }
+
+    /// Одна выборка в порядке журнала для сопоставления запросов, расхода
+    /// и изменений окна. Фрагменты потока и квитанции инструментов не читаются.
+    pub async fn context_events(&self, run: RunId, limit: usize) -> Result<Vec<Event>, StoreError> {
+        let dir = self.dir();
+        self.read(move |c| {
+            let mut rows = query(
+                c,
+                &dir,
+                &format!("{SELECT} WHERE run_id=?1 AND {CONTEXT} ORDER BY seq DESC LIMIT ?2"),
+                params![run.0.as_bytes().as_slice(), limit_sql(limit)],
+            )?;
+            rows.reverse();
+            Ok(rows)
+        })
+        .await
+    }
+
+    /// Причины пересмотра между двумя версиями плана. Считаем только
+    /// квитанции рантайма, одинаковые команды после реплея учитываем один раз.
+    pub async fn plan_inputs(
+        &self,
+        run: RunId,
+        after: Seq,
+        before: Seq,
+    ) -> Result<(i64, i64), StoreError> {
+        self.read(move |c| {
+            Ok(c.query_row(
+                "SELECT
+                    count(DISTINCT CASE WHEN json_extract(payload,'$.action')='correct'
+                        THEN json_extract(payload,'$.command') END),
+                    count(DISTINCT CASE WHEN json_extract(payload,'$.action')='input'
+                        THEN json_extract(payload,'$.seq') END)
+                 FROM events WHERE run_id=?1 AND kind='control.applied' AND actor='runtime'
+                    AND seq>?2 AND seq<?3 AND blob_ref IS NULL",
+                params![run.0.as_bytes().as_slice(), seq_sql(after), seq_sql(before)],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        })
+        .await
+    }
+
+    /// Последний номер события запуска или ноль, если событий ещё нет.
+    pub async fn last_event_seq(&self, run: RunId) -> Result<Seq, StoreError> {
+        self.read(move |c| {
+            seq_from(c.query_row(
+                "SELECT coalesce(max(seq),0) FROM events WHERE run_id=?1",
+                [run.0.as_bytes().as_slice()],
+                |row| row.get(0),
+            )?)
+        })
+        .await
+    }
+
+    /// Вход границы модели по зафиксированной верхней границе журнала.
+    /// Фильтры автора, tainted и действия остаются у потребителя. Полный
+    /// журнал и его проверка читаются отдельно через `read_run`.
+    pub async fn boundary_events(
+        &self,
+        run: RunId,
+        after: Seq,
+        through: Seq,
+        limit: usize,
+    ) -> Result<Vec<Event>, StoreError> {
+        self.step_events(run, after, through, limit, "events_boundary", BOUNDARY)
+            .await
+    }
+
+    /// Шаги, причины пауз и намерения для блока состояния при продолжении.
+    pub async fn resume_events(
+        &self,
+        run: RunId,
+        after: Seq,
+        through: Seq,
+        limit: usize,
+    ) -> Result<Vec<Event>, StoreError> {
+        self.step_events(run, after, through, limit, "events_resume", RESUME)
+            .await
+    }
+
+    async fn step_events(
+        &self,
+        run: RunId,
+        after: Seq,
+        through: Seq,
+        limit: usize,
+        index: &'static str,
+        predicate: &'static str,
+    ) -> Result<Vec<Event>, StoreError> {
+        let dir = self.dir();
+        self.read(move |c| {
+            query(
+                c,
+                &dir,
+                &format!(
+                    "{SELECT} INDEXED BY {index} WHERE run_id=?1 AND seq>?2 AND seq<=?3
+                     AND {predicate} ORDER BY seq LIMIT ?4"
+                ),
+                params![
+                    run.0.as_bytes().as_slice(),
+                    seq_sql(after),
+                    seq_sql(through),
+                    limit_sql(limit)
+                ],
             )
         })
         .await
@@ -208,13 +455,17 @@ pub(crate) fn payload_at(
     dir: &Path,
     seq: Seq,
 ) -> Result<Option<Value>, StoreError> {
+    Ok(event_at(c, dir, seq)?.map(|e| e.payload))
+}
+
+pub(crate) fn event_at(c: &Connection, dir: &Path, seq: Seq) -> Result<Option<Event>, StoreError> {
     let mut found = query(
         c,
         dir,
         &format!("{SELECT} WHERE seq = ?1"),
         params![seq_sql(seq)],
     )?;
-    Ok(found.pop().map(|e| e.payload))
+    Ok(found.pop())
 }
 
 /// Имя варианта перечисления протокола в snake_case, как в его сериализации.
@@ -250,4 +501,36 @@ fn limit_sql(n: usize) -> i64 {
 
 pub(crate) fn corrupt(what: &str) -> StoreError {
     StoreError::Corrupt(what.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn indexes_roll_back_on_late_collision_and_reopen_without_changes() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE events(run_id BLOB, seq INTEGER, kind TEXT);
+             CREATE INDEX events_stop_acks ON events(run_id,seq) WHERE kind='control.ack';
+             CREATE TABLE events_resume(x INTEGER);",
+        )
+        .unwrap();
+        let indexes = |db: &Connection| {
+            db.query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE type='index' AND tbl_name='events'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap()
+        };
+        assert!(ensure_indexes(&mut db).is_err());
+        assert_eq!(indexes(&db), 1);
+        db.execute_batch("DROP TABLE events_resume").unwrap();
+        ensure_indexes(&mut db).unwrap();
+        assert_eq!(indexes(&db), 7);
+        db.pragma_update(None, "query_only", true).unwrap();
+        ensure_indexes(&mut db).unwrap();
+        assert_eq!(indexes(&db), 7);
+    }
 }

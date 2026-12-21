@@ -1,0 +1,243 @@
+{
+  "agent_sha256": "ff11c834c3c1c25888dc0a52c145488dc4ea591d8fda6647f8b6fd537a847df8",
+  "script_sha256": "7a251c1348a9c96d3644713ecb604d2ebab75df00e1914f47b7abfc63314a581",
+  "model": "Qwen4-35B-A3B",
+  "context": 65536,
+  "tier": "small",
+  "seed": 29,
+  "temperature": 0,
+  "thinking": true,
+  "cache_prompt": false,
+  "max_tokens": 2048,
+  "suite": "validation",
+  "summary": {
+    "pm": {
+      "pairs": 6,
+      "wins": 4,
+      "losses": 0,
+      "passes": false,
+      "off": {
+        "ok": 0,
+        "calls": 6,
+        "input": 9698,
+        "output": 4859,
+        "cached": 0,
+        "tools": 0
+      },
+      "on": {
+        "ok": 4,
+        "calls": 6,
+        "input": 12164,
+        "output": 1914,
+        "cached": 0,
+        "tools": 0
+      }
+    }
+  },
+  "pairs": [
+    {
+      "pack": "pm",
+      "case": 1,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "cad441bce458b23c45f5a96eb44ccfb4497ca919dd37cbfcdeded0562d8abf31",
+        "input": 1617,
+        "output": 1308,
+        "cached": 0
+      },
+      "on": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "pm",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "cad441bce458b23c45f5a96eb44ccfb4497ca919dd37cbfcdeded0562d8abf31",
+        "input": 2028,
+        "output": 659,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "pm",
+      "case": 2,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "pm",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "cad441bce458b23c45f5a96eb44ccfb4497ca919dd37cbfcdeded0562d8abf31",
+        "input": 2025,
+        "output": 56,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "cad441bce458b23c45f5a96eb44ccfb4497ca919dd37cbfcdeded0562d8abf31",
+        "input": 1614,
+        "output": 678,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "pm",
+      "case": 3,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "cad441bce458b23c45f5a96eb44ccfb4497ca919dd37cbfcdeded0562d8abf31",
+        "input": 1614,
+        "output": 579,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "pm",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "cad441bce458b23c45f5a96eb44ccfb4497ca919dd37cbfcdeded0562d8abf31",
+        "input": 2025,
+        "output": 299,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "pm",
+      "case": 4,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "pm",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "cad441bce458b23c45f5a96eb44ccfb4497ca919dd37cbfcdeded0562d8abf31",
+        "input": 2028,
+        "output": 273,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "cad441bce458b23c45f5a96eb44ccfb4497ca919dd37cbfcdeded0562d8abf31",
+        "input": 1617,
+        "output": 504,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "pm",
+      "case": 5,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "cad441bce458b23c45f5a96eb44ccfb4497ca919dd37cbfcdeded0562d8abf31",
+        "input": 1618,
+        "output": 705,
+        "cached": 0
+      },
+      "on": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "pm",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "cad441bce458b23c45f5a96eb44ccfb4497ca919dd37cbfcdeded0562d8abf31",
+        "input": 2029,
+        "output": 120,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "pm",
+      "case": 6,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "pm",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "cad441bce458b23c45f5a96eb44ccfb4497ca919dd37cbfcdeded0562d8abf31",
+        "input": 2029,
+        "output": 507,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "cad441bce458b23c45f5a96eb44ccfb4497ca919dd37cbfcdeded0562d8abf31",
+        "input": 1618,
+        "output": 1085,
+        "cached": 0
+      }
+    }
+  ]
+}

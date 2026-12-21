@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "ec269e062b44ecf07fa6eeb2e48f68f12947474f7c67393e9a88f19a688b0b0f",
+  "probe": "Chromium, 3 workers. 79 passed, 4 optional skipped. Desktop and mobile file browser, isolated HTML and SVG, journal controls. On the preceding dev build 11 journal and memory tests passed, including profile-bound session links. One million events with 2029 concurrent writes on 100 of 100 phone pages, p95 42.1 ms, maximum 51.3 ms. Prior NFR-03 failures remain open.",
+  "controls": [
+    {
+      "command": "pause",
+      "large": false,
+      "dispatch": 14.491,
+      "requestVisible": 57.226,
+      "applied": 62.882,
+      "streamClosed": 58.375,
+      "durableSamples": [
+        {
+          "commitUs": 42637,
+          "prepareUs": 373,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": false,
+      "dispatch": 5.372,
+      "requestVisible": 72.943,
+      "applied": 72.943,
+      "streamClosed": 69.536,
+      "durableSamples": [
+        {
+          "commitUs": 62915,
+          "prepareUs": 325,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "pause",
+      "large": true,
+      "dispatch": 16.235,
+      "requestVisible": 122.021,
+      "applied": 126.482,
+      "streamClosed": 123.036,
+      "durableSamples": [
+        {
+          "commitUs": 105289,
+          "prepareUs": 357,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": true,
+      "dispatch": 4.174,
+      "requestVisible": 56.781,
+      "applied": 68.022,
+      "streamClosed": 55.06,
+      "durableSamples": [
+        {
+          "commitUs": 49470,
+          "prepareUs": 316,
+          "durable": true
+        }
+      ]
+    }
+  ],
+  "units": "Command measurements are milliseconds from click. Applied means committed status and matching acknowledgement. Durable samples in microseconds. The large case inserts one million events."
+}

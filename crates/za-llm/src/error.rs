@@ -23,6 +23,8 @@ pub enum ErrorClass {
     Auth,
     NotFound,
     ContentFilter,
+    /// Локальная проверка не допустила отправку содержимого облачной модели.
+    PrivacyBlocked,
     /// Стрим оборвался до итога.
     StreamCut,
     /// Ответ провайдера не разобран.

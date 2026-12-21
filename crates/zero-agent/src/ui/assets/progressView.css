@@ -1,0 +1,11 @@
+.palette.progress-view{width:min(590px,95vw);padding:16px;overflow-wrap:anywhere}
+.progress-view header{display:flex;align-items:center;justify-content:space-between;padding:0;border:0;height:auto}
+.progress-view h2{margin:0;font-size:20px}
+.progress-view header button{font-size:23px;line-height:1;padding:6px 9px}
+.progress-view small{color:var(--muted);font-size:14px;line-height:1.45}
+.progress-view section{max-height:72dvh;overscroll-behavior:contain;scrollbar-width:thin}
+.progress-view section>p{background:var(--tint);padding:10px;border-radius:8px}
+.progress-view article{margin:12px 0 0;padding:0}
+.progress-view article article{border-left:2px solid var(--line);padding-left:12px}
+.progress-view p{font-size:14px;line-height:1.45;margin:4px 0}
+.progress-view strong{font-size:16px}

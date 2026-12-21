@@ -1,0 +1,164 @@
+{
+  "date": "2026-12-18",
+  "platform": "Windows",
+  "agent_sha256": "ea901d279792e12d89c40e9109c0f0685780c4b741be89458dd197f6afecf8c4",
+  "model": "Qwen4-35B-A3B",
+  "context_length": 65536,
+  "source": "scripts/citation_suite.py",
+  "purpose": "Prompt version r1d.6. Same two public pages as in 2026-12-18-citations-r1d5.json. Quotes compared with visible text. Search hits require a numbered result and a URL in a successful web_search receipt. A separate Python reader validates excerpts with simple inline Markdown links. Strict success also requires no unverified lines. Page text, request parameters, quotes and answers are not published.",
+  "runs": [
+    {
+      "agent_sha256": "ea901d279792e12d89c40e9109c0f0685780c4b741be89458dd197f6afecf8c4",
+      "exit_code": 0,
+      "pages_cited": 2,
+      "links_hidden": 0,
+      "verified_quotes": 1,
+      "total_quotes": 2,
+      "warning_lines": 2,
+      "independent_hosts": 1,
+      "search_http_ok": true,
+      "search_hits": true,
+      "model_requests": 2,
+      "network": [
+        {
+          "host": "tokio.rs",
+          "status": 404,
+          "readable": false
+        },
+        {
+          "host": "tokio.rs",
+          "status": 200,
+          "readable": true
+        },
+        {
+          "host": "docs.rs",
+          "status": 307,
+          "readable": false
+        },
+        {
+          "host": "docs.rs",
+          "status": 200,
+          "readable": false
+        },
+        {
+          "host": "docs.rs",
+          "status": 200,
+          "readable": true
+        },
+        {
+          "host": "lite.duckduckgo.com",
+          "status": 200,
+          "readable": false
+        },
+        {
+          "host": "lite.duckduckgo.com",
+          "status": 200,
+          "readable": false
+        }
+      ],
+      "two_pages_and_quotes": false
+    },
+    {
+      "agent_sha256": "ea901d279792e12d89c40e9109c0f0685780c4b741be89458dd197f6afecf8c4",
+      "exit_code": 0,
+      "pages_cited": 2,
+      "links_hidden": 0,
+      "verified_quotes": 1,
+      "total_quotes": 3,
+      "warning_lines": 2,
+      "independent_hosts": 1,
+      "search_http_ok": true,
+      "search_hits": true,
+      "model_requests": 2,
+      "network": [
+        {
+          "host": "tokio.rs",
+          "status": 404,
+          "readable": false
+        },
+        {
+          "host": "tokio.rs",
+          "status": 200,
+          "readable": true
+        },
+        {
+          "host": "docs.rs",
+          "status": 307,
+          "readable": false
+        },
+        {
+          "host": "docs.rs",
+          "status": 200,
+          "readable": false
+        },
+        {
+          "host": "docs.rs",
+          "status": 200,
+          "readable": true
+        },
+        {
+          "host": "lite.duckduckgo.com",
+          "status": 200,
+          "readable": false
+        },
+        {
+          "host": "lite.duckduckgo.com",
+          "status": 200,
+          "readable": false
+        }
+      ],
+      "two_pages_and_quotes": false
+    },
+    {
+      "agent_sha256": "ea901d279792e12d89c40e9109c0f0685780c4b741be89458dd197f6afecf8c4",
+      "exit_code": 0,
+      "pages_cited": 2,
+      "links_hidden": 0,
+      "verified_quotes": 2,
+      "total_quotes": 2,
+      "warning_lines": 0,
+      "independent_hosts": 2,
+      "search_http_ok": true,
+      "search_hits": true,
+      "model_requests": 2,
+      "network": [
+        {
+          "host": "tokio.rs",
+          "status": 404,
+          "readable": false
+        },
+        {
+          "host": "tokio.rs",
+          "status": 200,
+          "readable": true
+        },
+        {
+          "host": "docs.rs",
+          "status": 307,
+          "readable": false
+        },
+        {
+          "host": "docs.rs",
+          "status": 200,
+          "readable": false
+        },
+        {
+          "host": "docs.rs",
+          "status": 200,
+          "readable": true
+        },
+        {
+          "host": "lite.duckduckgo.com",
+          "status": 200,
+          "readable": false
+        },
+        {
+          "host": "lite.duckduckgo.com",
+          "status": 200,
+          "readable": false
+        }
+      ],
+      "two_pages_and_quotes": true
+    }
+  ]
+}

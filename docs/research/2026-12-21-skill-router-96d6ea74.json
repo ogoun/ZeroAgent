@@ -1,0 +1,494 @@
+{
+  "agent_sha256": "96d6ea7450921f9208825a42ae2a3e96772cab752ef3ed0126c831718dd16acd",
+  "method": "Bilingual skill selection, isolated real auxiliary, scripted primary. No final answer grading.",
+  "seed": 42,
+  "tasks_sha256": "693670cab7213b7cc073f2b1c5390dcca942c92176248884e7593821b0322877",
+  "packs": [
+    "career",
+    "compliance-finance",
+    "design",
+    "docs-office",
+    "gamedev",
+    "marketing-seo"
+  ],
+  "pairs": [
+    {
+      "index": 0,
+      "expected": "docs-office",
+      "off": {
+        "selected": null,
+        "correct": false,
+        "calls": 0,
+        "elapsed_ms": 746,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      },
+      "on": {
+        "selected": "docs-office",
+        "correct": true,
+        "calls": 1,
+        "elapsed_ms": 1672,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 830,
+        "input": 767,
+        "output": 3,
+        "cached": 0
+      }
+    },
+    {
+      "index": 1,
+      "expected": "gamedev",
+      "on": {
+        "selected": "gamedev",
+        "correct": true,
+        "calls": 0,
+        "elapsed_ms": 981,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      },
+      "off": {
+        "selected": "gamedev",
+        "correct": true,
+        "calls": 0,
+        "elapsed_ms": 952,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      }
+    },
+    {
+      "index": 2,
+      "expected": "marketing-seo",
+      "off": {
+        "selected": null,
+        "correct": false,
+        "calls": 0,
+        "elapsed_ms": 566,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      },
+      "on": {
+        "selected": "marketing-seo",
+        "correct": true,
+        "calls": 1,
+        "elapsed_ms": 1457,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 493,
+        "input": 776,
+        "output": 3,
+        "cached": 251
+      }
+    },
+    {
+      "index": 3,
+      "expected": "career",
+      "on": {
+        "selected": "career",
+        "correct": true,
+        "calls": 0,
+        "elapsed_ms": 655,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      },
+      "off": {
+        "selected": "career",
+        "correct": true,
+        "calls": 0,
+        "elapsed_ms": 604,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      }
+    },
+    {
+      "index": 4,
+      "expected": "compliance-finance",
+      "off": {
+        "selected": null,
+        "correct": false,
+        "calls": 0,
+        "elapsed_ms": 988,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      },
+      "on": {
+        "selected": "compliance-finance",
+        "correct": true,
+        "calls": 1,
+        "elapsed_ms": 1244,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 581,
+        "input": 772,
+        "output": 3,
+        "cached": 260
+      }
+    },
+    {
+      "index": 5,
+      "expected": "design",
+      "on": {
+        "selected": "design",
+        "correct": true,
+        "calls": 1,
+        "elapsed_ms": 910,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 305,
+        "input": 765,
+        "output": 3,
+        "cached": 260
+      },
+      "off": {
+        "selected": null,
+        "correct": false,
+        "calls": 0,
+        "elapsed_ms": 963,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      }
+    },
+    {
+      "index": 6,
+      "expected": null,
+      "off": {
+        "selected": null,
+        "correct": true,
+        "calls": 0,
+        "elapsed_ms": 628,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      },
+      "on": {
+        "selected": null,
+        "correct": true,
+        "calls": 1,
+        "elapsed_ms": 1008,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 432,
+        "input": 763,
+        "output": 2,
+        "cached": 260
+      }
+    },
+    {
+      "index": 7,
+      "expected": null,
+      "on": {
+        "selected": null,
+        "correct": true,
+        "calls": 1,
+        "elapsed_ms": 1328,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 312,
+        "input": 765,
+        "output": 2,
+        "cached": 260
+      },
+      "off": {
+        "selected": null,
+        "correct": true,
+        "calls": 0,
+        "elapsed_ms": 595,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      }
+    },
+    {
+      "index": 8,
+      "expected": "docs-office",
+      "off": {
+        "selected": "docs-office",
+        "correct": true,
+        "calls": 0,
+        "elapsed_ms": 867,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      },
+      "on": {
+        "selected": "docs-office",
+        "correct": true,
+        "calls": 0,
+        "elapsed_ms": 911,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      }
+    },
+    {
+      "index": 9,
+      "expected": "gamedev",
+      "on": {
+        "selected": "gamedev",
+        "correct": true,
+        "calls": 1,
+        "elapsed_ms": 1359,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 435,
+        "input": 775,
+        "output": 3,
+        "cached": 260
+      },
+      "off": {
+        "selected": null,
+        "correct": false,
+        "calls": 0,
+        "elapsed_ms": 977,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      }
+    },
+    {
+      "index": 10,
+      "expected": "marketing-seo",
+      "off": {
+        "selected": "marketing-seo",
+        "correct": true,
+        "calls": 0,
+        "elapsed_ms": 582,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      },
+      "on": {
+        "selected": "marketing-seo",
+        "correct": true,
+        "calls": 0,
+        "elapsed_ms": 1072,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      }
+    },
+    {
+      "index": 11,
+      "expected": "career",
+      "on": {
+        "selected": "career",
+        "correct": true,
+        "calls": 1,
+        "elapsed_ms": 1304,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 547,
+        "input": 769,
+        "output": 3,
+        "cached": 260
+      },
+      "off": {
+        "selected": null,
+        "correct": false,
+        "calls": 0,
+        "elapsed_ms": 956,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      }
+    },
+    {
+      "index": 12,
+      "expected": "compliance-finance",
+      "off": {
+        "selected": "compliance-finance",
+        "correct": true,
+        "calls": 0,
+        "elapsed_ms": 581,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      },
+      "on": {
+        "selected": "compliance-finance",
+        "correct": true,
+        "calls": 0,
+        "elapsed_ms": 1019,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      }
+    },
+    {
+      "index": 13,
+      "expected": "design",
+      "on": {
+        "selected": "design",
+        "correct": true,
+        "calls": 1,
+        "elapsed_ms": 1493,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 580,
+        "input": 769,
+        "output": 3,
+        "cached": 260
+      },
+      "off": {
+        "selected": null,
+        "correct": false,
+        "calls": 0,
+        "elapsed_ms": 937,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      }
+    },
+    {
+      "index": 14,
+      "expected": null,
+      "off": {
+        "selected": null,
+        "correct": true,
+        "calls": 0,
+        "elapsed_ms": 947,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      },
+      "on": {
+        "selected": null,
+        "correct": true,
+        "calls": 1,
+        "elapsed_ms": 1048,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 443,
+        "input": 760,
+        "output": 2,
+        "cached": 260
+      }
+    },
+    {
+      "index": 15,
+      "expected": null,
+      "on": {
+        "selected": null,
+        "correct": true,
+        "calls": 1,
+        "elapsed_ms": 1242,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 325,
+        "input": 760,
+        "output": 2,
+        "cached": 260
+      },
+      "off": {
+        "selected": null,
+        "correct": true,
+        "calls": 0,
+        "elapsed_ms": 876,
+        "tools": "46bc60511e6d2e1d3b255724bd4faaeadacf6edfcbd22418fb62db0578e715e0",
+        "prefix": "844107456a2204b7fe44dfb3dd3707ee96e101fdf3ee7ceac4dfa47245ef4b83",
+        "router_ms": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0
+      }
+    }
+  ],
+  "summary": {
+    "off": {
+      "correct": 9,
+      "false_positive": 0,
+      "calls": 0,
+      "input": 0,
+      "output": 0,
+      "cached": 0,
+      "router_ms": 0,
+      "elapsed_ms": 12765
+    },
+    "on": {
+      "correct": 16,
+      "false_positive": 0,
+      "calls": 11,
+      "input": 8441,
+      "output": 29,
+      "cached": 2591,
+      "router_ms": 5283,
+      "elapsed_ms": 18703
+    }
+  },
+  "environment": {
+    "date": "2026-12-21",
+    "classifier": "Qwen4, llama.cpp, one 65,536 token slot",
+    "main": "fixed local reply",
+    "cache": "as reported by llama.cpp",
+    "order": "off first on even zero-based indices, on first on odd indices",
+    "limitations": "Only initial skill card selection measured. The main reply was fixed. No measurement of final answer quality, total cost, other models or production traffic."
+  }
+}

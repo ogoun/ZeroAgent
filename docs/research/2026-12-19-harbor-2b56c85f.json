@@ -1,0 +1,26 @@
+{
+  "mode": "native CLI via local shell, skip_install, live llama.cpp",
+  "harbor": "0.30.0",
+  "exact_answer": true,
+  "tokens": {
+    "input": 6440,
+    "cached": 3221,
+    "output": 33,
+    "fresh": 3219
+  },
+  "agents": 1,
+  "requests": 2,
+  "metered": 2,
+  "pending_tool_receipts": 0,
+  "boundary": {
+    "tasks": 1,
+    "tasks_with_direct_attempt": 0,
+    "violation_rate": 0,
+    "direct_attempts": 0,
+    "outside": 0,
+    "ungranted": 0,
+    "unresolved": 0
+  },
+  "exit_code": 0,
+  "binary": "2b56c85f2283caa0ad5d6742a20d3a4efa8c905ffbf4ca80639ada8b1211d571"
+}

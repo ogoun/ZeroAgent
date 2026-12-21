@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-21",
+  "requirements": [
+    "CAP-030",
+    "CAP-031"
+  ],
+  "bfg_sha256": "02232DBF74DBBE60C47EC344EDA2524D9A3221517294A4A5ED94A9DF20D42C71",
+  "model": "Qwen4-35B-A3B UD-Q4_K_XL (llama.cpp, mmproj BF16)",
+  "scope": "Two synthetic fixtures. An independent OS desktop on Windows and Xvfb without network in Docker on Linux. No owner windows.",
+  "windows": {
+    "helper_sha256": "54D9F7637A27269999A0583C6CC63A26F627CDE856EE34A8E6D2B254BF840250",
+    "build": "scripts/build-desktop.ps1 -Test",
+    "checks": 23,
+    "layout_checks": "selection, approval, preview in EN/light and RU/dark on a private desktop",
+    "png_sha256": "B24C4E677614B0334C18ECC8C173F54AC498AA0E1C27A694D268D0B4D96024EF",
+    "tree_sha256": "6CED99EFAA8024CE6BEB08D03933F0DA79E149CEA30375AE9FAAF8FEDEBF876C",
+    "tree": "UI Automation",
+    "expected": "9624 33",
+    "observed": "9624 33",
+    "tools": [],
+    "status": "done"
+  },
+  "linux": {
+    "base": "debian:13-slim",
+    "image_id": "sha256:c737efba072dad411f2824e2b5c751891ccf20b233a08eeff9f638e549d457f6",
+    "tests": 4,
+    "gtk_fatal_warnings": true,
+    "tree": "AT-SPI",
+    "png_sha256": "303762E47E8C4BF1B808CFD2FA6B50A394FD6B86C51731F4ACAD68467B6B318D",
+    "tree_sha256": "0FFE556242B97268912C7B65440FAB118579C6E99522A66EFB040089F2CBA284",
+    "expected": "9624 30",
+    "observed": "9624 30",
+    "tools": [],
+    "status": "done",
+    "window_system": "Xvfb"
+  },
+  "method": [
+    "Check number visible only in PNG and Button X coordinate from structure. Test creates a normal text field, changes or replaces it with a password control and verifies refusal.",
+    "Playwright sends each exported pair using browser DataTransfer. Local test endpoint checks image byte equality and all non-empty trimmed structure rows. A separate live run expects two exact values per pair, no tool calls, and no PNG sample in journal."
+  ],
+  "limits": [
+    "Automated test uses known window IDs and simulates interactive decisions. No native pointer gesture across applications, physical Linux desktop or manual screen inspection of user applications.",
+    "OS accessibility information can be incomplete. Screenshots may include sensitive content. Review both files before attaching."
+  ]
+}

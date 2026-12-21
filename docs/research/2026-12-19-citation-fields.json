@@ -1,0 +1,73 @@
+{
+  "date": "2026-12-19",
+  "platform": "Windows",
+  "model": "Qwen4, llama.cpp, one slot at 65536",
+  "method": "scripts/citation_fields.py using test-hooks, two controlled text documents per case. The task provides both addresses and a claim. A pass requires two exact excerpts, one matching and one conflicting field value, two cautions and the correct difference between documents. No search engine is involved.",
+  "agent_sha256": "ce25d8549eb83329ddc72070dd380b909d58352477e67922c568f8ab859c9b76",
+  "runs": [
+    {
+      "case": "version",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    },
+    {
+      "case": "rate",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    },
+    {
+      "case": "flag",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    },
+    {
+      "case": "date",
+      "exit_code": 0,
+      "checks": {
+        "actions": true,
+        "network": true,
+        "pages": true,
+        "sources": true,
+        "summary": true,
+        "notes": true,
+        "caution": true,
+        "disagreement": true
+      },
+      "model_requests": 2,
+      "passed": true
+    }
+  ]
+}

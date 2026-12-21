@@ -1,0 +1,14 @@
+.palette.project-memory{width:min(540px,94vw);max-height:min(94dvh,calc(var(--screen,100dvh) - 12px))}
+.project-memory header{flex-wrap:nowrap;align-items:flex-start}
+.project-memory h2{flex:1;min-width:0;line-height:1.2;padding-top:5px}
+.project-memory select{min-height:40px}
+.project-memory details{margin-top:7px}
+.project-memory summary{padding:9px 0;cursor:pointer;font-weight:600}
+.project-memory .remember{padding:6px 0}
+.project-memory .remember input{width:20px;height:20px}
+.project-memory textarea{display:block;background:var(--side);border:1px solid var(--line);margin:8px 0;resize:vertical;font-size:16px;line-height:1.45}
+dialog.project-memory.palette section{overflow:visible;max-height:none}
+.project-memory.palette section button{justify-content:center;text-align:center;background:var(--side);margin-top:5px}
+.project-memory.palette section button:hover{background:var(--tint)}
+.project-memory footer .primary{flex:1}
+@media(max-width:480px){.project-memory h2{font-size:19px}.project-memory summary{min-height:42px}.project-memory select{min-height:44px}}

@@ -109,6 +109,9 @@ pub struct EndpointFacts {
     pub runtime_context: Option<u32>,
     /// Слоты llama.cpp (`total_slots`).
     pub slots: Option<u32>,
+    /// Active server's image input, independent of weights and slot persistence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vision: Option<bool>,
     /// Сохранение слотов работает (D29); `None` — ещё не проверялось.
     pub slot_save: Option<bool>,
     pub probed_at: jiff::Timestamp,

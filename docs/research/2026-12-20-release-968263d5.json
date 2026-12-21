@@ -1,0 +1,22 @@
+{
+  "date": "2026-12-20",
+  "test": "scripts/test_release_bundle.py",
+  "tests_passed": 8,
+  "platform_manifest": "Both resources #1 validated, asInvoker, uiAccess=false",
+  "signing": "Local ephemeral Ed25519 test key via OpenSSH, namespace zeroagent-release. No production key or public distribution.",
+  "result": {
+    "files": {
+      "bfg.exe": {
+        "bytes": 54905856,
+        "sha256": "968263d58b15b09f1c261e5836d89680a96b355f9b273a3287f68fc6ec10dba1"
+      },
+      "zero-agent-relay.exe": {
+        "bytes": 3836416,
+        "sha256": "edb66087d679f8088c68aa631d3791bc453b19b7a496abc1e98b7f10316551b9"
+      }
+    },
+    "format": "zeroagent-release-v1",
+    "platform": "windows-x86_64",
+    "version": "0.0.1"
+  }
+}

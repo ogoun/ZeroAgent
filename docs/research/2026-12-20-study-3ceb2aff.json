@@ -1,0 +1,33 @@
+{
+  "date": "2026-12-20",
+  "agent_sha256": "3ceb2affc6bbcb2f2a6dfbbcc3f5e16387bf4fcb746fd271bbae34174f649584",
+  "sources": 250,
+  "findings": 750,
+  "quotes": 4,
+  "early_stop": 4,
+  "test": "web/study.spec.js on Windows, local synthetic JSONL. Installed docs-office from this bfg. Validated 5 pages of PDF previews and checked text round trip.",
+  "receipt": {
+    "study": "01a291dd-8392-7257-b33e-5bacb970b51f",
+    "source_sha256": "c817ac0a5a1fa71df5c10116caa2ea6fa255528c442f1c3d9a9434a8c31b0128",
+    "files": {
+      "report.docx": "72f232ee5985342e584089bd22edb533f38c774af13a93c6057fbf1bef0627c1",
+      "report.pdf": "072ae520ae14ea5348ead4bfb8d49a4bd9756e0411739ba8f903f5784bbca0ec"
+    },
+    "previews": {
+      "report.docx": [
+        "study-01.png",
+        "study-02.png",
+        "study-03.png",
+        "study-04.png",
+        "study-05.png"
+      ],
+      "report.pdf": [
+        "study-01.png",
+        "study-02.png",
+        "study-03.png",
+        "study-04.png",
+        "study-05.png"
+      ]
+    }
+  }
+}

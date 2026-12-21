@@ -1,0 +1,12 @@
+.palette.context{width:min(535px,95vw);padding:16px;overflow-wrap:anywhere}
+.context header{display:flex;align-items:center;justify-content:space-between;padding:0;border:0;height:auto}
+.context h2{margin:0;font-size:20px}
+.context header button{font-size:23px;line-height:1;padding:6px 9px}
+.context p,.context small{color:var(--muted);font-size:14px;line-height:1.45}
+.context p{margin:4px 0 10px}
+.context section{max-height:72dvh;overscroll-behavior:contain;scrollbar-width:thin;font-variant-numeric:tabular-nums}
+.context table{width:100%;border-collapse:collapse;font-size:14px;text-align:right}
+.context td,.context th{padding:6px 3px;border-top:1px solid var(--line)}
+.context th:first-child,.context td:first-child{text-align:left}
+.context small{display:block;color:var(--accent)}
+.context progress{display:block;width:100%;height:10px;accent-color:var(--accent);margin-top:5px}

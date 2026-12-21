@@ -1,0 +1,467 @@
+//! An invitation authenticates only registration. The permanent private key
+//! is generated on the worker, never included in the invitation or a request.
+use crate::{
+    Error, Frequency, Job, Kind, Overview, Report, Result,
+    queue::Queue,
+    transport::{Channel, Identity, roots},
+};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as BASE64};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, net::SocketAddr, time::Duration};
+use tokio::{net::TcpStream, time::timeout};
+use zeroize::Zeroizing;
+
+const LIFETIME: u64 = 600;
+const MAX_NODES: usize = 64;
+const CODE_LIMIT: usize = 12288;
+const PREFIX: &str = "bfg1.";
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Invitation {
+    name: String,
+    controller: Vec<u8>,
+    ticket: Identity,
+    until: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Record {
+    cert: Vec<u8>,
+    #[serde(default)]
+    enrolled_from: Option<String>,
+    phase: Phase,
+    #[serde(default)]
+    projects: BTreeMap<String, Grant>,
+    #[serde(default)]
+    queue: Queue,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Grant {
+    trust: String,
+    version: String,
+}
+
+#[derive(Serialize, Deserialize)]
+enum Phase {
+    Pending { until: u64 },
+    Paired { seen: Option<u64> },
+}
+
+/// Private controller profile. Serialize only into the protected store.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Controller {
+    auth: Identity,
+    nodes: BTreeMap<String, Record>,
+}
+
+/// Administrative projection. Never contains transport addresses or credentials.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub struct Status {
+    pub name: String,
+    pub binding: String,
+    pub expires: Option<u64>,
+    pub last_seen: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+enum Message {
+    Enroll { cert: Vec<u8> },
+    Poll,
+    Finish { id: u64, report: Report },
+}
+
+#[derive(Serialize, Deserialize)]
+enum Ack {
+    Enrolled,
+    Ready(Option<Job>),
+    Saved,
+}
+
+/// Validated TLS peer. Authorization is checked again inside the write lock.
+pub struct Request {
+    channel: Channel,
+    peer: Vec<u8>,
+    message: Message,
+}
+
+/// Only send this after the corresponding profile update is durable.
+pub struct Response {
+    channel: Channel,
+    ack: Ack,
+}
+impl Response {
+    pub async fn send(mut self) -> Result<()> {
+        self.channel.send(&self.ack).await
+    }
+}
+
+fn valid_name(name: &str) -> bool {
+    (1..=48).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
+impl Record {
+    fn valid(&self, now: u64) -> bool {
+        match self.phase {
+            Phase::Pending { until } => now < until && until - now <= LIFETIME,
+            Phase::Paired { .. } => true,
+        }
+    }
+}
+
+impl Controller {
+    pub fn new() -> Result<Self> {
+        Ok(Self {
+            auth: Identity::new()?,
+            nodes: BTreeMap::new(),
+        })
+    }
+
+    fn queue(&mut self, name: &str) -> Result<&mut Queue> {
+        let record = self.nodes.get_mut(name).ok_or(Error::Job)?;
+        if !matches!(record.phase, Phase::Paired { seen: Some(_) }) {
+            return Err(Error::Job);
+        }
+        Ok(&mut record.queue)
+    }
+
+    pub fn schedule(
+        &mut self,
+        name: &str,
+        kind: Kind,
+        frequency: Frequency,
+        now: u64,
+    ) -> Result<()> {
+        self.queue(name)?.schedule(kind, frequency, now)
+    }
+
+    pub fn cancel(&mut self, name: &str, kind: Kind) -> Result<()> {
+        self.queue(name)?.cancel(kind)
+    }
+
+    pub fn baseline(&mut self, name: &str, id: u64) -> Result<()> {
+        self.queue(name)?.baseline(id)
+    }
+
+    pub fn overview(&self, name: &str) -> Option<Overview<'_>> {
+        self.nodes.get(name).map(|r| r.queue.overview())
+    }
+
+    pub fn check_binding(&self, name: &str, binding: &str) -> Result<()> {
+        let record = self.nodes.get(name).ok_or(Error::Job)?;
+        if blake3::hash(&record.cert).to_hex().as_str() != binding {
+            return Err(Error::Job);
+        }
+        Ok(())
+    }
+
+    pub fn installed(&self, name: &str, invitation: &str) -> bool {
+        self.nodes.get(name).is_some_and(|record| {
+            matches!(record.phase, Phase::Paired { seen: Some(_) })
+                && record.enrolled_from.as_deref() == Some(invitation)
+        })
+    }
+
+    /// Permissions belong to this enrollment. Revoking and re-granting must
+    /// invalidate even a pending operation with the same project and alias.
+    pub fn assign(&mut self, name: &str, project: &str, grant: Option<(&str, &str)>) -> Result<()> {
+        let record = self.nodes.get_mut(name).ok_or(Error::Job)?;
+        if !matches!(record.phase, Phase::Paired { seen: Some(_) }) || project.is_empty() {
+            return Err(Error::Job);
+        }
+        if let Some((trust, version)) = grant {
+            if trust.is_empty()
+                || version.is_empty()
+                || (!record.projects.contains_key(project) && record.projects.len() >= 64)
+            {
+                return Err(Error::Job);
+            }
+            record.projects.insert(
+                project.to_owned(),
+                Grant {
+                    trust: trust.into(),
+                    version: version.into(),
+                },
+            );
+        } else {
+            record.projects.remove(project);
+        }
+        Ok(())
+    }
+
+    pub fn assigned(&self, name: &str, project: &str) -> bool {
+        self.nodes
+            .get(name)
+            .is_some_and(|r| r.projects.contains_key(project))
+    }
+
+    pub fn authorization(&self, name: &str, project: &str, trust: &str) -> Option<&str> {
+        let r = self.nodes.get(name)?;
+        let grant = r.projects.get(project)?;
+        (matches!(r.phase, Phase::Paired { seen: Some(_) }) && grant.trust == trust)
+            .then_some(grant.version.as_str())
+    }
+
+    pub fn status(&self) -> Vec<Status> {
+        self.nodes
+            .iter()
+            .map(|(name, record)| {
+                let (expires, last_seen) = match record.phase {
+                    Phase::Pending { until } => (Some(until), None),
+                    Phase::Paired { seen } => (None, seen),
+                };
+                Status {
+                    name: name.clone(),
+                    binding: blake3::hash(&record.cert).to_hex().to_string(),
+                    expires,
+                    last_seen,
+                }
+            })
+            .collect()
+    }
+
+    pub fn invite(&mut self, name: &str, now: u64) -> Result<Zeroizing<String>> {
+        self.nodes
+            .retain(|_, r| !matches!(r.phase,Phase::Pending{until} if until <= now));
+        if !valid_name(name)
+            || self.nodes.len() >= MAX_NODES
+            || self.nodes.keys().any(|n| n.eq_ignore_ascii_case(name))
+        {
+            return Err(Error::Name);
+        }
+        let until = now.checked_add(LIFETIME).ok_or(Error::Invitation)?;
+        let invite = Invitation {
+            name: name.into(),
+            controller: self.auth.cert.clone(),
+            ticket: Identity::new()?,
+            until,
+        };
+        let raw = Zeroizing::new(serde_json::to_vec(&invite).map_err(|_| Error::Invitation)?);
+        let mut code = Zeroizing::new(PREFIX.to_owned());
+        BASE64.encode_string(raw.as_slice(), &mut code);
+        if code.len() > CODE_LIMIT {
+            return Err(Error::Invitation);
+        }
+        self.nodes.insert(
+            name.into(),
+            Record {
+                cert: invite.ticket.cert.clone(),
+                enrolled_from: None,
+                phase: Phase::Pending { until },
+                projects: BTreeMap::new(),
+                queue: Queue::default(),
+            },
+        );
+        Ok(code)
+    }
+
+    pub fn revoke(&mut self, name: &str) -> Result<()> {
+        self.nodes.remove(name).ok_or(Error::Invitation)?;
+        Ok(())
+    }
+
+    pub async fn receive(&self, socket: TcpStream, now: u64) -> Result<Request> {
+        let pins: Vec<_> = self
+            .nodes
+            .values()
+            .filter(|n| n.valid(now))
+            .map(|n| n.cert.as_slice())
+            .collect();
+        let (mut channel, peer) = Channel::accept(socket, &self.auth, &pins).await?;
+        let message = channel.recv().await?;
+        Ok(Request {
+            channel,
+            peer,
+            message,
+        })
+    }
+
+    pub fn authorize(&mut self, request: Request, now: u64) -> Result<Response> {
+        let Request {
+            channel,
+            peer,
+            message,
+        } = request;
+        let name = self
+            .nodes
+            .iter()
+            .find(|(_, n)| n.cert == peer && n.valid(now))
+            .map(|(name, _)| name.clone())
+            .ok_or(Error::Invitation)?;
+        let ack = match message {
+            Message::Enroll { cert } => {
+                if !matches!(self.nodes[&name].phase, Phase::Pending { .. })
+                    || cert.len() > 2048
+                    || cert == self.auth.cert
+                    || self.nodes.values().any(|n| n.cert == cert)
+                {
+                    return Err(Error::Invitation);
+                }
+                roots(&[&cert])?;
+                self.nodes.insert(
+                    name,
+                    Record {
+                        cert,
+                        enrolled_from: Some(blake3::hash(&peer).to_hex().to_string()),
+                        phase: Phase::Paired { seen: None },
+                        projects: BTreeMap::new(),
+                        queue: Queue::default(),
+                    },
+                );
+                Ack::Enrolled
+            }
+            Message::Poll => {
+                let node = self.nodes.get_mut(&name).ok_or(Error::Invitation)?;
+                let Phase::Paired { seen } = &mut node.phase else {
+                    return Err(Error::Invitation);
+                };
+                *seen = Some(now);
+                Ack::Ready(node.queue.poll(now)?)
+            }
+            Message::Finish { id, report } => {
+                self.queue(&name)?.finish(id, report, now)?;
+                Ack::Saved
+            }
+        };
+        Ok(Response { channel, ack })
+    }
+}
+
+/// Private profile on the node. Save before first contact, then save again
+/// after enrollment so an interrupted confirmation can be recovered.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Operator {
+    address: SocketAddr,
+    name: String,
+    controller: Vec<u8>,
+    auth: Identity,
+    pending: Option<(u64, Identity)>,
+    #[serde(default)]
+    receipt: Option<(Job, Report)>,
+    #[serde(default)]
+    last_id: u64,
+}
+
+impl Operator {
+    pub fn from_invite(address: SocketAddr, code: &str, now: u64) -> Result<Self> {
+        if address.port() == 0
+            || address.ip().is_unspecified()
+            || address.ip().is_multicast()
+            || code.len() > CODE_LIMIT
+        {
+            return Err(Error::Invitation);
+        }
+        let raw = Zeroizing::new(
+            BASE64
+                .decode(code.strip_prefix(PREFIX).ok_or(Error::Invitation)?)
+                .map_err(|_| Error::Invitation)?,
+        );
+        let invite: Invitation = serde_json::from_slice(&raw).map_err(|_| Error::Invitation)?;
+        if now >= invite.until || invite.until - now > LIFETIME || !valid_name(&invite.name) {
+            return Err(Error::Invitation);
+        }
+        roots(&[&invite.controller])?;
+        Ok(Self {
+            address,
+            name: invite.name,
+            controller: invite.controller,
+            auth: Identity::new()?,
+            pending: Some((invite.until, invite.ticket)),
+            receipt: None,
+            last_id: 0,
+        })
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    async fn call(&self, identity: &Identity, msg: Message) -> Result<Ack> {
+        let socket = timeout(Duration::from_secs(8), TcpStream::connect(self.address))
+            .await
+            .map_err(|_| Error::Timeout)?
+            .map_err(|_| Error::Offline)?;
+        let mut channel = Channel::connect(socket, identity, &self.controller).await?;
+        channel.send(&msg).await?;
+        channel.recv().await
+    }
+
+    pub async fn deliver(&mut self) -> Result<()> {
+        if let Some((job, report)) = &self.receipt {
+            let ack = self
+                .call(
+                    &self.auth,
+                    Message::Finish {
+                        id: job.id,
+                        report: report.clone(),
+                    },
+                )
+                .await?;
+            if !matches!(ack, Ack::Saved) {
+                return Err(Error::Protocol);
+            }
+            self.receipt = None;
+        }
+        Ok(())
+    }
+
+    pub fn complete(&mut self, job: Job, report: Report) -> Result<()> {
+        if !matches!(self.receipt,Some((active,Report::Interrupted)) if active==job) {
+            return Err(Error::Job);
+        }
+        self.receipt = Some((job, report));
+        Ok(())
+    }
+
+    /// Persist the updated profile before executing a returned job. A restart
+    /// then sends Interrupted instead of repeating an uncertain side effect.
+    pub async fn contact(&mut self, now: u64) -> Result<Option<Job>> {
+        if let Some((until, ticket)) = &self.pending
+            && now < *until
+            && until - now <= LIFETIME
+        {
+            match self
+                .call(
+                    ticket,
+                    Message::Enroll {
+                        cert: self.auth.cert.clone(),
+                    },
+                )
+                .await
+            {
+                Ok(Ack::Enrolled) => self.pending = None,
+                Ok(_) => return Err(Error::Protocol),
+                // A previous attempt may have committed just before losing the response.
+                Err(Error::Offline | Error::Untrusted) => (),
+                Err(e) => return Err(e),
+            }
+        }
+        self.deliver().await?;
+        let Ack::Ready(job) = self.call(&self.auth, Message::Poll).await? else {
+            return Err(Error::Protocol);
+        };
+        self.pending = None;
+        if let Some(task) = job {
+            if task.id <= self.last_id || task.deadline > now.saturating_add(3660) {
+                return Err(Error::Job);
+            }
+            self.last_id = task.id;
+            self.receipt = Some((task, Report::Interrupted));
+            if now >= task.deadline {
+                self.complete(task, Report::Expired)?;
+                return Ok(None);
+            }
+        }
+        Ok(job)
+    }
+}
+
+#[cfg(test)]
+mod tests;

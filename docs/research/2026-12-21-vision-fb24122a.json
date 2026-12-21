@@ -1,0 +1,91 @@
+{
+  "date": "2026-12-21",
+  "agent_sha256": "fb24122ab032ede03a598067c8860069f1caf0c26e75746c44ef3f3f8a3d9143",
+  "host": "Windows, Chrome, one existing llama.cpp Qwen4 35B A3B slot with vision",
+  "data": "Synthetic browser canvas samples. No project data or credentials in this report.",
+  "method": "web/images.spec.js using BFG_TEST_LLAMA, BFG_TEST_WIN_OCR=1 for the isolated transport test. User instructions contain no expected values.",
+  "windows_ocr_probe": {
+    "input": "640x240, Arial bold 124px, gray8. 5638 7914 4467 5139 2965 1158 0084 4923 5088 6245",
+    "original": {
+      "correct": 8,
+      "missing": [
+        "5139",
+        "2965"
+      ]
+    },
+    "half": {
+      "correct": 10
+    },
+    "rule": "An optional hint is appended only for matching isolated digit strings at two scales. Do not copy recognized text into the record."
+  },
+  "earlier_runs": [
+    {
+      "binary": "8677C195",
+      "exact": 8,
+      "trials": 9,
+      "error": "5638 read as 5038"
+    },
+    {
+      "binary": "A4D9845C",
+      "exact": 8,
+      "trials": 9,
+      "error": "5638 read as 5038. That request was not instrumented."
+    },
+    {
+      "binary": "A4D9845C",
+      "test": "One repeated example via a diagnostic loopback relay. Each of the 10 requests included one image and a correct four-digit hint.",
+      "current_hint": [
+        2,
+        3
+      ],
+      "alternative_hint": [
+        2,
+        3
+      ],
+      "exact": 10,
+      "trials": 10,
+      "decision": "Retain current wording. Same image repeated, no evidence of a difference."
+    },
+    {
+      "binary": "A4D9845C",
+      "exact": 9,
+      "trials": 9,
+      "unwanted_tools": "read sample.png failed, glob **/sample.png, for an upload. Removed single image filename in later build."
+    }
+  ],
+  "release": {
+    "exact": 9,
+    "trials": 9,
+    "uploads": {
+      "png": "5638",
+      "jpeg": "RED CIRCLE",
+      "webp": "RED CIRCLE",
+      "tools": [],
+      "same_name_local_png": "8429"
+    },
+    "paths": {
+      "png": "7914",
+      "jpeg": "BLUE SQUARE",
+      "webp": "BLUE SQUARE",
+      "tools_per_case": [
+        "read"
+      ]
+    },
+    "screenshots": {
+      "file": "9256",
+      "chat": "7641",
+      "compare": "7641 9256",
+      "project_tools_per_case": [
+        "read"
+      ]
+    },
+    "za_agent_passed": 706,
+    "clippy": "za-agent, zero-agent, all targets -D warnings passed",
+    "browser_scripted": {
+      "passed": 22,
+      "skipped": 12,
+      "groups": "images, attachment, csv, current, memory-settings (live checks separate)"
+    }
+  },
+  "limitations": "Regression checks only. Cases overlap. Availability, language and runtime of Windows OCR vary. No estimate of general recognition accuracy. Model replies may contain recognized information."
+}

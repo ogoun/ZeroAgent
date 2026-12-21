@@ -10,6 +10,8 @@ description = "zero-agent: za-llm"
 workspace = true
 
 [dependencies]
+base64.workspace = true
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
 za-protocol = { path = "../za-protocol" }
 serde.workspace = true
 serde_json.workspace = true
@@ -19,12 +21,18 @@ tracing.workspace = true
 # Канал стрима, задача стрима и её отмена (D2), время повторов и очереди.
 tokio = { workspace = true, features = ["sync", "rt", "time"] }
 reqwest = { workspace = true, optional = true }
+regex = { workspace = true, optional = true }
+za-secrets = { path = "../za-secrets", optional = true }
 # Распознавание ошибок TLS в цепочке причин reqwest (не повторяются).
 rustls = { workspace = true, optional = true }
 # Даты `Retry-After` (HTTP-дата RFC 9110) и сброса лимитов Anthropic (RFC 3339).
 jiff = { workspace = true, optional = true }
 # Допуск очереди по ресурсам узла (D1: `za-res` не зависит от `za-llm`).
 za-res = { path = "../za-res", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Graphics_Imaging", "Media_Ocr", "Security_Cryptography", "Storage_Streams"], optional = true }
+windows-future = { version = "=0.3.2", optional = true }
 
 [features]
 # Без функций крейт даёт только чистые части: канонический формат, возможности,
@@ -33,9 +41,14 @@ za-res = { path = "../za-res", optional = true }
 default = ["gateway"]
 gateway = ["http", "dep:za-res"]
 # `tokio/macros` — `select!` насоса SSE коннекторов на `tx.closed()` (D2).
-http = ["dep:reqwest", "dep:rustls", "dep:jiff", "tokio/macros"]
+http = ["dep:reqwest", "dep:rustls", "dep:jiff", "tokio/macros", "dep:regex", "dep:za-secrets", "dep:windows", "dep:windows-future"]
 # Псевдоним R0 для совместимости.
 probe = ["http"]
+# `EnvSecrets` — ключи из `ZA_SECRET_*` (D4). С R1-M ключи моделей в продукте — только из Vault
+# памяти (решение владельца 1, D143): источник из окружения остаётся тестам и CI. Признак
+# включают `zero-agent/test-hooks` и dev-зависимости, которым он нужен; release-сборка
+# `zero-agent` его не содержит (`cargo xtask policy`, M6 ревью задачи 5).
+env-secrets = ["http"]
 
 [[test]]
 name = "probe"

@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "968263d58b15b09f1c261e5836d89680a96b355f9b273a3287f68fc6ec10dba1",
+  "probe": "Chromium 82 passed and 4 optional cases skipped. Two study scenarios verified separately including report preview, download and access checks, plus Office export of 250 sources, five pages.",
+  "controls": [
+    {
+      "command": "pause",
+      "large": false,
+      "dispatch": 12.984,
+      "requestVisible": 49.757,
+      "applied": 55.025,
+      "streamClosed": 50.708,
+      "durableSamples": [
+        {
+          "commitUs": 36450,
+          "prepareUs": 278,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": false,
+      "dispatch": 4.928,
+      "requestVisible": 29.362,
+      "applied": 34.069,
+      "streamClosed": 30.253,
+      "durableSamples": [
+        {
+          "commitUs": 24249,
+          "prepareUs": 383,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "pause",
+      "large": true,
+      "dispatch": 15.133,
+      "requestVisible": 142.564,
+      "applied": 169.098,
+      "streamClosed": 143.49,
+      "durableSamples": [
+        {
+          "commitUs": 126974,
+          "prepareUs": 491,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": true,
+      "dispatch": 4.568,
+      "requestVisible": 62.392,
+      "applied": 69.145,
+      "streamClosed": 63.281,
+      "durableSamples": [
+        {
+          "commitUs": 57365,
+          "prepareUs": 312,
+          "durable": true
+        }
+      ]
+    }
+  ],
+  "units": "Command measurements are milliseconds from click. Applied means committed status and matching acknowledgement. Durable samples in microseconds. The large case inserts one million events."
+}

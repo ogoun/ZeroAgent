@@ -1,0 +1,12 @@
+[package]
+name = "arena-bridge"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Standalone test executable. No changes to the agent's runtime dependencies.
+[workspace]
+
+[dependencies]
+blake3 = "1.8.7"
+serde_json = "1"

@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "c2267c8eefd4d3b3ea8d10c8c6365eaed652fa05a0411df989f83c8cbf494e31",
+  "probe": "Chromium 3 workers. 151 passed, 6 skipped. Two study tests passed separately on 250 sources and 5 pages. Two probe tests passed with existing llama.cpp.",
+  "controls": [
+    {
+      "command": "pause",
+      "large": false,
+      "dispatch": 15.433,
+      "requestVisible": 110.301,
+      "applied": 120.664,
+      "streamClosed": 108.425,
+      "reads": 9,
+      "slowestRead": 0.103,
+      "slowestWait": 16.445,
+      "durableSamples": [
+        {
+          "commitUs": 91737,
+          "prepareUs": 521,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": false,
+      "dispatch": 5.103,
+      "requestVisible": 72.531,
+      "applied": 77.473,
+      "streamClosed": 72.436,
+      "reads": 7,
+      "slowestRead": 0.077,
+      "slowestWait": 17.063,
+      "durableSamples": [
+        {
+          "commitUs": 65610,
+          "prepareUs": 659,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "pause",
+      "large": true,
+      "dispatch": 14.748,
+      "requestVisible": 140.778,
+      "applied": 146.055,
+      "streamClosed": 141.769,
+      "reads": 10,
+      "slowestRead": 0.138,
+      "slowestWait": 17.664,
+      "durableSamples": [
+        {
+          "commitUs": 125336,
+          "prepareUs": 556,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": true,
+      "dispatch": 5.335,
+      "requestVisible": 59.228,
+      "applied": 64.857,
+      "streamClosed": 59.114,
+      "reads": 6,
+      "slowestRead": 0.088,
+      "slowestWait": 17.103,
+      "durableSamples": [
+        {
+          "commitUs": 52091,
+          "prepareUs": 469,
+          "durable": true
+        }
+      ]
+    }
+  ],
+  "units": "Command measurements are milliseconds from click. Applied means committed status and matching acknowledgement. Durable samples in microseconds. The large case inserts one million events."
+}

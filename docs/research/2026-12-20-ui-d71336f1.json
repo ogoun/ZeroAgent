@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "d71336f11fa9fe1c999be4fc1ebbdce8f3b3b02c2110d109f9af10a88d8866bd",
+  "probe": "Chromium, 3 workers. 73 passed and 4 optional skipped. Desktop and mobile real out-of-project read approval. Only basename, time, access, event seq, no external preview. Esc restores draft. Initial dev build returned 409, fixed by releasing the read lock before second trust check. Runtime tests 508 passed including uv. fmt, clippy passed. Prior NFR-03 failures remain open.",
+  "controls": [
+    {
+      "command": "pause",
+      "large": false,
+      "dispatch": 14.214,
+      "requestVisible": 81.294,
+      "applied": 87.026,
+      "streamClosed": 82.232,
+      "durableSamples": [
+        {
+          "commitUs": 66652,
+          "prepareUs": 309,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": false,
+      "dispatch": 4.679,
+      "requestVisible": 143.773,
+      "applied": 148.335,
+      "streamClosed": 144.685,
+      "durableSamples": [
+        {
+          "commitUs": 138519,
+          "prepareUs": 322,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "pause",
+      "large": true,
+      "dispatch": 16.379,
+      "requestVisible": 122.184,
+      "applied": 148.009,
+      "streamClosed": 123.36,
+      "durableSamples": [
+        {
+          "commitUs": 105764,
+          "prepareUs": 878,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": true,
+      "dispatch": 4.603,
+      "requestVisible": 42.739,
+      "applied": 47.837,
+      "streamClosed": 43.745,
+      "durableSamples": [
+        {
+          "commitUs": 37643,
+          "prepareUs": 342,
+          "durable": true
+        }
+      ]
+    }
+  ],
+  "units": "Command measurements are milliseconds from click. Applied means committed status and matching acknowledgement. Durable samples in microseconds. The large case inserts one million events."
+}

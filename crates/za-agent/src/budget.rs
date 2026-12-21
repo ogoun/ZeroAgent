@@ -23,6 +23,17 @@ pub struct Spent {
 }
 
 impl Spent {
+    /// Reserve one turn or the final fifth of any metered allowance.
+    pub(crate) fn near_limit(&self, b: &Budget) -> bool {
+        let near = |used: u64, limit: Option<u64>| limit.is_some_and(|n| used >= n - n / 5);
+        near(self.tokens, b.tokens)
+            || near(self.gpu_ms, b.gpu_ms)
+            || near(self.duration_ms, b.duration_ms)
+            || b.usd.is_some_and(|limit| self.usd >= 0.8 * limit)
+            || near(self.steps.into(), b.steps.map(u64::from))
+            || b.steps
+                .is_some_and(|limit| self.steps.saturating_add(1) >= limit)
+    }
     /// Расход из итогов таблицы `usage`, числа ходов и активного времени.
     pub fn from_totals(t: &UsageTotals, steps: u32, duration_ms: u64) -> Spent {
         Spent {
@@ -73,6 +84,53 @@ pub(crate) fn budget_number(kind: BudgetKind, v: f64) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reserve_is_distinct_from_the_hard_limit() {
+        let b = Budget {
+            steps: Some(4),
+            tokens: Some(100),
+            gpu_ms: Some(100),
+            usd: Some(10.),
+            duration_ms: Some(100),
+        };
+        assert!(
+            !Spent {
+                steps: 2,
+                tokens: 79,
+                gpu_ms: 79,
+                usd: 7.9,
+                duration_ms: 79
+            }
+            .near_limit(&b)
+        );
+        for s in [
+            Spent {
+                steps: 3,
+                ..Default::default()
+            },
+            Spent {
+                tokens: 80,
+                ..Default::default()
+            },
+            Spent {
+                gpu_ms: 80,
+                ..Default::default()
+            },
+            Spent {
+                usd: 8.,
+                ..Default::default()
+            },
+            Spent {
+                duration_ms: 80,
+                ..Default::default()
+            },
+        ] {
+            assert!(s.near_limit(&b));
+            assert!(check_budget(&b, &s).is_none());
+            assert!(!s.near_limit(&Budget::default()));
+        }
+    }
 
     #[test]
     fn budget_number_is_integer_except_usd() {

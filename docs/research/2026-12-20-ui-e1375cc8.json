@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "e1375cc833c33522b29700572ef52ed45b6bed39b56f1ba7364f4d6d202e6337",
+  "probe": "81 сценарий Chromium прошёл, четыре пропущены. Отдельно проверены 250 источников и экспорт отчёта на 5 страниц.",
+  "controls": [
+    {
+      "command": "pause",
+      "large": false,
+      "dispatch": 14.806,
+      "requestVisible": 82.263,
+      "applied": 88.166,
+      "streamClosed": 83.326,
+      "durableSamples": [
+        {
+          "commitUs": 67169,
+          "prepareUs": 344,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": false,
+      "dispatch": 6.181,
+      "requestVisible": 96.895,
+      "applied": 96.895,
+      "streamClosed": 94.919,
+      "durableSamples": [
+        {
+          "commitUs": 87153,
+          "prepareUs": 364,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "pause",
+      "large": true,
+      "dispatch": 16.234,
+      "requestVisible": 77.699,
+      "applied": 114.177,
+      "streamClosed": 78.723,
+      "durableSamples": [
+        {
+          "commitUs": 61245,
+          "prepareUs": 344,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": true,
+      "dispatch": 5.115,
+      "requestVisible": 34.911,
+      "applied": 39.945,
+      "streamClosed": 36.024,
+      "durableSamples": [
+        {
+          "commitUs": 29568,
+          "prepareUs": 299,
+          "durable": true
+        }
+      ]
+    }
+  ],
+  "units": "Command measurements are milliseconds from click. Applied means committed status and matching acknowledgement. Durable samples in microseconds. The large case inserts one million events."
+}

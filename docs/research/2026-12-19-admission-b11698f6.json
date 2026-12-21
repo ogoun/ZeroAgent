@@ -1,0 +1,92 @@
+{
+  "date": "2026-12-19",
+  "platform": "Windows",
+  "agent_sha256": "b11698f6856852fc9dacdf60f40c5b0aecdbc11798525ce9fe12a70382ca5d7c",
+  "scope": "AC-SWM-6 for the native gateway. Each bfg process owns its own queue. Pressure was simulated. The Qwen test used a healthy GPU with 457 MiB free before the run.",
+  "source_tests": [
+    "crates/za-res/tests/admission.rs",
+    "crates/za-llm/tests/gateway.rs",
+    "crates/za-llm/tests/queue.rs",
+    "crates/zero-agent/tests/r1a_models.rs"
+  ],
+  "rust_checks": {
+    "gateway": 49,
+    "queue": 33,
+    "admission": 43,
+    "r1a_models": 18,
+    "clippy": "passed"
+  },
+  "simulated": {
+    "endpoint": "llama_cpp",
+    "slots": 4,
+    "signals": [
+      {
+        "free_mib": 4096,
+        "requests": 1,
+        "active": 1
+      },
+      {
+        "free_mib": 0,
+        "requests": 1,
+        "waiting": 2,
+        "active": 1
+      },
+      {
+        "free_mib": 0,
+        "requests": 1,
+        "waiting": 2,
+        "active": 0
+      },
+      {
+        "free_mib": 176,
+        "requests": 2,
+        "waiting": 1
+      },
+      {
+        "free_mib": 2048,
+        "requests": 3,
+        "waiting": 0
+      }
+    ],
+    "completion_order": [
+      "top",
+      "interactive",
+      "worker"
+    ],
+    "overflow_probe": {
+      "at_zero_post_count": 0,
+      "available_post_count": 1,
+      "occupied_places": 1,
+      "context_from_error": 16384
+    }
+  },
+  "live": {
+    "backend": "llama.cpp",
+    "slots": 1,
+    "context": 65536,
+    "models_probe": "ready",
+    "method": "bfg ask from isolated ZA_HOME. Sequential calls. Times include process startup. No memory and no tools.",
+    "calls": [
+      {
+        "priority": "worker",
+        "task": "29 + 13",
+        "answer": "42",
+        "elapsed_ms": 1041,
+        "input": 38,
+        "cached": 0,
+        "output": 25,
+        "gpu_ms": 645
+      },
+      {
+        "priority": "interactive",
+        "task": "23 + 14",
+        "answer": "37",
+        "elapsed_ms": 546,
+        "input": 38,
+        "cached": 13,
+        "output": 6,
+        "gpu_ms": 183
+      }
+    ]
+  }
+}

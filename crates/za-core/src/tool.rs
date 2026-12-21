@@ -20,6 +20,22 @@ use serde_json::Value;
 use za_llm::{BoxFuture, ToolSchema};
 use za_protocol::{EffectClass, EffectKey, RunId, RunMode, RunRole, Tier};
 
+/// Идентификатор пути внутри разрешённого чтения или ожидания памяти.
+pub fn read_target(path: &std::path::Path) -> String {
+    blake3::hash(path.as_os_str().as_encoded_bytes())
+        .to_hex()
+        .to_string()
+}
+
+/// Отпечаток версии файла для проверки чтения. Один алгоритм у инструмента и координатора.
+pub fn read_basis(run: RunId, path: &std::path::Path, hash: &str) -> String {
+    let mut h = blake3::Hasher::new_derive_key("ZeroAgent approved edit v1");
+    h.update(run.to_string().as_bytes());
+    h.update(path.as_os_str().as_encoded_bytes());
+    h.update(hash.as_bytes());
+    h.finalize().to_hex().to_string()
+}
+
 /// Вид действия инструмента: по нему режим решает, нужен ли гейт.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolKind {
@@ -98,7 +114,7 @@ pub struct Subjects {
     /// Хосты вызова для правил политики по домену (R1-C2 D104, D105): нормализованы
     /// [`crate::net::normalize_host`] (D124), без повторов. У `bash` — хосты сетевых
     /// сегментов ([`crate::net::shell_hosts`]), у `web_fetch` — хост URL, у `web_search` —
-    /// пусто (правила по домену к поиску не применяются).
+    /// публичный хост DuckDuckGo либо пусто для собственного SearXNG.
     pub hosts: Vec<String>,
     /// Вызов сетевой, но хост определить нельзя (D104: подстановка, подмена адреса, хост
     /// не записан буквально или не принят нормализацией). При правиле `deny` или `ask` по
@@ -113,6 +129,9 @@ pub struct Subjects {
 /// `web.request` (`url` и `final_url` — через маску секретов).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NetRequest {
+    /// Финальная страница web_fetch с доступным текстом после извлечения.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub readable: bool,
     /// Метод: в R1-C2 только `GET`.
     pub method: String,
     /// Адрес запроса (после нормализации хоста, без userinfo).
@@ -171,6 +190,22 @@ pub struct ToolSpec {
     pub tainted: bool,
 }
 
+/// Для карточки плана. В событие tool.finished попадает только код,
+/// без аргументов модели, ответа инструмента и содержимого памяти.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanNotice {
+    LocalTitle,
+    InvalidLink,
+    InvalidSteps,
+    InvalidStatus,
+    ExistingLink,
+    TaskChanged,
+    PlanChanged,
+    Unavailable,
+    Storage,
+}
+
 /// Результат вызова инструмента; сериализуется в квитанцию эффекта.
 ///
 /// Поля R1-C1 (D75) необязательны и не пишутся пустыми: квитанции R1-B
@@ -179,10 +214,18 @@ pub struct ToolSpec {
 pub struct ToolOutput {
     pub content: String,
     pub is_error: bool,
+    #[serde(skip)]
+    pub plan_notice: Option<PlanNotice>,
+    /// Результат запущенного процесса. Ненулевой код не означает сбоя инструмента.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_ok: Option<bool>,
+    /// Ненулевой код. Ноль уже зафиксирован в command_ok. Сигнал и тайм-аут без кода.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nonzero_exit: Option<std::num::NonZeroI32>,
     /// Происхождение недоверенного содержимого (`za_protocol::taint_origin`), если
     /// инструмент сам знает, что результат недоверенный.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub taint: Option<String>,
+    pub taint: Option<Box<str>>,
     /// Сжатое представление вывода для контекста при выгрузке (D86).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub digest: Option<String>,
@@ -197,9 +240,20 @@ pub struct ToolOutput {
     /// предела `clippy::result_large_err` (128 байт).
     #[serde(skip)]
     pub requests: Box<[NetRequest]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<Box<crate::memory::MemoryEffect>>,
 }
 
 impl ToolOutput {
+    /// Код завершения процесса, если он известен из квитанции.
+    pub fn exit_code(&self) -> Option<i32> {
+        match (self.command_ok, self.nonzero_exit) {
+            (Some(true), None) => Some(0),
+            (Some(false), Some(code)) => Some(code.get()),
+            _ => None,
+        }
+    }
+
     /// Успешный результат без признаков.
     pub fn ok(content: impl Into<String>) -> Self {
         Self {
@@ -232,6 +286,14 @@ pub struct ToolCx {
     /// предметов политики (`Subjects::paths`, затем `cwd`); пусто — пакет путей не
     /// разрешал (вызов вне пакета, тест инструмента).
     pub paths: Vec<crate::paths::ResolvedPath>,
+    /// Канонические корни run (D76, R1-M D157), по которым пакет разрешил `paths`.
+    /// Инструменты обхода (`search`, `glob`) по ним не заходят в защищённые места
+    /// ([`crate::paths::sealed_place`]: `ZA_HOME`, `~/.zeroaimemory/`), даже если корень
+    /// обхода лежит выше них; правка сверяет их и без политики. Поле обязательное (Minor 5
+    /// повторного ревью fix-1 задачи 1: по умолчанию закрыто): вызов без корней run не
+    /// собрать. Тест инструмента даёт [`crate::paths::Roots::boundary`] или корни с
+    /// домашним каталогом.
+    pub roots: Arc<crate::paths::Roots>,
     /// Дедлайн вызова (R1-C2 D107, D112): слот ставит [`call_deadline`] от старта вызова.
     /// Инструмент, который сам соблюдает дедлайн (сетевой шлюз), успевает вернуть журнал
     /// обращений раньше внешнего тайм-аута слота. `None` — вызов вне пакета: инструмент
@@ -267,11 +329,85 @@ pub fn call_deadline(start: std::time::Instant, timeout: Duration) -> std::time:
     start + budget
 }
 
+/// Runtime-only attributes. Never populated from model arguments.
+#[derive(Debug, Clone, Default)]
+pub struct RunFacts {
+    pub images: Option<crate::vision::Inputs>,
+    pub untrusted: bool,
+    pub origins: Vec<String>,
+    pub n_ctx: u32,
+    /// Одно чтение — одна ячейка. Другой параллельный read не может
+    /// подменить отпечаток между вызовом и сохранением его квитанции.
+    /// Отпечаток с привязкой к запуску и хеш именно прочитанных байтов.
+    pub read_stamp: Option<Arc<std::sync::OnceLock<(String, String)>>>,
+}
+
+/// Локальная миграция. Замер не запускает программу. Замыкание создаётся
+/// заново после подтверждения и вызывается только при совпадении замеров.
+pub struct Migration {
+    pub impact: Value,
+    pub execute: Box<dyn FnOnce(ToolCx) -> BoxFuture<'static, ToolOutput> + Send>,
+}
+
 /// Инструмент run.
 pub trait Tool: Send + Sync {
+    fn prepare_migration(
+        &self,
+        _roots: Arc<crate::paths::Roots>,
+        _args: &Value,
+    ) -> BoxFuture<'static, Option<Migration>> {
+        Box::pin(async { None })
+    }
+
+    /// Краткие сведения для человека из локальных настроек подключения.
+    fn approval_details(&self) -> Option<String> {
+        None
+    }
+
+    /// Краткое описание конкретного действия по проверенным аргументам.
+    fn approval_for(&self, _args: &Value) -> Option<String> {
+        self.approval_details()
+    }
+
+    /// Дополнительный локальный запрет до разрешения путей, запроса
+    /// подтверждения и чекпоинта. Разрешить вызов в обход политики нельзя.
+    fn scope_denial(&self, _args: &Value) -> Option<&'static str> {
+        None
+    }
+
+    fn max_tier(&self) -> Option<Tier> {
+        None
+    }
+
+    fn call_in_run(
+        &self,
+        args: Value,
+        cx: ToolCx,
+        basis: Option<String>,
+        _facts: RunFacts,
+    ) -> BoxFuture<'static, ToolOutput> {
+        self.call_with_basis(args, cx, basis)
+    }
+
     fn spec(&self) -> &ToolSpec;
     /// Выполняет вызов. Ошибка инструмента — `ToolOutput { is_error: true, .. }`.
     fn call(&self, args: Value, cx: ToolCx) -> BoxFuture<'static, ToolOutput>;
+
+    /// Отпечаток уже прочитанной версии для одобрения правки одного файла.
+    /// Только локальное состояние инструмента, без повторного чтения файла.
+    fn read_basis(&self, _run: RunId, _path: &std::path::Path) -> Option<String> {
+        None
+    }
+
+    /// Отпечаток передаёт среда из прерывания этого вызова, отдельно от аргументов модели.
+    fn call_with_basis(
+        &self,
+        args: Value,
+        cx: ToolCx,
+        _basis: Option<String>,
+    ) -> BoxFuture<'static, ToolOutput> {
+        self.call(args, cx)
+    }
 
     /// Предметы вызова (D77): без ввода-вывода. По умолчанию — пусто.
     fn subjects(&self, _args: &Value) -> Subjects {
@@ -389,7 +525,9 @@ impl ToolRegistry {
             .values()
             .filter(|t| {
                 let s = t.spec();
-                s.min_tier <= tier && s.roles.contains(&role)
+                s.min_tier <= tier
+                    && t.max_tier().is_none_or(|max| tier <= max)
+                    && s.roles.contains(&role)
             })
             .cloned()
             .collect()

@@ -1,0 +1,86 @@
+import {test,expect} from '@playwright/test';
+import {existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync} from 'node:fs';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {withLocalModel} from './test-model.js';
+
+test('journal backup and restore are confirmed separately and never replace the active profile',async({page},info)=>{
+  test.setTimeout(75000);
+  await page.setViewportSize({width:390,height:780});
+  await withLocalModel(page,info,()=>{throw Error('unexpected model request')},async({home,cwd,ready})=>{
+    const button=name=>page.getByRole('button',{name,exact:typeof name==='string'});
+    const open=async()=>{
+      await ready();
+      const menu=page.getByLabel('Меню',{exact:true});
+      if(await menu.isVisible())await menu.click();
+      await button('Настройки').click();
+      await button('Копии журнала').click();
+      await expect(button('Создать копию журнала')).toBeVisible();
+    };
+    const [id]=readdirSync(join(home,'projects'));
+    const dir=join(home,'projects',id);
+    const backups=()=>readdirSync(dir).filter(n=>n.startsWith('backup-v'));
+    const restored=()=>readdirSync(home).filter(n=>n.startsWith('restored-'));
+    const feed=page.locator('.feed');
+    const question=page.locator('.answer');
+    const cli=(profile,...argv)=>spawnSync(process.env.BFG_TEST_BIN||'bfg',argv,
+      {cwd,windowsHide:true,env:{...process.env,ZA_HOME:profile},encoding:'utf8',timeout:15000});
+    await open();
+    await button('Создать копию журнала').click();
+    await expect(question).toContainText('конфиденциальные данные. [y/N]');
+    await button('Нет (N)').click();
+    await ready();
+    expect(backups()).toEqual([]);
+    await open();
+    await button('Создать копию журнала').click();
+    await expect(question).toContainText('[y/N]');
+    await page.reload();
+    await expect(question).toContainText('Сохранить журнал');
+    await button('Да (y)').click();
+    await expect(feed).toContainText('Копия журнала сохранена.');
+    await ready();
+    const [name]=backups();
+    expect(backups()).toHaveLength(1);
+    expect(cli(home,'backup','--list').stdout.trim()).toBe(name);
+    const db=join(dir,name,'journal.db');
+    const snapshot=readFileSync(db);
+    const select=async()=>{
+      await open();
+      await button(/ UTC · v/).click();
+      await expect(question).toContainText('Восстановить '+name);
+      await expect(question).toContainText('[y/N]');
+    };
+    await select();
+    await button('Нет (N)').click();
+    await ready();
+    expect(restored()).toHaveLength(0);
+    await select();
+    await button('Да (y)').click();
+    await expect(feed).toContainText('Журнал восстановлен в ZA_HOME/restored-');
+    await ready();
+    expect(restored()).toHaveLength(1);
+    const profile=join(home,restored()[0]),copy=join(profile,'projects',id,'journal.db');
+    expect(readFileSync(copy).equals(snapshot)).toBe(true);
+    expect(existsSync(join(profile,'config.toml'))).toBe(false);
+    expect(existsSync(join(profile,'ui-memory.bin'))).toBe(false);
+    expect(cli(profile,'doctor','--journal','--json').status).toBe(0);
+    expect(cli(home,'backup','--restore',name,'--into',profile).status).not.toBe(0);
+    const original=readFileSync(join(dir,'journal.db'));
+    writeFileSync(join(dir,name,'journal.blake3'),'0'.repeat(64));
+    await select();
+    await button('Да (y)').click();
+    await expect(feed).toContainText('Не удалось обработать копию');
+    await ready();
+    expect(restored().filter(n=>existsSync(join(home,n,'projects',id,'journal.db')))).toHaveLength(1);
+    expect(readFileSync(join(dir,'journal.db')).equals(original)).toBe(true);
+    // Exercise page boundaries without manufacturing additional database copies.
+    for(let i=0;i<6;i++)mkdirSync(join(dir,'backup-v1-00000000-0000-7000-8000-00000000000'+i));
+    await open();
+    await button('Старее').click();
+    await expect(button('Новее')).toBeVisible();
+    await button('Новее').click();
+    await expect(button('Старее')).toBeVisible();
+    await button('Отмена').click();
+    await ready();
+  });
+});

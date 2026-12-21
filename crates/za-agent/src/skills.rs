@@ -811,10 +811,10 @@ pub(crate) async fn user_skill(
     catalog: Option<&Catalog>,
     active: &[ActiveSkill],
     text: &str,
-    router: bool,
+    router: crate::router::Route,
     limit: usize,
 ) -> Result<Option<(String, Option<ActiveSkill>)>, EffectError> {
-    let Some((by, view)) = mode_of(text, router) else {
+    let Some((by, view)) = mode_of(text, router.enabled()) else {
         return Ok(None);
     };
     let key = EffectKey::derive(ctx.run_id(), ctx.step(), ctx.effect_seq());
@@ -844,7 +844,7 @@ pub(crate) async fn user_skill(
                 Some(name) => (catalog.and_then(|c| c.get(name)), loaded_names(active)),
                 // Роутер: и скилл с карточкой.
                 None => (
-                    catalog.and_then(|c| za_skills::route(c, text)),
+                    catalog.and_then(|c| router.pick(c, text)),
                     active.iter().map(|a| a.name.clone()).collect(),
                 ),
             };

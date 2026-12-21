@@ -2,13 +2,15 @@
 //! `[budgets.run]` (бюджет run по умолчанию, R1-B1 D19), `[context]` (пороги контекста,
 //! R1-B2 D65), `[policy]` с `[[policy.rules]]` и `[[policy.grants]]` (политика, R1-C1
 //! D78, D80; правила по домену — R1-C2 D105), `[web]` с `[web.search]` (сетевой шлюз и
-//! поставщик поиска, R1-C2 D107, D122, D125) и `[skills]` (источники скиллов, D114, D122).
-//! Проектная конфигурация — `[policy]` и `[web] enabled = false`
-//! ([`parse_project_config`]): адрес поставщика поиска проект не задаёт (D126).
+//! поставщик поиска, R1-C2 D107, D122, D125), `[skills]` (источники скиллов, D114, D122) и
+//! `[memory]` (сервер памяти ZeroAIMemory, R1-M D134, D152).
+//! Проектная конфигурация — `[policy]`, `[web] enabled = false` и `[memory] enabled = false`
+//! ([`parse_project_config`]): адрес поставщика поиска и сервера памяти проект не задаёт
+//! (D126, D134).
 //!
-//! `[policy]`, `[web]` и `[skills]` разбираются вторым проходом по уже прочитанной
-//! таблице: ошибка называет путь поля (`policy.rules[0]`, `web.search.url`), а не только
-//! строку.
+//! `[policy]`, `[web]`, `[skills]` и `[memory]` разбираются вторым проходом по уже
+//! прочитанной таблице: ошибка называет путь поля (`policy.rules[0]`, `web.search.url`,
+//! `memory.url`), а не только строку.
 //!
 //! Текст ошибки разбора наружу — только [`ConfigParseError`] (белый список: место,
 //! категория, имя известного поля). `Display` ошибки `toml` печатает строку исходника,
@@ -25,6 +27,7 @@ use za_agent::{
 };
 use za_llm::config::{ConfigError, ConfigParseError, EndpointConfig, ModelsConfig};
 use za_llm::{BackendKind, EndpointId};
+use za_memory::{MemoryConfig, TOKEN_ENV, Token};
 use za_protocol::Budget;
 use za_res::{ResourcesConfig, ResourcesConfigError};
 
@@ -38,6 +41,12 @@ pub const LLAMA_URL_ENDPOINT: &str = "local";
 /// Конфигурация агента (R1-A, R1-B1, R1-C1).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AgentConfig {
+    /// Optional second model for an individually approved question.
+    pub advisor: Option<OptionalModel>,
+    /// Optional local model for a missed skill card on the small tier.
+    pub skill_router: Option<OptionalModel>,
+    /// Явно выбранные оператором инструменты для конкретной папки.
+    pub mcp: Vec<crate::connectors::Binding>,
     pub models: Option<ModelsConfig>,
     pub resources: ResourcesConfig,
     /// `[budgets.run]`: пределы run по умолчанию (R1-B1 D19).
@@ -51,6 +60,8 @@ pub struct AgentConfig {
     pub web: WebSettings,
     /// `[skills]` (D114, D122): источники скиллов вне проекта.
     pub skills: SkillsSettings,
+    /// `[memory]` (D134, D152): сервер памяти; `None` — память не настроена (L0).
+    pub memory: Option<MemoryConfig>,
     /// `models` — запасной эндпоинт `local` из `LLAMA_URL`, а не раздел файла.
     pub llama_url_fallback: bool,
 }
@@ -78,7 +89,7 @@ pub struct WebSettings {
     pub requests_per_minute: u32,
     /// Разрешённые порты `web_fetch`, непустой список.
     pub ports: Vec<u16>,
-    /// `[web.search]` с `url`; без `url` поиска нет (D111).
+    /// DuckDuckGo Lite по умолчанию. Явный SearXNG без URL отключает поиск.
     pub search: Option<SearchSettings>,
 }
 
@@ -91,20 +102,28 @@ impl Default for WebSettings {
             max_bytes: d.max_bytes,
             requests_per_minute: d.requests_per_minute,
             ports: d.ports,
-            search: None,
+            search: Some(SearchSettings::duckduckgo()),
         }
     }
 }
 
-/// `[web.search]` (D122, D125): `provider` — только [`SEARXNG`] (по умолчанию), `url` —
-/// базовый адрес своего экземпляра (`http`/`https` с хостом, без учётных данных).
+/// Встроенный адрес DuckDuckGo либо адрес своего экземпляра SearXNG.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchSettings {
     pub provider: String,
     pub url: url::Url,
 }
 
-/// Единственный поставщик поиска R1-C2 (D125).
+impl SearchSettings {
+    fn duckduckgo() -> Self {
+        Self {
+            provider: DUCKDUCKGO.into(),
+            url: za_web::duckduckgo_url(),
+        }
+    }
+}
+
+pub const DUCKDUCKGO: &str = "duckduckgo";
 pub const SEARXNG: &str = "searxng";
 
 /// Раздел `[skills]` (D114, D122): `enabled = false` — каталога нет (ни `activate_skill`,
@@ -132,11 +151,24 @@ impl Default for SkillsSettings {
 /// так что 100 000 записей — около двух минут старта run на корень.
 pub const MAX_SKILL_ENTRIES: usize = 100_000;
 
-/// Файл как его читает `toml`: `[policy]`, `[web]` и `[skills]` — таблицами, их разбирают
-/// [`parse_policy`], [`parse_web`] и [`parse_skills`].
+/// Only a profile ID is accepted. Setting an ID alone does not opt in.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OptionalModel {
+    #[serde(default)]
+    pub enabled: bool,
+    pub endpoint: za_llm::EndpointId,
+}
+
+/// Файл как его читает `toml`: `[policy]`, `[web]`, `[skills]` и `[memory]` — таблицами, их
+/// разбирают [`parse_policy`], [`parse_web`], [`parse_skills`] и [`parse_memory`].
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawConfig {
+    advisor: Option<OptionalModel>,
+    skill_router: Option<OptionalModel>,
+    #[serde(default)]
+    mcp: Vec<crate::connectors::Binding>,
     models: Option<ModelsConfig>,
     #[serde(default)]
     resources: ResourcesConfig,
@@ -150,6 +182,8 @@ struct RawConfig {
     web: Option<toml::Value>,
     #[serde(default)]
     skills: Option<toml::Value>,
+    #[serde(default)]
+    memory: Option<toml::Value>,
 }
 
 /// Раздел `[budgets]`. Незнакомый ключ — ошибка разбора: `deny_unknown_fields`
@@ -207,8 +241,8 @@ pub const PROJECT_CONFIG: &str = ".zero-agent/config.toml";
 
 /// Проектная конфигурация (R1-C1 D80, ARC-041): действует раздел `[policy]`, и в нём —
 /// правила `ask` и `deny` (проектные `allow`, `allow_bypass` и `[[policy.grants]]`
-/// отбрасывает `PolicySnapshot::build` с `warn`), и `[web] enabled = false` (R1-C2 D105).
-/// Прочие разделы и ключи не действуют — `warn`.
+/// отбрасывает `PolicySnapshot::build` с `warn`), `[web] enabled = false` (R1-C2 D105) и
+/// `[memory] enabled = false` (R1-M D134). Прочие разделы и ключи не действуют — `warn`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProjectConfig {
     pub policy: PolicyConfig,
@@ -216,6 +250,10 @@ pub struct ProjectConfig {
     /// `web_fetch` в run не регистрируются. Проект только ужесточает: `true` и отсутствие
     /// ключа — `None`.
     pub web_enabled: Option<bool>,
+    /// `Some(false)` — проект выключил память (`[memory] enabled = false`): run этого
+    /// проекта — без памяти (L0). Только ужесточение, как у веба: `true` и отсутствие
+    /// ключа — `None`; адрес и машину проект не задаёт (D134).
+    pub memory_enabled: Option<bool>,
 }
 
 /// Разделы глобальной конфигурации, которые в проектной не действуют: их имена `warn`
@@ -233,10 +271,15 @@ const WEB_KEYS: &[&str] = &[
     "search",
 ];
 const WEB_SEARCH_KEYS: &[&str] = &["provider", "url"];
+/// Ключи `[memory]` глобальной конфигурации (D134): в проекте, кроме `enabled`, не действуют
+/// — чужой репозиторий не направит запросы с токеном на свой адрес.
+const MEMORY_KEYS: &[&str] = &["url", "machine"];
+/// Что действует в проектной конфигурации — для текста предупреждений.
+const PROJECT_SCOPE: &str = "только [policy], [web] enabled и [memory] enabled";
 
-/// Разбор текста `.zero-agent/config.toml` (D80, D105): `[policy]` — тем же разбором, что
-/// глобальный, `[web] enabled` — выключение веба, прочие разделы и ключи — `warn` без
-/// ошибки. Правила проверяются (шаблоны, `..`).
+/// Разбор текста `.zero-agent/config.toml` (D80, D105, D134): `[policy]` — тем же разбором,
+/// что глобальный, `[web] enabled` и `[memory] enabled` — выключение веба и памяти, прочие
+/// разделы и ключи — `warn` без ошибки. Правила проверяются (шаблоны, `..`).
 pub fn parse_project_config(src: &str) -> Result<ProjectConfig, AppConfigError> {
     let table = toml::from_str::<toml::Table>(src).map_err(|e| {
         AppConfigError::Project(
@@ -249,19 +292,19 @@ pub fn parse_project_config(src: &str) -> Result<ProjectConfig, AppConfigError> 
             out.policy = parse_policy(value).map_err(project_error)?;
         } else if key == "web" {
             out.web_enabled = parse_project_web(value)?;
+        } else if key == "memory" {
+            out.memory_enabled = parse_project_memory(value)?;
         } else if let Some(name) = GLOBAL_ONLY_SECTIONS.iter().find(|s| **s == key) {
             tracing::warn!(
                 section = *name,
-                "раздел проектной конфигурации не действует: только [policy] и [web] enabled (ARC-041)"
+                "раздел проектной конфигурации не действует: {PROJECT_SCOPE} (ARC-041)"
             );
             eprintln!(
-                "zero-agent: {PROJECT_CONFIG}: раздел [{name}] в проекте не действует, только [policy] и [web] enabled"
+                "bfg: {PROJECT_CONFIG}: раздел [{name}] в проекте не действует, {PROJECT_SCOPE}"
             );
         } else {
             tracing::warn!("незнакомый раздел проектной конфигурации не действует");
-            eprintln!(
-                "zero-agent: {PROJECT_CONFIG}: незнакомый раздел не действует, только [policy] и [web] enabled"
-            );
+            eprintln!("bfg: {PROJECT_CONFIG}: незнакомый раздел не действует, {PROJECT_SCOPE}");
         }
     }
     // Только проверка правил: отбрасывание проектных `allow` (с `warn`) — при сборке
@@ -283,41 +326,74 @@ fn parse_project_web(v: toml::Value) -> Result<Option<bool>, AppConfigError> {
     let mut enabled = None;
     for (key, value) in t {
         match (key.as_str(), value) {
-            ("enabled", toml::Value::Boolean(b)) => enabled = (!b).then_some(false),
-            ("enabled", _) => {
-                return Err(AppConfigError::Project(
-                    "web.enabled: ожидается true или false".to_owned(),
-                ));
-            }
+            ("enabled", v) => enabled = project_enabled("web", &v)?,
             ("search", toml::Value::Table(search)) => {
                 for k in search.keys() {
-                    warn_project_web(
+                    warn_project_key(
+                        "web",
                         &format!("web.search.{k}"),
                         WEB_SEARCH_KEYS.contains(&k.as_str()),
                     );
                 }
             }
-            (k, _) => warn_project_web(&format!("web.{k}"), WEB_KEYS.contains(&k)),
+            (k, _) => warn_project_key("web", &format!("web.{k}"), WEB_KEYS.contains(&k)),
         }
     }
     Ok(enabled)
 }
 
-/// Предупреждение о ключе `[web]` проекта, который не действует; `known` — имя ключа из
-/// белого списка, иначе имя не называется (ключ может оказаться секретом).
-fn warn_project_web(key: &str, known: bool) {
+/// Раздел `[memory]` проектной конфигурации (D134, D152) — по образцу [`parse_project_web`]:
+/// `enabled = false` выключает память run проекта, `true` ничего не включает; `enabled` не
+/// булево — ошибка с путём `memory.enabled`. `url` и `machine` — `warn` с именем ключа и не
+/// действуют: адрес сервера памяти, куда уходит токен, задаёт только глобальная
+/// конфигурация. Значения в предупреждения не попадают.
+fn parse_project_memory(v: toml::Value) -> Result<Option<bool>, AppConfigError> {
+    let toml::Value::Table(t) = v else {
+        return Err(AppConfigError::Project(
+            "memory: ожидается таблица [memory]".to_owned(),
+        ));
+    };
+    let mut enabled = None;
+    for (key, value) in t {
+        if key == "enabled" {
+            enabled = project_enabled("memory", &value)?;
+        } else {
+            warn_project_key(
+                "memory",
+                &format!("memory.{key}"),
+                MEMORY_KEYS.contains(&key.as_str()),
+            );
+        }
+    }
+    Ok(enabled)
+}
+
+/// `[<section>] enabled` проекта: `false` — `Some(false)`, `true` — `None` (проект только
+/// ужесточает), не булево — ошибка с путём `<section>.enabled`.
+fn project_enabled(section: &str, v: &toml::Value) -> Result<Option<bool>, AppConfigError> {
+    match v {
+        toml::Value::Boolean(b) => Ok((!b).then_some(false)),
+        _ => Err(AppConfigError::Project(format!(
+            "{section}.enabled: ожидается true или false"
+        ))),
+    }
+}
+
+/// Предупреждение о ключе раздела `[<section>]` проекта, который не действует; `known` — имя
+/// ключа из белого списка, иначе имя не называется (ключ может оказаться секретом).
+fn warn_project_key(section: &str, key: &str, known: bool) {
     if known {
         tracing::warn!(
             key,
-            "ключ [web] проектной конфигурации не действует: только enabled = false"
+            "ключ [{section}] проектной конфигурации не действует: только enabled = false"
         );
         eprintln!(
-            "zero-agent: {PROJECT_CONFIG}: ключ {key} в проекте не действует, только [web] enabled = false"
+            "bfg: {PROJECT_CONFIG}: ключ {key} в проекте не действует, только [{section}] enabled = false"
         );
     } else {
-        tracing::warn!("незнакомый ключ [web] проектной конфигурации не действует");
+        tracing::warn!("незнакомый ключ [{section}] проектной конфигурации не действует");
         eprintln!(
-            "zero-agent: {PROJECT_CONFIG}: незнакомый ключ [web] в проекте не действует, только enabled = false"
+            "bfg: {PROJECT_CONFIG}: незнакомый ключ [{section}] в проекте не действует, только enabled = false"
         );
     }
 }
@@ -337,6 +413,13 @@ fn project_error(e: AppConfigError) -> AppConfigError {
     }
 }
 
+/// В веб-диалоге действует его профиль, включая явное отключение.
+/// Остальные команды берут токен из [`TOKEN_ENV`] (`ZA_MEMORY_TOKEN`, D134).
+pub fn memory_token_from_env() -> Option<Token> {
+    crate::ui::dialog::memory_token()
+        .unwrap_or_else(|| Token::from_env_value(std::env::var(TOKEN_ENV).ok()))
+}
+
 /// Читает `home/config.toml`; `LLAMA_URL` — из окружения.
 pub fn load_config(home: &Path) -> Result<AgentConfig, AppConfigError> {
     let url = std::env::var(LLAMA_URL_ENV).ok();
@@ -348,12 +431,23 @@ pub fn load_config_with(
     home: &Path,
     llama_url: Option<&str>,
 ) -> Result<AgentConfig, AppConfigError> {
+    load_snapshot(home, llama_url).map(|(cfg, _)| cfg)
+}
+
+/// Keep the exact input only for determining which settings were explicit. Never serialize it.
+pub(crate) fn load_snapshot(
+    home: &Path,
+    llama_url: Option<&str>,
+) -> Result<(AgentConfig, String), AppConfigError> {
     let path = home.join(CONFIG_FILE);
-    let mut cfg = match std::fs::read_to_string(&path) {
-        Ok(src) => parse_config(&src)?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => AgentConfig::default(),
+    let (mut cfg, src) = match std::fs::read_to_string(&path) {
+        Ok(src) => (parse_config(&src)?, src),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            (AgentConfig::default(), String::new())
+        }
         Err(source) => return Err(AppConfigError::Io { path, source }),
     };
+    crate::ui::dialog::apply_memory(home, &mut cfg.memory);
     if cfg.models.is_none()
         && let Some(url) = llama_url.map(str::trim).filter(|u| !u.is_empty())
     {
@@ -361,7 +455,7 @@ pub fn load_config_with(
         cfg.llama_url_fallback = true;
     }
     validate(&cfg)?;
-    Ok(cfg)
+    Ok((cfg, src))
 }
 
 /// Разбор текста `config.toml` без проверки значений.
@@ -373,7 +467,11 @@ pub fn parse_config(src: &str) -> Result<AgentConfig, AppConfigError> {
             src,
         ))
     })?;
+    crate::connectors::runtime::validate(&raw.mcp).map_err(|why| section_error("mcp", why))?;
     Ok(AgentConfig {
+        advisor: raw.advisor,
+        skill_router: raw.skill_router,
+        mcp: raw.mcp,
         models: raw.models,
         resources: raw.resources,
         budgets: raw.budgets,
@@ -389,6 +487,7 @@ pub fn parse_config(src: &str) -> Result<AgentConfig, AppConfigError> {
             .map(parse_skills)
             .transpose()?
             .unwrap_or_default(),
+        memory: raw.memory.map(parse_memory).transpose()?,
         llama_url_fallback: false,
     })
 }
@@ -497,8 +596,8 @@ fn parse_ports(v: toml::Value) -> Result<Vec<u16>, AppConfigError> {
         .collect()
 }
 
-/// `[web.search]` (D111, D122, D125): `provider` — только `searxng`; `url` — `http` или
-/// `https` с хостом, без учётных данных. Без `url` — поиска нет и предупреждение.
+/// Старые конфигурации с одним url выбирают SearXNG. Неполная настройка
+/// собственного сервера не должна переключать поиск на внешний сервис.
 fn parse_search(v: toml::Value) -> Result<Option<SearchSettings>, AppConfigError> {
     let mut provider = SEARXNG.to_owned();
     let mut url = None;
@@ -508,11 +607,13 @@ fn parse_search(v: toml::Value) -> Result<Option<SearchSettings>, AppConfigError
                 let Some(p) = value.as_str() else {
                     return Err(section_error("web.search.provider", "ожидается строка"));
                 };
-                if p != SEARXNG {
+                if !matches!(p, SEARXNG | DUCKDUCKGO | "off") {
                     let shown = shown_key(p).unwrap_or("(имя не показано)");
                     return Err(section_error(
                         "web.search.provider",
-                        format!("unknown search provider {shown}; поддерживается только {SEARXNG}"),
+                        format!(
+                            "unknown search provider {shown}; допустимы {DUCKDUCKGO}, {SEARXNG} и off"
+                        ),
                     ));
                 }
                 provider = p.to_owned();
@@ -520,6 +621,15 @@ fn parse_search(v: toml::Value) -> Result<Option<SearchSettings>, AppConfigError
             "url" => url = Some(parse_search_url(&value)?),
             other => return Err(unknown_key("web.search", other, "provider или url")),
         }
+    }
+    if provider != SEARXNG {
+        if url.is_some() {
+            return Err(section_error(
+                "web.search.url",
+                "адрес задаётся только для searxng",
+            ));
+        }
+        return Ok((provider == DUCKDUCKGO).then(SearchSettings::duckduckgo));
     }
     let Some(url) = url else {
         tracing::warn!(
@@ -578,6 +688,58 @@ fn parse_skills(v: toml::Value) -> Result<SkillsSettings, AppConfigError> {
         }
     }
     Ok(out)
+}
+
+/// Раздел `[memory]` глобальной конфигурации (D134, D152): `url` обязателен (`http` или
+/// `https` с хостом, без учётных данных, запроса и фрагмента), `machine` — имя для
+/// `X-Zam-Machine` (до 128 печатных символов), `enabled` (по умолчанию `true`). Незнакомый
+/// ключ и неверный тип — ошибка с путём поля; значения адреса и машины в текст не попадают.
+fn parse_memory(v: toml::Value) -> Result<MemoryConfig, AppConfigError> {
+    let mut url = None;
+    let mut machine = None;
+    let mut enabled = true;
+    for (key, value) in table_at("memory", v)? {
+        let at = format!("memory.{key}");
+        match key.as_str() {
+            "url" => {
+                let Some(s) = value.as_str() else {
+                    return Err(section_error(at, "ожидается строка с адресом"));
+                };
+                za_memory::config::base_url(s).map_err(memory_error)?;
+                url = Some(s.trim().to_owned());
+            }
+            "machine" => {
+                let Some(s) = value.as_str() else {
+                    return Err(section_error(at, "ожидается строка"));
+                };
+                machine = Some(
+                    za_memory::config::check_attrib(s).map_err(|why| section_error(&at, why))?,
+                );
+            }
+            "enabled" => enabled = bool_at(&at, &value)?,
+            other => return Err(unknown_key("memory", other, "url, machine или enabled")),
+        }
+    }
+    let Some(url) = url else {
+        return Err(section_error(
+            "memory.url",
+            "нужен адрес сервера памяти (пример: http://127.0.0.1:7700); без памяти — уберите раздел [memory]",
+        ));
+    };
+    Ok(MemoryConfig {
+        url,
+        machine,
+        enabled,
+    })
+}
+
+/// Ошибка проверки `[memory]` из `za-memory` — как ошибка раздела: путь поля и причина —
+/// методами ошибки, не разбором её текста (M7 ревью задачи 2); без поля — раздел `memory`.
+fn memory_error(e: za_memory::ConfigError) -> AppConfigError {
+    match e.field() {
+        Some(at) => section_error(at, e.reason()),
+        None => section_error("memory", e.to_string()),
+    }
 }
 
 /// `[skills] dirs`: абсолютные пути каталогов `extra` (как пути грантов, D78).
@@ -738,7 +900,77 @@ pub fn validate(cfg: &AgentConfig) -> Result<(), AppConfigError> {
         // Предупреждения (D34) печатает `Gateway::start` и показывают `models`, `doctor`.
         m.validate().map_err(AppConfigError::Models)?;
     }
+    if let Some(advisor) = cfg.advisor.as_ref().filter(|a| a.enabled)
+        && cfg
+            .models
+            .as_ref()
+            .and_then(|m| m.endpoint(&advisor.endpoint))
+            .is_none()
+    {
+        return Err(section_error(
+            "advisor.endpoint",
+            "Select an existing model profile.",
+        ));
+    }
+    if let Some(router) = cfg.skill_router.as_ref().filter(|r| r.enabled) {
+        let endpoint = cfg
+            .models
+            .as_ref()
+            .and_then(|m| m.endpoint(&router.endpoint));
+        if !endpoint.is_some_and(local_router) {
+            return Err(section_error(
+                "skill_router.endpoint",
+                "Choose a keyless local llama.cpp profile at http://127.0.0.1:PORT without a proxy.",
+            ));
+        }
+    }
     Ok(())
+}
+
+impl AgentConfig {
+    pub(crate) fn local_images(&self, id: &EndpointId) -> bool {
+        self.models
+            .as_ref()
+            .and_then(|m| m.endpoint(id))
+            .is_some_and(|ep| {
+                ep.host_is_local() && ep.pool() == za_llm::PoolKind::Local && ep.zam_proxy.is_none()
+            })
+    }
+
+    pub(crate) fn local_skill_router(&self, primary: &EndpointId) -> Option<EndpointId> {
+        let profile = self
+            .skill_router
+            .as_ref()
+            .filter(|r| r.enabled && &r.endpoint != primary)?;
+        let models = self.models.as_ref()?;
+        let aux = models
+            .endpoint(&profile.endpoint)
+            .filter(|e| local_router(e))?;
+        let main = models.endpoint(primary)?;
+        let url = url::Url::parse(&main.effective_base_url()).ok()?;
+        let target = url::Url::parse(&aux.effective_base_url()).ok()?;
+        let same_server = url.port_or_known_default() == target.port_or_known_default()
+            && url
+                .host_str()
+                .is_some_and(|host| matches!(host, "127.0.0.1" | "localhost" | "[::1]"));
+        (!same_server).then(|| profile.endpoint.clone())
+    }
+}
+
+fn local_router(ep: &EndpointConfig) -> bool {
+    ep.backend == BackendKind::LlamaCpp
+        && ep.key_ref.is_none()
+        && ep.zam_proxy.is_none()
+        && url::Url::parse(&ep.effective_base_url()).is_ok_and(|url| {
+            url.scheme() == "http"
+                && url.host_str() == Some("127.0.0.1")
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.port().is_some_and(|p| p > 0)
+                && matches!(url.path(), "/" | "/v1" | "/v1/")
+                && url.query().is_none()
+                && url.fragment().is_none()
+        })
 }
 
 /// Пределы `[budgets.run]`: дробный `usd` — конечный и не отрицательный (NaN молча
@@ -785,7 +1017,7 @@ fn validate_policy(p: &PolicyConfig) -> Result<(), AppConfigError> {
 }
 
 /// Один локальный эндпоинт llama.cpp по `LLAMA_URL`.
-fn llama_url_models(url: &str) -> ModelsConfig {
+pub(crate) fn llama_url_models(url: &str) -> ModelsConfig {
     let id = EndpointId(LLAMA_URL_ENDPOINT.to_owned());
     ModelsConfig {
         default: Some(id.clone()),
@@ -795,6 +1027,7 @@ fn llama_url_models(url: &str) -> ModelsConfig {
             base_url: Some(url.to_owned()),
             model: None,
             key_ref: None,
+            zam_proxy: None,
             pool: None,
             max_parallel: None,
             context_tokens: None,

@@ -404,7 +404,18 @@ impl Admission {
         if !need.local_gpu {
             return Verdict::Admit;
         }
-        // Review Focus 4: GPU недоступен — проверки нет, допуск не блокируется.
+        // Пока первый опрос идёт, отсутствие показаний не означает свободную GPU.
+        // Завершённый опрос без доступной GPU не блокирует CPU-серверы.
+        if matches!(&snap.gpu, GpuStatus::Unavailable {reason} if reason==crate::GPU_NOT_POLLED)
+            && snap.gpu_sampled_at.is_none()
+            && snap.gpu_sampled_mono.is_none()
+        {
+            return Verdict::Wait {
+                kind: ResourceKind::Vram,
+                free: 0,
+                required: MIB,
+            };
+        }
         let GpuStatus::Available(gpus) = &snap.gpu else {
             return Verdict::Admit;
         };
@@ -413,7 +424,8 @@ impl Admission {
             free: free_mib.saturating_mul(MIB),
             required: required_mib.saturating_mul(MIB),
         };
-        // D10: Interactive, Top, Orchestrator по VRAM не проверяются.
+        // D10: у переднего плана нет фонового резерва. Полное
+        // исчерпание на свежем снимке учитывается для всех (AC-SWM-6).
         let class_gate = match p {
             Priority::Job | Priority::Arena => Some((Gate::VramReserve, self.cfg.vram_reserve_mib)),
             Priority::Worker => Some((Gate::VramFloor, self.cfg.vram_floor_mib)),
@@ -472,6 +484,15 @@ impl Admission {
         let r = Self::update(st, Gate::VramReserve, min_free, reserve);
         let f = Self::update(st, Gate::VramFloor, min_free, floor);
         let Some((g, _)) = class_gate else {
+            // Сохраняем приоритет пользователя даже в зоне предупреждения
+            // WDDM. Пока остаток нулевой, новый запрос не выдаём. Отсутствие
+            // данных о размере устройства не означает нулевой запас.
+            if mems
+                .iter()
+                .any(|&(free, _, total)| total > 0 && free == Some(0))
+            {
+                return wait(0, 1);
+            }
             return Verdict::Admit;
         };
         if verdict != Verdict::Admit {

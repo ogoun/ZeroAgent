@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "74b43254652450af9e30a3c86b0f7190c9a6672a04a6f2cc3fae5b0821140c4f",
+  "probe": "Chromium on the release binary, 3 workers. 72 passed, 4 optional live probes skipped. Initial disconnected run asserts one policy notice, no command arguments or claim of memory access. Separate isolated tests on 0.0.41 require a connected notice and search/read after denial. One of these uses live Qwen4 after the first scripted denial. See ZeroAIMemory eval/results/2026-12-20-ui-notice-74b43254.json.",
+  "tests": {
+    "rust": 506,
+    "uv": 1,
+    "python": 216,
+    "fmt": true,
+    "clippy": true
+  },
+  "controls": [
+    {
+      "command": "pause",
+      "large": false,
+      "dispatch": 14.368,
+      "requestVisible": 78.246,
+      "applied": 83.82,
+      "streamClosed": 78.129,
+      "durableSamples": [
+        {
+          "commitUs": 62625,
+          "prepareUs": 289,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": false,
+      "dispatch": 4.94,
+      "requestVisible": 74.33,
+      "applied": 79.212,
+      "streamClosed": 73.265,
+      "durableSamples": [
+        {
+          "commitUs": 67109,
+          "prepareUs": 296,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "pause",
+      "large": true,
+      "dispatch": 16.743,
+      "requestVisible": 109.891,
+      "applied": 115.641,
+      "streamClosed": 110.919,
+      "durableSamples": [
+        {
+          "commitUs": 92663,
+          "prepareUs": 320,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": true,
+      "dispatch": 5.064,
+      "requestVisible": 78.317,
+      "applied": 83.344,
+      "streamClosed": 79.506,
+      "durableSamples": [
+        {
+          "commitUs": 72745,
+          "prepareUs": 341,
+          "durable": true
+        }
+      ]
+    }
+  ],
+  "units": "Command measurements are milliseconds from click. Applied means committed status and matching acknowledgement. Durable samples in microseconds. The large case inserts one million events. Prior NFR-03 failures remain open."
+}

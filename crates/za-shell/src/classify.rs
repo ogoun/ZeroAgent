@@ -608,21 +608,21 @@ fn git_label(a: &[String]) -> Option<&'static str> {
         "update-ref" => has("-d") || has("--delete"),
         "filter-branch" | "filter-repo" => true,
         "push" => {
-            return rest
-                .iter()
-                .any(|x| {
-                    let s = x.as_str();
-                    s == "--force"
-                        || s.starts_with("--force-with-lease")
-                        || matches!(s, "--mirror" | "--delete" | "--prune")
-                        || (s.len() > 1
-                            && s.starts_with('-')
-                            && !s.starts_with("--")
-                            && s[1..].contains(['f', 'd']))
-                        || (!s.starts_with('-')
-                            && (s.starts_with('+') || (s.starts_with(':') && s.len() > 1)))
-                })
-                .then_some(label::GIT_FORCE_PUSH);
+            let dangerous = [
+                "--force",
+                "--force-with-lease",
+                "--mirror",
+                "--delete",
+                "--prune",
+            ];
+            let risky = rest.iter().any(|arg| {
+                // Git допускает сокращения длинных опций, в том числе перед =.
+                let opt = arg.split('=').next().unwrap_or("");
+                (opt.len() > 2 && dangerous.iter().any(|full| full.starts_with(opt)))
+                    || arg.starts_with('+')
+                    || (arg.starts_with(':') && arg.len() > 1)
+            });
+            return (short('f') || short('d') || risky).then_some(label::GIT_FORCE_PUSH);
         }
         _ => false,
     };

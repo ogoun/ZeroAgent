@@ -16,20 +16,32 @@ pub(crate) const READERS: usize = 4;
 /// Запрос к читателю.
 pub(crate) type ReadJob = Box<dyn FnOnce(&Connection) + Send>;
 
-/// Открывает соединения и запускает потоки читателей.
+/// Соединение читателя: `busy_timeout` и `query_only=ON`.
+pub(crate) fn connect(path: &Path) -> Result<Connection, StoreError> {
+    let conn = Connection::open(path)?;
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    conn.pragma_update(None, "query_only", "ON")?;
+    Ok(conn)
+}
+
+/// Открывает [`READERS`] соединений и запускает потоки читателей.
 pub(crate) fn spawn(
     path: &Path,
 ) -> Result<(mpsc::Sender<ReadJob>, Vec<JoinHandle<()>>), StoreError> {
     let mut conns = Vec::with_capacity(READERS);
     for _ in 0..READERS {
-        let conn = Connection::open(path)?;
-        conn.busy_timeout(BUSY_TIMEOUT)?;
-        conn.pragma_update(None, "query_only", "ON")?;
-        conns.push(conn);
+        conns.push(connect(path)?);
     }
+    spawn_on(conns)
+}
+
+/// Запускает по потоку читателя на каждое готовое соединение `conns`.
+pub(crate) fn spawn_on(
+    conns: Vec<Connection>,
+) -> Result<(mpsc::Sender<ReadJob>, Vec<JoinHandle<()>>), StoreError> {
     let (tx, rx) = mpsc::channel::<ReadJob>();
     let rx = Arc::new(Mutex::new(rx));
-    let mut handles = Vec::with_capacity(READERS);
+    let mut handles = Vec::with_capacity(conns.len());
     for (i, conn) in conns.into_iter().enumerate() {
         let rx = Arc::clone(&rx);
         let h = std::thread::Builder::new()

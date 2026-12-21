@@ -1,0 +1,167 @@
+{
+  "date": "2026-12-21",
+  "purpose": "Local Windows x86-64 candidate, pending external acceptance. No publication or production signature.",
+  "release": {
+    "files": {
+      "bfg.exe": {
+        "bytes": 61852672,
+        "sha256": "9d525f9e5074b1e8119dfd6396f6e86bb6f6d236294922e2614ae00fe398f9dd"
+      },
+      "zero-agent-relay.exe": {
+        "bytes": 3836416,
+        "sha256": "30b91fcc1665c9ba418a39e42672133e90bc5eba26c0f631196aa14d336249d4"
+      }
+    },
+    "format": "zeroagent-release-v1",
+    "platform": "windows-x86_64",
+    "version": "0.0.1"
+  },
+  "manifest_sha256": "0b2683237aeb8a76d4527ca5595a543586e4ecacabff5624cf96667589ae1b9a",
+  "packaging": {
+    "separate_builds": [
+      "cargo build --locked --offline --release -p zero-agent-relay",
+      "cargo build --locked --offline --release -p zero-agent --bin bfg"
+    ],
+    "windows_manifests": "Verified asInvoker, uiAccess=false for both programs.",
+    "release_tests": 17,
+    "temporary_signing_identity": true,
+    "previous_bfg_sha256": "b429fe063cd0638a41968cff9a689ec337ce7879ccbeb4ab7ad73ed6dbd89271",
+    "journal_restored_schema": 5,
+    "rollback_on_mismatched_version": true
+  },
+  "gates": {
+    "fmt": true,
+    "clippy_workspace_all_targets_deny_warnings": true,
+    "dependency_check": "cargo deny --locked --offline check, local database, duplicate dependency warnings",
+    "architecture": "xtask policy. Moved in-memory image binding from za-core to za-llm after finding 5133 lines for a limit of 5000. No increase to the limit.",
+    "prompt_budget_cases": 56,
+    "correction": "The first workspace run failed the xtask documentation check. Updated both appendices. The repeat now also checks the estimated remaining budget in both languages."
+  },
+  "memory_patch": {
+    "base": "6061e46b37960028664fd34afd516de734caa3da",
+    "patch_sha256": "56614459f16df93c5e1558a6951603342ad8f7b0a55300bd34a550a1e6f930ac",
+    "files": 9,
+    "server_tests": 65,
+    "details": "Checked against the 0.0.43 archive with the local patch applied. All nine patched files match the working source after CRLF normalization. Used the previously built WebUI assets. Includes rejecting completion of a previously assigned untrusted note. The public server remains unchanged."
+  },
+  "limits": [
+    "This is not a public release or a sign-off on part 10.",
+    "A seven-day check is due after 2026-12-25T16:12:09.147141Z. Both snapshots still match their recorded checksums.",
+    "Latency on a busy HDD, mixed cache behavior, remaining end-to-end UI scenarios, external service and network checks, incomplete AC-RLY-7 specification and independent security audit are tracked in the acceptance ledger.",
+    "No claim of a memory-related token saving or quality increase follows from this candidate check."
+  ],
+  "browser": {
+    "engine": "Chrome on Windows. One Playwright worker. Test-owned directories and generated data only.",
+    "specs": [
+      "attachment",
+      "images",
+      "important",
+      "models",
+      "preview",
+      "settings",
+      "memory-settings",
+      "workspace"
+    ],
+    "scripted": {
+      "first_pass": 54,
+      "conditional_skips": 16,
+      "initial_failures": 3,
+      "failures": [
+        "attachment.spec.js:98 (invalid file data)",
+        "attachment.spec.js:122 (select lines on phone)",
+        "images.spec.js:149 (chat OCR disagreement)"
+      ],
+      "cause": "The ready badge was still busy after 5000 ms during concurrent builds and tests. All three stopped in setup. No definitive attribution or performance fix.",
+      "rerun_unchanged": 3,
+      "passed_after_rerun": 57
+    },
+    "live": {
+      "passed": 13,
+      "uploads_and_reads": 6,
+      "screenshots": 4,
+      "server_and_model_controls": 3,
+      "chromium_voice_desktop_and_extended_digit_series": "Not rerun in the candidate suite."
+    }
+  },
+  "ocr": {
+    "report": "2026-12-21-ocr-vision-9d525f9e.json",
+    "sha256": "1ac65c82c2bae99301fb104fd7ffd2b05f1c515f9dc82df76a21829e2148086d",
+    "exact": 4,
+    "trials": 4,
+    "refusals": 0,
+    "usage": {
+      "input": 62650,
+      "cached": 57289,
+      "output": 1010,
+      "calls": 13,
+      "fresh": 5361
+    }
+  },
+  "cache": {
+    "report": "2026-12-21-cache-9d525f9e.json",
+    "non_compact_share": {
+      "verbatim": 0.826017532874139,
+      "table_replies": 0.9155218041652284,
+      "short_only": 0.9389585494961574
+    },
+    "acknowledgements_only": true,
+    "memory_ab_test": false
+  },
+  "rust": {
+    "initial_libs_including_xtask": {
+      "passed": 2278,
+      "failed": 1,
+      "ignored": 9,
+      "filtered": 0,
+      "suites": 123
+    },
+    "repeat_xtask": {
+      "passed": 52,
+      "failed": 0,
+      "ignored": 0,
+      "filtered": 0,
+      "suites": 1
+    },
+    "cli": {
+      "passed": 351,
+      "failed": 0,
+      "ignored": 4,
+      "filtered": 0,
+      "suites": 17
+    },
+    "combined": {
+      "passed": 2630,
+      "failed": 0,
+      "ignored": 13
+    },
+    "extra": {
+      "llm_no_default_features": {
+        "passed": 110,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0,
+        "suites": 3
+      },
+      "web_tools_extract_memory_test_hooks": {
+        "passed": 579,
+        "failed": 0,
+        "ignored": 2,
+        "filtered": 0,
+        "suites": 36
+      },
+      "relay_control": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 0,
+        "suites": 1
+      }
+    },
+    "note": "Combined default count excludes the initial xtask suite (51 passed and one stale measurement) and includes its successful 52-test rerun once. Libraries and CLI tested in separate groups with --locked --offline. Additional feature and relay tests listed separately. Ignored tests are not included in the pass count."
+  },
+  "installed": {
+    "bfg_sha256": "9d525f9e5074b1e8119dfd6396f6e86bb6f6d236294922e2614ae00fe398f9dd",
+    "path_and_local_copies_match": true,
+    "previous_preserved": true
+  }
+}

@@ -16,17 +16,185 @@ use crate::conversation::Conversation;
 use crate::detect::DetectorState;
 use crate::exit::LoopExit;
 use crate::exposure::Exposure;
+use crate::memory::{CommandNote, IdeasSignal};
 use crate::policy::{Grant, PolicySnapshot};
 use crate::request::{FrozenPrefix, RunSetup};
 use crate::tools::FinishArgs;
 use crate::turn::{Reviewed, Signals};
 
-/// Версия формата снимка: 4 — R1-C2 (D130: экспозиция Rule of Two и активные скиллы; обе
-/// части `#[serde(default)]`). Снимки версий 3 (R1-C1), 2 (R1-B2) и 1 (R1-B1) читаются:
-/// новые поля — по умолчанию (экспозиции и скиллов нет; у v2 и v1 ещё проект не доверен,
-/// меток и грантов нет, политика пустая), у версии 1 `resume` восстанавливает поля R1-B2
-/// разбором истории.
-pub const SNAPSHOT_V: u32 = 4;
+/// Версия формата снимка: 5 — R1-M (D140: состояние памяти run [`MemoryState`],
+/// `#[serde(default)]`). Снимки версий 4 (R1-C2), 3 (R1-C1), 2 (R1-B2) и 1 (R1-B1)
+/// читаются: новые поля — по умолчанию (памяти нет, у v3 и ниже ещё экспозиции и скиллов
+/// нет; у v2 и v1 проект не доверен, меток и грантов нет, политика пустая), у версии 1
+/// `resume` восстанавливает поля R1-B2 разбором истории. Шаги, начатые кодом со снимком
+/// ниже v5, доигрываются без эффектов памяти R1-M ([`MemoryState::legacy_until`], D161).
+pub const SNAPSHOT_V: u32 = 5;
+
+/// После текстового ответа top возможна одна попытка записать итог.
+/// В снимке только BLAKE3 ответа. Текст остаётся в истории текущего run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoteReview {
+    MayLog(String),
+    AnswerOnly(String),
+    /// Штатная запись подтверждена. Проверить входящие до выдачи исходного ответа.
+    Recorded(String),
+}
+
+/// Вариант того же system без каталога до первого хода. Оба варианта
+/// рассчитываются до вопроса, чтобы перезапуск не подменил тексты или профиль.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChoicePrefix {
+    pub prefix_hash: String,
+    pub tools_hash: String,
+    pub texts_hash: String,
+}
+
+/// Состояние памяти run (R1-M D140, D161, D168, D169), часть снимка v5. Выводится только из
+/// значений эффектов и квитанций журнала: реплей даёт то же состояние.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MemoryState {
+    /// Непрозрачный отпечаток области явно включённых подсказок. Старые запуски без него.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recall_scope: Option<String>,
+    /// Только идентификаторы показанных подсказок. Старые запуски не добавляют
+    /// эффект перед исполнением в уже начатый пакет.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trigger_shown: Option<BTreeSet<String>>,
+    /// Диапазоны вставленных подсказок и уже опровергнутые ссылки этого запуска.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_hints: Option<crate::FileHints>,
+    /// Ход последней проверки правил или компакции. В старых снимках
+    /// отсутствует, поэтому у старого run не меняется порядок эффектов.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules_turn: Option<u32>,
+    /// Повтор того же пакета сразу после подсказки проходит обычную политику,
+    /// даже если между ходами потребовалась компакция.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deferred_batch: Option<String>,
+    /// Первые показанные ревизии для сверки при продолжении.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub task_revs: BTreeMap<String, u64>,
+    /// Шаг 0. Неоднозначное продолжение, позиции заморожены до ответа.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub task_choices: Vec<(String, String)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub choice_prefix: Option<ChoicePrefix>,
+    /// Явное ограничение пользователя при продолжении или выборе задачи.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub answer_only: bool,
+    /// Простое продолжение в full, включая выбор по номеру. Число пакетов
+    /// подряд, целиком состоявших из непрошеных изменений задачи.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resume_rejections: Option<u8>,
+    /// Дайджест шага 0 — `timeout` или `partial`: ждёт один отложенный повтор (D140).
+    pub retry_digest: bool,
+    /// Файлы, изменённые run (снимок сессии, D149).
+    pub touched: Vec<String>,
+    /// Очередь хешей до подтверждения сервера. Старое поле hashes содержало
+    /// и отправленные правки, поэтому его нельзя переигрывать как очередь.
+    #[serde(rename = "unsent_hashes", skip_serializing_if = "BTreeMap::is_empty")]
+    pub hashes: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compact_summary: Option<String>,
+    /// Команды оболочки run (снимок сессии, D149).
+    pub commands: Vec<CommandNote>,
+    /// Отпечатки команд с ошибками на текущем шаге плана, без вывода и аргументов.
+    #[serde(skip_serializing_if = "crate::failures::Tracker::empty")]
+    pub failures: crate::failures::Tracker,
+    /// Задачи памяти, захваченные run (D149).
+    pub claimed: Vec<String>,
+    /// Номер предложения следующего шага, уже обработанного на границе лимита.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkpoint_source: Option<Seq>,
+    /// Записей в память run (D150).
+    pub wrote: u32,
+    /// Итоги run записаны (D150).
+    pub outcomes: bool,
+    /// Напоминание «итоги записаны» показано (D150).
+    pub nudged: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note_review: Option<NoteReview>,
+    /// При конфликте поручений не предлагать записать итог как завершённую работу.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub work_version_conflict: bool,
+    /// Токены подсказок и повтора, вставленные в текущей эпохе (D168): сброс при компакции.
+    pub injected: u32,
+    /// Последний шаг, начатый кодом со снимком ниже v5 (D161): до него включительно эффекты
+    /// памяти R1-M не ставятся. Вычисляется один раз, первым resume снимка, и пишется
+    /// событием `memory.legacy`; дальше живёт в снимке v5 — повторный сбой его не теряет.
+    pub legacy_until: Option<u64>,
+    /// Последний признак режима идей сервера (D169): из значений эффектов `memory.snapshot`,
+    /// `memory.prompt` и `memory.retry`; значение без признака его не меняет. Драйвер передаёт
+    /// его порту аргументом чтений — режим укладки ответа (I3 ревью задачи 4 R1-M), но не
+    /// аргументом эффекта (D161).
+    pub ideas: Option<IdeasSignal>,
+}
+
+impl MemoryState {
+    pub fn full(&self) -> bool {
+        self.recall_scope
+            .as_deref()
+            .is_some_and(|s| s.starts_with("full:"))
+    }
+
+    pub(crate) fn effect(&mut self, e: &za_core::memory::MemoryEffect) {
+        if e.outcome == "read" {
+            self.task_revs.extend(e.task_revs.clone());
+        }
+        if !e.write || !matches!(e.outcome.as_str(), "written" | "unchanged" | "queued") {
+            return;
+        }
+        self.wrote = self.wrote.saturating_add(1);
+        self.outcomes |= matches!(e.kind.as_deref(), Some("insight" | "changelog"));
+        if let Some(id) = e.reference.as_ref().filter(|s| s.starts_with("k:")) {
+            if let Some(rev) = e.rev {
+                self.task_revs.insert(id.clone(), rev);
+            }
+            if e.op == "release" || e.in_progress == Some(false) {
+                self.claimed.retain(|i| i != id);
+            } else if (e.op == "claim" || e.in_progress == Some(true)) && !self.claimed.contains(id)
+            {
+                self.claimed.push(id.clone());
+            }
+        }
+    }
+
+    /// Шаг `step` начат кодом со снимком ниже v5 (D161): без эффектов памяти R1-M.
+    pub fn legacy(&self, step: u64) -> bool {
+        self.legacy_until.is_some_and(|until| step <= until)
+    }
+
+    /// Признак режима идей из значения эффекта (D169): без признака — без изменений.
+    pub(crate) fn observe(&mut self, reply: &crate::memory::RecallReply) {
+        self.remember(&reply.recall);
+        if let Some(s) = reply.ideas {
+            self.ideas = Some(s);
+        }
+        if self.recall_scope.is_some() {
+            for (id, rev) in &reply.task_revs {
+                self.task_revs.entry(id.clone()).or_insert(*rev);
+            }
+        }
+    }
+
+    pub(crate) fn remember(&mut self, recall: &crate::memory::Recall) {
+        if let (Some(shown), Some(text)) = (&mut self.trigger_shown, recall.text()) {
+            shown.extend(
+                za_core::memory::refs_in(text)
+                    .into_iter()
+                    .filter(|s| !s.starts_with("v:"))
+                    .map(str::to_owned),
+            );
+        }
+    }
+
+    /// Вставлено `tokens` токенов подсказки или повтора в текущей эпохе (D168).
+    pub(crate) fn inject(&mut self, tokens: u32) {
+        self.injected = self.injected.saturating_add(tokens);
+    }
+}
 
 /// Голова цепочки аудита журнала проекта (R1-C1 D91, m1 ревью задачи 4): последняя
 /// запись на момент старта или продолжения run. Хранится в снимке; бинарник при resume
@@ -77,6 +245,8 @@ pub enum PendingExit {
 /// Снимок run (D4).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operator_scope: Option<String>,
     pub v: u32,
     pub step: u64,
     pub effect_seq: u64,
@@ -139,15 +309,36 @@ pub struct Snapshot {
     /// Активные скиллы (R1-C2 D130; пусто до задачи 13).
     #[serde(default)]
     pub skills: Vec<ActiveSkill>,
+    /// Состояние памяти run (R1-M D140); снимок v4 и ниже — по умолчанию.
+    #[serde(default)]
+    pub memory: MemoryState,
 }
 
 /// Счётчики цикла, переживающие resume.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Counters {
+    /// Явная цель пользователя, проверка и ограничитель повторов при продолжении.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<Box<crate::quality::Goal>>,
+    /// Незакрытые шаги обычной задачи, без текста из вывода модели.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_plan: Option<Box<crate::quality::OpenPlan>>,
+    /// После изменения задачи прежний план больше не разрешает действия.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replan: bool,
+    /// Пакеты с выполненными инструментами после последнего отчёта.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_progress: Option<u8>,
+    /// Consecutive verification searches since a confirmed project import write.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transfer_checks: Option<u8>,
     /// Пустых ходов подряд (D18).
     pub empty_turns: u32,
     /// Начатых ходов модели (D19, бюджет `steps`).
     pub steps: u32,
+    /// Расход дочерних запусков из журнала на последней границе шага.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_steps: Option<u32>,
     /// Следующий запрос — с `tool_choice = Required` (D18, после второго пустого хода).
     pub forced_required: bool,
     /// D19: активное время run, мс; last_boundary_ms — now_ms прошлой границы в этом процессе (resume обнуляет).
@@ -160,6 +351,11 @@ pub struct Counters {
 }
 
 impl Counters {
+    pub(crate) fn tree_steps(&self) -> u32 {
+        self.steps
+            .saturating_add(self.worker_steps.unwrap_or_default())
+    }
+
     /// D19: active_ms += now_ms − last_boundary_ms (если есть); last_boundary_ms = Some(now_ms).
     ///
     /// Часы назад (now_ms меньше прошлой границы) дают прибавку 0.
@@ -195,6 +391,8 @@ pub struct AtBoundary {
 
 /// Состояние цикла в памяти; узлы графа работают над ним (S в Graph<S, LoopError>).
 pub struct LoopState {
+    pub images: za_core::vision::Inputs,
+    pub operator_scope: Option<String>,
     pub run: RunId,
     pub ctx: RunCtx,
     pub conv: Conversation,
@@ -267,6 +465,8 @@ pub struct LoopState {
     pub exposure: Exposure,
     /// Активные скиллы (D130; пусто до задачи 13).
     pub skills: Vec<ActiveSkill>,
+    /// Состояние памяти run (R1-M D140, D161, D168, D169).
+    pub memory: MemoryState,
 }
 
 impl LoopState {
@@ -319,6 +519,7 @@ impl LoopState {
     /// Снимок текущего состояния; v = [`SNAPSHOT_V`]. История — `refs` последнего `persist`.
     pub fn snapshot(&self, next: Next, exit: Option<PendingExit>) -> Snapshot {
         Snapshot {
+            operator_scope: self.operator_scope.clone(),
             v: SNAPSHOT_V,
             step: self.ctx.step(),
             effect_seq: self.ctx.effect_seq(),
@@ -347,6 +548,7 @@ impl LoopState {
             audit_head: self.audit_head.clone(),
             exposure: self.exposure,
             skills: self.skills.clone(),
+            memory: self.memory.clone(),
         }
     }
 }

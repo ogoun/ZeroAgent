@@ -62,6 +62,21 @@ fn user(text: &str) -> Message {
     }
 }
 
+#[test]
+fn image_is_on_wire_only() {
+    let url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let mut req = request();
+    let image = za_llm::vision::Image::from_url(url).unwrap();
+    req.images.insert(0, vec![image]);
+    assert!(!format!("{req:?}").contains("iVBOR"));
+    assert!(!serde_json::to_string(&req).unwrap().contains("iVBOR"));
+    let b = body(ChatDialect::OpenAi, &req);
+    let content = &b["messages"][1]["content"];
+    assert_eq!(content[0]["text"], "Привет");
+    assert_eq!(content[1]["type"], "image_url");
+    assert_eq!(content[1]["image_url"]["url"], url);
+}
+
 fn request() -> ChatRequest {
     ChatRequest {
         system: "Ты агент.".into(),
@@ -418,6 +433,48 @@ fn tool_messages_and_calls() {
 }
 
 #[test]
+fn llama_history_stays_renderable_after_rejected_or_truncated_calls() {
+    for (arguments, raw, expected) in [
+        (Value::Null, r#"{"path":"brok"#, "{}"),
+        (Value::Null, "[]", "{}"),
+        (json!([1]), "[1]", "{}"),
+        (Value::Null, r#"{"x":true}"#, r#"{"x":true}"#),
+        (json!({"x":1}), r#"{"x":1}"#, r#"{"x":1}"#),
+    ] {
+        let mut req = request();
+        req.tools = vec![tool("read_file")];
+        req.messages.push(Message {
+            role: Role::Assistant,
+            parts: vec![Part::ToolCall(ToolCall {
+                id: "c1".into(),
+                name: "read_file".into(),
+                arguments,
+                raw_arguments: Some(raw.into()),
+            })],
+        });
+        req.messages.push(Message {
+            role: Role::Tool,
+            parts: vec![Part::ToolResult {
+                call_id: "c1".into(),
+                content: "not executed".into(),
+                is_error: true,
+            }],
+        });
+        let history = body(ChatDialect::LlamaCpp, &req);
+        let call = &history["messages"][2]["tool_calls"][0];
+        assert_eq!(call["function"]["arguments"], expected);
+        assert_eq!(call["id"], "c1");
+        assert_eq!(history["messages"][3]["tool_call_id"], "c1");
+        assert_eq!(history["messages"][3]["content"], "not executed");
+        let original = body(ChatDialect::OpenAi, &req);
+        assert_eq!(
+            original["messages"][2]["tool_calls"][0]["function"]["arguments"],
+            raw
+        );
+    }
+}
+
+#[test]
 fn reasoning_is_replayed_only_when_roundtrip() {
     let mut req = request();
     req.messages.push(Message {
@@ -492,6 +549,38 @@ fn required_tool_choice_without_capability_is_rejected_before_send() {
         .build_body(&req, &ctx(&caps))
         .unwrap();
     assert_eq!(b["tool_choice"], "required");
+}
+
+#[test]
+fn llama_uses_only_advertised_levels_without_raising_effort() {
+    let caps = default_caps(BackendKind::LlamaCpp);
+    let send = |levels: &[&str], effort| {
+        let support = za_llm::ThinkingSupport {
+            llama_efforts: Some(levels.iter().map(|s| s.to_string()).collect()),
+            ..Default::default()
+        };
+        let mut ctx = ctx(&caps);
+        ctx.thinking = Some(&support);
+        let mut req = request();
+        req.reasoning = ReasoningMode::Effort(effort);
+        wire(ChatDialect::LlamaCpp, "http://x")
+            .build_body(&req, &ctx)
+            .unwrap()
+    };
+    let qwen = &["low", "high", "xhigh"];
+    assert_eq!(send(qwen, Effort::Medium)["reasoning_effort"], "low");
+    assert_eq!(send(qwen, Effort::High)["reasoning_effort"], "high");
+    assert_eq!(send(qwen, Effort::Max)["reasoning_effort"], "xhigh");
+    assert_eq!(
+        send(&["medium"], Effort::Medium)["reasoning_effort"],
+        "medium"
+    );
+    assert!(
+        send(&["high"], Effort::Low)
+            .get("reasoning_effort")
+            .is_none()
+    );
+    assert!(send(&[], Effort::Medium).get("reasoning_effort").is_none());
 }
 
 #[test]

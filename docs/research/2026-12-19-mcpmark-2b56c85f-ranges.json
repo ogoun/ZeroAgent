@@ -1,0 +1,376 @@
+{
+  "schema": "bfg.mcpmark.fs.v3",
+  "engine": "llama.cpp",
+  "commit": "cd45b7f57923b9b3985467f5139927575f83141c",
+  "manifest": "7d76d9b515c4be44c2b447ae27fca89bd6301c9ebadc87cec294d75ff93ced2b",
+  "read_text_range": true,
+  "profile": {
+    "llama_cpp": "b13368-7b923e60a",
+    "slots": 1,
+    "context": 65536,
+    "template": "7e9f1cb6b06ffff2aeb104f79d6094fd00f6dbec9f2770466fb9db9a84148d85",
+    "settings": {
+      "temperature": 0,
+      "seed": 29,
+      "cache_prompt": false,
+      "max_tokens": 1024,
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    }
+  },
+  "bfg": "2b56c85f2283caa0ad5d6742a20d3a4efa8c905ffbf4ca80639ada8b1211d571",
+  "bridge": "fb5ce5a391f3242bcc1225d2ce1a828940a48c076c51dcfb49e9c527d575ef45",
+  "node": "v24.24.0",
+  "node_sha256": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e",
+  "server": "2.5.0",
+  "entry": "0b75a8b03c8bb8a9c3d7991a879f2d402f63d630c80072628f91c08d8d610eab",
+  "argument_limits": {
+    "write_file": 2048,
+    "append_file": 2048
+  },
+  "scripts": {
+    "arena_mcp.py": "7ca50c4716c06f51dec807f16f2ef549c90ef3d01f0ecab3f251d41b1f976976",
+    "arena_mcpmark.py": "9befd0fa2dab0cc126b3c63228553c2fe8cc8662df74707de470aa017a3a46ec",
+    "mcpmark_fs.py": "0485aab3f1af0610d4917b1e9fb07c90582cf2cdf5c00548f844c023dfcd44f9",
+    "arena_tape.py": "6d0aac9ee3ae15d79f62fc34ad6c9570deea993abd8284d0291099955f8c5399"
+  },
+  "rows": [
+    {
+      "task": "file_context/file_splitting",
+      "before": "missing_directory",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "get_file_info",
+        "get_file_info",
+        "read_text_file",
+        "create_directory",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "write_file",
+        "write_file",
+        "write_file",
+        "get_file_info",
+        "get_file_info",
+        "get_file_info"
+      ],
+      "model_calls": 12,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 76333,
+        "output": 994,
+        "cached": 0
+      },
+      "exit_code": 0,
+      "elapsed_ms": 59500
+    },
+    {
+      "task": "file_context/pattern_matching",
+      "before": "fail",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "read_text_file",
+        "list_directory_with_sizes",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "write_file"
+      ],
+      "model_calls": 8,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 56291,
+        "output": 893,
+        "cached": 0
+      },
+      "exit_code": 0,
+      "elapsed_ms": 59422
+    },
+    {
+      "task": "file_context/uppercase",
+      "before": "fail",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "list_directory_with_sizes",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "create_directory",
+        "write_file",
+        "write_file",
+        "write_file",
+        "write_file",
+        "write_file",
+        "list_directory_with_sizes",
+        "read_text_file",
+        "read_text_file"
+      ],
+      "model_calls": 13,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 84052,
+        "output": 936,
+        "cached": 0
+      },
+      "exit_code": 0,
+      "elapsed_ms": 65859
+    },
+    {
+      "task": "file_property/largest_rename",
+      "before": "fail",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "search_files",
+        "list_directory_with_sizes",
+        "move_file",
+        "list_directory_with_sizes"
+      ],
+      "model_calls": 5,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 25995,
+        "output": 250,
+        "cached": 0
+      },
+      "exit_code": 0,
+      "elapsed_ms": 22047
+    },
+    {
+      "task": "file_property/txt_merging",
+      "before": "fail",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "list_directory_with_sizes",
+        "read_multiple_files",
+        "write_file",
+        "read_text_file"
+      ],
+      "model_calls": 5,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 30091,
+        "output": 835,
+        "cached": 0
+      },
+      "exit_code": 0,
+      "elapsed_ms": 29640
+    },
+    {
+      "task": "folder_structure/structure_analysis",
+      "before": "fail",
+      "after": "fail",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "list_directory_with_sizes",
+        "search_files",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes"
+      ],
+      "model_calls": 13,
+      "observed": false,
+      "blocked": true,
+      "usage": {
+        "input": 105800,
+        "output": 3032,
+        "cached": 0
+      },
+      "exit_code": 3,
+      "elapsed_ms": 117985
+    },
+    {
+      "task": "legal_document/file_reorganize",
+      "before": "missing_directory",
+      "after": "missing_directory",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "list_directory_with_sizes",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range"
+      ],
+      "model_calls": 32,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 415952,
+        "output": 2900,
+        "cached": 0
+      },
+      "exit_code": 4,
+      "elapsed_ms": 247797
+    },
+    {
+      "task": "papers/papers_counting",
+      "before": "fail",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "list_directory_with_sizes",
+        "write_file"
+      ],
+      "model_calls": 3,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 19255,
+        "output": 91,
+        "cached": 0
+      },
+      "exit_code": 0,
+      "elapsed_ms": 11797
+    },
+    {
+      "task": "student_database/duplicate_name",
+      "before": "fail",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "list_directory_with_sizes",
+        "write_file"
+      ],
+      "model_calls": 3,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 21123,
+        "output": 676,
+        "cached": 0
+      },
+      "exit_code": 0,
+      "elapsed_ms": 19094
+    },
+    {
+      "task": "student_database/recommender_name",
+      "before": "fail",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "search_files",
+        "search_files",
+        "search_files",
+        "read_text_file",
+        "write_file"
+      ],
+      "model_calls": 4,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 31052,
+        "output": 245,
+        "cached": 0
+      },
+      "exit_code": 0,
+      "elapsed_ms": 21235
+    }
+  ],
+  "totals": {
+    "total": 10,
+    "passed": 8,
+    "finished_and_passed": 8,
+    "denied": 0,
+    "blocked": 1,
+    "errors": 0,
+    "calls": 132,
+    "tokens": {
+      "input": 865944,
+      "output": 10852,
+      "cached": 0
+    }
+  }
+}

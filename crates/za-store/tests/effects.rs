@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use serde_json::json;
-use za_protocol::{Actor, EffectClass, EffectKey, EventKind, RunId, RunRole, Seq};
+use za_protocol::{Actor, EffectClass, EffectKey, EventKind, NewEvent, RunId, RunRole, Seq};
 use za_store::{BLOB_THRESHOLD, NewRun, ProjectStore, StoreError};
 
 #[path = "../../../test-support/unique_dir.rs"]
@@ -59,6 +59,86 @@ async fn intent_and_receipt_write_rows_and_events() {
     let receipt = evs.iter().find(|e| e.seq == r).unwrap();
     assert_eq!(receipt.kind, EventKind::EffectReceipt);
     assert_eq!(receipt.payload, json!({"key": key.0, "result": [1, 2]}));
+}
+
+#[tokio::test]
+async fn citation_requires_both_events_in_order_and_consistent_blob_references() {
+    let path = dir("verified-result");
+    let s = ProjectStore::open(&path).unwrap();
+    let run = RunId::new();
+    s.create_run(NewRun {
+        id: run,
+        project_id: "p".into(),
+        parent_id: None,
+        role: RunRole::Top,
+        model_profile: None,
+    })
+    .await
+    .unwrap();
+    let c = rusqlite::Connection::open(path.join("journal.db")).unwrap();
+    for (n, field) in [
+        "i actor='tool'",
+        "r actor='user'",
+        "i schema_v=2",
+        "r tainted=1",
+        "i kind='tool.started'",
+        "r kind='tool.finished'",
+        "i payload=json_set(payload,'$.key','other')",
+        "r payload=json_set(payload,'$.key','other')",
+        "i payload=json_set(payload,'$.name','read')",
+        "i payload=json_set(payload,'$.class','invalid')",
+        "i payload=json_remove(payload,'$.args')",
+        "r payload=json_set(payload,'$.result_blob','other')",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let key = EffectKey::derive(run, 0, n as u64);
+        let intent = s
+            .record_intent(run, &key, EffectClass::ReadOnly, "web_fetch", json!({}))
+            .await
+            .unwrap();
+        let observed = s
+            .append(NewEvent {
+                run_id: run,
+                parent_seq: None,
+                actor: Actor::Runtime,
+                kind: EventKind::WebRequest,
+                payload: json!({"effect_key":key.0}),
+                tainted: false,
+            })
+            .await
+            .unwrap();
+        let check = |seq| s.verified_result(run, &key, "web_fetch", seq);
+        assert!(check(observed).await.unwrap().is_none());
+        let content = json!("x".repeat(if n % 2 == 1 { BLOB_THRESHOLD + 1 } else { 30 }));
+        let receipt = s.record_receipt(run, &key, content.clone()).await.unwrap();
+        let proof = s
+            .verified_effect(run, &key, "web_fetch", observed)
+            .await
+            .unwrap();
+        assert_eq!(proof, s.effect(run, &key).await.unwrap());
+        assert_eq!(check(observed).await.unwrap(), Some(content));
+        assert!(check(intent).await.unwrap().is_none());
+        assert!(check(receipt).await.unwrap().is_none());
+        assert!(
+            s.verified_result(run, &key, "read", observed)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let (target, edit) = field.split_once(' ').unwrap();
+        let seq = if target == "i" { intent } else { receipt };
+        assert_eq!(
+            c.execute(
+                &format!("UPDATE events SET {edit} WHERE seq=?1"),
+                [i64::try_from(seq.0).unwrap()]
+            )
+            .unwrap(),
+            1
+        );
+        assert!(check(observed).await.unwrap().is_none(), "{field}");
+    }
 }
 
 #[tokio::test]

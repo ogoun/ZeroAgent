@@ -1,11 +1,7 @@
 //! Поиск в вебе (R1-C2 D111, D125, D126; CAP-001).
 //!
-//! - **Поставщик** — трейт [`SearchProvider`]: инструмент знает только, как построить запрос
-//!   и разобрать ответ, HTTP-клиента трейт не получает. Запрос — всегда `GET` на
-//!   происхождение [`SearchProvider::endpoint`] через [`WebGateway::get_provider`] (D126).
-//!   Решение заказчика 2026-11-11: поиск бесплатный, единственная реализация R1-C2 — свой
-//!   экземпляр SearXNG ([`Searxng`]), ключа нет. Будущий поставщик с ключом добавит метод
-//!   трейта со значением по умолчанию, не меняя `web_search` (D125).
+//! - DuckDuckGo Lite через публичный шлюз, извлечение из HTML в подпроцессе.
+//!   Свой SearXNG ([`Searxng`]) через [`WebGateway::get_provider`] (D126).
 //! - **Инструмент** [`web_search_tool`] (D111, D123): `query` до 400 символов, `count` —
 //!   любое число: целая часть, затем обрезка до 1..=20, по умолчанию 8 (у схемы нет
 //!   `maximum`: проверка аргументов по схеме отвергла бы вызов раньше инструмента).
@@ -18,9 +14,8 @@
 //!   слота: лишние результаты отбрасываются целиком с конца, с пометкой. Метка `web` у
 //!   любого результата, в том числе ошибки; журнал обращений — в `ToolOutput::requests`
 //!   (D112).
-//! - **Правила по домену** к поиску не применяются (D105): у вызова нет хостов
-//!   (`Subjects::hosts` пуст, `hosts_unknown = false`); выключить поиск можно только
-//!   `[web] enabled = false`.
+//! - Правила по домену применяются к публичному поиску DuckDuckGo Lite.
+//!   Свой SearXNG сохраняет исключение D105.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -28,6 +23,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{Number, Value, json};
 use url::Url;
+use za_core::extract::{Extractor, SearchRow};
 use za_core::text::escaped_len;
 use za_core::{
     Approval, BoxFuture, DIGEST_RESERVE, RiskClass, Subjects, Tool, ToolCx, ToolKind, ToolOutput,
@@ -219,14 +215,37 @@ pub fn web_search_tool(gw: Arc<WebGateway>, provider: Arc<dyn SearchProvider>) -
     Arc::new(WebSearch {
         spec: spec(),
         gw,
-        provider,
+        provider: Backend::Configured(provider),
     })
+}
+
+/// Указание получателя входит в замороженное описание инструмента.
+pub const DUCKDUCKGO_NOTICE: &str = "Queries are sent to DuckDuckGo Lite.";
+
+pub fn duckduckgo_url() -> Url {
+    Url::parse("https://lite.duckduckgo.com/lite/").expect("fixed DuckDuckGo URL")
+}
+
+pub fn duckduckgo_tool(gw: Arc<WebGateway>, extractor: Arc<dyn Extractor>) -> Arc<dyn Tool> {
+    let mut spec = spec();
+    spec.schema.description = format!("{DESCRIPTION} {DUCKDUCKGO_NOTICE}");
+    Arc::new(WebSearch {
+        spec,
+        gw,
+        provider: Backend::DuckDuckGo(extractor),
+    })
+}
+
+#[derive(Clone)]
+enum Backend {
+    Configured(Arc<dyn SearchProvider>),
+    DuckDuckGo(Arc<dyn Extractor>),
 }
 
 struct WebSearch {
     spec: ToolSpec,
     gw: Arc<WebGateway>,
-    provider: Arc<dyn SearchProvider>,
+    provider: Backend,
 }
 
 /// Контракт D123; у `count` нет `maximum` (D111).
@@ -279,18 +298,21 @@ impl Tool for WebSearch {
         &self.spec
     }
 
-    /// Сетевой вызов без хостов: правила по домену к поиску не применяются (D105), хост
-    /// экземпляра виден в журнале обращений.
+    /// Правила доменов действуют на публичный поиск. Для своего сервера сохраняется D105.
     fn subjects(&self, _args: &Value) -> Subjects {
         Subjects {
             network: true,
+            hosts: match self.provider {
+                Backend::DuckDuckGo(_) => vec!["lite.duckduckgo.com".into()],
+                Backend::Configured(_) => Vec::new(),
+            },
             ..Subjects::default()
         }
     }
 
     fn call(&self, args: Value, cx: ToolCx) -> BoxFuture<'static, ToolOutput> {
         let gw = Arc::clone(&self.gw);
-        let provider = Arc::clone(&self.provider);
+        let provider = self.provider.clone();
         Box::pin(async move {
             let deadline = cx
                 .deadline
@@ -307,7 +329,7 @@ impl Tool for WebSearch {
                 Ok(a) => search(&gw, provider, a, deadline, limit).await,
                 Err(e) => ToolOutput::error(invalid_args_text(&e.to_string())),
             };
-            out.taint = Some(taint_origin::WEB.to_owned());
+            out.taint = Some(taint_origin::WEB.into());
             out
         })
     }
@@ -318,7 +340,7 @@ impl Tool for WebSearch {
             url: "https://example.com/".into(),
             snippet: "An example page".into(),
         }];
-        vec![
+        let mut texts = vec![
             (
                 "runtime/web.search.result",
                 render(&sample, DEFAULT_COUNT, OUTPUT_LIMIT, &[]),
@@ -365,7 +387,15 @@ impl Tool for WebSearch {
                 "runtime/web.search.unconfigured",
                 crate::withdrawn_text(WEB_SEARCH, crate::SEARCH_UNCONFIGURED),
             ),
-        ]
+        ];
+        if matches!(self.provider, Backend::DuckDuckGo(_)) {
+            texts.push((
+                "runtime/web.search.duckduckgo",
+                DUCKDUCKGO_NOTICE.to_owned(),
+            ));
+            texts.push(("runtime/web.search.challenge", challenge_text(202)));
+        }
+        texts
     }
 }
 
@@ -385,7 +415,7 @@ fn count_of(n: Option<&Number>) -> u32 {
 /// `requests` результата при любом исходе.
 async fn search(
     gw: &WebGateway,
-    provider: Arc<dyn SearchProvider>,
+    provider: Backend,
     args: Args,
     deadline: Instant,
     limit: usize,
@@ -398,12 +428,20 @@ async fn search(
         return ToolOutput::error(query_too_long_text());
     }
     let count = count_of(args.count.as_ref());
-    let url = provider.request(query, count);
-    let fetched = gw
-        .get_provider(&url, tokio::time::Instant::from_std(deadline))
-        .await;
+    let deadline = tokio::time::Instant::from_std(deadline);
+    let (name, fetched) = match &provider {
+        Backend::Configured(p) => (
+            p.name(),
+            gw.get_provider(&p.request(query, count), deadline).await,
+        ),
+        Backend::DuckDuckGo(_) => {
+            let mut url = duckduckgo_url();
+            url.query_pairs_mut().append_pair("q", query);
+            ("duckduckgo", gw.public_search(&url, deadline).await)
+        }
+    };
     tracing::debug!(
-        provider = provider.name(),
+        provider = name,
         requests = fetched.requests.len(),
         "web_search"
     );
@@ -415,19 +453,40 @@ async fn search(
     out
 }
 
+fn challenge_text(status: u16) -> String {
+    format!(
+        "DuckDuckGo refused the request (HTTP {status}, rate limit or CAPTCHA). Do not retry automatically."
+    )
+}
+
 /// Ответ поставщика → результат: код, предел тела, разбор и выдача вне потока рантайма.
-async fn answer(
-    provider: Arc<dyn SearchProvider>,
-    body: Body,
-    count: u32,
-    limit: usize,
-) -> ToolOutput {
+async fn answer(provider: Backend, body: Body, count: u32, limit: usize) -> ToolOutput {
+    if matches!(provider, Backend::DuckDuckGo(_)) && matches!(body.status, 202 | 403 | 429) {
+        return ToolOutput::error(challenge_text(body.status));
+    }
     if !(200..300).contains(&body.status) {
         return ToolOutput::error(http_error_text(body.status));
     }
     if body.truncated {
         return ToolOutput::error(too_large_text());
     }
+    let provider = match provider {
+        Backend::Configured(p) => p,
+        Backend::DuckDuckGo(ex) => {
+            let Ok(html) = String::from_utf8(body.bytes) else {
+                return ToolOutput::error(unreadable_text("invalid DuckDuckGo UTF-8"));
+            };
+            let rows = match ex.duckduckgo(html).await {
+                Ok(rows) => rows,
+                Err(e) => return ToolOutput::error(unreadable_text(&e.to_string())),
+            };
+            let hits = match lite_hits(rows, count) {
+                Ok(hits) => hits,
+                Err(e) => return ToolOutput::error(unreadable_text(e)),
+            };
+            return ToolOutput::ok(render(&hits, count, limit, &[]));
+        }
+    };
     let shown = tokio::task::spawn_blocking(move || {
         let hits = provider.parse(&body.bytes, count)?;
         let engines = if hits.is_empty() {
@@ -446,6 +505,45 @@ async fn answer(
             ToolOutput::error(INTERNAL)
         }
     }
+}
+
+/// Декодируем только известную обёртку DuckDuckGo. Переходов по ссылкам здесь нет.
+fn lite_url(href: &str) -> Option<String> {
+    let u = duckduckgo_url().join(href).ok()?;
+    let target = if matches!(u.host_str(), Some("duckduckgo.com" | "lite.duckduckgo.com")) {
+        if u.path() != "/l/" {
+            return None;
+        }
+        let (_, dest) = u.query_pairs().find(|(k, _)| k == "uddg")?;
+        Url::parse(&dest).ok()?
+    } else {
+        u
+    };
+    if !target.username().is_empty() || target.password().is_some() {
+        return None;
+    }
+    hit_url(target.as_str())
+}
+
+fn lite_hits(rows: Vec<SearchRow>, count: u32) -> Result<Vec<SearchHit>, &'static str> {
+    let empty = rows.is_empty();
+    let mut seen = std::collections::BTreeSet::new();
+    let hits: Vec<_> = rows
+        .into_iter()
+        .filter_map(|row| {
+            let url = lite_url(&row.href)?;
+            seen.insert(url.clone()).then_some(SearchHit {
+                url,
+                title: row.title,
+                snippet: row.snippet,
+            })
+        })
+        .take(count as usize)
+        .collect();
+    if !empty && hits.is_empty() {
+        return Err("no usable DuckDuckGo links");
+    }
+    Ok(hits)
 }
 
 /// Выдача (D111): `N. <title>` / `   <url>` / `   <snippet>` (строки описания нет, если
@@ -566,6 +664,37 @@ fn too_large_text() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lite_links_and_duplicates() {
+        let wrapped =
+            "//duckduckgo.com/l/?uddg=https%3A%2F%2Fdocs.rs%2Fa%3Fq%3Dx%252By%26k%3D1&rut=ignored";
+        let direct = "https://docs.rs/a?q=x%2By&k=1";
+        assert_eq!(lite_url(wrapped).as_deref(), Some(direct));
+        for invalid in [
+            "javascript:void(0)",
+            "//duckduckgo.com/y.js?ad=1",
+            "/lite/",
+            "//duckduckgo.com/l/?uddg=file%3A%2F%2F%2Fa",
+            "https://u@docs.rs/",
+        ] {
+            assert_eq!(lite_url(invalid), None);
+        }
+        let row = |href: &str| SearchRow {
+            href: href.into(),
+            title: "test".into(),
+            snippet: "abc".into(),
+        };
+        let hits = lite_hits(
+            vec![row(wrapped), row(direct), row("https://example.org/")],
+            2,
+        )
+        .unwrap();
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].url, direct);
+        assert_eq!(hits[1].url, "https://example.org/");
+        assert!(lite_hits(vec![row("data:test")], 1).is_err());
+    }
 
     fn hit(t: &str, u: &str, s: &str) -> SearchHit {
         SearchHit {
