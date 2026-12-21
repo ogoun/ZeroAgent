@@ -15,8 +15,8 @@
 //! - [`web_fetch_tool`] — инструмент `web_fetch` (D110): шлюз, тип и кодировка, извлечение
 //!   HTML через `za_core::extract::Extractor`, метка `web`, журнал обращений в
 //!   `ToolOutput::requests` (D112).
-//! - [`search`] — трейт поставщика поиска [`SearchProvider`] и его единственная реализация
-//!   R1-C2 [`Searxng`] (D125); [`web_search_tool`] — инструмент `web_search` (D111). Запросы
+//! - [`search`] — DuckDuckGo Lite ([`duckduckgo_tool`]) и собственный
+//!   [`Searxng`] ([`web_search_tool`]). Запросы
 //!   к экземпляру — только [`WebGateway::get_provider`]: исключение фильтра адресов для
 //!   `[web.search] url` глобальной конфигурации (D126).
 //!
@@ -28,6 +28,7 @@ mod convert;
 mod fetch;
 mod gateway;
 mod limit;
+mod otlp;
 mod rank;
 mod robots;
 pub mod search;
@@ -37,11 +38,15 @@ use std::time::Duration;
 pub use addr::{Block, IANA_SNAPSHOT, IPV4_SPECIAL, IPV6_SPECIAL, check_ip, parse_url};
 pub use convert::{Converted, HTML_TYPES, META_SCAN_BYTES, TEXT_TYPES, convert};
 pub use fetch::{WEB_FETCH, web_fetch_tool};
-pub use gateway::{PROVIDER_MAX_BYTES, PROVIDER_TIMEOUT, WebGateway};
+pub use gateway::{MetricsCollector, PROVIDER_MAX_BYTES, PROVIDER_TIMEOUT, WebGateway};
 pub use limit::RateLimiter;
+pub use otlp::MetricSample;
 pub use rank::rank_passages;
 pub use robots::{ROBOTS_MAX_BYTES, ROBOTS_MAX_RULES, robots_allows};
-pub use search::{SearchHit, SearchProvider, Searxng, WEB_SEARCH, web_search_tool};
+pub use search::{
+    DUCKDUCKGO_NOTICE, SearchHit, SearchProvider, Searxng, WEB_SEARCH, duckduckgo_tool,
+    duckduckgo_url, web_search_tool,
+};
 use za_core::NetRequest;
 
 /// Типы резолвера `reqwest` для тестовой подмены внутреннего резолвера (D128).
@@ -57,7 +62,7 @@ pub const LOCAL_ADDRESS: &str = "local or private address";
 /// инструмента осталось в замороженном префиксе (Ruling «Задача 15», находка 1): вызов не
 /// исполняется, модель получает [`withdrawn_text`] с этой причиной.
 pub const WEB_DISABLED: &str = "web tools are disabled by configuration since this run started";
-/// `[web.search] url` убран из конфигурации после старта run: `web_search` префикса не
+/// Поиск отключён или поставщик изменился после старта run. `web_search` префикса не
 /// исполняется ([`withdrawn_text`]).
 pub const SEARCH_UNCONFIGURED: &str = "web search is not configured since this run started";
 
@@ -86,7 +91,7 @@ pub struct WebConfig {
     pub connect_timeout: Duration,
     /// Экземпляр поставщика поиска — `[web.search] url` только глобальной конфигурации
     /// (D122, D126): для его происхождения и только у `WebGateway::get_provider` фильтр
-    /// адресов не действует. `None` — поиска нет (`web_search` не регистрируется, D111).
+    /// адресов не действует. У публичного поиска DuckDuckGo это поле всегда `None`.
     pub search_endpoint: Option<url::Url>,
 }
 

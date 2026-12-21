@@ -181,7 +181,7 @@ impl Tool for WebFetch {
                 Ok(a) => fetch(&gw, extractor, a, start, deadline, budget, copy).await,
                 Err(e) => ToolOutput::error(invalid_args_text(&e.to_string())),
             };
-            out.taint = Some(taint_origin::WEB.to_owned());
+            out.taint = Some(taint_origin::WEB.into());
             out
         })
     }
@@ -354,6 +354,22 @@ async fn fetch(
         Err(e) => ToolOutput::error(e.text()),
     };
     out.requests = fetched.requests.into_boxed_slice();
+    // Учитываем только окончательный ответ страницы. Запрос robots.txt, редирект,
+    // пустая страница и неудачное извлечение текста не могут стать источниками.
+    if !out.is_error
+        && !out.content.contains(NO_TEXT)
+        && let Some(url) = out
+            .content
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix("url: "))
+        && let Some(request) = out.requests.last_mut()
+        && request.url == url
+        && matches!(request.status, Some(200..=299))
+        && request.outcome == za_protocol::net_outcome::OK
+    {
+        request.readable = true;
+    }
     out
 }
 

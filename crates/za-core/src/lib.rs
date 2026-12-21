@@ -35,6 +35,7 @@
 mod bus;
 mod capability;
 mod checkpoint;
+pub mod checks;
 mod demo;
 pub mod extract;
 mod graph;
@@ -46,10 +47,16 @@ mod recovery;
 mod runtime;
 pub mod text;
 mod tool;
+/// Transient images and their binding to the current model request.
+pub mod vision {
+    pub use za_llm::vision::{Inputs, MAX_BYTES, UPLOAD, fits};
+}
 
 pub use bus::{AgentEvent, EventBus, Journal};
 pub use capability::{BoundaryInfo, Capability, Hook, InstructionsTarget};
-pub use checkpoint::{Checkpoint, CheckpointRequest, Checkpointer};
+pub use checkpoint::{
+    Checkpoint, CheckpointRequest, Checkpointer, GitDivergence, GitImpact, GitOperation,
+};
 pub use demo::{CrashPoint, DemoConfig, DemoOutcome, replay_hash, run_demo};
 pub use graph::{BoxFuture, Exit, Graph, GraphError, Node, NodeId, Transition};
 pub use interrupt::{Interrupt, InterruptKind, InterruptState, pause_reason_for};
@@ -58,9 +65,9 @@ pub use recovery::{
 };
 pub use runtime::{EffectError, EffectFailure, EffectSlot, EffectSource, EffectSpec, RunCtx};
 pub use tool::{
-    Access, Approval, DEADLINE_GRACE, DIGEST_RESERVE, DuplicateTool, Gate, NetRequest,
-    Postcondition, RawPath, RiskClass, Subjects, Tool, ToolCx, ToolKind, ToolOutput, ToolRegistry,
-    ToolSpec, call_deadline, gate,
+    Access, Approval, DEADLINE_GRACE, DIGEST_RESERVE, DuplicateTool, Gate, Migration, NetRequest,
+    PlanNotice, Postcondition, RawPath, RiskClass, RunFacts, Subjects, Tool, ToolCx, ToolKind,
+    ToolOutput, ToolRegistry, ToolSpec, call_deadline, gate, read_basis, read_target,
 };
 /// Схема инструмента для модели (поле [`ToolSpec::schema`]): крейты инструментов
 /// (`za-tools`) строят её без зависимости от `za-llm`.

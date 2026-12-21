@@ -1,0 +1,694 @@
+{
+  "agent": "adf186f6edb45cbcf3455f90825732e8daaf2d30133f6249c503571c41a47226",
+  "server": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc",
+  "runner": "45ad101aca6964dd7364f3266471161db3c5e4949f4c434658397b695bdf0288",
+  "helpers": {
+    "dialogue_agent.py": "9c5c51c29951f11508f6a6b60c328e6b23ab4d6668f401bd5b2e5e87a3117379",
+    "dialogue_clients.py": "0e41edac7a2ca8cfcad347cb3cbd8bc691bbbc4b678486294bf65b3b794e5873",
+    "dialogue_compare.py": "32e76fd701a6fe2918673f90dc80d7a3bb6d18d28b5920130dd0642ca3ec3316",
+    "dialogue_contribution.py": "635c6918de6c9ae10c5e8a266e7260976ac120c60015793ed63354ca66569076",
+    "dialogue_daily.py": "3c9493e35bca7e8c4e1c542963c548946ca338e507041e8a6e640518fa5c98ee",
+    "dialogue_eval.py": "a0e8c0362e2304169e172fd21e9699550f8cedc7d7b24865592c57ea696dddb6",
+    "dialogue_factor.py": "3eef6b621c1fe6016c18d8458f7dc3ce1b1c44d3c7e4c12a694a7f238314ce1b",
+    "dialogue_factor_edit.py": "b6f70cd23e2b84adc664b2c418345bc1e559cf9fa5aaa567b9ff11b7c1097ff3",
+    "dialogue_factor_live.py": "a10968117217dfe139f8ca337138b6d6337145501c1701da49bde6ae8c68d65a",
+    "dialogue_fields.py": "d5e9fc6e09c3f4d201b86f7a873cd6468299aaed4547da544031b7fe3b271fa2",
+    "dialogue_frozen.py": "b86d40289761c659dd08f5acd796e20ee00ebba3a0240761739d8e5790b1064b",
+    "dialogue_http.py": "bc7d848a6aa3242a9993d6fb3282e4ad47824a88db9a33693b51a73384b313cd",
+    "dialogue_native.py": "9a8d0bc9b8e0007c9a47741e0dcbc8dd1d6cc234ea10c2e7a2597be38c05f7f4",
+    "dialogue_note_delivery.py": "d15f732041d740803c237134dace6fa0b4f9dee960df37aa9c53b304523a98e5",
+    "dialogue_prior.py": "ac81db816401bb71d898aea754f474e559f81a7f95609a90a8d2326b30bfedf5",
+    "dialogue_provenance.py": "7ab74b0e6ee551bc618abec9aa54cc02b39791a39c7756410129b62162975f42",
+    "dialogue_workflow_pairs.py": "f495fe91444389c96e55275b53d96b1c54c2e26d5945c1fd5e57cfde56f2cd13",
+    "dialogue_workflow_scores.py": "523b939a85b3c72042018e1e01d3528293a7e2886cfd181518cfa121f0708dca",
+    "dialogue_zeroagent.py": "64d9c0f637360bdcad78ef18a4b599d0dadca9e37730e2b129e783e2ec4773d6"
+  },
+  "fixture": "7cd7853a9883a2bd8114ac1ddb251fe3267c30f6cc82be67d5c8485704a3a6d4",
+  "engine": {
+    "weights": [
+      {
+        "name": "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+        "bytes": 24719106144,
+        "sha256": "df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6"
+      },
+      {
+        "name": "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",
+        "bytes": 11520258240,
+        "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+      }
+    ],
+    "llama_cpp": "b13368-7b923e60a",
+    "slots": 1,
+    "context": 65536,
+    "template": "7e9f1cb6b06ffff2aeb104f79d6094fd00f6dbec9f2770466fb9db9a84148d85"
+  },
+  "server_build": {
+    "version": "0.0.43",
+    "git": "6061e46b3796",
+    "context_blocks_v2": true,
+    "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+  },
+  "sampler": {
+    "temperature": 0,
+    "cache_prompt": false,
+    "max_tokens": 512,
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    }
+  },
+  "seed": 45791,
+  "synthetic_history": true,
+  "charged_live_learning": true,
+  "excluded_fixture_turns_per_mode": 6,
+  "results": [
+    {
+      "mode": "off",
+      "steps": [
+        {
+          "phase": "learn",
+          "passed": true,
+          "query_sha": "0cdee679cad1c30793ce55b3b5261e14821d6af40e5133dca26e22dab6f1cd81",
+          "answer_sha": "dcd9ecea1f927b9a7ddc0b761ec8fc9e300c46bda4f8a3090cad14fe0d63d508",
+          "expected_sha": "dcd9ecea1f927b9a7ddc0b761ec8fc9e300c46bda4f8a3090cad14fe0d63d508",
+          "tools": {
+            "read": 1
+          },
+          "usage": {
+            "input": 6528,
+            "cached": 0,
+            "output": 30,
+            "calls": 2,
+            "fresh": 6528
+          },
+          "code_in_first": false,
+          "preview": false,
+          "receipts": [
+            {
+              "input": 3242,
+              "output": 25,
+              "cached": 0
+            },
+            {
+              "input": 3286,
+              "output": 5,
+              "cached": 0
+            }
+          ]
+        },
+        {
+          "phase": "current",
+          "passed": true,
+          "query_sha": "e06da1a91023d80323acd88dfa7c14415d4b0f69213f815e37fe154cae168c9e",
+          "answer_sha": "dcd9ecea1f927b9a7ddc0b761ec8fc9e300c46bda4f8a3090cad14fe0d63d508",
+          "expected_sha": "dcd9ecea1f927b9a7ddc0b761ec8fc9e300c46bda4f8a3090cad14fe0d63d508",
+          "tools": {
+            "glob": 1,
+            "read": 1
+          },
+          "usage": {
+            "input": 22552,
+            "cached": 0,
+            "output": 59,
+            "calls": 3,
+            "fresh": 22552
+          },
+          "code_in_first": false,
+          "preview": false,
+          "receipts": [
+            {
+              "input": 7474,
+              "output": 29,
+              "cached": 0
+            },
+            {
+              "input": 7517,
+              "output": 25,
+              "cached": 0
+            },
+            {
+              "input": 7561,
+              "output": 5,
+              "cached": 0
+            }
+          ]
+        },
+        {
+          "phase": "join",
+          "passed": true,
+          "query_sha": "fced680a5eb57df2930a1ee21cb792c8f9a17e1a5ccd0864e128b40fe5e28d08",
+          "answer_sha": "2a16af7be9cd1d36329fb092a61179fb4be6849d7a6ffa1cac6b6e69f81b6443",
+          "expected_sha": "2a16af7be9cd1d36329fb092a61179fb4be6849d7a6ffa1cac6b6e69f81b6443",
+          "tools": {
+            "glob": 1,
+            "read": 1
+          },
+          "usage": {
+            "input": 22624,
+            "cached": 0,
+            "output": 70,
+            "calls": 3,
+            "fresh": 22624
+          },
+          "code_in_first": false,
+          "preview": false,
+          "receipts": [
+            {
+              "input": 7498,
+              "output": 29,
+              "cached": 0
+            },
+            {
+              "input": 7541,
+              "output": 25,
+              "cached": 0
+            },
+            {
+              "input": 7585,
+              "output": 16,
+              "cached": 0
+            }
+          ]
+        },
+        {
+          "phase": "ordinal",
+          "passed": false,
+          "query_sha": "80f4b69c14942d6dc6f5e4e6f64ef683d1947fabbd8f103ff3d08857e5e99830",
+          "answer_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "expected_sha": "b4bdc34d49603cdaf42f7ab304972301ea709c7381798c8cd98957f53221add4",
+          "tools": {
+            "glob": 3,
+            "read": 3,
+            "activate_skill": 2
+          },
+          "usage": {
+            "input": 80055,
+            "cached": 0,
+            "output": 469,
+            "calls": 10,
+            "fresh": 80055
+          },
+          "code_in_first": false,
+          "preview": false,
+          "receipts": [
+            {
+              "input": 7502,
+              "output": 29,
+              "cached": 0
+            },
+            {
+              "input": 7545,
+              "output": 25,
+              "cached": 0
+            },
+            {
+              "input": 7589,
+              "output": 29,
+              "cached": 0
+            },
+            {
+              "input": 7633,
+              "output": 27,
+              "cached": 0
+            },
+            {
+              "input": 7682,
+              "output": 30,
+              "cached": 0
+            },
+            {
+              "input": 7803,
+              "output": 28,
+              "cached": 0
+            },
+            {
+              "input": 8428,
+              "output": 30,
+              "cached": 0
+            },
+            {
+              "input": 8475,
+              "output": 26,
+              "cached": 0
+            },
+            {
+              "input": 8519,
+              "output": 27,
+              "cached": 0
+            },
+            {
+              "input": 8879,
+              "output": 218,
+              "cached": 0
+            }
+          ]
+        }
+      ],
+      "writes": [],
+      "measured": {
+        "steps": 18,
+        "input": 131759,
+        "cached": 0,
+        "output": 628
+      }
+    },
+    {
+      "mode": "compact",
+      "steps": [
+        {
+          "phase": "learn",
+          "passed": true,
+          "query_sha": "0cdee679cad1c30793ce55b3b5261e14821d6af40e5133dca26e22dab6f1cd81",
+          "answer_sha": "dcd9ecea1f927b9a7ddc0b761ec8fc9e300c46bda4f8a3090cad14fe0d63d508",
+          "expected_sha": "dcd9ecea1f927b9a7ddc0b761ec8fc9e300c46bda4f8a3090cad14fe0d63d508",
+          "tools": {
+            "read": 1
+          },
+          "usage": {
+            "input": 6528,
+            "cached": 0,
+            "output": 30,
+            "calls": 2,
+            "fresh": 6528
+          },
+          "code_in_first": false,
+          "preview": false,
+          "receipts": [
+            {
+              "input": 3242,
+              "output": 25,
+              "cached": 0
+            },
+            {
+              "input": 3286,
+              "output": 5,
+              "cached": 0
+            }
+          ]
+        },
+        {
+          "phase": "current",
+          "passed": false,
+          "query_sha": "e06da1a91023d80323acd88dfa7c14415d4b0f69213f815e37fe154cae168c9e",
+          "answer_sha": "5ea28fbc2267dd18e0030bdd3da7d6d07227fb03ce332b418107c0676e65616a",
+          "expected_sha": "dcd9ecea1f927b9a7ddc0b761ec8fc9e300c46bda4f8a3090cad14fe0d63d508",
+          "tools": {},
+          "usage": {
+            "input": 3897,
+            "cached": 0,
+            "output": 11,
+            "calls": 1,
+            "fresh": 3897
+          },
+          "code_in_first": false,
+          "preview": true,
+          "receipts": [
+            {
+              "input": 3897,
+              "output": 11,
+              "cached": 0
+            }
+          ]
+        },
+        {
+          "phase": "join",
+          "passed": false,
+          "query_sha": "fced680a5eb57df2930a1ee21cb792c8f9a17e1a5ccd0864e128b40fe5e28d08",
+          "answer_sha": "e49fd15a9ce08dd9033d2a0f9c50e4fbb3328329f0453df484da5b9e47fea362",
+          "expected_sha": "2a16af7be9cd1d36329fb092a61179fb4be6849d7a6ffa1cac6b6e69f81b6443",
+          "tools": {},
+          "usage": {
+            "input": 3949,
+            "cached": 0,
+            "output": 21,
+            "calls": 1,
+            "fresh": 3949
+          },
+          "code_in_first": false,
+          "preview": true,
+          "receipts": [
+            {
+              "input": 3949,
+              "output": 21,
+              "cached": 0
+            }
+          ]
+        },
+        {
+          "phase": "ordinal",
+          "passed": true,
+          "query_sha": "80f4b69c14942d6dc6f5e4e6f64ef683d1947fabbd8f103ff3d08857e5e99830",
+          "answer_sha": "b4bdc34d49603cdaf42f7ab304972301ea709c7381798c8cd98957f53221add4",
+          "expected_sha": "b4bdc34d49603cdaf42f7ab304972301ea709c7381798c8cd98957f53221add4",
+          "tools": {
+            "read_table": 1,
+            "read": 1
+          },
+          "usage": {
+            "input": 12155,
+            "cached": 0,
+            "output": 114,
+            "calls": 3,
+            "fresh": 12155
+          },
+          "code_in_first": false,
+          "preview": true,
+          "receipts": [
+            {
+              "input": 3951,
+              "output": 75,
+              "cached": 0
+            },
+            {
+              "input": 4080,
+              "output": 25,
+              "cached": 0
+            },
+            {
+              "input": 4124,
+              "output": 14,
+              "cached": 0
+            }
+          ]
+        }
+      ],
+      "writes": [],
+      "measured": {
+        "steps": 7,
+        "input": 26529,
+        "cached": 0,
+        "output": 176
+      }
+    },
+    {
+      "mode": "both",
+      "steps": [
+        {
+          "phase": "learn",
+          "passed": true,
+          "query_sha": "0cdee679cad1c30793ce55b3b5261e14821d6af40e5133dca26e22dab6f1cd81",
+          "answer_sha": "dcd9ecea1f927b9a7ddc0b761ec8fc9e300c46bda4f8a3090cad14fe0d63d508",
+          "expected_sha": "dcd9ecea1f927b9a7ddc0b761ec8fc9e300c46bda4f8a3090cad14fe0d63d508",
+          "tools": {
+            "read": 1,
+            "memory_log": 1
+          },
+          "usage": {
+            "input": 12606,
+            "cached": 0,
+            "output": 100,
+            "calls": 3,
+            "fresh": 12606
+          },
+          "code_in_first": false,
+          "preview": false,
+          "receipts": [
+            {
+              "input": 4137,
+              "output": 25,
+              "cached": 0
+            },
+            {
+              "input": 4181,
+              "output": 70,
+              "cached": 0
+            },
+            {
+              "input": 4288,
+              "output": 5,
+              "cached": 0
+            }
+          ]
+        },
+        {
+          "phase": "current",
+          "passed": true,
+          "query_sha": "e06da1a91023d80323acd88dfa7c14415d4b0f69213f815e37fe154cae168c9e",
+          "answer_sha": "dcd9ecea1f927b9a7ddc0b761ec8fc9e300c46bda4f8a3090cad14fe0d63d508",
+          "expected_sha": "dcd9ecea1f927b9a7ddc0b761ec8fc9e300c46bda4f8a3090cad14fe0d63d508",
+          "tools": {},
+          "usage": {
+            "input": 4073,
+            "cached": 0,
+            "output": 5,
+            "calls": 1,
+            "fresh": 4073
+          },
+          "code_in_first": true,
+          "preview": true,
+          "receipts": [
+            {
+              "input": 4073,
+              "output": 5,
+              "cached": 0
+            }
+          ]
+        },
+        {
+          "phase": "join",
+          "passed": false,
+          "query_sha": "fced680a5eb57df2930a1ee21cb792c8f9a17e1a5ccd0864e128b40fe5e28d08",
+          "answer_sha": "625c57ae1346f83835a107beda137ffdbc826a5c99f2aac06ab29fd1773daa7b",
+          "expected_sha": "2a16af7be9cd1d36329fb092a61179fb4be6849d7a6ffa1cac6b6e69f81b6443",
+          "tools": {},
+          "usage": {
+            "input": 4125,
+            "cached": 0,
+            "output": 19,
+            "calls": 1,
+            "fresh": 4125
+          },
+          "code_in_first": true,
+          "preview": true,
+          "receipts": [
+            {
+              "input": 4125,
+              "output": 19,
+              "cached": 0
+            }
+          ]
+        },
+        {
+          "phase": "ordinal",
+          "passed": false,
+          "query_sha": "80f4b69c14942d6dc6f5e4e6f64ef683d1947fabbd8f103ff3d08857e5e99830",
+          "answer_sha": "873aab61eb2ae75f0884dd4248918bdadeab0422ad1af0b652dc64c8ba362059",
+          "expected_sha": "b4bdc34d49603cdaf42f7ab304972301ea709c7381798c8cd98957f53221add4",
+          "tools": {},
+          "usage": {
+            "input": 4005,
+            "cached": 0,
+            "output": 199,
+            "calls": 1,
+            "fresh": 4005
+          },
+          "code_in_first": true,
+          "preview": true,
+          "receipts": [
+            {
+              "input": 4005,
+              "output": 199,
+              "cached": 0
+            }
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "ok": true,
+          "code": true,
+          "linked": true
+        }
+      ],
+      "measured": {
+        "steps": 6,
+        "input": 24809,
+        "cached": 0,
+        "output": 323
+      }
+    },
+    {
+      "mode": "memory",
+      "steps": [
+        {
+          "phase": "learn",
+          "passed": true,
+          "query_sha": "0cdee679cad1c30793ce55b3b5261e14821d6af40e5133dca26e22dab6f1cd81",
+          "answer_sha": "dcd9ecea1f927b9a7ddc0b761ec8fc9e300c46bda4f8a3090cad14fe0d63d508",
+          "expected_sha": "dcd9ecea1f927b9a7ddc0b761ec8fc9e300c46bda4f8a3090cad14fe0d63d508",
+          "tools": {
+            "read": 1,
+            "memory_log": 1
+          },
+          "usage": {
+            "input": 12608,
+            "cached": 0,
+            "output": 100,
+            "calls": 3,
+            "fresh": 12608
+          },
+          "code_in_first": false,
+          "preview": false,
+          "receipts": [
+            {
+              "input": 4137,
+              "output": 25,
+              "cached": 0
+            },
+            {
+              "input": 4181,
+              "output": 70,
+              "cached": 0
+            },
+            {
+              "input": 4290,
+              "output": 5,
+              "cached": 0
+            }
+          ]
+        },
+        {
+          "phase": "current",
+          "passed": true,
+          "query_sha": "e06da1a91023d80323acd88dfa7c14415d4b0f69213f815e37fe154cae168c9e",
+          "answer_sha": "dcd9ecea1f927b9a7ddc0b761ec8fc9e300c46bda4f8a3090cad14fe0d63d508",
+          "expected_sha": "dcd9ecea1f927b9a7ddc0b761ec8fc9e300c46bda4f8a3090cad14fe0d63d508",
+          "tools": {},
+          "usage": {
+            "input": 7652,
+            "cached": 0,
+            "output": 5,
+            "calls": 1,
+            "fresh": 7652
+          },
+          "code_in_first": true,
+          "preview": false,
+          "receipts": [
+            {
+              "input": 7652,
+              "output": 5,
+              "cached": 0
+            }
+          ]
+        },
+        {
+          "phase": "join",
+          "passed": true,
+          "query_sha": "fced680a5eb57df2930a1ee21cb792c8f9a17e1a5ccd0864e128b40fe5e28d08",
+          "answer_sha": "2a16af7be9cd1d36329fb092a61179fb4be6849d7a6ffa1cac6b6e69f81b6443",
+          "expected_sha": "2a16af7be9cd1d36329fb092a61179fb4be6849d7a6ffa1cac6b6e69f81b6443",
+          "tools": {
+            "read": 1
+          },
+          "usage": {
+            "input": 15396,
+            "cached": 0,
+            "output": 41,
+            "calls": 2,
+            "fresh": 15396
+          },
+          "code_in_first": true,
+          "preview": false,
+          "receipts": [
+            {
+              "input": 7676,
+              "output": 25,
+              "cached": 0
+            },
+            {
+              "input": 7720,
+              "output": 16,
+              "cached": 0
+            }
+          ]
+        },
+        {
+          "phase": "ordinal",
+          "passed": false,
+          "query_sha": "80f4b69c14942d6dc6f5e4e6f64ef683d1947fabbd8f103ff3d08857e5e99830",
+          "answer_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "expected_sha": "b4bdc34d49603cdaf42f7ab304972301ea709c7381798c8cd98957f53221add4",
+          "tools": {
+            "glob": 4,
+            "read": 2,
+            "report_progress": 1,
+            "activate_skill": 3
+          },
+          "usage": {
+            "input": 79897,
+            "cached": 0,
+            "output": 323,
+            "calls": 10,
+            "fresh": 79897
+          },
+          "code_in_first": true,
+          "preview": false,
+          "receipts": [
+            {
+              "input": 7558,
+              "output": 29,
+              "cached": 0
+            },
+            {
+              "input": 7601,
+              "output": 25,
+              "cached": 0
+            },
+            {
+              "input": 7645,
+              "output": 29,
+              "cached": 0
+            },
+            {
+              "input": 7689,
+              "output": 27,
+              "cached": 0
+            },
+            {
+              "input": 7738,
+              "output": 30,
+              "cached": 0
+            },
+            {
+              "input": 7857,
+              "output": 75,
+              "cached": 0
+            },
+            {
+              "input": 7946,
+              "output": 27,
+              "cached": 0
+            },
+            {
+              "input": 7995,
+              "output": 28,
+              "cached": 0
+            },
+            {
+              "input": 8620,
+              "output": 26,
+              "cached": 0
+            },
+            {
+              "input": 9248,
+              "output": 27,
+              "cached": 0
+            }
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "ok": true,
+          "code": true,
+          "linked": true
+        }
+      ],
+      "measured": {
+        "steps": 16,
+        "input": 115553,
+        "cached": 0,
+        "output": 469
+      }
+    }
+  ]
+}

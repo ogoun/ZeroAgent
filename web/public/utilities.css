@@ -1,0 +1,17 @@
+.utilities{max-height:92dvh;overflow-wrap:anywhere}
+.utilities h2{flex:1;margin:0;font-size:20px}
+.utilities h3{margin:8px 0}
+.utilities>div button{font-size:21px}
+.utilities p,.utilities small,.utilities span{font-size:14px;color:var(--muted);margin:8px 0}
+.utilities small{display:block;color:var(--accent)}
+.utilities article{padding:10px 0;border-top:1px solid var(--line)}
+.utilities article p{color:inherit;line-height:1.55}
+.utilities article button{margin:2px}
+.utilities input,.utilities textarea{box-sizing:border-box;width:100%;margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--side);color:inherit;font-size:16px}
+.utilities textarea{resize:vertical;max-height:35dvh}
+.utilities form>label{display:block;font-size:14px;font-weight:600;margin-top:8px}
+.utilities form>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.utilities button{min-height:40px}
+.utilities>button,.utilities article button,.utilities .ops button{color:var(--accent);background:var(--tint)}
+.utilities form .ops{flex-wrap:wrap;justify-content:flex-start;gap:6px}
+.utilities .steps{padding:10px;background:var(--side);color:inherit}

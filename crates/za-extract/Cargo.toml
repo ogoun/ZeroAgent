@@ -10,7 +10,7 @@ description = "zero-agent: za-extract"
 workspace = true
 
 # Разборщики враждебного содержимого (R1-C2 D113, D127): вызываются только в подпроцессе
-# `zero-agent extract` через `za_jail::Runner`. Крейтов workspace здесь нет ни в каком виде,
+# `bfg extract` через `za_jail::Runner`. Крейтов workspace здесь нет ни в каком виде,
 # от `za-extract` зависит только `zero-agent` (`cargo xtask policy`).
 [dependencies]
 # HTML в Markdown (D109): только здесь, `za-web` его не подключает (D127).

@@ -1,0 +1,72 @@
+name: Release packages
+on:
+  push:
+    branches: ['release/*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            platform: linux-x86_64
+            ext: ''
+          - os: windows-latest
+            platform: windows-x86_64
+            ext: .exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Build agent, Operator and relay
+        run: cargo build --locked --release -p zero-agent -p zero-agent-relay --bins
+      - name: Read version from the workspace
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' Cargo.toml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            test "$GITHUB_REF" = "refs/heads/release/$version"
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Stage native binaries for offline signing
+        run: python -I -B scripts/release_bundle.py prepare target/release --version ${{ env.VERSION }} --into bundle
+      - name: Check executable resources
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/check_manifests.ps1 -Agent bundle/bfg.exe -Relay bundle/zero-agent-relay.exe
+      - name: Exercise packaged Operator registration, reconnect and revocation
+        run: |
+          ./bundle/bfg${{ matrix.ext }} --version
+          python -I -B scripts/operator_pair.py bundle/bfg${{ matrix.ext }}
+      - name: Test release on Debian 12 and 13 as an unprivileged user
+        if: runner.os == 'Linux'
+        run: |
+          chmod 755 bundle
+          for suite in bookworm trixie; do
+            docker run --rm --network none --user 65534:65534 --read-only \
+              --tmpfs /work/target:mode=1777 --tmpfs /tmp:mode=1777 \
+              -v "$PWD/bundle:/work/bundle:ro" -v "$PWD/scripts:/work/scripts:ro" \
+              -w /work "python:3.12-slim-$suite" sh -ec '
+                cat /etc/debian_version
+                ./bundle/bfg --version
+                ./bundle/zero-agent-relay --help >/dev/null
+                python -I -B scripts/operator_pair.py bundle/bfg'
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ZeroAgent-${{ env.VERSION }}-${{ matrix.platform }}
+          path: bundle/
+          if-no-files-found: error
+          retention-days: 7

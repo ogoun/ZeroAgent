@@ -1,0 +1,96 @@
+{
+  "date": "2026-12-21",
+  "tool": "eval/tools/dialogue_reflection.py",
+  "method": "Synthetic notes, Chromium at 390px, isolated CPU server, scripted model. Import a note marked tainted and agent-import while testing reflection. Verify no additional model call, unchanged text and r1. Then process a separate rule and check the ordinary queue.",
+  "server": "The two rows with git 3f708ff63ff8 use a local development build from the working tree including the new guard, not a released package. They require a 400 response on assignment and verify the reason in the UI. Other rows use the official CPU releases. A legacy lease must finish unchanged and stop running.",
+  "limits": "Older servers still need an update to protect the local-only and local draft phases. The three-day interval is configured, not elapsed.",
+  "tests": {
+    "server_nodes": 20,
+    "server_reflection": 10,
+    "store_nodes": 35,
+    "agent_unit_passed": 300,
+    "agent_unit_ignored": 1
+  },
+  "results": [
+    {
+      "width": 390,
+      "period": 3,
+      "passes": 2,
+      "rule_links": true,
+      "exact_merge": true,
+      "exactly_once": true,
+      "disabled": true,
+      "watch": false,
+      "source_in_profile": false,
+      "import_guard": "server",
+      "provider": "script",
+      "agent_sha256": "817b288fb0fe992c5ca858616beee795c153c39d7b4bddadf611891abea0a05f",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "3f708ff63ff8",
+        "context_blocks_v2": true,
+        "sha256": "4c5755eee07efc674aa64f4287841622a67c62aca4961fd066c2f2ea853eb81e"
+      }
+    },
+    {
+      "width": 390,
+      "period": 3,
+      "passes": 2,
+      "rule_links": true,
+      "exact_merge": true,
+      "exactly_once": true,
+      "disabled": true,
+      "watch": true,
+      "source_in_profile": false,
+      "import_guard": "agent",
+      "provider": "script",
+      "agent_sha256": "02232dbf74dbbe60c47ec344eda2524d9a3221517294a4a5ed94a9df20d42c71",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "width": 390,
+      "period": 3,
+      "passes": 2,
+      "rule_links": true,
+      "exact_merge": true,
+      "exactly_once": true,
+      "disabled": true,
+      "watch": true,
+      "source_in_profile": false,
+      "import_guard": "agent",
+      "provider": "script",
+      "agent_sha256": "02232dbf74dbbe60c47ec344eda2524d9a3221517294a4a5ed94a9df20d42c71",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "width": 390,
+      "period": 3,
+      "passes": 2,
+      "rule_links": true,
+      "exact_merge": true,
+      "exactly_once": true,
+      "disabled": true,
+      "watch": true,
+      "source_in_profile": false,
+      "import_guard": "server",
+      "provider": "script",
+      "agent_sha256": "02232dbf74dbbe60c47ec344eda2524d9a3221517294a4a5ed94a9df20d42c71",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "3f708ff63ff8",
+        "context_blocks_v2": true,
+        "sha256": "4c5755eee07efc674aa64f4287841622a67c62aca4961fd066c2f2ea853eb81e"
+      }
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "date": "2026-12-19",
+  "os": "Windows",
+  "model": "Qwen4-35B-A3B",
+  "shell_approvals": 4,
+  "mode": "ask",
+  "prompt": "/docs-office Создай только PDF по готовому brief.json в новой папке report. Запусти локальный скрипт навыка в подготовленном окружении. После проверки квитанции укажи пути к PDF и изображению.",
+  "input": {
+    "title": "Проверка локального агента",
+    "sections": [
+      {
+        "heading": "Журнал и восстановление",
+        "points": [
+          "Проверки на Windows и Linux прошли без ошибок.",
+          "Порядок завершения параллельных чтений сохранён в журнале."
+        ]
+      },
+      {
+        "heading": "Память проекта",
+        "points": [
+          "Проверены поиск и повторная доставка на локальном сервере."
+        ]
+      }
+    ],
+    "table": [
+      [
+        "Платформа",
+        "Проверок",
+        "Ошибок"
+      ],
+      [
+        "Windows",
+        25,
+        0
+      ],
+      [
+        "Linux",
+        25,
+        0
+      ]
+    ]
+  },
+  "method": "Real CLI run with preinstalled dependencies and explicitly trusted project. CLI checked both hashes then reported it could not view images. Independent visual review. Separate direct build in all formats plus five tests with LibreOffice and Windows OCR (ru).",
+  "limitations": "Short report in Russian on one PC. OCR recovered headings, missed zeros in table. No speech recognition, Office automation on external files or in-model image viewing. Generated documents include timestamps.",
+  "agent": "717cc73525ad69cbad1700a1885bb766ccdaa44a33f67cb4fbd3bf1bf41f6984",
+  "cli": {
+    "source_sha256": "00db3b668327197fb3305c4b2b61b2a076bc3653a54fc1002564631f415bb25d",
+    "files": {
+      "report.pdf": "01607bb685beed470fc841842a07ed179e0194203705b841c5d5198bf9958ea0"
+    },
+    "previews": {
+      "report.pdf": [
+        "docx-01.png"
+      ]
+    }
+  },
+  "pack": {
+    "requirements.txt": "eb7357a4fba62ee9607cf7f1da35bc65f861625d85b3f5aa8bc85198339d334e",
+    "scripts/ocr.ps1": "1bf317b34c30879ee5b49e5752ad972e20290e43c7d1918d66529b744854a0f0",
+    "SKILL.md": "9aab963dd7ff245ab2ab4b370162677e4b7b7d8da482a986025fa949366fad98",
+    "scripts/office.py": "a4049fff34a055a9b0ff21c9dfa9150f20ddca50159b36d89b1d6a48858b5d34"
+  },
+  "all": {
+    "source_sha256": "00db3b668327197fb3305c4b2b61b2a076bc3653a54fc1002564631f415bb25d",
+    "files": {
+      "report.docx": "2c7b44e9f939c0152b054dd746825b5bdc54bb380fea010014dfb6ce05001570",
+      "report.pdf": "c417757547667e4ea833e5c950594c88362aa18c146625ee864e5edaf18879ab",
+      "report.pptx": "fedda34c913a2f57a2d527b501d7809dc589172a1102c24be91963c4adc70e26",
+      "report.xlsx": "54bdc97b9768a06202c9f216ebde403825dbfcf58f4af0612592bc5eb490b562"
+    },
+    "previews": {
+      "report.docx": [
+        "docx-01.png"
+      ],
+      "report.pdf": [
+        "docx-01.png"
+      ],
+      "report.pptx": [
+        "pptx-01.png",
+        "pptx-02.png",
+        "pptx-03.png",
+        "pptx-04.png"
+      ],
+      "report.xlsx": [
+        "xlsx-01.png"
+      ]
+    }
+  }
+}

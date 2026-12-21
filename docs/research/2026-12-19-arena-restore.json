@@ -1,0 +1,44 @@
+{
+  "date": "2026-12-19",
+  "method": "Offline ATIF score replay. Match local seal against separate proof, then repeat with supplied files. No live model calls or tool execution. Grant matches use recorded journal observation.",
+  "runs": [
+    {
+      "executed_tools": 0,
+      "files": {
+        "agents": 2,
+        "cpu_match": true,
+        "os_match": true,
+        "python_match": true,
+        "runtime": 5,
+        "utc_day_match": true
+      },
+      "judge": "4d308e3f8aba358450b1370a13adeae6a89c8a841a2a4ab97fa80ca09e2353a5",
+      "key": "173898fffe41bcb74cf1795cc0b8732c837cdd5efca8fb2952f90c03eb6a0fc1",
+      "live_inference_requests": 0,
+      "pairs": "2f9b2edd3650f0918783373a58ef0bf3129832fcf3acb2da00bfcfb9944589f3",
+      "passed": 42,
+      "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+      "summary": "ec59b50988a4473e3c56c5625f8812364fdccc9473928285070efe9a2a4fd4c0",
+      "verified": 42
+    },
+    {
+      "executed_tools": 0,
+      "files": {
+        "agents": 2,
+        "cpu_match": true,
+        "os_match": true,
+        "python_match": true,
+        "runtime": 5,
+        "utc_day_match": true
+      },
+      "judge": "4d308e3f8aba358450b1370a13adeae6a89c8a841a2a4ab97fa80ca09e2353a5",
+      "key": "d61a5c3c5f6f0385e669cb07e98489a83a5b84f1d155d5e876ba1c98332fbf27",
+      "live_inference_requests": 0,
+      "pairs": "7da09186e31a5abdb90dc2397465ac08dc8156fd2b9b2a102893cd949b971e1d",
+      "passed": 42,
+      "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+      "summary": "d38b65b67066e5c2e21868a71c394a03a397f64473293a6c5254a0f44232b96b",
+      "verified": 42
+    }
+  ]
+}

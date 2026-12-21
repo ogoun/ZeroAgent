@@ -1917,7 +1917,7 @@ fn policy_texts_are_hashed() {
     // R1-M D158: отказ клиенту памяти — в хэше промптов (D155).
     assert_eq!(
         text("runtime/policy.denied_memory_client"),
-        "denied: memory client"
+        "denied: memory client (zam CLI). Use only listed memory tools. If absent, proceed from supplied context or ask for memory access. No server request was made."
     );
     assert_eq!(text("runtime/policy.grants_none"), "none");
     assert_eq!(text("runtime/policy.grants"), "/data (ro)\n/srv (rw)");

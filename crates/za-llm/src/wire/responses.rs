@@ -124,6 +124,13 @@ impl ResponsesWire {
         if let Some(k) = &req.cache_key {
             body.insert("prompt_cache_key".into(), json!(k));
         }
+        if self.base_url.trim_end_matches('/') == crate::config::CODEX_BASE {
+            body.entry("instructions")
+                .or_insert_with(|| json!("You are a helpful assistant."));
+            for name in ["max_output_tokens", "temperature", "top_p"] {
+                body.remove(name);
+            }
+        }
         Ok(Value::Object(body))
     }
 
@@ -153,9 +160,13 @@ impl ResponsesWire {
     /// только `instructions`.
     fn input(&self, req: &ChatRequest) -> Vec<Value> {
         let mut out = Vec::new();
-        for m in &req.messages {
+        for (index, m) in req.messages.iter().enumerate() {
             match m.role {
-                Role::User | Role::Tool => user_items(m, &mut out),
+                Role::User | Role::Tool => user_items(
+                    m,
+                    &mut out,
+                    req.images.get(&index).map_or(&[], Vec::as_slice),
+                ),
                 Role::Assistant => self.assistant_items(m, &mut out),
                 Role::System => {
                     tracing::debug!("служебное system-сообщение истории в Responses опущено");
@@ -238,7 +249,7 @@ impl ResponsesWire {
 }
 
 /// Сообщение пользователя или результатов инструментов.
-fn user_items(m: &Message, out: &mut Vec<Value>) {
+fn user_items(m: &Message, out: &mut Vec<Value>, images: &[crate::vision::Image]) {
     let mut text = String::new();
     let mut has_results = false;
     for p in &m.parts {
@@ -260,7 +271,20 @@ fn user_items(m: &Message, out: &mut Vec<Value>) {
         Role::Tool => !text.is_empty(),
         _ => !text.is_empty() || !has_results,
     };
-    if emit {
+    if !images.is_empty() {
+        let mut blocks = Vec::new();
+        if !text.is_empty() {
+            blocks.push(json!({"type":"input_text","text":text}));
+        }
+        for img in images {
+            img.push_blocks(
+                &mut blocks,
+                json!({"type":"input_image","image_url":img.url()}),
+                "input_text",
+            );
+        }
+        out.push(json!({"type":"message","role":"user","content":blocks}));
+    } else if emit {
         out.push(json!({"type": "message", "role": "user", "content": text}));
     }
 }

@@ -23,11 +23,17 @@ za-store = { path = "../za-store" }
 # (`json`, `rustls-tls`), без сжатия, cookie, SOCKS и HTTP/2; клиент строится только в
 # `transport.rs` (`cargo xtask policy`).
 reqwest.workspace = true
+# SHA-256 исходных байтов для сверки с POST /blobs.
+sha2.workspace = true
 # `time` — сроки запросов и часы (D137, D165), `sync` — ручные часы тестов, `macros` —
 # `join!` проверок статуса (токен, решение, Vault, подсказки — параллельно).
 tokio = { workspace = true, features = ["sync", "time", "macros"] }
 serde.workspace = true
 serde_json.workspace = true
+globset.workspace = true
+regex.workspace = true
+# Срок захвата задачи перед сохранением шага.
+jiff.workspace = true
 # Разбор `[memory] url` (D134): схема, хост, без учётных данных.
 url.workspace = true
 thiserror.workspace = true

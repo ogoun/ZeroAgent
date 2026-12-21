@@ -1,0 +1,28 @@
+//! Outbound connections from explicitly paired hosts. No shell protocol.
+pub mod install;
+mod pairing;
+mod queue;
+pub use queue::{Frequency, Job, Kind, Overview, Report, ResultRow, Schedule};
+mod transport;
+pub use pairing::{Controller, Operator, Request, Response, Status};
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum Error {
+    #[error("Проверка защищённого соединения Оператора не пройдена")]
+    Untrusted,
+    #[error("Узел недоступен")]
+    Offline,
+    #[error("Неверное сообщение Оператора")]
+    Protocol,
+    #[error("Время ожидания Оператора истекло")]
+    Timeout,
+    #[error("Такой узел уже существует или имя недопустимо")]
+    Name,
+    #[error("Приглашение просрочено, использовано или отозвано")]
+    Invitation,
+    #[error("Не удалось открыть защищённые данные Оператора")]
+    Storage,
+    #[error("Проверьте состояние узла и задания")]
+    Job,
+}
+type Result<T> = std::result::Result<T, Error>;

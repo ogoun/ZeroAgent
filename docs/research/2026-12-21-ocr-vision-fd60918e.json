@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-21",
+  "agent_sha256": "FD60918E6BCE3BD472199A700B07FDD51315C445252B9E3BCD5D98F55E80C03A",
+  "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+  "versions": [
+    {
+      "version": "0.0.42",
+      "git": "1506dfacab97",
+      "context_blocks_v2": true,
+      "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+    },
+    {
+      "version": "0.0.43",
+      "git": "6061e46b3796",
+      "context_blocks_v2": true,
+      "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+    }
+  ],
+  "method": [
+    "Windows. Synthetic ru_clean.png indexed in disposable servers using CPU ppocr-ru. A second PNG in the disposable project is red or blue. Only the local PNG should reach Qwen4. Do not send it to memory. Do not store pixels in journal events.",
+    "Live jobs use the existing 65536-token llama.cpp Qwen4 slot with vision. No script-window or predefined tool calls. The named model from the OCR page and the English color of the independent PNG must be the entire response. Same prompt for both colors. The user question calls out the document type and the locator. Does not measure free-form requests, overall OCR precision or the benefit of memory vs a baseline.",
+    "All eight trials, direct and reverse order. No retries by the harness. A tool refusal followed by successful reads is included in outcomes. The cause was not recorded. Cached input is part of total input. Previous strict results 5/8 in 65155703 and 6/8 in 817B288F. Repeated tasks and small samples do not support general quality gains or a memory savings estimate."
+  ],
+  "totals": {
+    "exact": 8,
+    "trials": 8,
+    "refusals": 1,
+    "usage": {
+      "input": 124900,
+      "cached": 110204,
+      "output": 1903,
+      "calls": 26,
+      "fresh": 14696
+    }
+  },
+  "direct": [
+    {"version":"0.0.43","condition":"blue","index_seconds":2.93,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":false,"foreign_denied":null,"outcomes":["read","read"],"searches":[{"attachment":true,"exact":false,"hit":true}],"attempts":[{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":false,"final_images":1,"image_counts":[0,0,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":true,"usage":{"input":14328,"cached":9054,"output":183,"calls":3,"fresh":5274}},
+    {"version":"0.0.42","condition":"red","index_seconds":3.05,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":false,"foreign_denied":null,"outcomes":["read","read"],"searches":[{"attachment":true,"exact":false,"hit":true}],"attempts":[{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":false,"final_images":1,"image_counts":[0,0,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":true,"usage":{"input":14318,"cached":13039,"output":196,"calls":3,"fresh":1279}},
+    {"version":"0.0.43","condition":"red","index_seconds":3.13,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":false,"foreign_denied":null,"outcomes":["refused","read","read","read"],"searches":[{"attachment":false,"exact":false,"hit":true},{"attachment":true,"exact":true,"hit":true}],"attempts":[{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":true,"final_images":1,"image_counts":[0,0,0,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":true,"usage":{"input":19355,"cached":17878,"output":413,"calls":4,"fresh":1477}},
+    {"version":"0.0.42","condition":"blue","index_seconds":2.98,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":false,"foreign_denied":null,"outcomes":["read","read"],"searches":[{"attachment":true,"exact":false,"hit":true}],"attempts":[{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":false,"final_images":1,"image_counts":[0,0,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":true,"usage":{"input":14343,"cached":13057,"output":212,"calls":3,"fresh":1286}}
+  ],
+  "reverse": [
+    {"version":"0.0.42","condition":"blue","index_seconds":2.97,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":false,"foreign_denied":null,"outcomes":["read","read"],"searches":[{"attachment":true,"exact":false,"hit":true}],"attempts":[{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":false,"final_images":1,"image_counts":[0,0,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":true,"usage":{"input":14403,"cached":13104,"output":249,"calls":3,"fresh":1299}},
+    {"version":"0.0.43","condition":"red","index_seconds":3.26,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":false,"foreign_denied":null,"outcomes":["read","read"],"searches":[{"attachment":true,"exact":false,"hit":true}],"attempts":[{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":false,"final_images":1,"image_counts":[0,1,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":true,"usage":{"input":14524,"cached":13187,"output":224,"calls":3,"fresh":1337}},
+    {"version":"0.0.42","condition":"red","index_seconds":3.08,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":false,"foreign_denied":null,"outcomes":["read","read","read"],"searches":[{"attachment":false,"exact":false,"hit":true},{"attachment":true,"exact":true,"hit":true}],"attempts":[{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":true,"final_images":1,"image_counts":[0,1,1,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":true,"usage":{"input":19225,"cached":17801,"output":247,"calls":4,"fresh":1424}},
+    {"version":"0.0.43","condition":"blue","index_seconds":3.07,"source":"ocr","ocr":"ppocr-ru","markdown_exact":false,"page_read":true,"chunk_read":false,"foreign_denied":null,"outcomes":["read","read"],"searches":[{"attachment":true,"exact":false,"hit":true}],"attempts":[{"doc":true,"chunk":false,"page":true,"found":true}],"retry_hint":false,"final_images":1,"image_counts":[0,0,1],"image_in_memory_request":false,"image_in_journal_events":false,"answer_verified":true,"usage":{"input":14404,"cached":13084,"output":179,"calls":3,"fresh":1320}}
+  ]
+}

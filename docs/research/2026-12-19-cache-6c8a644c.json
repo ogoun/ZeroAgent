@@ -1,0 +1,103 @@
+{
+  "date": "2026-12-19",
+  "model": "Qwen4, llama.cpp b13368, 65536, 1 slot",
+  "method": "scripts/cache_probe.py --short-only and default CSV case. Isolated projects, existing model. Compare stats with SQLite and cost. Non-compact includes all starts. No model pricing or baseline savings inferred.",
+  "short": {
+    "agent_sha256": "6c8a644c0e82c6a502578c17dc0ee99871867d3e633f3bb5b375d7859969475b",
+    "window": 65536,
+    "stats_checked": true,
+    "batches": 0,
+    "compacted": 0,
+    "pricing": {
+      "requests": 16,
+      "calls": 16,
+      "unpriced": 16,
+      "known_usd": null,
+      "total_usd": null
+    },
+    "non_compact_share": 0.9376509094811397,
+    "non_compact_at_least_90_percent": true,
+    "total": {
+      "turns": 16,
+      "input": 55911,
+      "cached": 52425,
+      "output": 438,
+      "cache_share": 0.9376509094811397
+    },
+    "cache_by_phase": {
+      "initial": {
+        "requests": 1,
+        "measured": 1,
+        "input": 3107,
+        "cached": 0,
+        "share": 0
+      },
+      "steady": {
+        "requests": 15,
+        "measured": 15,
+        "input": 52804,
+        "cached": 52425,
+        "share": 0.9928225134459511
+      },
+      "compact": {
+        "requests": 0,
+        "measured": 0,
+        "input": 0,
+        "cached": 0,
+        "share": null
+      },
+      "unmatched_usage": 0,
+      "non_compact_share": 0.9376509094811397
+    },
+    "steady_at_least_90_percent": true
+  },
+  "csv": {
+    "agent_sha256": "6c8a644c0e82c6a502578c17dc0ee99871867d3e633f3bb5b375d7859969475b",
+    "window": 65536,
+    "stats_checked": true,
+    "batches": 1,
+    "compacted": 1,
+    "pricing": {
+      "requests": 14,
+      "calls": 14,
+      "unpriced": 14,
+      "known_usd": null,
+      "total_usd": null
+    },
+    "non_compact_share": 0.7878856072401713,
+    "non_compact_at_least_90_percent": false,
+    "total": {
+      "turns": 13,
+      "input": 197996,
+      "cached": 129541,
+      "output": 711,
+      "cache_share": 0.6542606921351947
+    },
+    "cache_by_phase": {
+      "initial": {
+        "requests": 3,
+        "measured": 3,
+        "input": 40471,
+        "cached": 5848,
+        "share": 0.14449852981146993
+      },
+      "steady": {
+        "requests": 10,
+        "measured": 10,
+        "input": 123945,
+        "cached": 123693,
+        "share": 0.9979668401307031
+      },
+      "compact": {
+        "requests": 1,
+        "measured": 1,
+        "input": 33580,
+        "cached": 0,
+        "share": 0
+      },
+      "unmatched_usage": 0,
+      "non_compact_share": 0.7878856072401713
+    },
+    "steady_at_least_90_percent": true
+  }
+}

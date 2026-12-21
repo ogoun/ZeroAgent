@@ -38,6 +38,8 @@ pub(crate) const PROMPT_EFFECT: &str = "memory.prompt";
 pub(crate) const RETRY_EFFECT: &str = "memory.retry";
 /// Имя эффекта подсказки к ошибке инструмента (D142).
 pub(crate) const TOOL_ERROR_EFFECT: &str = "memory.tool_error";
+pub(crate) const DEFERRED: &str =
+    "Batch not executed. Consider the memory hint below, then issue any needed calls again.";
 
 /// Вид добавочного блока памяти: подсказка `prompt` и `post_tool` (D142).
 pub(crate) const HINT: &str = "hint";
@@ -61,6 +63,7 @@ pub(crate) fn text_samples() -> Vec<(&'static str, String)> {
     vec![
         ("runtime/memory.digest", memory_block(DIGEST, "TEXT")),
         ("runtime/memory.hint", memory_block(HINT, "TEXT")),
+        ("runtime/memory.deferred", DEFERRED.to_owned()),
     ]
 }
 
@@ -86,7 +89,7 @@ pub(crate) fn tokens_of(r: &Recall) -> u32 {
 /// Текст памяти до квитанции: невидимые символы уровня `Clean::Untrusted` (D140, SEC-051),
 /// затем маска процесса (D90) — после очистки, чтобы невидимый символ внутри секрета маску
 /// не обходил.
-fn sanitize(r: Recall, masker: Option<&SecretMasker>) -> Recall {
+pub(crate) fn sanitize(r: Recall, masker: Option<&SecretMasker>) -> Recall {
     r.map_text(|t| {
         let clean = clean_invisible(&t, Clean::Untrusted).0.into_owned();
         match masker {
@@ -98,9 +101,8 @@ fn sanitize(r: Recall, masker: Option<&SecretMasker>) -> Recall {
 
 /// Чтение памяти — эффект `ReadOnly` с именем `name` и аргументами `args` (D9, D50):
 /// `read` выполняется только вживую, при реплее значение — из квитанции. Значение
-/// `{text, state, ideas?}`; без признака идей оно совпадает с `Recall::to_value` (квитанции
-/// `memory.after` прежние).
-async fn recall_effect<F>(
+/// `{text, state, ideas?, task_revs?}`; без метаданных оно совпадает с `Recall::to_value`.
+pub(crate) async fn recall_effect<F>(
     ctx: &mut RunCtx,
     name: &str,
     args: Value,
@@ -121,7 +123,7 @@ where
                 let r = read.await;
                 let reply = RecallReply {
                     recall: sanitize(r.recall, masker),
-                    ideas: r.ideas,
+                    ..r
                 };
                 Ok(reply.to_value())
             },
@@ -130,23 +132,142 @@ where
     Ok(RecallReply::from_value(&v))
 }
 
-/// Эффект `memory.snapshot` шага 0 (D140): аргументы прежние — `{budget_tokens}`; `ideas` —
-/// признак режима идей run (новый run — `None`).
+/// Сверять только квитанции уже разрешённых чтений. Проверка не открывает
+/// файл, не выдаёт разрешений на правку и не подтверждает содержание заметки.
+pub(crate) struct BeforeHint {
+    pub text: String,
+    pub checks: Vec<za_core::memory::ReadCheck>,
+    pub budget: u32,
+}
+
+impl BeforeHint {
+    pub fn finish(
+        self,
+        stamps: &[(String, String)],
+        state: &mut crate::state::MemoryState,
+    ) -> Option<String> {
+        let Self {
+            mut text,
+            checks,
+            budget,
+        } = self;
+        let old = approx_tokens(&text);
+        let mut verdicts = std::collections::BTreeMap::new();
+        for c in checks {
+            if !valid_check(&c) {
+                continue;
+            }
+            for (target, observed) in stamps {
+                if c.target == *target {
+                    let matched = verdicts.entry(c.reference.clone()).or_insert(true);
+                    *matched &= c.basis == *observed;
+                }
+            }
+        }
+        // Совпадение другого файла той же записи не отменяет расхождение.
+        // Сначала отозвать заголовки, даже если для пояснения нет места.
+        if let Some(hints) = &mut state.file_hints {
+            verdicts.retain(|id, matched| {
+                if hints.stale(id) && *matched {
+                    return false;
+                }
+                if !*matched {
+                    hints.invalidate(id);
+                }
+                true
+            });
+        }
+        if verdicts.values().any(|ok| !ok) {
+            text = text
+                .lines()
+                .filter(|line| {
+                    !za_core::memory::refs_in(line)
+                        .iter()
+                        .any(|id| verdicts.get(*id) == Some(&false))
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+        }
+        for matched in [false, true] {
+            for (id, _) in verdicts.iter().filter(|(_, ok)| **ok == matched) {
+                let info = if matched {
+                    "[read matches indexed file version only]"
+                } else {
+                    "[file changed outside memory index. Recheck old values.]"
+                };
+                let line = format!("{}{id} {info}", if text.is_empty() { "" } else { "\n" });
+                if text.len() + line.len() <= budget as usize * 4 {
+                    text.push_str(&line);
+                }
+            }
+        }
+        state.inject(approx_tokens(&text).saturating_sub(old));
+        (!text.is_empty()).then_some(text)
+    }
+}
+
+pub(crate) fn valid_check(c: &za_core::memory::ReadCheck) -> bool {
+    za_core::memory::refs_in(&c.reference).first().copied() == Some(c.reference.as_str())
+        && [&c.target, &c.basis]
+            .iter()
+            .all(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Старые квитанции без read_checks дают прежнюю подсказку. Сверка на
+/// повторе использует тот же индекс и ту же версию, что в исходном запуске.
+pub(crate) async fn before_effect(
+    ctx: &mut RunCtx,
+    args: Value,
+    masker: Option<&SecretMasker>,
+    read: impl Future<Output = (Recall, Vec<za_core::memory::ReadCheck>)>,
+) -> Result<(Recall, Vec<za_core::memory::ReadCheck>), EffectError> {
+    let v = ctx
+        .effect(
+            EffectSpec {
+                class: EffectClass::ReadOnly,
+                name: "memory.pre_tool".into(),
+                args,
+            },
+            move || async move {
+                let (recall, mut checks) = read.await;
+                let mut value = sanitize(recall, masker).to_value();
+                checks.retain(valid_check);
+                checks.truncate(4);
+                if !checks.is_empty() {
+                    value["read_checks"] = json!(checks);
+                }
+                Ok(value)
+            },
+        )
+        .await?;
+    Ok((
+        Recall::from_value(&v),
+        serde_json::from_value(v["read_checks"].clone()).unwrap_or_default(),
+    ))
+}
+
+/// В ключе обычного снимка остаётся только бюджет. Явное продолжение
+/// допускает проверку полной карточки внутри того же эффекта чтения.
 pub(crate) async fn snapshot_effect(
     ctx: &mut RunCtx,
     mem: Arc<dyn MemoryPort>,
     masker: Option<Arc<SecretMasker>>,
     budget: u32,
     ideas: Option<IdeasSignal>,
+    resume: bool,
 ) -> Result<RecallReply, EffectError> {
     let run = ctx.run_id();
-    recall_effect(
-        ctx,
-        SNAPSHOT_EFFECT,
-        json!({ "budget_tokens": budget }),
-        masker.as_deref(),
-        async move { mem.snapshot(run, budget, ideas).await },
-    )
+    let mut args = json!({ "budget_tokens": budget });
+    if resume {
+        args["resume"] = json!(true);
+    }
+    recall_effect(ctx, SNAPSHOT_EFFECT, args, masker.as_deref(), async move {
+        if resume {
+            mem.resume_snapshot(run, budget, ideas).await
+        } else {
+            mem.snapshot(run, budget, ideas).await
+        }
+    })
     .await
 }
 
@@ -239,19 +360,64 @@ pub(crate) async fn recovery_effect(
     masker: Option<&SecretMasker>,
     budget: u32,
     ideas: Option<IdeasSignal>,
-) -> Result<Recall, EffectError> {
+) -> Result<RecallReply, EffectError> {
     let run = ctx.run_id();
     let args = json!({ "budget_tokens": budget });
     recall_effect(ctx, name, args, masker, async move {
-        mem.after_compaction(run, budget, ideas).await.into()
+        mem.recovery_reply(run, budget, ideas).await
     })
     .await
-    .map(|r| r.recall)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn observed_reads_only_and_mismatch_wins_over_matches() {
+        let id = "i:01MA2FN2G7EEYTT67VQ2MEXCFQ";
+        let stamp = ("e".repeat(64), "a".repeat(64));
+        let mut c = za_core::memory::ReadCheck {
+            reference: id.to_owned(),
+            target: stamp.0.clone(),
+            basis: stamp.1.clone(),
+        };
+        let hint = |text: &str, budget, check| BeforeHint {
+            text: text.to_owned(),
+            checks: vec![check],
+            budget,
+        };
+        let mut state = crate::state::MemoryState::default();
+        let old = format!("{id} [file] test — obsolete");
+        let mismatch = (stamp.0.clone(), "b".repeat(64));
+        let unrelated = ("1".repeat(64), stamp.1.clone());
+        assert!(hint("", 300, c.clone()).finish(&[], &mut state).is_none());
+        assert!(
+            hint("", 300, c.clone())
+                .finish(&[unrelated], &mut state)
+                .is_none()
+        );
+        assert_eq!(state.injected, 0);
+        let yes = hint("", 300, c.clone())
+            .finish(std::slice::from_ref(&stamp), &mut state)
+            .unwrap();
+        assert!(
+            yes.contains("matches indexed") && !yes.contains(&stamp.0) && !yes.contains(&stamp.1)
+        );
+        assert_eq!(state.injected, approx_tokens(&yes));
+        let out = hint(&format!("{old}\nkeep this"), 300, c.clone())
+            .finish(&[stamp.clone(), mismatch.clone()], &mut state)
+            .unwrap();
+        assert!(out.contains("file changed") && out.contains("keep this"));
+        assert!(!out.contains("obsolete") && !out.contains("matches indexed"));
+        assert!(
+            hint(&old, 2, c.clone())
+                .finish(&[mismatch], &mut state)
+                .is_none()
+        );
+        c.reference.push_str(" extra");
+        assert!(hint("", 300, c).finish(&[stamp], &mut state).is_none());
+    }
 
     #[test]
     fn hint_budget_caps() {

@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-19",
+  "criterion": "AC-UI-1",
+  "agent_sha256": "9247b9776e0a0b99653b2a0bf7ea5b936445b001d9779b91e33e8773bf8d8ab3",
+  "test": "web/journal.spec.js",
+  "test_sha256": "5418dc5bf106c95cc06cb6e80c63b2ca9e229749b716ab9bd848e8106510e215",
+  "reference": "00-overview.md section 8",
+  "machine": {
+    "os": "Windows 11 Pro for Workstations 26300.10251",
+    "cpu": "AMD Ryzen 9 5900X",
+    "ram_gib": 128,
+    "gpu": "NVIDIA GeForce RTX 3090",
+    "vram_mib": 24576
+  },
+  "browser": "Playwright Chromium headless shell 1243 on reference workstation",
+  "scope": "requestAnimationFrame intervals and matching visible top row. No measurement of physical monitor scanout. Local llama.cpp active during test.",
+  "inputs": {
+    "inserted": 100002,
+    "deleted": 1,
+    "unknown_kind_at_head": true,
+    "rows": 100000,
+    "snapshot_requests": 1,
+    "model_requests": 0
+  },
+  "guards": {
+    "unauthenticated": 401,
+    "expired": 409,
+    "foreign_path": 400
+  },
+  "method": "BFG_TEST_NFR=1, single worker. Per viewport 120 scroll steps of 110 px, then 60 jumps up to oldest row. Require 0 < median <= 17 ms, no interval over 1.5 times median, no mismatched top row and fewer than 60 DOM rows.",
+  "frames": [
+    {
+      "width": 1280,
+      "wrong": 0,
+      "dom": 35,
+      "n": 180,
+      "median": 16.699999999999818,
+      "p95": 16.799999999999727,
+      "max": 16.800000000000182,
+      "slow": 0
+    },
+    {
+      "width": 390,
+      "wrong": 0,
+      "dom": 35,
+      "n": 180,
+      "median": 16.699999999999818,
+      "p95": 16.700000000000728,
+      "max": 16.80000000000109,
+      "slow": 0
+    }
+  ]
+}

@@ -1,0 +1,328 @@
+{
+  "schema": "bfg.mcpmark.fs.v5",
+  "engine": "llama.cpp",
+  "commit": "cd45b7f57923b9b3985467f5139927575f83141c",
+  "manifest": "7d76d9b515c4be44c2b447ae27fca89bd6301c9ebadc87cec294d75ff93ced2b",
+  "search_summary": true,
+  "read_text_range": true,
+  "reuse_prefix_after_first_generation": true,
+  "profile": {
+    "llama_cpp": "b13368-7b923e60a",
+    "slots": 1,
+    "context": 65536,
+    "template": "7e9f1cb6b06ffff2aeb104f79d6094fd00f6dbec9f2770466fb9db9a84148d85",
+    "settings": {
+      "temperature": 0,
+      "seed": 29,
+      "cache_prompt": false,
+      "max_tokens": 1024,
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    }
+  },
+  "bfg": "717cc73525ad69cbad1700a1885bb766ccdaa44a33f67cb4fbd3bf1bf41f6984",
+  "bridge": "fb5ce5a391f3242bcc1225d2ce1a828940a48c076c51dcfb49e9c527d575ef45",
+  "node": "v24.24.0",
+  "node_sha256": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e",
+  "server": "2.5.0",
+  "entry": "0b75a8b03c8bb8a9c3d7991a879f2d402f63d630c80072628f91c08d8d610eab",
+  "argument_limits": {
+    "write_file": 2048,
+    "append_file": 2048
+  },
+  "scripts": {
+    "arena_mcp.py": "cdd5ab7c9bd9ca228e6b4426975a24a3062823617acbde5ff4cc7c69050120e8",
+    "arena_mcpmark.py": "11050529de2fad13c629c3ecd1827241e71864f9828df8ecbbae63b2b5acfb27",
+    "mcpmark_fs.py": "eb9c7b7dd90bbdc2949e56d283091f4966da2de2564dec3c628b00097e0ee4ec",
+    "arena_tape.py": "6d0aac9ee3ae15d79f62fc34ad6c9570deea993abd8284d0291099955f8c5399"
+  },
+  "rows": [
+    {
+      "task": "file_context/file_splitting",
+      "before": "missing_directory",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "get_file_info",
+        "read_text_file",
+        "create_directory",
+        "read_text_range",
+        "read_text_range",
+        "read_text_range",
+        "write_file",
+        "write_file",
+        "write_file",
+        "get_file_info",
+        "get_file_info",
+        "get_file_info"
+      ],
+      "model_calls": 11,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 67054,
+        "output": 800,
+        "cached": 60161
+      },
+      "exit_code": 0,
+      "elapsed_ms": 24984
+    },
+    {
+      "task": "file_context/pattern_matching",
+      "before": "fail",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "read_text_file",
+        "search_files",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "write_file",
+        "read_text_file"
+      ],
+      "model_calls": 9,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 60788,
+        "output": 905,
+        "cached": 53307
+      },
+      "exit_code": 0,
+      "elapsed_ms": 35437
+    },
+    {
+      "task": "file_context/uppercase",
+      "before": "fail",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "search_files",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "read_text_file",
+        "create_directory",
+        "write_file",
+        "write_file",
+        "write_file",
+        "write_file",
+        "write_file"
+      ],
+      "model_calls": 5,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 28710,
+        "output": 756,
+        "cached": 22619
+      },
+      "exit_code": 0,
+      "elapsed_ms": 22859
+    },
+    {
+      "task": "file_property/largest_rename",
+      "before": "fail",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "search_files",
+        "list_directory_with_sizes",
+        "move_file",
+        "list_directory_with_sizes"
+      ],
+      "model_calls": 5,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 26465,
+        "output": 248,
+        "cached": 20917
+      },
+      "exit_code": 0,
+      "elapsed_ms": 10953
+    },
+    {
+      "task": "file_property/txt_merging",
+      "before": "fail",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "search_files",
+        "read_multiple_files",
+        "write_file",
+        "append_file",
+        "append_file"
+      ],
+      "model_calls": 6,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 35798,
+        "output": 873,
+        "cached": 29701
+      },
+      "exit_code": 0,
+      "elapsed_ms": 19532
+    },
+    {
+      "task": "folder_structure/structure_analysis",
+      "before": "fail",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "search_files",
+        "write_file"
+      ],
+      "model_calls": 3,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 15236,
+        "output": 118,
+        "cached": 10121
+      },
+      "exit_code": 0,
+      "elapsed_ms": 6391
+    },
+    {
+      "task": "legal_document/file_reorganize",
+      "before": "missing_directory",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 1,
+      "calls": [
+        "search_files",
+        "list_directory_with_sizes",
+        "list_directory_with_sizes",
+        "read_text_file",
+        "read_text_file",
+        "create_directory",
+        "write_file",
+        "list_directory_with_sizes"
+      ],
+      "model_calls": 9,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 82254,
+        "output": 438,
+        "cached": 69320
+      },
+      "exit_code": 0,
+      "elapsed_ms": 19719
+    },
+    {
+      "task": "papers/papers_counting",
+      "before": "fail",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "search_files",
+        "write_file"
+      ],
+      "model_calls": 3,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 17639,
+        "output": 102,
+        "cached": 11338
+      },
+      "exit_code": 0,
+      "elapsed_ms": 6453
+    },
+    {
+      "task": "student_database/duplicate_name",
+      "before": "fail",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "search_files",
+        "search_files",
+        "read_text_file",
+        "read_text_file",
+        "search_files",
+        "write_file"
+      ],
+      "model_calls": 6,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 63507,
+        "output": 482,
+        "cached": 50186
+      },
+      "exit_code": 0,
+      "elapsed_ms": 18250
+    },
+    {
+      "task": "student_database/recommender_name",
+      "before": "fail",
+      "after": "pass",
+      "server_errors": 0,
+      "denied": 0,
+      "calls": [
+        "search_files",
+        "search_files",
+        "get_file_info",
+        "search_files",
+        "read_text_file",
+        "write_file",
+        "read_text_file"
+      ],
+      "model_calls": 8,
+      "observed": false,
+      "blocked": false,
+      "usage": {
+        "input": 45312,
+        "output": 367,
+        "cached": 39226
+      },
+      "exit_code": 0,
+      "elapsed_ms": 15094
+    }
+  ],
+  "totals": {
+    "total": 10,
+    "passed": 10,
+    "finished_and_passed": 10,
+    "denied": 1,
+    "blocked": 0,
+    "errors": 0,
+    "calls": 82,
+    "tokens": {
+      "input": 442763,
+      "output": 5089,
+      "cached": 366896
+    }
+  }
+}

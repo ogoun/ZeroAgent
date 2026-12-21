@@ -7,7 +7,8 @@
 //! диалог; у облачных провайдеров кэшируется то, что отмечает коннектор (у Anthropic
 //! сейчас — system и tools; точки кэша на истории нет, а короткий префикс может не
 //! дотянуть до минимальной кэшируемой длины). Окружение, память и задача — только первое
-//! сообщение (блок 6, D24), история — блоки 6–8 как есть.
+//! сообщение (блок 6, D24). Опционально модель получает краткое представление
+//! числовых CSV или блока данных с доступом к строкам через read_table.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -23,9 +24,9 @@ use za_protocol::{Priority, RunMode, RunRole, Tier, canonical_json};
 use crate::context::{ContextBudget, ContextConfig};
 use crate::conversation::Conversation;
 use crate::prompt::{
-    ENV_LIMIT, EnvInfo, PROMPT_VERSION, WorkMode, agents_md_budget, approx_tokens,
-    env_in_role_limit, escape_untrusted, fit_agents_md, mode_overlay, prompt_texts_hash,
-    render_env, role_core, role_limit, upper_tokens,
+    ENV_LIMIT, EnvInfo, PROMPT_VERSION, TOP_PROJECT, TOP_PROJECT_LIMIT, WorkMode, agents_md_budget,
+    approx_tokens, env_in_role_limit, escape_untrusted, fit_agents_md, mode_overlay,
+    prompt_texts_hash, render_env, role_core, role_limit, upper_tokens,
 };
 
 /// Параметры run, от которых зависит запрос. `tier` и `n_ctx` вычисляет `start_run`
@@ -94,6 +95,13 @@ pub struct FrozenPrefix {
     pub system: String,
     /// Описания инструментов, отсортированные по имени.
     pub tools: Vec<ToolSchema>,
+    /// Full help for tool_search. Not rendered in the prefix.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_docs: Vec<ToolSchema>,
+    /// Positions and hashes of older masked answers imported at run start.
+    /// Never rendered as part of the system prompt.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) prior_answers: Vec<crate::tables::PriorAnswer>,
     pub prefix_hash: String,
     pub blocks: BlockHashes,
     pub prompt_version: String,
@@ -153,8 +161,8 @@ fn instructions_of(
 /// ([`small_instructions`], R1-C1 D93). Инструкции `FirstTool` (каталог скиллов) в system
 /// не идут никогда ([`first_tool_instructions`], R1-C2 D117). Возвращает текст блока 2 и
 /// занятые байты.
-fn core_block(setup: &RunSetup, caps: &[Capability], budget: u32) -> (String, u32) {
-    let mut core = role_core(setup.role).to_string();
+fn core_block(setup: &RunSetup, base: &str, caps: &[Capability], budget: u32) -> (String, u32) {
+    let mut core = base.to_owned();
     let mut used = 0u32;
     let instructions =
         instructions_of(caps, InstructionsTarget::System).map(|(c, i)| (c.name.as_str(), i));
@@ -277,6 +285,16 @@ pub fn freeze(
     }
     let (role, tier) = (setup.role, setup.tier);
     let limit = role_limit(role, tier);
+    // Полный Core почти исчерпывает 800 токенов. При наличии правил
+    // доверенного проекта оставляем им место, не меняя остальные префиксы.
+    let (base, core_reserve) = if role == RunRole::Top
+        && tier == Tier::Small
+        && agents_md.is_some_and(|s| !s.trim_end().is_empty())
+    {
+        (TOP_PROJECT, TOP_PROJECT_LIMIT)
+    } else {
+        (role_core(role), 0)
+    };
     let overlay = setup
         .work_mode
         .map(mode_overlay)
@@ -284,7 +302,7 @@ pub fn freeze(
         .to_string();
     // Фиксированные блоки, входящие в лимит, с разделителями между ними.
     let fixed = approx_tokens(&render_system(&PromptBlocks {
-        core: role_core(role).to_string(),
+        core: base.to_owned(),
         overlay: if overlay_in_role_limit(role, tier) {
             overlay.clone()
         } else {
@@ -292,6 +310,7 @@ pub fn freeze(
         },
         ..PromptBlocks::default()
     }));
+    let fixed = fixed.max(core_reserve);
     let reserve = if env_in_role_limit(role, tier) {
         ENV_LIMIT
     } else {
@@ -303,6 +322,18 @@ pub fn freeze(
         tracing::debug!(fixed, limit, "оценка фиксированных блоков выше лимита роли");
     }
     first_tool_instructions(setup, &mut tools, caps);
+    let tool_docs = if setup.context.tool_search
+        && role == RunRole::Top
+        && tier != Tier::Small
+        && setup.n_ctx >= 32768
+    {
+        crate::tool_search::prepare(&mut tools)
+    } else {
+        if setup.context.tool_search {
+            tools.retain(|t| t.name != crate::TOOL_SEARCH);
+        }
+        Vec::new()
+    };
     if role == RunRole::Top && tier == Tier::Small {
         small_instructions(setup, &mut tools, caps);
     }
@@ -310,7 +341,7 @@ pub fn freeze(
         .saturating_sub(fixed)
         .saturating_sub(reserve)
         .min(CAPABILITY_LIMIT);
-    let (core, caps_used) = core_block(setup, caps, caps_budget);
+    let (core, caps_used) = core_block(setup, base, caps, caps_budget);
     let mut blocks = PromptBlocks {
         tools,
         core,
@@ -340,6 +371,8 @@ pub fn freeze(
     };
     Ok(FrozenPrefix {
         system,
+        tool_docs,
+        prior_answers: Vec::new(),
         sizes: Some(BlockSizes::of(&blocks)),
         prefix_hash: prefix_hash(&blocks),
         tools: blocks.tools,
@@ -396,12 +429,19 @@ pub fn first_message_with(
         out.push_str("\n\n");
         out.push_str(&grants_block(g));
     }
-    if let Some(m) = memory.filter(|m| !m.trim().is_empty()) {
-        out.push_str("\n\n<memory>\n");
-        out.push_str(&escape_untrusted(m));
-        out.push_str("\n</memory>");
-    }
     out.push_str("\n\n");
+    out.push_str(&task_with_memory(memory, task));
+    out
+}
+
+/// Текущие подсказки относятся только к последней реплике пользователя.
+pub(crate) fn task_with_memory(memory: Option<&str>, task: &str) -> String {
+    let mut out = String::new();
+    if let Some(m) = memory.filter(|m| !m.trim().is_empty()) {
+        out.push_str("<memory>\n");
+        out.push_str(&escape_untrusted(m));
+        out.push_str("\n</memory>\n\n");
+    }
     out.push_str(task);
     out
 }
@@ -416,7 +456,8 @@ pub struct TurnOptions {
     pub reasoning: Option<ReasoningMode>,
 }
 
-/// Запрос хода: префикс из `frozen`, история как есть (блоки 6–8),
+/// Запрос хода с замороженным префиксом. Проекция таблиц меняет только копию
+/// истории для модели, если инструмент попал в замороженный набор.
 /// `cache_key = Some(project_id)` (MDL-022).
 pub fn build_request(
     frozen: &FrozenPrefix,
@@ -425,9 +466,25 @@ pub fn build_request(
     opts: &TurnOptions,
 ) -> ChatRequest {
     ChatRequest {
+        images: Default::default(),
         system: frozen.system.clone(),
         tools: frozen.tools.clone(),
-        messages: conv.messages().to_vec(),
+        messages: if setup.context.previews_replies()
+            && frozen
+                .tools
+                .iter()
+                .any(|t| t.name == crate::READ_TABLE_TOOL)
+        {
+            let mut view = crate::tables::project(conv.messages(), &setup.context);
+            if setup.context.dialogue_history
+                && matches!(opts.tool_choice, ToolChoice::Auto | ToolChoice::Required)
+            {
+                crate::tables::preview_answers(&mut view, &frozen.prior_answers);
+            }
+            view
+        } else {
+            conv.messages().to_vec()
+        },
         tool_choice: opts.tool_choice.clone(),
         max_output_tokens: opts.max_output_tokens,
         sampling: opts.sampling.clone(),
@@ -451,9 +508,14 @@ const REQUEST_FORMAT_TAG: &[u8] = b"za-request-v1\0";
 /// `serde_json` на практике не возникает; если возникнет — она возвращается, а не
 /// подменяется другим представлением.
 pub fn request_hash(req: &ChatRequest) -> Result<String, serde_json::Error> {
+    request_signature(req).map(|(hash, _)| hash)
+}
+
+/// Длина относится к тем же каноническим байтам запроса, что входят в хэш.
+pub(crate) fn request_signature(req: &ChatRequest) -> Result<(String, usize), serde_json::Error> {
     let canon = canonical_json(&serde_json::to_value(req)?);
     let mut h = blake3::Hasher::new();
     h.update(REQUEST_FORMAT_TAG);
     h.update(canon.as_bytes());
-    Ok(h.finalize().to_hex().to_string())
+    Ok((h.finalize().to_hex().to_string(), canon.len()))
 }

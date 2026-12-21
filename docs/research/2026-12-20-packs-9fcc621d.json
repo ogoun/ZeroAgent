@@ -1,0 +1,489 @@
+{
+  "agent_sha256": "9fcc621d6a17aee87b0168d94b5ad37efd4602c0064ed53e193abb655ab225c9",
+  "script_sha256": "cc3d9729c4adbe76e84594f89fe3c3a4ae646f4a7f0a20de861f35c928ce2602",
+  "model": "Qwen4-35B-A3B-UD-Q4_K_XL",
+  "context": 65536,
+  "tier": "small",
+  "seed": 29,
+  "temperature": 0,
+  "thinking": false,
+  "cache_prompt": false,
+  "max_tokens": 1024,
+  "suite": "validation",
+  "summary": {
+    "docuseal": {
+      "pairs": 6,
+      "wins": 4,
+      "losses": 0,
+      "passes": false,
+      "off": {
+        "ok": 0,
+        "calls": 10,
+        "input": 16656,
+        "output": 279,
+        "cached": 0,
+        "tools": 5
+      },
+      "on": {
+        "ok": 4,
+        "calls": 6,
+        "input": 11866,
+        "output": 31,
+        "cached": 0,
+        "tools": 0
+      }
+    },
+    "comfy": {
+      "pairs": 6,
+      "wins": 4,
+      "losses": 0,
+      "passes": false,
+      "off": {
+        "ok": 0,
+        "calls": 9,
+        "input": 16017,
+        "output": 1698,
+        "cached": 0,
+        "tools": 3
+      },
+      "on": {
+        "ok": 4,
+        "calls": 10,
+        "input": 19947,
+        "output": 345,
+        "cached": 0,
+        "tools": 5
+      }
+    }
+  },
+  "pairs": [
+    {
+      "pack": "docuseal",
+      "case": 1,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docuseal",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "9a3c4e13214105ea1b4d2ab6a7b8e2bd1e950f401833882f1ee3d44dc3edda23",
+        "input": 1653,
+        "output": 17,
+        "cached": 0
+      },
+      "on": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docuseal",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "9a3c4e13214105ea1b4d2ab6a7b8e2bd1e950f401833882f1ee3d44dc3edda23",
+        "input": 1979,
+        "output": 6,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "docuseal",
+      "case": 2,
+      "first": "on",
+      "on": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docuseal",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "9a3c4e13214105ea1b4d2ab6a7b8e2bd1e950f401833882f1ee3d44dc3edda23",
+        "input": 1981,
+        "output": 5,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "9a3c4e13214105ea1b4d2ab6a7b8e2bd1e950f401833882f1ee3d44dc3edda23",
+        "input": 1625,
+        "output": 21,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "docuseal",
+      "case": 3,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "blocked_on_budget",
+        "exit": 4,
+        "activated": [],
+        "tools": 3,
+        "calls": 3,
+        "tree_sha256": "9a3c4e13214105ea1b4d2ab6a7b8e2bd1e950f401833882f1ee3d44dc3edda23",
+        "input": 5080,
+        "output": 131,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docuseal",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "9a3c4e13214105ea1b4d2ab6a7b8e2bd1e950f401833882f1ee3d44dc3edda23",
+        "input": 1972,
+        "output": 5,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "docuseal",
+      "case": 4,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docuseal",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "9a3c4e13214105ea1b4d2ab6a7b8e2bd1e950f401833882f1ee3d44dc3edda23",
+        "input": 1980,
+        "output": 5,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "9a3c4e13214105ea1b4d2ab6a7b8e2bd1e950f401833882f1ee3d44dc3edda23",
+        "input": 1624,
+        "output": 14,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "docuseal",
+      "case": 5,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "blocked_on_budget",
+        "exit": 4,
+        "activated": [],
+        "tools": 2,
+        "calls": 3,
+        "tree_sha256": "9a3c4e13214105ea1b4d2ab6a7b8e2bd1e950f401833882f1ee3d44dc3edda23",
+        "input": 5023,
+        "output": 94,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docuseal",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "9a3c4e13214105ea1b4d2ab6a7b8e2bd1e950f401833882f1ee3d44dc3edda23",
+        "input": 1977,
+        "output": 5,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "docuseal",
+      "case": 6,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docuseal",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "9a3c4e13214105ea1b4d2ab6a7b8e2bd1e950f401833882f1ee3d44dc3edda23",
+        "input": 1977,
+        "output": 5,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docuseal",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "9a3c4e13214105ea1b4d2ab6a7b8e2bd1e950f401833882f1ee3d44dc3edda23",
+        "input": 1651,
+        "output": 2,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "comfy",
+      "case": 1,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "comfy",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 2,
+        "tree_sha256": "081b265f48bfedfdaeac7abe5e4e084d6a955dc1832c674cf7ee850bb6e19b4a",
+        "input": 4373,
+        "output": 1093,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "comfy",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "081b265f48bfedfdaeac7abe5e4e084d6a955dc1832c674cf7ee850bb6e19b4a",
+        "input": 1946,
+        "output": 7,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "comfy",
+      "case": 2,
+      "first": "on",
+      "on": {
+        "ok": false,
+        "status": "blocked_on_budget",
+        "exit": 4,
+        "activated": [
+          [
+            "comfy",
+            "user"
+          ]
+        ],
+        "tools": 2,
+        "calls": 3,
+        "tree_sha256": "081b265f48bfedfdaeac7abe5e4e084d6a955dc1832c674cf7ee850bb6e19b4a",
+        "input": 5993,
+        "output": 94,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "081b265f48bfedfdaeac7abe5e4e084d6a955dc1832c674cf7ee850bb6e19b4a",
+        "input": 1622,
+        "output": 345,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "comfy",
+      "case": 3,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "081b265f48bfedfdaeac7abe5e4e084d6a955dc1832c674cf7ee850bb6e19b4a",
+        "input": 1643,
+        "output": 42,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "comfy",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "081b265f48bfedfdaeac7abe5e4e084d6a955dc1832c674cf7ee850bb6e19b4a",
+        "input": 1971,
+        "output": 37,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "comfy",
+      "case": 4,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "comfy",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "081b265f48bfedfdaeac7abe5e4e084d6a955dc1832c674cf7ee850bb6e19b4a",
+        "input": 1944,
+        "output": 7,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "comfy",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "081b265f48bfedfdaeac7abe5e4e084d6a955dc1832c674cf7ee850bb6e19b4a",
+        "input": 1647,
+        "output": 20,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "comfy",
+      "case": 5,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "081b265f48bfedfdaeac7abe5e4e084d6a955dc1832c674cf7ee850bb6e19b4a",
+        "input": 1640,
+        "output": 78,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "comfy",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "081b265f48bfedfdaeac7abe5e4e084d6a955dc1832c674cf7ee850bb6e19b4a",
+        "input": 1968,
+        "output": 35,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "comfy",
+      "case": 6,
+      "first": "on",
+      "on": {
+        "ok": false,
+        "status": "blocked_on_budget",
+        "exit": 4,
+        "activated": [
+          [
+            "comfy",
+            "user"
+          ]
+        ],
+        "tools": 3,
+        "calls": 3,
+        "tree_sha256": "081b265f48bfedfdaeac7abe5e4e084d6a955dc1832c674cf7ee850bb6e19b4a",
+        "input": 6125,
+        "output": 165,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "blocked_on_budget",
+        "exit": 4,
+        "activated": [],
+        "tools": 3,
+        "calls": 3,
+        "tree_sha256": "081b265f48bfedfdaeac7abe5e4e084d6a955dc1832c674cf7ee850bb6e19b4a",
+        "input": 5092,
+        "output": 120,
+        "cached": 0
+      }
+    }
+  ]
+}

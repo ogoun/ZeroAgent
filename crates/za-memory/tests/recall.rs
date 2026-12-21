@@ -39,6 +39,30 @@ fn secret() -> String {
 }
 
 #[tokio::test]
+async fn task_check_does_not_accept_a_previous_batch_as_the_tail() {
+    let mut fake = FakeZam::start().await;
+    let mem = port_at(&fake.url()).await;
+    fake.seen();
+    let tasks = (1..=21)
+        .map(|i| (format!("k:{i:026}"), 3))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let first = tasks
+        .keys()
+        .take(20)
+        .map(|id| json!({"id":id, "kind":"task", "rev":3, "unchanged":true}))
+        .collect::<Vec<_>>();
+    fake.reply("/api/v1/read", json!({"items": first}));
+    assert_eq!(mem.tasks_unchanged(&tasks).await, None);
+    let sent = fake.seen();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].body["items"].as_array().unwrap().len(), 20);
+    assert_eq!(
+        sent[1].body["items"],
+        json!([{"id":tasks.keys().next_back().unwrap(), "if_rev":3}])
+    );
+}
+
+#[tokio::test]
 async fn snapshot_request_shape() {
     let mut fake = FakeZam::start().await;
     let mem = port_at(&fake.url()).await;
@@ -176,6 +200,48 @@ async fn hooks_off_reported() {
     let reports = mem.drain_reports();
     assert_eq!((reports[0].event, reports[0].state), ("prompt", "empty"));
     assert_eq!(reports[0].hooks_off, vec!["prompt".to_owned()]);
+}
+
+#[tokio::test]
+async fn server_switches_disable_recovery_without_an_extra_request() {
+    let mut fake = FakeZam::start().await;
+    let off = [
+        "checkpoint",
+        "subagent_start",
+        "session_journal",
+        "recovery",
+        "code_map",
+    ];
+    for key in off {
+        fake.hook_off(key);
+    }
+    let mem = port_at(&fake.url()).await;
+    let run = RunId::new();
+    within(WAIT, "snapshot", mem.snapshot(run, 200, None)).await;
+    assert_eq!(mem.drain_reports()[0].hooks_off, off);
+    fake.seen();
+    let r = within(WAIT, "recovery", mem.after_compaction(run, 400, None)).await;
+    assert_eq!(r, Recall::Empty);
+    assert!(fake.seen().iter().all(|s| s.route() != "/api/v1/recall"));
+    let report = mem.drain_reports();
+    assert_eq!(report[0].event, "recovery");
+    assert_eq!(report[0].hooks_off, off);
+}
+
+#[tokio::test]
+async fn disabling_code_map_preserves_recovery_but_excludes_code() {
+    let mut fake = FakeZam::start().await;
+    fake.hook_off("code_map");
+    let mem = port_at(&fake.url()).await;
+    assert!(!mem.automatic_code_map().await);
+    assert_eq!(last_recall(&mut fake).body["record"], false);
+    let run = RunId::new();
+    within(WAIT, "snapshot", mem.snapshot(run, 200, None)).await;
+    assert!(!mem.automatic_code_map().await);
+    within(WAIT, "recovery", mem.after_compaction(run, 400, None)).await;
+    let rec = last_recall(&mut fake);
+    assert_eq!(rec.body["event"], "recovery");
+    assert_eq!(rec.body["code_map"], false);
 }
 
 #[tokio::test]

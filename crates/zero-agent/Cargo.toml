@@ -4,10 +4,20 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "zero-agent: агент"
+description = "ZeroAgent"
+default-run = "bfg"
+
+[[bin]]
+name = "bfg"
+path = "src/main.rs"
 
 [lints]
 workspace = true
+
+# Сам исполняемый тест также служит одноразовым сервером stdio под другим именем.
+[[test]]
+name = "mcp_stdio"
+harness = false
 
 [dependencies]
 za-protocol = { path = "../za-protocol" }
@@ -27,7 +37,7 @@ za-secrets = { path = "../za-secrets" }
 # с задачи 14, каталог скиллов.
 za-skills = { path = "../za-skills" }
 # Разборщики враждебного HTML и PDF (R1-C2 D113, D127): работают только в скрытой подкоманде
-# `zero-agent extract` — подпроцессе, который запускает `extract::ProcessExtractor`.
+# `bfg extract` — подпроцессе, который запускает `extract::ProcessExtractor`.
 za-extract = { path = "../za-extract" }
 # Сетевой шлюз (D107): инструменты `web_fetch` и `web_search` run, проба поставщика поиска
 # в `doctor`; признак `test-hooks` (D128) включает подмены резолвера шлюза вместе с крюками
@@ -36,30 +46,47 @@ za-web = { path = "../za-web" }
 # Клиент памяти ZeroAIMemory (R1-M D133): `[memory]` конфигурации, строка `doctor`; признак
 # `test-hooks` включает его ручные часы (D165).
 za-memory = { path = "../za-memory" }
+za-peer = { path = "../za-peer" }
+za-operator = { path = "../za-operator" }
+zeroize.workspace = true
 # Адрес поставщика поиска `[web.search] url` (D122): разбор и проверка при чтении
 # конфигурации; уже в `Cargo.lock` через `za-web` и `reqwest`.
 url.workspace = true
 clap.workspace = true
 # `macros` — `join!` проверок doctor и `select!` команды `run`, `time` — ожидание зондов и
 # `resources --watch`, `signal` — Ctrl+C команды `run` (пауза, второй — выход).
-tokio = { workspace = true, features = ["rt", "macros", "time", "signal"] }
+tokio = { workspace = true, features = ["rt", "macros", "time", "signal", "sync", "net"] }
+axum = { workspace = true, features = ["ws"] }
+getrandom.workspace = true
+futures-util.workspace = true
 toml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+similar.workspace = true
 uuid.workspace = true
 blake3.workspace = true
+ring.workspace = true
+pulldown-cmark.workspace = true
+# Локальный рендер ответов. Общая библиотека не зависит от сервера памяти.
+zero-markdown = { path = "../zero-markdown" }
+regex.workspace = true
 # Поиск известных значений фильтром секретов чекпоинтов (D103).
 memchr.workspace = true
 # Дата `<env>` первого сообщения run (`YYYY-MM-DD` по UTC, D24).
-jiff.workspace = true
+jiff = { workspace = true, features = ["tzdb-bundle-always"] }
+rusqlite = { workspace = true, features = ["serialize", "limits", "hooks"] }
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Security_Cryptography_DataProtection", "Storage_Streams"] }
+
 [features]
 # Тестовые крюки (D128): `extract --hang`, `extract --crash` бинарника, подмены резолвера
-# шлюза и ручные часы клиента памяти. Обычная и release-сборка их не содержат.
-test-hooks = ["za-web/test-hooks", "za-memory/test-hooks"]
+# шлюза, ручные часы клиента памяти и `za_llm::EnvSecrets` (`ZA_SECRET_*`, M6 ревью задачи 5
+# R1-M). Обычная и release-сборка их не содержат.
+test-hooks = ["za-web/test-hooks", "za-memory/test-hooks", "za-llm/env-secrets"]
 
 # Сквозной тест извлекателя в подпроцессе (тайм-аут, бросок future, падение) — только с
 # крюками; обычный `cargo test` его пропускает, не ломаясь.
@@ -107,6 +134,7 @@ name = "vault_keys"
 required-features = ["test-hooks"]
 
 [dev-dependencies]
+rcgen.workspace = true
 # Жив ли подпроцесс извлекателя после тайм-аута и броска future (тест `extract`).
 sysinfo.workspace = true
 # Поддельный llama-server в процессе теста `r1a_models` (axum на многопоточном runtime);
@@ -115,5 +143,3 @@ tokio = { workspace = true, features = ["rt", "macros", "rt-multi-thread", "net"
 axum.workspace = true
 # Тело ответа с обрывом посреди стрима (`Frame`) в тесте повтора `ask`.
 http-body.workspace = true
-# Подделка записи аудита мимо хранилища в тесте `audit --verify` (R1-C1, задача 4).
-rusqlite.workspace = true

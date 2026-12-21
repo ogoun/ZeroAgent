@@ -18,10 +18,10 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
-use za_secrets::{MaskCell, SecretStore};
+use za_secrets::{MIN_SECRET_LEN, MaskCell, SecretStore};
 
 use crate::config::Token;
-use crate::vault::{SolutionVault, VaultClient, VaultError};
+use crate::vault::{SolutionSkip, SolutionVault, VaultClient, VaultError};
 
 /// Метка значения токена памяти в маске — как у шаблона `zam_` (`[secret masked: zam_token]`).
 pub const TOKEN_MASK_LABEL: &str = "zam_token";
@@ -47,7 +47,7 @@ pub enum KeyState {
     Missing(String),
 }
 
-/// Раскрытие ключа для журнала и аудита (D143): без значения.
+/// Раскрытие ключа для журнала, аудита и строк stderr (D143): без значения.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Revealed {
     /// Имя — `key_ref`.
@@ -58,6 +58,11 @@ pub struct Revealed {
     pub item: String,
     /// Значение взято из кэша процесса, запроса к серверу не было.
     pub cached: bool,
+    /// Ключ из личного Vault, а Vault решения не смотрелся: почему (I1 ревью задачи 5).
+    pub solution_skipped: Option<SolutionSkip>,
+    /// Значение короче [`MIN_SECRET_LEN`] символов: маска его не узнает (D90, M7 ревью задачи
+    /// 5). Само значение и его длина сюда не попадают.
+    pub short: bool,
 }
 
 /// Раскрытое значение и откуда оно.
@@ -65,6 +70,7 @@ struct Entry {
     value: String,
     scope: &'static str,
     item: String,
+    solution_skipped: Option<SolutionSkip>,
 }
 
 /// Ключи из Vault: раскрытие по имени, кэш на процесс, маска процесса (D143, D160).
@@ -149,22 +155,19 @@ impl VaultKeys {
 
     /// Одно имя: кэш, затем поиск и раскрытие.
     async fn one(&self, name: &str, session: Option<&str>) -> Result<Revealed, VaultError> {
-        if let Some(e) = self.cached(name) {
-            return Ok(Revealed {
-                name: name.to_owned(),
-                scope: e.0.to_owned(),
-                item: e.1,
-                cached: true,
-            });
+        if let Some(r) = self.cached(name) {
+            return Ok(r);
         }
-        let (item, locked) = self.vault.locate(name, &self.solution).await?;
-        if let Some(reason) = locked {
+        let found = self.vault.locate(name, &self.solution).await?;
+        if let Some(reason) = found.locked {
             return Err(VaultError::Locked(reason));
         }
+        let item = found.item;
         let value = self.vault.reveal(&item, session).await?;
         // D160: маска знает значение раньше вызывающего.
         self.mask.extend(vec![(name.to_owned(), value.clone())]);
         let scope = item.scope.as_str();
+        let short = value.chars().count() < MIN_SECRET_LEN;
         self.cache
             .write()
             .unwrap_or_else(|e| e.into_inner())
@@ -174,6 +177,7 @@ impl VaultKeys {
                     value,
                     scope,
                     item: item.id.clone(),
+                    solution_skipped: found.solution_skipped.clone(),
                 },
             );
         tracing::info!(key = name, scope, "ключ раскрыт из Vault памяти");
@@ -182,16 +186,25 @@ impl VaultKeys {
             scope: scope.to_owned(),
             item: item.id,
             cached: false,
+            solution_skipped: found.solution_skipped,
+            short,
         })
     }
 
-    /// Область и id записи раскрытого `name`.
-    fn cached(&self, name: &str) -> Option<(&'static str, String)> {
+    /// Раскрытие `name` из кэша процесса (`cached: true`).
+    fn cached(&self, name: &str) -> Option<Revealed> {
         self.cache
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .get(name)
-            .map(|e| (e.scope, e.item.clone()))
+            .map(|e| Revealed {
+                name: name.to_owned(),
+                scope: e.scope.to_owned(),
+                item: e.item.clone(),
+                cached: true,
+                solution_skipped: e.solution_skipped.clone(),
+                short: e.value.chars().count() < MIN_SECRET_LEN,
+            })
     }
 }
 

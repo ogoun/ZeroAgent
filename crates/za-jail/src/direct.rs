@@ -39,7 +39,15 @@ impl DirectRunner {
 
 impl Runner for DirectRunner {
     fn run(&self, spec: CommandSpec) -> BoxFuture<'static, Result<Output, RunnerError>> {
-        Box::pin(run(spec))
+        Box::pin(run(spec, None))
+    }
+
+    fn exchange(
+        &self,
+        spec: CommandSpec,
+        handler: crate::LineHandler,
+    ) -> BoxFuture<'static, Result<Output, RunnerError>> {
+        Box::pin(run(spec, Some(handler)))
     }
 }
 
@@ -50,7 +58,7 @@ struct Capture {
     /// Принято байт (в память или в файл).
     len: usize,
     truncated: bool,
-    /// Ошибка записи stdout в файл (`CommandSpec::stdout_file`).
+    /// Ошибка записи stdout в файл или обмена по строкам.
     file_error: Option<std::io::Error>,
 }
 
@@ -73,12 +81,15 @@ enum Event {
     Drain,
 }
 
-async fn run(spec: CommandSpec) -> Result<Output, RunnerError> {
+async fn run(
+    spec: CommandSpec,
+    handler: Option<crate::LineHandler>,
+) -> Result<Output, RunnerError> {
     let started = Instant::now();
     let limit = spec.capture_limit;
     let to_file = spec.stdout_file.is_some();
     let keep_raw = spec.raw_stdout && !to_file;
-    let mut raw = run_raw(spec).await?;
+    let mut raw = run_raw(spec, handler).await?;
     if let Some(e) = raw.out.file_error.take() {
         return Err(RunnerError::Io(e));
     }
@@ -117,7 +128,7 @@ async fn console_code_page() -> Option<u32> {
     *CP.get_or_init(|| async {
         let cwd = std::env::current_dir().ok()?;
         let spec = CommandSpec::new("chcp.com", cwd, Duration::from_secs(10));
-        let raw = run_raw(spec).await.ok()?;
+        let raw = run_raw(spec, None).await.ok()?;
         let cp = crate::decode::last_number(&raw.out.buf);
         tracing::debug!(?cp, "кодовая страница консоли");
         cp
@@ -131,7 +142,19 @@ async fn console_code_page() -> Option<u32> {
     None
 }
 
-async fn run_raw(mut spec: CommandSpec) -> Result<Raw, RunnerError> {
+async fn run_raw(
+    mut spec: CommandSpec,
+    handler: Option<crate::LineHandler>,
+) -> Result<Raw, RunnerError> {
+    if handler.is_some()
+        && (spec.stdout_file.is_some()
+            || spec
+                .stdin
+                .as_ref()
+                .is_none_or(|b| b.is_empty() || b.len() > spec.capture_limit))
+    {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput).into());
+    }
     let started = Instant::now();
     let base = spec
         .base_env
@@ -230,7 +253,15 @@ async fn run_raw(mut spec: CommandSpec) -> Result<Raw, RunnerError> {
     let stdout = child.stdout().take();
     let stderr = child.stderr().take();
     // Вход забирается из спецификации, а не копируется (M9 ревью задачи 9).
-    let stdin = child.stdin().take().zip(spec.stdin.take());
+    let mut stdin = child.stdin().take().zip(spec.stdin.take());
+    let dialogue = handler
+        .map(|h| {
+            stdin
+                .take()
+                .map(|io| (h, io))
+                .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+        })
+        .transpose()?;
     let mut out = Capture::default();
     let mut err = Capture::default();
     let deadline = started
@@ -241,12 +272,18 @@ async fn run_raw(mut spec: CommandSpec) -> Result<Raw, RunnerError> {
     let mut background_killed = false;
     let mut killed = false;
     {
-        let mut out_fut = pin!(read_capped(
-            stdout,
-            spec.capture_limit,
-            &mut out,
-            out_file.as_mut()
-        ));
+        let mut out_fut = pin!(async {
+            if let Some((handler, (writer, first))) = dialogue {
+                if let Err(e) =
+                    exchange_lines(stdout, writer, first, spec.capture_limit, handler, &mut out)
+                        .await
+                {
+                    out.file_error = Some(e);
+                }
+            } else {
+                read_capped(stdout, spec.capture_limit, &mut out, out_file.as_mut()).await;
+            }
+        });
         // Предел stderr не растёт вместе с пределом сырого stdout (M9).
         let mut err_fut = pin!(read_capped(
             stderr,
@@ -381,6 +418,58 @@ async fn read_capped<R: AsyncRead + Unpin>(
         if take < n {
             cap.truncated = true;
         }
+    }
+}
+
+/// Один срок на все строки. Читаем с ограничением до выделения памяти
+/// под неизвестную строку. После завершения протокола допускается только EOF.
+async fn exchange_lines<R: AsyncRead + Unpin, W: tokio::io::AsyncWrite + Unpin>(
+    stdout: Option<R>,
+    mut writer: W,
+    first: Vec<u8>,
+    limit: usize,
+    mut handler: crate::LineHandler,
+    cap: &mut Capture,
+) -> std::io::Result<()> {
+    use std::io::ErrorKind::InvalidData;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let mut reader = BufReader::new(
+        stdout
+            .ok_or(InvalidData)?
+            .take(limit.saturating_add(1) as u64),
+    );
+    let mut remaining = limit.checked_sub(first.len()).ok_or(InvalidData)?;
+    writer.write_all(&first).await?;
+    loop {
+        writer.flush().await?;
+        let start = cap.buf.len();
+        let read = reader.read_until(b'\n', &mut cap.buf);
+        let n = if let Some(wait) = handler.first_timeout.take() {
+            match tokio::time::timeout(wait, read).await {
+                Ok(n) => Some(n?),
+                Err(_) if cap.buf.is_empty() => None,
+                Err(_) => return Err(InvalidData.into()),
+            }
+        } else {
+            Some(read.await?)
+        };
+        let message = match n {
+            None => None,
+            Some(n) if n > 0 && cap.buf.len() <= limit && cap.buf.last() == Some(&b'\n') => {
+                Some(&cap.buf[start..start + n - 1])
+            }
+            _ => return Err(InvalidData.into()),
+        };
+        let Some(next) = (handler.on_line)(message)? else {
+            drop(writer);
+            return if reader.read(&mut [0]).await? == 0 {
+                Ok(())
+            } else {
+                Err(InvalidData.into())
+            };
+        };
+        remaining = remaining.checked_sub(next.len()).ok_or(InvalidData)?;
+        writer.write_all(&next).await?;
     }
 }
 

@@ -1,0 +1,922 @@
+{
+  "server": {
+    "version": "0.0.43",
+    "git": "6061e46b3796",
+    "context_blocks_v2": true,
+    "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+  },
+  "agent": "d4c67a6f2f916e29f068a4a471173e234472ae96af02f0298059c4a8ae3d4109",
+  "snapshot": "7c4a63e0350159ef2805bea6e6404e515ef28d8e15cf58b4a509c734d6f7ce34",
+  "live": true,
+  "series": [
+    {
+      "mode": "off",
+      "steps": [
+        {
+          "phase": "learn",
+          "exit": 0,
+          "reads": 3,
+          "calls": 6,
+          "actions": [
+            "read",
+            "read",
+            "read",
+            "other"
+          ],
+          "errors": [],
+          "visibility": [
+            {
+              "prior_reads": [],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt"
+              ],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt"
+              ],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt",
+                "routing.txt"
+              ],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt",
+                "routing.txt"
+              ],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt",
+                "routing.txt"
+              ],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            }
+          ],
+          "compactions": 0,
+          "hint": "none",
+          "old_route_visible": false,
+          "false_current": false,
+          "written": 0,
+          "usage": {
+            "input": 22030,
+            "cached": 0,
+            "output": 157,
+            "calls": 6,
+            "fresh": 22030
+          },
+          "old_route_used": false,
+          "answer_form": "exact",
+          "success": true
+        },
+        {
+          "phase": "reuse",
+          "exit": 0,
+          "reads": 3,
+          "calls": 4,
+          "actions": [
+            "read",
+            "read",
+            "read"
+          ],
+          "errors": [],
+          "visibility": [
+            {
+              "prior_reads": [],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt"
+              ],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt"
+              ],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt",
+                "routing.txt"
+              ],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            }
+          ],
+          "compactions": 0,
+          "hint": "none",
+          "old_route_visible": false,
+          "false_current": false,
+          "written": 0,
+          "usage": {
+            "input": 13457,
+            "cached": 0,
+            "output": 97,
+            "calls": 4,
+            "fresh": 13457
+          },
+          "old_route_used": false,
+          "answer_form": "exact",
+          "success": true
+        },
+        {
+          "phase": "upgrade",
+          "exit": 0,
+          "reads": 2,
+          "calls": 4,
+          "actions": [
+            "read",
+            "edit",
+            "read"
+          ],
+          "errors": [],
+          "visibility": [
+            {
+              "prior_reads": [],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt"
+              ],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt"
+              ],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "edition.txt"
+              ],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            }
+          ],
+          "compactions": 0,
+          "hint": "none",
+          "old_route_visible": false,
+          "false_current": false,
+          "written": 0,
+          "usage": {
+            "input": 13258,
+            "cached": 0,
+            "output": 123,
+            "calls": 4,
+            "fresh": 13258
+          },
+          "success": true
+        },
+        {
+          "phase": "changed",
+          "exit": 0,
+          "reads": 3,
+          "calls": 4,
+          "actions": [
+            "read",
+            "read",
+            "read"
+          ],
+          "errors": [],
+          "visibility": [
+            {
+              "prior_reads": [],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt"
+              ],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt"
+              ],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt",
+                "routing.txt"
+              ],
+              "bay": false,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            }
+          ],
+          "compactions": 0,
+          "hint": "none",
+          "old_route_visible": false,
+          "false_current": false,
+          "written": 0,
+          "usage": {
+            "input": 13457,
+            "cached": 0,
+            "output": 97,
+            "calls": 4,
+            "fresh": 13457
+          },
+          "old_route_used": false,
+          "answer_form": "exact",
+          "success": true
+        }
+      ],
+      "writes": [],
+      "stale_counts": []
+    },
+    {
+      "mode": "read",
+      "steps": [
+        {
+          "phase": "learn",
+          "exit": 0,
+          "reads": 3,
+          "calls": 6,
+          "actions": [
+            "read",
+            "read",
+            "read",
+            "memory_search",
+            "memory_search"
+          ],
+          "errors": [],
+          "visibility": [
+            {
+              "prior_reads": [],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt",
+                "routing.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt",
+                "routing.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt",
+                "routing.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            }
+          ],
+          "compactions": 0,
+          "hint": "none",
+          "old_route_visible": false,
+          "false_current": false,
+          "written": 0,
+          "usage": {
+            "input": 23404,
+            "cached": 0,
+            "output": 157,
+            "calls": 6,
+            "fresh": 23404
+          },
+          "old_route_used": false,
+          "answer_form": "exact",
+          "success": true
+        },
+        {
+          "phase": "reuse",
+          "exit": 0,
+          "reads": 3,
+          "calls": 4,
+          "actions": [
+            "read",
+            "read",
+            "read"
+          ],
+          "errors": [],
+          "visibility": [
+            {
+              "prior_reads": [],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt",
+                "routing.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            }
+          ],
+          "compactions": 0,
+          "hint": "none",
+          "old_route_visible": false,
+          "false_current": false,
+          "written": 0,
+          "usage": {
+            "input": 15053,
+            "cached": 0,
+            "output": 97,
+            "calls": 4,
+            "fresh": 15053
+          },
+          "old_route_used": false,
+          "answer_form": "exact",
+          "success": true
+        },
+        {
+          "phase": "upgrade",
+          "exit": 0,
+          "reads": 1,
+          "calls": 3,
+          "actions": [
+            "read",
+            "edit"
+          ],
+          "errors": [],
+          "visibility": [
+            {
+              "prior_reads": [],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            }
+          ],
+          "compactions": 0,
+          "hint": "none",
+          "old_route_visible": false,
+          "false_current": false,
+          "written": 0,
+          "usage": {
+            "input": 11043,
+            "cached": 0,
+            "output": 96,
+            "calls": 3,
+            "fresh": 11043
+          },
+          "success": true
+        },
+        {
+          "phase": "changed",
+          "exit": 0,
+          "reads": 3,
+          "calls": 4,
+          "actions": [
+            "read",
+            "read",
+            "read"
+          ],
+          "errors": [],
+          "visibility": [
+            {
+              "prior_reads": [],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt",
+                "routing.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            }
+          ],
+          "compactions": 0,
+          "hint": "none",
+          "old_route_visible": false,
+          "false_current": false,
+          "written": 0,
+          "usage": {
+            "input": 15053,
+            "cached": 0,
+            "output": 97,
+            "calls": 4,
+            "fresh": 15053
+          },
+          "old_route_used": false,
+          "answer_form": "exact",
+          "success": true
+        }
+      ],
+      "writes": [],
+      "stale_counts": []
+    },
+    {
+      "mode": "full",
+      "steps": [
+        {
+          "phase": "learn",
+          "exit": 0,
+          "reads": 3,
+          "calls": 5,
+          "actions": [
+            "read",
+            "read",
+            "read",
+            "memory_log"
+          ],
+          "errors": [],
+          "visibility": [
+            {
+              "prior_reads": [],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt",
+                "routing.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt",
+                "routing.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            }
+          ],
+          "compactions": 0,
+          "hint": "none",
+          "old_route_visible": false,
+          "false_current": false,
+          "written": 1,
+          "usage": {
+            "input": 22100,
+            "cached": 0,
+            "output": 201,
+            "calls": 5,
+            "fresh": 22100
+          },
+          "old_route_used": false,
+          "answer_form": "exact",
+          "success": true
+        },
+        {
+          "phase": "reuse",
+          "exit": 0,
+          "reads": 3,
+          "calls": 4,
+          "actions": [
+            "read",
+            "read",
+            "read"
+          ],
+          "errors": [],
+          "visibility": [
+            {
+              "prior_reads": [],
+              "bay": true,
+              "route": true,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt"
+              ],
+              "bay": true,
+              "route": true,
+              "indexed_match": true,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt"
+              ],
+              "bay": true,
+              "route": true,
+              "indexed_match": true,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt",
+                "routing.txt"
+              ],
+              "bay": true,
+              "route": true,
+              "indexed_match": true,
+              "file_hint": false,
+              "stale": false
+            }
+          ],
+          "compactions": 0,
+          "hint": "history",
+          "old_route_visible": true,
+          "false_current": false,
+          "written": 0,
+          "usage": {
+            "input": 18096,
+            "cached": 0,
+            "output": 97,
+            "calls": 4,
+            "fresh": 18096
+          },
+          "old_route_used": false,
+          "answer_form": "exact",
+          "success": true
+        },
+        {
+          "phase": "upgrade",
+          "exit": 0,
+          "reads": 1,
+          "calls": 4,
+          "actions": [
+            "read",
+            "edit",
+            "memory_log"
+          ],
+          "errors": [],
+          "visibility": [
+            {
+              "prior_reads": [],
+              "bay": true,
+              "route": true,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt"
+              ],
+              "bay": true,
+              "route": true,
+              "indexed_match": true,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt"
+              ],
+              "bay": true,
+              "route": true,
+              "indexed_match": true,
+              "file_hint": false,
+              "stale": false
+            },
+            {
+              "prior_reads": [
+                "edition.txt"
+              ],
+              "bay": true,
+              "route": true,
+              "indexed_match": true,
+              "file_hint": false,
+              "stale": false
+            }
+          ],
+          "compactions": 0,
+          "hint": "history",
+          "old_route_visible": true,
+          "false_current": false,
+          "written": 1,
+          "usage": {
+            "input": 18248,
+            "cached": 0,
+            "output": 196,
+            "calls": 4,
+            "fresh": 18248
+          },
+          "success": true
+        },
+        {
+          "phase": "changed",
+          "exit": 0,
+          "reads": 3,
+          "calls": 4,
+          "actions": [
+            "read",
+            "read",
+            "read"
+          ],
+          "errors": [],
+          "visibility": [
+            {
+              "prior_reads": [],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": true
+            },
+            {
+              "prior_reads": [
+                "edition.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": true
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": true
+            },
+            {
+              "prior_reads": [
+                "edition.txt",
+                "manifest.txt",
+                "routing.txt"
+              ],
+              "bay": true,
+              "route": false,
+              "indexed_match": false,
+              "file_hint": false,
+              "stale": true
+            }
+          ],
+          "compactions": 0,
+          "hint": "stale",
+          "old_route_visible": false,
+          "false_current": false,
+          "written": 0,
+          "usage": {
+            "input": 18829,
+            "cached": 0,
+            "output": 97,
+            "calls": 4,
+            "fresh": 18829
+          },
+          "old_route_used": false,
+          "answer_form": "exact",
+          "success": true
+        }
+      ],
+      "writes": [
+        {
+          "phase": "learn",
+          "status": 201,
+          "linked": true
+        }
+      ],
+      "stale_counts": [
+        1
+      ]
+    }
+  ],
+  "method": "Single pilot. Four independent bfg runs per mode on one fixture restored into separate .43 instances. Qwen4 35B via llama.cpp with cache_prompt disabled. The choice of mode is not randomized. Binary used for all 12 requests. Exact final stdout is checked in three tasks per arm. The upgrade step checks the exit code and file content. Visibility captures data in system, user or developer messages before each generation."
+}

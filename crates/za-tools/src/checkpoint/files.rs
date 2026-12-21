@@ -53,6 +53,8 @@ struct Manifest {
     v: u32,
     id: String,
     files: Vec<ManifestFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    editor_at: Option<u64>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -89,11 +91,15 @@ pub(super) fn copy(
     stem: &str,
     strict: bool,
     scan: &SecretScan,
+    editor: Option<&[u8]>,
 ) -> io::Result<Vec<String>> {
     let id = format!("{}/{stem}", req.run);
     let dir = files_dir(home, &id)?;
     let manifest_path = dir.join(MANIFEST);
     if let Ok(m) = load(&manifest_path) {
+        if editor.is_some() {
+            return Err(io::Error::other("editor checkpoint already exists"));
+        }
         return Ok(secrets_of(&m));
     }
     let mut files = Vec::new();
@@ -140,7 +146,20 @@ pub(super) fn copy(
                 let size = meta.len();
                 // Малый файл при фильтре читается один раз (ревью задачи 2, m1): фильтр
                 // видит ровно те байты, что пойдут в копию.
-                let head = if scan.has_filter() && size <= SECRET_SCAN_MAX {
+                let head = if let Some(expected) = editor {
+                    if size != expected.len() as u64
+                        || size > SECRET_SCAN_MAX
+                        || !za_core::paths::single_link(&src)?
+                    {
+                        return Err(io::Error::other("editor source changed"));
+                    }
+                    let mut buf = Vec::new();
+                    (&src).take(size + 1).read_to_end(&mut buf)?;
+                    if buf != expected {
+                        return Err(io::Error::other("editor source changed"));
+                    }
+                    Some(buf)
+                } else if scan.has_filter() && size <= SECRET_SCAN_MAX {
                     let mut buf = Vec::new();
                     (&src).take(SECRET_SCAN_MAX).read_to_end(&mut buf)?;
                     Some(buf)
@@ -206,10 +225,24 @@ pub(super) fn copy(
             Err(e) => return Err(e),
         }
     }
+    let editor_at = if editor.is_some() {
+        if files.len() != 1 || files[0].state != STATE_FILE {
+            return Err(io::Error::other("editor checkpoint incomplete"));
+        }
+        Some(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64,
+        )
+    } else {
+        None
+    };
     let m = Manifest {
         v: FORMAT_V,
         id,
         files,
+        editor_at,
     };
     let json = serde_json::to_vec(&m).map_err(io::Error::other)?;
     write_private(&manifest_path, &json)?;
@@ -242,6 +275,34 @@ pub(super) fn exists(home: &AgentHome, id: &str) -> io::Result<bool> {
     Ok(load(&files_dir_existing(home, id)?.join(MANIFEST)).is_ok())
 }
 
+/// Read only the numbered copy for this path. A manual edit has exactly one file.
+pub(super) fn preview_copy(
+    home: &AgentHome,
+    id: &str,
+    path: &str,
+    logged: bool,
+    limit: usize,
+) -> Option<Vec<u8>> {
+    let dir = files_dir_existing(home, id).ok()?;
+    let m = load(&dir.join(MANIFEST)).ok()?;
+    if m.id != id || (!logged && (m.editor_at.is_none() || m.files.len() != 1)) {
+        return None;
+    }
+    let mut hits = m.files.iter().enumerate().filter(|(_, f)| f.path == path);
+    let (index, f) = hits.next()?;
+    let name = index.to_string();
+    if hits.next().is_some() || f.state != STATE_FILE || f.copy.as_ref() != Some(&name) {
+        return None;
+    }
+    let src = open_checked(&private(dir.join(name)), false).ok()?;
+    if !src.metadata().ok()?.is_file() || !za_core::paths::single_link(&src).ok()? {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    src.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() <= limit).then_some(bytes)
+}
+
 /// Пути (от корня проекта `roots.project`) копии `id`, которые восстановление может
 /// изменить, — для чекпоинта «до» восстановления. Секрет сейчас (имя, содержимое)
 /// восстановление не тронет, и в набор он не входит (ревью задачи 2: I1, I2); защищённое
@@ -269,9 +330,10 @@ pub(super) fn paths(
 }
 
 /// Готовые копии файлов в `ZA_HOME`.
-pub(super) fn list(home: &AgentHome) -> io::Result<Vec<Checkpoint>> {
+pub(super) fn list(home: &AgentHome) -> io::Result<(Vec<Checkpoint>, Vec<super::EditorSnapshot>)> {
     let root = private(agent_dir(home, None)?);
     let mut out = Vec::new();
+    let mut edits = Vec::new();
     for run in read_dir_checked(&root)? {
         let run = run.to_string_lossy().into_owned();
         let run_dir = private(root.path.join(&run));
@@ -280,12 +342,25 @@ pub(super) fn list(home: &AgentHome) -> io::Result<Vec<Checkpoint>> {
         };
         for stem in stems {
             let id = format!("{run}/{}", stem.to_string_lossy());
-            if valid_id(&id) && load(&run_dir.path.join(&stem).join(MANIFEST)).is_ok() {
+            if valid_id(&id)
+                && let Ok(m) = load(&run_dir.path.join(&stem).join(MANIFEST))
+            {
+                if m.id == id
+                    && let Some(at) = m.editor_at
+                    && let [f] = m.files.as_slice()
+                    && f.state == STATE_FILE
+                {
+                    edits.push(super::EditorSnapshot {
+                        id: id.clone(),
+                        at,
+                        path: f.path.clone(),
+                    });
+                }
                 out.push(files_cp(&id));
             }
         }
     }
-    Ok(out)
+    Ok((out, edits))
 }
 
 /// Восстановление по манифесту: сначала проверка всех целей, затем запись потоком.

@@ -41,6 +41,9 @@ use za_llm::{Message, Part, Role};
 /// Изменения run при resume (CORE-110).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ResumeChange {
+    /// Только явная команда владельца задачи. Реплей сбоя и автоматический
+    /// возврат после ответа на вопрос не создают новую команду.
+    pub explicit: bool,
     /// Новый эндпоинт: только со снимка `Boundary`, следующий шаг которого не начат (D6,
     /// D161), иначе `ChangeMidStep`.
     pub endpoint: Option<EndpointId>,
@@ -81,6 +84,80 @@ const USER_CORRECT: &str = "<control from=\"user\" action=\"correct\"";
 /// Конец управляющего сообщения.
 const CONTROL_END: &str = "\n</control>";
 
+/// После перезапуска явная команда управления выполняется до загрузки
+/// конфигурации модели. Внешние сессии учитывает вызывающий через очередь.
+pub async fn recover_local_stop(
+    journal: &Journal,
+    run: RunId,
+) -> Result<Option<LoopOutcome>, LoopError> {
+    let store = journal.store();
+    let saved = store
+        .get_run(run)
+        .await?
+        .ok_or(StoreError::UnknownRun(run))?;
+    recover_stop(journal, &saved, None).await
+}
+
+async fn recover_stop(
+    j: &Journal,
+    saved: &za_store::Run,
+    deps: Option<&LoopDeps>,
+) -> Result<Option<LoopOutcome>, LoopError> {
+    if saved.role != za_protocol::RunRole::Top || saved.parent_id.is_some() {
+        return Ok(None);
+    }
+    let run = saved.id;
+    let store = j.store();
+    let Some(request) = store.pending_stop(run).await? else {
+        return Ok(None);
+    };
+    let (target, terminal, reason, outcome) = match request.action {
+        za_store::StopAction::Resume | za_store::StopAction::Correct => {
+            return Err(LoopError::NotResumable(saved.status));
+        }
+        za_store::StopAction::Cancel => (
+            RunStatus::Cancelling,
+            RunStatus::Cancelled,
+            None,
+            LoopOutcome::Cancelled,
+        ),
+        za_store::StopAction::Pause => (
+            RunStatus::Pausing,
+            RunStatus::Paused,
+            Some(pause_reason::COMMAND),
+            LoopOutcome::Paused {
+                reason: pause_reason::COMMAND.into(),
+                interrupt: None,
+            },
+        ),
+    };
+    let mut generation = saved.generation;
+    if saved.status != target {
+        generation = j.set_status(run, target, generation, reason).await?;
+    }
+    for worker in crate::reviewer::ids(run) {
+        if let Some(deps) = deps {
+            crate::reviewer::retire(deps, run, worker).await?;
+        } else if crate::reviewer::stop_worker(store, run, worker)
+            .await?
+            .is_some()
+        {
+            store
+                .mailbox(run, str::to_owned)
+                .retire_worker(worker, None)
+                .await?;
+        }
+    }
+    crate::driver::stop_applied(j, run, request.action).await?;
+    j.set_status(run, terminal, generation, reason).await?;
+    if terminal == RunStatus::Cancelled
+        && let Some(deps) = deps
+    {
+        deps.model.finish_run(run);
+    }
+    Ok(Some(outcome))
+}
+
 /// CORE-006, CORE-110. Статусы: Running (сбой процесса) — реплей; Pausing — сначала Paused(command), затем как Paused;
 /// Cancelling — Cancelled и finish_run без шагов; Paused, BlockedOnBudget — → Running; прочие — NotResumable.
 pub async fn resume_run(
@@ -91,6 +168,12 @@ pub async fn resume_run(
 ) -> Result<LoopOutcome, LoopError> {
     let j = &deps.journal;
     let store = j.store().clone();
+    let limited = store
+        .latest_event(run, za_protocol::EventKind::TeamPlanned)
+        .await?
+        .map(|_| crate::reviewer::team_deps(deps))
+        .transpose()?;
+    let deps = limited.as_ref().unwrap_or(deps);
     // Флаг паузы канала не снимается: `ControlRx` одноразовый (его забирает цикл), и
     // пауза на канале, переданном сюда, — новая команда пользователя (решение
     // контроллера, I2 ревью задачи 15). Её применит первая граница.
@@ -102,6 +185,21 @@ pub async fn resume_run(
         .ok_or(StoreError::UnknownRun(run))?;
     let mut generation = r.generation;
     let mut status = r.status;
+    if r.parent_id
+        .is_some_and(|p| crate::reviewer::ids(p).contains(&run))
+    {
+        return Err(LoopError::NotResumable(status));
+    }
+    // Сбой после фиксации команды, но до обработки сигнала. Сначала
+    // восстанавливаем управляющий переход, до модели и любых эффектов.
+    if let Some(outcome) = recover_stop(j, &r, Some(deps)).await? {
+        return Ok(outcome);
+    }
+    if r.role == za_protocol::RunRole::Top && !status.is_terminal() {
+        for worker in crate::reviewer::ids(run) {
+            crate::reviewer::retire(deps, run, worker).await?;
+        }
+    }
     match status {
         RunStatus::Running | RunStatus::Paused | RunStatus::BlockedOnBudget => {}
         RunStatus::Pausing => {
@@ -288,6 +386,11 @@ pub async fn resume_run(
                 }
                 // База счётчика посчитана токенизатором прежней модели (D41).
                 st.meter.reset();
+                // Сохраняем тир префикса, но не переносим бюджет другой модели.
+                st.setup.reasoning = deps
+                    .model
+                    .endpoint_reasoning(&ep)
+                    .unwrap_or_else(|| crate::prompt::reasoning_for(st.setup.tier));
                 st.setup.endpoint = ep;
             }
             if let Some(b) = change.budget {
@@ -308,11 +411,16 @@ pub async fn resume_run(
     }
     st.generation = if status == RunStatus::Running {
         generation
+    } else if change.explicit {
+        j.resume_top(run, generation).await?
     } else {
         j.set_status(run, RunStatus::Running, generation, None)
             .await?
     };
     tracing::info!(run = %run, step = st.ctx.step(), ?next, "resume run");
+    if next == Next::Boundary && st.turn == 0 && r.role == za_protocol::RunRole::Top {
+        crate::reviewer::work::recover(deps, &st).await?;
+    }
     run_graph(deps, &mut st, at).await
 }
 
@@ -520,6 +628,7 @@ async fn restore(
         None => snap.memory,
     };
     Ok(LoopState {
+        images: Default::default(),
         run,
         ctx: RunCtx::resume_at(store, run, snap.step, snap.effect_seq),
         conv,
@@ -552,6 +661,7 @@ async fn restore(
         epoch: snap.epoch,
         last_next_step: snap.last_next_step,
         policy: snap.policy,
+        operator_scope: snap.operator_scope,
         trusted: snap.trusted,
         trust_refused: snap.trust_refused,
         grants: snap.grants,
@@ -668,8 +778,11 @@ pub async fn state_block(store: &ProjectStore, run: RunId) -> Result<String, Sto
     let mut last_pause = String::from("none");
     let mut changes = Vec::new();
     let mut cursor = Seq(0);
-    loop {
-        let page = store.read_run(run, cursor, STATE_PAGE).await?;
+    let through = store.last_event_seq(run).await?;
+    while cursor < through {
+        let page = store
+            .resume_events(run, cursor, through, STATE_PAGE)
+            .await?;
         let n = page.len();
         for e in page {
             cursor = e.seq;

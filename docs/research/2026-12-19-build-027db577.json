@@ -1,0 +1,33 @@
+{
+  "date": "2026-12-19",
+  "agent_sha256": "027db57716715f14efd6ee09c7d613bfcf67dcd27477cb2a29596f789df4464c",
+  "method": "Installed re in an empty project using bfg skills install. Two local builds of the same Rust program, QEMU TCG, no network or disk shares. Compared number of sections, length and SHA-256 against a separate read with Python struct and hashlib. No sample execution.",
+  "reports": [
+    {
+      "architecture": "x86_64",
+      "bits": 64,
+      "bytes": 130560,
+      "format": "PE",
+      "machine": 34404,
+      "sections": 5,
+      "sha256": "e2072973023d65d2f27358b70e5433711025fc1b2a719c060ed6896549c47990",
+      "tainted": true
+    },
+    {
+      "architecture": "x86_64",
+      "bits": 64,
+      "bytes": 433136,
+      "format": "ELF",
+      "machine": 62,
+      "sections": 26,
+      "sha256": "ecafc3ced6315dcab3e1d2d35828706ad980aa2f3f8a0fa0f8e982fa8e5a690b",
+      "tainted": true
+    }
+  ],
+  "control": {
+    "script": "scripts/test_image_info.py",
+    "passed": 4,
+    "guest_valid_headers": 4,
+    "guest_rejections": 3
+  }
+}

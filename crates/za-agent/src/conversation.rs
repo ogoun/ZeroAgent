@@ -35,6 +35,9 @@ use za_store::{ProjectStore, StoreError};
 use crate::context::message_text;
 use crate::prompt::approx_tokens;
 
+mod file_hints;
+pub use file_hints::FileHints;
+
 /// Содержимое синтетического результата прерванного вызова (CORE-105).
 pub(crate) const INTERRUPTED: &str = "interrupted: call not executed";
 

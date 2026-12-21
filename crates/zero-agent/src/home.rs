@@ -29,6 +29,21 @@ pub fn za_home() -> Result<PathBuf, NoHome> {
     za_home_from(|k| std::env::var_os(k), cfg!(windows))
 }
 
+/// Профиль bfg по умолчанию для явного теста с отдельным ZA_HOME.
+#[cfg(all(feature = "test-hooks", debug_assertions))]
+pub(crate) fn default_test_home() -> Result<PathBuf, NoHome> {
+    za_home_from(
+        |k| {
+            if k == ZA_HOME_ENV {
+                None
+            } else {
+                std::env::var_os(k)
+            }
+        },
+        cfg!(windows),
+    )
+}
+
 /// [`za_home`] с явным окружением и платформой (для тестов).
 fn za_home_from(var: impl Fn(&str) -> Option<OsString>, windows: bool) -> Result<PathBuf, NoHome> {
     let var = |k: &str| var(k).filter(|v| !v.is_empty()).map(PathBuf::from);
@@ -121,7 +136,7 @@ pub fn sealed_in_project(roots: &Roots, with_za_home: bool) -> Vec<PathBuf> {
 /// значений нет.
 pub fn sealed_in_project_line(place: &Path) -> String {
     format!(
-        "zero-agent: в проекте лежит защищённое место {}: команды bash внутри проекта его не узнают; лучше открыть проект в подкаталоге",
+        "bfg: в проекте лежит защищённое место {}: команды bash внутри проекта его не узнают; лучше открыть проект в подкаталоге",
         crate::run::display_path(place)
     )
 }

@@ -1,0 +1,66 @@
+{
+  "schema": "bfg.linux-guest.v1",
+  "date": "2026-12-19",
+  "host": "Windows x86_64",
+  "target": "x86_64-unknown-linux-musl",
+  "rust": "1.99.1",
+  "zig": "0.15.2",
+  "profile": "dev, debug=0",
+  "emulator": "QEMU 11.2.0 TCG, 2 CPUs, 1536 MiB, no NIC, no host shares",
+  "qemu_setup_sha512": "ce9e978ccf715a9cb987c7097ce7e99eb60567af771672eb215895943e89e3e0fa86dafa21394cd4dcfcb9b3f796515c43daa3dd1bef8983917bcc0466a6d2c8",
+  "os": "Linux 6.12.115-0-virt x86_64 Linux",
+  "alpine_virt_iso_sha256": "93ccf2243ee4fc19c78063774f92ff3d328390bae76bda5bfeaf42db46ce5059",
+  "sha256": {
+    "kernel": "8ce908a8cb28d55adcacacf8a16609fa400e07a8826f0084ae5b13b8cb91b9ab",
+    "busybox": "6dcd5f0190e8f4b055c2823b3d97660704b97d70c60cd3d3cf9805922fde1302",
+    "ld-musl-x86_64.so.1": "6600020aec4ea506e4310a4f48ce8a998e85885d90863bade0e7344dcb067552",
+    "crash_writer": "5857528e6e1c4dedaf725a018b2008572771f89da8f07a3b3f2f6394e7130b0f",
+    "bfg": "1a4b5377a654105e769b21964a5423799eca050a86849efde05f5e8b24deee55",
+    "crash-9dc443556a30a020": "2e49afbcbdffc9ac778ffe835e4a314037d056b3b60e5f4e29d19cf71f98e588",
+    "conformance-4f913ff827300b70": "f9ba32f9499a47b4e961ecb0bc3c6a67950df4d10343ddee450fb7bb7f98ef19",
+    "control-1caa48856e4e44a3": "bdeb41a59946593d5bc13c5468d423570e97b65781228eac644d5581b3e20012",
+    "resume-a177eddc794b3ee2": "7864ec826a99dcebbedd305a2e2bdbc70d9ec6701b579d5ccfb2459c5a729005",
+    "zero_agent_relay-7ada94fd30046c39": "1f7e37b558f711854e42211e663083dd69c4a07dd65a0c47229d89a037147e68",
+    "r0_acceptance-51c369254f790b14": "34c409fea09f9fbc8ee8d806aa05b2c1cb18d0b0770a0a6f76bcf1d0e7f68132",
+    "trace-da20d4d2b0093650": "20e1b21ac977445bd00118fd085d79a3854579d406ee4884864aa7d634f07c0f"
+  },
+  "suites": {
+    "crash": {
+      "passed": 4,
+      "seconds": 20.53
+    },
+    "conformance": {
+      "passed": 47,
+      "seconds": 16.93
+    },
+    "control": {
+      "passed": 17,
+      "seconds": 8.33
+    },
+    "resume": {
+      "passed": 54,
+      "seconds": 39.27
+    },
+    "zero_agent_relay": {
+      "passed": 5,
+      "seconds": 4.56
+    },
+    "r0_acceptance": {
+      "passed": 13,
+      "seconds": 9.67
+    },
+    "trace": {
+      "passed": 3,
+      "seconds": 10.72
+    }
+  },
+  "total_passed": 143,
+  "failed": 0,
+  "ignored": 0,
+  "guest_exit": 0,
+  "limits": [
+    "Ephemeral in-memory filesystem and emulated CPU. No physical power loss or hardware timing claims.",
+    "No WSL2, Docker, real relay clients on separate hosts, or live model in guest.",
+    "CARGO_BIN_EXE_bfg contains literal backslashes. A shell exec forwards the original arguments to /bin/bfg."
+  ]
+}

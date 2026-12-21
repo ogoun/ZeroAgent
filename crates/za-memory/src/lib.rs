@@ -1,7 +1,7 @@
 //! Клиент памяти ZeroAIMemory (R1-M, D133; ADR 0007).
 //!
 //! Модули задачи 2 плана R1-M:
-//! - [`config`] — `[memory]` глобальной конфигурации, токен `ZA_MEMORY_TOKEN` (D134);
+//! - [`config`] — адрес и токен из глобальных настроек или профиля веб-интерфейса.
 //! - [`clock`] — часы и сон для интервалов клиента, ручные часы тестов (D165);
 //! - [`error`] — вид ошибки по коду и `type` problem+json, формы ошибок MCP (D137);
 //! - [`transport`] — HTTP-клиент без прокси и редиректов, заголовки, сроки, REST и MCP
@@ -38,20 +38,30 @@
 
 pub mod clock;
 pub mod config;
+mod context;
+#[cfg(feature = "test-hooks")]
+pub use context::trial::{ContextTrial, TrialError};
 pub mod discovery;
+pub mod document;
 pub mod error;
+pub mod feedback;
 pub mod fit;
 pub mod gate;
 pub mod gateway;
 pub mod ideas;
 pub mod keys;
 pub mod link;
+pub mod outbox;
 pub mod port;
 pub mod recall;
 pub mod scope;
 pub mod session;
+mod snapshot;
+mod task_versions;
 pub mod taxonomy;
+pub mod tools;
 pub mod transport;
+mod triggers;
 pub mod vault;
 
 #[cfg(feature = "test-hooks")]
@@ -77,4 +87,6 @@ pub use scope::{ScopeAccess, ScopeGuard};
 pub use session::{RunBinding, session_id};
 pub use taxonomy::{Checked, Flags, TaxonomyError, check_entry};
 pub use transport::{Ctx, Method, ZamClient};
-pub use vault::{SolutionVault, VaultClient, VaultError, VaultItem, VaultScope};
+pub use vault::{
+    Located, SolutionSkip, SolutionVault, VaultClient, VaultError, VaultItem, VaultScope,
+};

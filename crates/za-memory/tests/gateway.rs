@@ -124,6 +124,55 @@ async fn write(r: &Rig, op: WriteOp, cx: &WriteCx) -> WriteOutcome {
 }
 
 #[tokio::test]
+async fn reviewed_import_rechecks_permission_after_probing_the_destination() {
+    let mut fake = FakeZam::start().await;
+    let mut flags = fake_zam::features_m65();
+    flags.push("reject_secrets");
+    fake.set_health(Health::Json(
+        json!({"status":"ok","version":"0.0.43","features":flags}),
+    ));
+    let target = format!("/api/v1/solutions/{SOLUTION}");
+    fake.reply(
+        &target,
+        json!({"agent_solution_id":SOLUTION,"access":"rw","id":"A".repeat(26)}),
+    );
+    let client = ZamClient::new(
+        &MemoryConfig::new(&fake.url()),
+        Some(za_memory::Token::new(["fixture", "review"].concat())),
+    )
+    .unwrap();
+    let mut checked = false;
+    let refused = za_memory::document::import_reviewed(
+        &client,
+        SOLUTION,
+        None,
+        "Settings",
+        "language = ru",
+        async || {
+            checked = true;
+            false
+        },
+    )
+    .await;
+    assert!(refused.is_err() && checked);
+    let seen = fake.seen();
+    assert!(seen.iter().any(|r| r.route() == target));
+    assert!(seen.iter().all(|r| r.method == "GET"));
+    fake.set_health(Health::M65);
+    let old = za_memory::document::import_reviewed(
+        &client,
+        SOLUTION,
+        None,
+        "Settings",
+        "language = ru",
+        async || true,
+    )
+    .await;
+    assert!(old.is_err());
+    assert!(fake.seen().iter().all(|r| r.route() == "/api/v1/health"));
+}
+
+#[tokio::test]
 async fn foreign_scope_refused_without_request() {
     let mut r = rig(Opts::default()).await;
     let mut v = insight();
@@ -632,6 +681,7 @@ async fn nodes_without_flag_use_base_rev() {
     assert_eq!(w[0].body["space"], SOLUTION);
     assert_eq!(w[0].body["path"], "notes/a");
     assert_eq!(w[0].body["kind"], "note");
+    assert!(w[0].body.get("reject_secrets").is_none());
 
     // PATCH с `base_rev`; ответ потерян — сверка по ревизиям: ревизия 2 этой сессии — успех
     // без второй правки.
@@ -668,8 +718,51 @@ async fn nodes_without_flag_use_base_rev() {
         ]
     );
     assert_eq!(w[0].body["base_rev"], 1);
+    assert!(w[0].body.get("reject_secrets").is_none());
     assert!(w[0].header("idempotency-key").is_none());
     assert_eq!(r.fake.node(&id).unwrap(), ("# A\nmore\n".to_owned(), 2));
+}
+
+#[tokio::test]
+async fn supported_servers_always_scan_note_revisions_for_secrets() {
+    let mut features = fake_zam::features_m65();
+    features.push("reject_secrets");
+    let mut r = rig(Opts {
+        health: Health::Json(json!({"status":"ok","version":"0.0.43","features":features})),
+        ..Opts::default()
+    })
+    .await;
+    let note = |body| WriteOp::Note {
+        path: "notes/a".into(),
+        body,
+    };
+    let op = note(json!({"content":"A","reject_secrets":false}));
+    let out = write(&r, op, &cx()).await;
+    let WriteOutcome::Written { reference, .. } = out else {
+        panic!("{out:?}")
+    };
+    let id = reference.strip_prefix("n:").unwrap().to_owned();
+    let ops = [
+        note(json!({"content":"B","base_rev":1})),
+        WriteOp::NodePatch {
+            id,
+            rev: 2,
+            ops: json!([{"op":"append","content":"C"}]),
+        },
+        WriteOp::Log(insight()),
+    ];
+    for op in ops {
+        let out = write(&r, op, &cx()).await;
+        assert!(matches!(out, WriteOutcome::Written { .. }), "{out:?}");
+    }
+    let seen = r.fake.seen();
+    let requests: Vec<_> = seen.iter().filter(|s| s.method != "GET").collect();
+    assert_eq!(requests.len(), 4);
+    for (req, method) in requests.iter().zip(["POST", "PUT", "PATCH"]) {
+        assert_eq!(req.method, method);
+        assert_eq!(req.body["reject_secrets"], true);
+    }
+    assert!(requests[3].body.get("reject_secrets").is_none());
 }
 
 #[tokio::test]

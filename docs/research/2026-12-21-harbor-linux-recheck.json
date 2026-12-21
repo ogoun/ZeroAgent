@@ -1,0 +1,50 @@
+{
+  "date": "2026-12-21",
+  "evidence": "2026-12-20-harbor-linux.json",
+  "protocol": "Offline validation of retained Linux Docker pairs. Rebuilt Markdown from each attempt, checked trajectories against checksums and verified exact report bytes. Timings belong to the original experiment. No new model calls.",
+  "scripts": {
+    "arena_pair": "194931ec90200a0ac81cbb1743098fe16c1ad8bc394701394927f06da201d2f1",
+    "arena_metrics": "446f38f5d9833d40269622cf36b7b71de74b498bcfc37b421960e36d8ab15fcb",
+    "arena_harbor": "da2ef49c3596149b5a6f0691a0f8b3904608e22f8bd5c99a20d99f95e78a3ef3",
+    "arena_tape": "d5806cc0cc1db1e23c957d2bc4a655baa8395eb6d3898ae0b200b42be723a58b",
+    "harbor_report": "0793da582812894383e77f08abee6019261638911f26602a0a64b76d405cdc4d"
+  },
+  "tasks": 50,
+  "k": 3,
+  "wall_ms": 5718500,
+  "config_digest": "06d389beb6c55f7e77c80501aea4a5953c2fa5b7f3dda0a11a95a23bb5c08beb",
+  "pairs_digest": "b623827c44a806a1ec9e646897bfaaffa09105e1740071e8bef0b1ce6bc7a084",
+  "markdown_sha256": "4ffdecc97e9cd49b107a063de05c667d27555c59a200a8274ffa68a26782b501",
+  "pairs": 150,
+  "valid_trajectories": 300,
+  "differences": 4,
+  "different_outcome_links": [
+    "0080-base/trajectory.json",
+    "0080-candidate/trajectory.json",
+    "0102-base/trajectory.json",
+    "0102-candidate/trajectory.json",
+    "0112-base/trajectory.json",
+    "0112-candidate/trajectory.json",
+    "0127-base/trajectory.json",
+    "0127-candidate/trajectory.json"
+  ],
+  "shared_failures": 0,
+  "invalid": [],
+  "verdict": "undecided",
+  "ci": [
+    -0.04666666666666667,
+    0.013333333333333334
+  ],
+  "draws": 10000,
+  "new_failures": [],
+  "cost_delta": {
+    "input": -25266,
+    "output": -1045,
+    "cached": -26129,
+    "fresh": 863,
+    "elapsed_ms": -2049
+  },
+  "original_score_discrepancies": [
+    "0102-candidate"
+  ]
+}

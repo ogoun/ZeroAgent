@@ -1,6 +1,6 @@
 //! Извлекатель текста в отдельном процессе (R1-C2 D113, D127): родитель —
 //! [`ProcessExtractor`] (реализация `za_core::extract::Extractor`), дочерняя сторона —
-//! скрытая подкоманда `zero-agent extract <html|pdf>` ([`cmd_html`], [`cmd_pdf`]).
+//! скрытая подкоманда `bfg extract <html|pdf>` ([`cmd_html`], [`cmd_pdf`]).
 //!
 //! Разборщики враждебного содержимого (`htmd`, `html5ever`, `pdf-extract`, `lopdf`) идут
 //! только в подпроцессе: паника, переполнение стека, вечный цикл и квадратичный разбор
@@ -38,7 +38,7 @@ use serde::{Deserialize, Serialize};
 use za_core::BoxFuture;
 use za_core::extract::{
     ExtractError, Extractor, FAILED_REPLY, FAILED_START, HtmlRequest, Markdown, PDF_MAX_BYTES,
-    PdfRequest, PdfText, failed_exit_text,
+    PdfRequest, PdfText, SearchRow, failed_exit_text,
 };
 use za_jail::{CommandSpec, EnvMode, Exit, Output, Runner, RunnerError};
 
@@ -72,7 +72,7 @@ pub enum Reply<T> {
     TooLarge,
 }
 
-/// Извлекатель в отдельном процессе (D113, D127): `exe` — бинарник `zero-agent` (обычно
+/// Извлекатель в отдельном процессе (D113, D127): `exe` — бинарник `bfg` (обычно
 /// `std::env::current_exe()`), запуск — только через `runner`.
 pub struct ProcessExtractor {
     runner: Arc<dyn Runner>,
@@ -110,6 +110,20 @@ impl ProcessExtractor {
 }
 
 impl Extractor for ProcessExtractor {
+    fn duckduckgo(&self, html: String) -> BoxFuture<'static, Result<Vec<SearchRow>, ExtractError>> {
+        if html.len() > za_extract::HTML_MAX_BYTES {
+            return Box::pin(async { Err(ExtractError::InputTooLarge) });
+        }
+        let mut spec = self.spec(
+            vec!["extract".into(), "duckduckgo".into()],
+            HTML_TIMEOUT,
+            HTML_OUTPUT_MAX,
+        );
+        spec.stdin = Some(html.into_bytes());
+        let run = self.runner.run(spec);
+        Box::pin(async move { reply(run.await) })
+    }
+
     /// HTML длиннее 2 МиБ режется по границе символа до записи в stdin (D109): подпроцесс
     /// дальше не читает. Бросок future убивает подпроцесс (`Runner`).
     fn html(&self, req: HtmlRequest) -> BoxFuture<'static, Result<Markdown, ExtractError>> {
@@ -192,6 +206,11 @@ impl RunExtractor {
 }
 
 impl Extractor for RunExtractor {
+    fn duckduckgo(&self, html: String) -> BoxFuture<'static, Result<Vec<SearchRow>, ExtractError>> {
+        let ex = self.extractor();
+        Box::pin(async move { ex.await?.duckduckgo(html).await })
+    }
+
     fn html(&self, req: HtmlRequest) -> BoxFuture<'static, Result<Markdown, ExtractError>> {
         let ex = self.extractor();
         Box::pin(async move { ex.await?.html(req).await })
@@ -250,22 +269,33 @@ fn exit_code(c: i32) -> String {
     }
 }
 
-// ---- дочерняя сторона: скрытая подкоманда `zero-agent extract` ----
+// ---- дочерняя сторона: скрытая подкоманда `bfg extract` ----
 
-/// `zero-agent extract html`: HTML на stdin (дальше 2 МиБ не читается), JSON `Markdown` в
+/// `bfg extract html`: HTML на stdin (дальше 2 МиБ не читается), JSON `Markdown` в
 /// stdout. Разбор — в потоке с большим стеком.
 pub fn cmd_html() -> ExitCode {
+    read_html(|html| Reply::Ok(html_reply(html)))
+}
+
+pub fn cmd_duckduckgo() -> ExitCode {
+    read_html(|html| match za_extract::duckduckgo::rows(html) {
+        Ok(rows) => Reply::Ok(rows),
+        Err(reason) => Reply::Malformed(reason.into()),
+    })
+}
+
+fn read_html<T: Serialize + Send + 'static>(parse: fn(&str) -> Reply<T>) -> ExitCode {
     let mut buf = Vec::new();
     if let Err(e) = std::io::stdin()
         .lock()
         .take(za_extract::HTML_MAX_BYTES as u64)
         .read_to_end(&mut buf)
     {
-        eprintln!("zero-agent extract html: stdin: {e}");
+        eprintln!("bfg extract html: stdin: {e}");
         return ExitCode::FAILURE;
     }
     let html = String::from_utf8_lossy(&buf).into_owned();
-    parse_and_print(move || Reply::Ok(html_reply(&html)))
+    parse_and_print(move || parse(&html))
 }
 
 /// Текст страницы для ответа `extract html`: строка JSON [`Reply`] вместе с переводом строки
@@ -370,14 +400,14 @@ fn cut_to_fit(mut md: Markdown) -> Markdown {
     md
 }
 
-/// `zero-agent extract pdf <path> <first> <count> <max_chars>`: файл не больше 32 МиБ,
+/// `bfg extract pdf <path> <first> <count> <max_chars>`: файл не больше 32 МиБ,
 /// JSON `PdfText` в stdout.
 pub fn cmd_pdf(path: &Path, first: u32, count: u32, max_chars: usize) -> ExitCode {
     let bytes = match read_capped(path, PDF_MAX_BYTES) {
         Ok(Some(b)) => b,
         Ok(None) => return print_reply(&Reply::<PdfText>::TooLarge),
         Err(e) => {
-            eprintln!("zero-agent extract pdf: {}: {e}", path.display());
+            eprintln!("bfg extract pdf: {}: {e}", path.display());
             return ExitCode::FAILURE;
         }
     };
@@ -422,7 +452,7 @@ where
         Ok(Ok(reply)) => print_reply(&reply),
         Ok(Err(_)) => ExitCode::from(101),
         Err(e) => {
-            eprintln!("zero-agent extract: поток разбора не запущен: {e}");
+            eprintln!("bfg extract: поток разбора не запущен: {e}");
             ExitCode::FAILURE
         }
     }
@@ -432,7 +462,7 @@ fn print_reply<T: Serialize>(reply: &Reply<T>) -> ExitCode {
     let line = match serde_json::to_string(reply) {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("zero-agent extract: ответ не сериализован: {e}");
+            eprintln!("bfg extract: ответ не сериализован: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -440,7 +470,7 @@ fn print_reply<T: Serialize>(reply: &Reply<T>) -> ExitCode {
     match writeln!(out, "{line}").and_then(|()| out.flush()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("zero-agent extract: stdout: {e}");
+            eprintln!("bfg extract: stdout: {e}");
             ExitCode::FAILURE
         }
     }

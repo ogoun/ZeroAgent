@@ -213,6 +213,17 @@ struct MultiArgs {
     allow_shrink: bool,
 }
 
+/// Apply the same parser and patcher used by edit to the worker's immutable base.
+pub(crate) fn worker_candidate(raw: &[u8], args: Value) -> Option<Vec<u8>> {
+    let request = Request::from_args(args, false).ok()?;
+    let body = raw.strip_prefix(BOM).unwrap_or(raw);
+    let text = std::str::from_utf8(body).ok()?;
+    let mut bytes = raw[..raw.len() - body.len()].to_vec();
+    let (after, _) = request.apply(text, &Stop::after(MATCH_BUDGET)).ok()?;
+    bytes.extend_from_slice(after.as_bytes());
+    (bytes != raw).then_some(bytes)
+}
+
 /// Правка после разбора: путь, пары `(old, new)`, `allow_shrink`, `multi_edit` ли это.
 struct Request {
     path: String,
@@ -222,6 +233,22 @@ struct Request {
 }
 
 impl Request {
+    fn apply(&self, text: &str, stop: &Stop) -> Result<(String, MatchLevel), ToolOutput> {
+        let mut after = text.to_owned();
+        let mut level = MatchLevel::Exact;
+        for (i, (old, new)) in self.edits.iter().enumerate() {
+            let (next, l) =
+                apply_until(&after, old, new, stop).map_err(|e| self.error(i, &patch_text(&e)))?;
+            after = next;
+            if l != MatchLevel::Exact && level == MatchLevel::Exact {
+                level = l;
+            }
+        }
+        shrink_guard(text, &after, self.allow_shrink)
+            .map_err(|e| ToolOutput::error(patch_text(&e)))?;
+        Ok((after, level))
+    }
+
     fn from_args(args: Value, multi: bool) -> Result<Self, ToolOutput> {
         let r = if multi {
             let a: MultiArgs = parse(args)?;
@@ -309,7 +336,7 @@ pub fn multi_edit_tool(tracker: Arc<ReadTracker>, home: AgentHome) -> Arc<dyn To
 }
 
 /// `edit` (`multi = false`) или `multi_edit` с маской секретов маркера повтора.
-pub(crate) fn edit_tool_masked(
+pub fn edit_tool_masked(
     tracker: Arc<ReadTracker>,
     home: AgentHome,
     multi: bool,
@@ -343,11 +370,10 @@ fn build(
     hook: Option<EditHook>,
     mask: Option<TextMask>,
 ) -> Arc<dyn Tool> {
-    let path =
-        json!({ "type": "string", "description": "File path, relative to the project root" });
+    let path = json!({ "type": "string", "description": "Project-relative path" });
     let shrink = json!({
         "type": "boolean",
-        "description": "Allow removing more than half of the lines of a file with 20+ lines"
+        "description": "Allow deleting over half of 20+ lines"
     });
     let (schema, tier) = if multi {
         (
@@ -385,14 +411,13 @@ fn build(
         (
             ToolSchema {
                 name: "edit".into(),
-                description: "Replace the only occurrence of old with new in a file. \
-                    Read the file first. Empty old creates a new file."
+                description: "Read first. Replace unique old with new. Empty old creates file."
                     .into(),
                 parameters: json!({
                     "type": "object",
                     "properties": {
                         "path": path,
-                        "old": { "type": "string", "description": "Exact text to replace, with enough lines to be unique" },
+                        "old": { "type": "string", "description": "Exact unique text" },
                         "new": { "type": "string", "description": "Replacement text" },
                         "allow_shrink": shrink
                     },
@@ -430,6 +455,19 @@ impl Tool for EditTool {
     }
 
     fn call(&self, args: Value, cx: ToolCx) -> BoxFuture<'static, ToolOutput> {
+        self.call_with_basis(args, cx, None)
+    }
+
+    fn read_basis(&self, run: RunId, path: &Path) -> Option<String> {
+        self.tracker.basis(run, path)
+    }
+
+    fn call_with_basis(
+        &self,
+        args: Value,
+        cx: ToolCx,
+        read_basis: Option<String>,
+    ) -> BoxFuture<'static, ToolOutput> {
         let tracker = self.tracker.clone();
         let home = self.home.clone();
         let hook = self.hook.clone();
@@ -448,12 +486,14 @@ impl Tool for EditTool {
                 Err(e) => return ToolOutput::error(e.to_string()),
             };
             let job = Job {
+                expected: cx.paths.first().map(|p| p.path.clone()),
                 project: cx.project_dir,
                 run: cx.run,
                 stem: cx.effect_key.file_stem(),
                 args_hash,
                 req,
                 tracker,
+                read_basis,
                 home,
                 hook,
                 mask,
@@ -547,12 +587,14 @@ impl Tool for EditTool {
 
 /// Всё, что нужно правке в `spawn_blocking`.
 struct Job {
+    expected: Option<PathBuf>,
     project: PathBuf,
     run: RunId,
     stem: String,
     args_hash: String,
     req: Request,
     tracker: Arc<ReadTracker>,
+    read_basis: Option<String>,
     home: AgentHome,
     hook: Option<EditHook>,
     /// Маска секретов результата в маркере.
@@ -624,7 +666,10 @@ impl Job {
             Err(e) => return ToolOutput::error(e.to_string()),
         };
         // Весь `.zero-agent` проекта, включая рабочие файлы агента (Ruling 2).
-        if r.protected || within(&root.join(ZA_DIR), &r.path) {
+        if r.protected
+            || within(&root.join(ZA_DIR), &r.path)
+            || self.expected.as_ref().is_some_and(|p| *p != r.path)
+        {
             return ToolOutput::error(denied_text());
         }
         let shown = display(&root, &r.path);
@@ -674,6 +719,18 @@ impl Job {
             return ToolOutput::error(NOT_UTF8);
         };
         let creating = before.bytes.is_none();
+        // Отпечаток одобрения относится только к этому вызову. Не отмечаем файл
+        // прочитанным для других действий. Маркер повтора выше по-прежнему первичен.
+        if !basis && let Some(expected) = &self.read_basis {
+            let current = before
+                .hash
+                .as_deref()
+                .map(|h| crate::tracker::read_basis(self.run, &r.path, h));
+            if current.as_ref() != Some(expected) {
+                return ToolOutput::error(CHANGED);
+            }
+            basis = true;
+        }
         if creating && !self.req.creates() {
             return not_found(&root, &r);
         }
@@ -689,23 +746,11 @@ impl Job {
         }
 
         // 3. Патчер; 4. защита от перезаписи.
-        let mut after = text.to_owned();
-        let mut level = MatchLevel::Exact;
         let stop = Stop::after(MATCH_BUDGET).with_cancel(self.cancel.clone());
-        for (i, (old, new)) in self.req.edits.iter().enumerate() {
-            match apply_until(&after, old, new, &stop) {
-                Ok((next, l)) => {
-                    after = next;
-                    if l != MatchLevel::Exact && level == MatchLevel::Exact {
-                        level = l;
-                    }
-                }
-                Err(e) => return self.req.error(i, &patch_text(&e)),
-            }
-        }
-        if let Err(e) = shrink_guard(text, &after, self.req.allow_shrink) {
-            return ToolOutput::error(patch_text(&e));
-        }
+        let (after, level) = match self.req.apply(text, &stop) {
+            Ok(r) => r,
+            Err(error) => return error,
+        };
         let mut after_bytes = Vec::with_capacity(after.len() + 3);
         if bom {
             after_bytes.extend_from_slice(BOM);

@@ -1,0 +1,247 @@
+{
+  "provider": "llama.cpp",
+  "condition": "paired",
+  "seed": 29,
+  "setup": [
+    {
+      "calls": 1,
+      "input": 3424,
+      "output": 965,
+      "cached": 3090
+    },
+    {
+      "calls": 1,
+      "input": 4406,
+      "output": 1114,
+      "cached": 4388
+    },
+    {
+      "calls": 1,
+      "input": 4562,
+      "output": 2,
+      "cached": 3090
+    }
+  ],
+  "agent": "f679b2d4c6b9d8b06f4095afa995f9432f38a37ac898ccd3e4823aa922fdc110",
+  "runner": "eaacc054652bc240901df9ef05a1d5b6ab945e092ca67ec7d085a7c64d115a02",
+  "model_settings": "cadd73a01b89773e1772adb79e82f3fe9135afb6ebc0c57e1f28e2b076bd7994",
+  "cache_prompt": true,
+  "temperature": 0,
+  "thinking": false,
+  "setup_ms": 27840,
+  "lines": 40,
+  "catalog": "c2c2884a80a6ed04ff0117c8d95e76f5ee3448ecdc6c9ec08636fd3c452456ee",
+  "pairs": [
+    {
+      "case": "label",
+      "order": [
+        "full",
+        "preview"
+      ],
+      "full": {
+        "question": "1faa7b1e55ca2e4298e22c7653119eda8bde2813c020bb7cc92cb5d94d7ce123",
+        "reference": "4abe834e2d2f51377a342be3df89cd5be37454d67f5d5ff8e5abdd150e8de2f9",
+        "old_bytes": 4498,
+        "selected": false,
+        "present": true,
+        "exact": false,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 4593,
+            "output": 28,
+            "cached": 4397
+          }
+        ],
+        "ms": 1437
+      },
+      "preview": {
+        "question": "1faa7b1e55ca2e4298e22c7653119eda8bde2813c020bb7cc92cb5d94d7ce123",
+        "reference": "4abe834e2d2f51377a342be3df89cd5be37454d67f5d5ff8e5abdd150e8de2f9",
+        "old_bytes": 843,
+        "selected": true,
+        "present": true,
+        "exact": false,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 3875,
+            "output": 28,
+            "cached": 3265
+          }
+        ],
+        "ms": 1904
+      }
+    },
+    {
+      "case": "current",
+      "order": [
+        "preview",
+        "full"
+      ],
+      "preview": {
+        "question": "09883ce97ef9cdac661ef6cab469314e07ad2adbb672f333aee4f8f39d030758",
+        "reference": "7f0a8dfb1bfd97519fc79456be49915a170f4ba379cb73f55a2f14ec46f98484",
+        "old_bytes": 710,
+        "selected": false,
+        "present": true,
+        "exact": true,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 3840,
+            "output": 11,
+            "cached": 3359
+          }
+        ],
+        "ms": 1390
+      },
+      "full": {
+        "question": "09883ce97ef9cdac661ef6cab469314e07ad2adbb672f333aee4f8f39d030758",
+        "reference": "7f0a8dfb1bfd97519fc79456be49915a170f4ba379cb73f55a2f14ec46f98484",
+        "old_bytes": 4498,
+        "selected": false,
+        "present": true,
+        "exact": true,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 4594,
+            "output": 11,
+            "cached": 4423
+          }
+        ],
+        "ms": 1240
+      }
+    },
+    {
+      "case": "ordinal",
+      "order": [
+        "full",
+        "preview"
+      ],
+      "full": {
+        "question": "9758f4b8d2b05300e3e179275c53fcd31e5236effcfee09ae19688351dcbb2d0",
+        "reference": "3859c4c5ec3202b8ca8b9f7aacc1385cd420b00dcf7a3ac6288b6fdf6886e5c6",
+        "old_bytes": 4498,
+        "selected": false,
+        "present": true,
+        "exact": false,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 4599,
+            "output": 27,
+            "cached": 4423
+          }
+        ],
+        "ms": 1387
+      },
+      "preview": {
+        "question": "9758f4b8d2b05300e3e179275c53fcd31e5236effcfee09ae19688351dcbb2d0",
+        "reference": "3859c4c5ec3202b8ca8b9f7aacc1385cd420b00dcf7a3ac6288b6fdf6886e5c6",
+        "old_bytes": 840,
+        "selected": true,
+        "present": true,
+        "exact": false,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 3803,
+            "output": 27,
+            "cached": 3359
+          }
+        ],
+        "ms": 1614
+      }
+    },
+    {
+      "case": "range",
+      "order": [
+        "preview",
+        "full"
+      ],
+      "preview": {
+        "question": "dce36683aef4b8c693f51e6276bd9384eb9f12cead4ca908138c59bb1867abd1",
+        "reference": "d6d668dc301bcfb450ea69ae7e7479cafcfbeb5745a1fa4f1ccb69b19e71409a",
+        "old_bytes": 710,
+        "selected": false,
+        "present": false,
+        "exact": false,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 3767,
+            "output": 25,
+            "cached": 3359
+          }
+        ],
+        "ms": 1427
+      },
+      "full": {
+        "question": "dce36683aef4b8c693f51e6276bd9384eb9f12cead4ca908138c59bb1867abd1",
+        "reference": "d6d668dc301bcfb450ea69ae7e7479cafcfbeb5745a1fa4f1ccb69b19e71409a",
+        "old_bytes": 4498,
+        "selected": false,
+        "present": true,
+        "exact": false,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 4521,
+            "output": 31,
+            "cached": 4423
+          }
+        ],
+        "ms": 1281
+      }
+    }
+  ],
+  "summary": {
+    "full": {
+      "exact": 1,
+      "follow": {
+        "steps": 4,
+        "input": 18307,
+        "cached": 17666,
+        "output": 97,
+        "fresh": 641,
+        "total": 18404
+      },
+      "including_setup": {
+        "steps": 7,
+        "input": 30699,
+        "cached": 28234,
+        "output": 2178,
+        "fresh": 2465,
+        "total": 32877
+      }
+    },
+    "preview": {
+      "exact": 1,
+      "follow": {
+        "steps": 4,
+        "input": 15285,
+        "cached": 13342,
+        "output": 91,
+        "fresh": 1943,
+        "total": 15376
+      },
+      "including_setup": {
+        "steps": 7,
+        "input": 27677,
+        "cached": 23910,
+        "output": 2172,
+        "fresh": 3767,
+        "total": 29849
+      }
+    }
+  },
+  "stale_refusals": 2,
+  "server_build": {
+    "version": "0.0.43",
+    "git": "6061e46b3796",
+    "context_blocks_v2": true,
+    "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+  }
+}

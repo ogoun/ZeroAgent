@@ -51,6 +51,38 @@ pub fn session_id(project_id: &str, run: RunId) -> String {
     format!("za-{project_id}-{run}")
 }
 
+/// Ссылка строится только из текущего адреса пользователя и локальных ID.
+/// В журнал идёт SHA-256 для проверки после смены настроек.
+pub fn web_session(base: &str, project_id: &str, run: RunId) -> Option<(String, String)> {
+    use sha2::{Digest, Sha256};
+    if project_id.len() != 16 || !project_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let url = crate::config::base_url(base).ok()?;
+    let link = format!(
+        "{}/#/sessions/{}",
+        url.as_str().trim_end_matches('/'),
+        session_id(project_id, run)
+    );
+    let digest = format!("{:x}", Sha256::digest(link.as_bytes()));
+    Some((link, digest))
+}
+
+/// Сверять до чтения контекста и до записи шага. Регистрация меняет метаданные.
+pub(crate) fn matches_binding(s: &Value, id: &str, binding: &RunBinding) -> bool {
+    matches_scope(s, id, binding)
+        && s["parent_id"].is_null()
+        && (s["agent_type"].is_null() || s["agent_type"] == AGENT_TYPE_TOP)
+}
+
+pub(crate) fn matches_scope(s: &Value, id: &str, binding: &RunBinding) -> bool {
+    s["id"] == id
+        && s["agent"] == AGENT
+        && matches!((s["solution"].as_str(), binding.solution.as_deref()),
+            (Some(actual), Some(expected)) if actual.eq_ignore_ascii_case(expected))
+        && s["area"] == json!(binding.area)
+}
+
 /// Тело регистрации сессии `id` (D139): ровно поля `NewSession`, которые нужны агенту.
 pub fn register_body(id: &str, binding: &RunBinding) -> Value {
     let mut m = Map::new();

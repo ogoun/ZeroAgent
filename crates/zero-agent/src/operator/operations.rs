@@ -1,0 +1,161 @@
+//! Fixed local operations. Never accept a command, address, path or parameter
+//! from the controller. No stdout, stderr or host identity leaves the worker.
+use za_operator::{Kind, Report};
+
+pub(super) async fn execute(kind: Kind, listeners: bool, updates: bool) -> Report {
+    match kind {
+        Kind::Listeners if !listeners => Report::Denied,
+        Kind::SecurityUpdates if !updates => Report::Denied,
+        Kind::Listeners => listeners_report().await.unwrap_or(Report::Failed),
+        Kind::SecurityUpdates => updates_report().await.unwrap_or(Report::Failed),
+    }
+}
+
+#[cfg(windows)]
+async fn powershell(program: &'static str, seconds: u64) -> Option<String> {
+    use za_jail::{CommandSpec, DirectRunner, EnvMode, Exit, Runner};
+    let system = std::path::PathBuf::from(std::env::var_os("SystemRoot")?).join("System32");
+    if !system.is_absolute() {
+        return None;
+    }
+    let exe = system.join(r"WindowsPowerShell\v1.0\powershell.exe");
+    let mut spec = CommandSpec::new(exe, &system, std::time::Duration::from_secs(seconds));
+    spec.env_mode = EnvMode::Clear;
+    spec.env_set = vec![("PATH".into(), system.as_os_str().into())];
+    spec.capture_limit = 8192;
+    spec.args = [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        program,
+    ]
+    .into_iter()
+    .map(Into::into)
+    .collect();
+    let out = DirectRunner.run(spec).await.ok()?;
+    (out.exit == Exit::Code(0)
+        && !out.stdout_truncated
+        && !out.stderr_truncated
+        && out.stderr.trim().is_empty())
+    .then_some(out.stdout)
+}
+
+#[cfg(any(windows, target_os = "linux", test))]
+fn ports(mut tcp: Vec<u16>) -> Option<Report> {
+    tcp.sort_unstable();
+    tcp.dedup();
+    (tcp.len() <= 256 && !tcp.contains(&0)).then_some(Report::Ports { tcp })
+}
+
+#[cfg(windows)]
+async fn listeners_report() -> Option<Report> {
+    let out = powershell(
+        r#"$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+Import-Module "$PSHOME\Modules\NetTCPIP\NetTCPIP.psd1"
+foreach ($s in (Get-NetTCPConnection -State Listen)) { [Console]::WriteLine($s.LocalPort) }"#,
+        30,
+    )
+    .await?;
+    ports(
+        out.split_whitespace()
+            .map(str::parse)
+            .collect::<Result<Vec<u16>, _>>()
+            .ok()?,
+    )
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_tcp(input: &str) -> Option<Vec<u16>> {
+    let mut lines = input.lines();
+    if !lines.next()?.contains("local_address") {
+        return None;
+    }
+    let mut out = vec![];
+    for line in lines {
+        let mut fields = line.split_whitespace();
+        let addr = fields.nth(1)?;
+        if fields.nth(1)? == "0A" {
+            out.push(u16::from_str_radix(addr.rsplit_once(':')?.1, 16).ok()?);
+        }
+    }
+    Some(out)
+}
+
+#[cfg(target_os = "linux")]
+async fn listeners_report() -> Option<Report> {
+    let mut tcp = parse_tcp(&std::fs::read_to_string("/proc/net/tcp").ok()?)?;
+    match std::fs::read_to_string("/proc/net/tcp6") {
+        Ok(v6) => tcp.extend(parse_tcp(&v6)?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        _ => return None,
+    }
+    ports(tcp)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+async fn listeners_report() -> Option<Report> {
+    Some(Report::Unsupported)
+}
+
+#[cfg(any(windows, test))]
+fn summary(out: &str) -> Option<Report> {
+    let mut parts = out.split_whitespace();
+    let installed = parts.next()?.parse().ok()?;
+    let reboot = match parts.next()? {
+        "1" => true,
+        "0" => false,
+        _ => return None,
+    };
+    let remaining = parts.next()?.parse().ok()?;
+    parts.next().is_none().then_some(Report::Updated {
+        installed,
+        reboot,
+        remaining,
+    })
+}
+
+#[cfg(windows)]
+async fn updates_report() -> Option<Report> {
+    summary(&powershell(concat!(include_str!("security.ps1"),"\nInvoke-OperatorSecurityUpdate (New-Object -ComObject Microsoft.Update.Session) (New-Object -ComObject Microsoft.Update.UpdateColl) (New-Object -ComObject Microsoft.Update.SystemInfo)"),2700).await?)
+}
+
+#[cfg(not(windows))]
+async fn updates_report() -> Option<Report> {
+    Some(Report::Unsupported)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn policy_defaults_to_no_access() {
+        assert_eq!(
+            execute(Kind::SecurityUpdates, true, false).await,
+            Report::Denied
+        );
+        assert_eq!(execute(Kind::Listeners, false, true).await, Report::Denied);
+    }
+    #[test]
+    fn only_listening_ports_and_fixed_result_fields() {
+        let tcp=parse_tcp("sl local_address rem_address st\n0: 00000000:01BB 00000000:0000 0A\n1: 00000000:CAFE 00000000:0000 01").unwrap();
+        assert_eq!(tcp, [443]);
+        assert_eq!(
+            ports(vec![443, 80, 443]),
+            Some(Report::Ports { tcp: vec![80, 443] })
+        );
+        assert!(ports(vec![0]).is_none());
+        assert_eq!(
+            summary("2 1 4"),
+            Some(Report::Updated {
+                installed: 2,
+                reboot: true,
+                remaining: 4
+            })
+        );
+        for invalid in ["2 0 0 extra", "-1 1 0", "3 2 0", "missing"] {
+            assert!(summary(invalid).is_none());
+        }
+    }
+}

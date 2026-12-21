@@ -97,6 +97,7 @@ const WARNED_MAX: usize = 64;
 const HEADERS: &[(&str, u8)] = &[
     ("### Задачи", PRIORITY_TASKS),
     ("### Последнее известное состояние", PRIORITY_SNAPSHOT),
+    ("### Прошлая работа", PRIORITY_SNAPSHOT),
     ("### Ответы человека", PRIORITY_ANSWERS),
     (IDEAS_REVIEW_HEADER, PRIORITY_IDEAS_REVIEW),
     ("### Окружение", PRIORITY_ENVIRONMENT),
@@ -140,11 +141,7 @@ const LINES: &[(&str, u8, &str)] = &[
     ("ZeroAIMemory: карта кода:", PRIORITY_POINTERS, "Карта кода"),
 ];
 
-/// Буквы ссылок ZAM: записи журнала (`i c r t k q p w e`, `zam_store::ENTRY_REF_LETTERS`),
-/// заметки (`n`) и Vault (`v`).
-const REF_LETTERS: &[u8] = b"icrtkqpwenv";
-/// Длина id ссылки (ULID).
-const REF_ID_LEN: usize = 26;
+pub use za_core::memory::refs_in;
 
 /// Итог укладки.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -164,6 +161,25 @@ pub struct Fitted {
 /// (D22); `za-memory` от `za-agent` не зависит (D133), поэтому функция своя.
 pub fn approx_tokens(s: &str) -> u32 {
     u32::try_from(s.len().div_ceil(4)).unwrap_or(u32::MAX)
+}
+
+/// Добавочный текст нельзя оплачивать удалением других блоков или ссылок.
+impl Fitted {
+    pub(crate) fn expand(
+        &mut self,
+        text: String,
+        original: &str,
+        server: Option<u32>,
+        budget: u32,
+    ) -> bool {
+        let tokens = Scale::new(server, approx_tokens(original)).count(&text);
+        if tokens > budget || text_refs(&text) != self.refs {
+            return false;
+        }
+        self.text = text;
+        self.tokens = tokens;
+        true
+    }
 }
 
 /// Приоритет раздела по строке заголовка `### …` (D141): самый длинный известный префикс на
@@ -254,32 +270,6 @@ pub fn omitted_line(names: &[String]) -> String {
 /// Тексты укладки, которые видит модель, — для хэша промптов (D155): строка снятого.
 pub fn text_samples() -> Vec<(&'static str, String)> {
     vec![("memory/fit.omitted", omitted_line(&["SECTION".to_owned()]))]
-}
-
-/// Ссылки ZAM в строке: `<буква>:<ULID>` на границе слова.
-pub fn refs_in(s: &str) -> Vec<&str> {
-    let b = s.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i + 2 + REF_ID_LEN <= b.len() {
-        let end = i + 2 + REF_ID_LEN;
-        let starts = (i == 0 || !b[i - 1].is_ascii_alphanumeric())
-            && REF_LETTERS.contains(&b[i])
-            && b[i + 1] == b':';
-        if starts
-            && b[i + 2..end]
-                .iter()
-                .all(|c| c.is_ascii_digit() || c.is_ascii_uppercase())
-            && b.get(end).is_none_or(|c| !c.is_ascii_alphanumeric())
-        {
-            // Все байты `i..end` — ASCII: срез по границам символов.
-            out.push(&s[i..end]);
-            i = end;
-        } else {
-            i += 1;
-        }
-    }
-    out
 }
 
 /// Ступень сокращения правил.
@@ -714,6 +704,7 @@ mod tests {
         for n in [
             "Задачи",
             "Последнее известное состояние",
+            "Прошлая работа",
             "notices",
             "Словарь",
             "Карта кода",

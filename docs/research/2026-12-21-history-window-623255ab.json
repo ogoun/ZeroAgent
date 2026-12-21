@@ -1,0 +1,448 @@
+{
+  "date": "2026-12-21",
+  "provider": "script",
+  "runs": [
+    {
+      "agent": "F679B2D4C6B9D8B06F4095AFA995F9432F38A37AC898CCD3E4823AA922FDC110",
+      "condition": "position",
+      "provider": "script",
+      "tokenizer_only": false,
+      "rows": [
+        {
+          "memory": false,
+          "active": false,
+          "past": true,
+          "indirect": false,
+          "variant": "label",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": false
+        },
+        {
+          "memory": false,
+          "active": true,
+          "past": true,
+          "indirect": false,
+          "variant": "label",
+          "calls": 3,
+          "older_bytes": 754,
+          "revision_guard": false
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": false,
+          "indirect": false,
+          "variant": "current",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": false,
+          "indirect": false,
+          "variant": "current",
+          "calls": 3,
+          "older_bytes": 711,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": true,
+          "indirect": false,
+          "variant": "label",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": true,
+          "indirect": false,
+          "variant": "label",
+          "calls": 3,
+          "older_bytes": 754,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": true,
+          "indirect": true,
+          "variant": "cardinal",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": true,
+          "indirect": true,
+          "variant": "cardinal",
+          "calls": 3,
+          "older_bytes": 754,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": true,
+          "indirect": true,
+          "variant": "ordinal",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": true,
+          "indirect": true,
+          "variant": "ordinal",
+          "calls": 3,
+          "older_bytes": 754,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": true,
+          "indirect": true,
+          "variant": "range",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": true,
+          "indirect": true,
+          "variant": "range",
+          "calls": 4,
+          "older_bytes": 711,
+          "revision_guard": true
+        }
+      ],
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "agent": "D7EA336E88B42AF3C1ED1D0C465403492C936C7BAE1F294A97D685B7553AD68C",
+      "condition": "window",
+      "provider": "script",
+      "tokenizer_only": false,
+      "rows": [
+        {
+          "memory": false,
+          "active": false,
+          "past": true,
+          "indirect": false,
+          "variant": "label",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": false
+        },
+        {
+          "memory": false,
+          "active": true,
+          "past": true,
+          "indirect": false,
+          "variant": "label",
+          "calls": 3,
+          "older_bytes": 754,
+          "revision_guard": false
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": false,
+          "indirect": false,
+          "variant": "current",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": false,
+          "indirect": false,
+          "variant": "current",
+          "calls": 3,
+          "older_bytes": 711,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": true,
+          "indirect": false,
+          "variant": "label",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": true,
+          "indirect": false,
+          "variant": "label",
+          "calls": 3,
+          "older_bytes": 754,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": true,
+          "indirect": true,
+          "variant": "cardinal",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": true,
+          "indirect": true,
+          "variant": "cardinal",
+          "calls": 3,
+          "older_bytes": 754,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": true,
+          "indirect": true,
+          "variant": "ordinal",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": true,
+          "indirect": true,
+          "variant": "ordinal",
+          "calls": 3,
+          "older_bytes": 754,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": true,
+          "indirect": true,
+          "variant": "range",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": true,
+          "indirect": true,
+          "variant": "range",
+          "calls": 3,
+          "older_bytes": 782,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": true,
+          "indirect": true,
+          "variant": "wide",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": true,
+          "indirect": true,
+          "variant": "wide",
+          "calls": 4,
+          "older_bytes": 711,
+          "revision_guard": true
+        }
+      ],
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "agent": "623255ABDE9CECDACC8F0C657BE05955B497E97F74A41CE7A9D79D30992AD40A",
+      "condition": "window",
+      "provider": "script",
+      "tokenizer_only": false,
+      "rows": [
+        {
+          "memory": false,
+          "active": false,
+          "past": true,
+          "indirect": false,
+          "variant": "label",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": false
+        },
+        {
+          "memory": false,
+          "active": true,
+          "past": true,
+          "indirect": false,
+          "variant": "label",
+          "calls": 3,
+          "older_bytes": 754,
+          "revision_guard": false
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": false,
+          "indirect": false,
+          "variant": "current",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": false,
+          "indirect": false,
+          "variant": "current",
+          "calls": 3,
+          "older_bytes": 711,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": true,
+          "indirect": false,
+          "variant": "label",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": true,
+          "indirect": false,
+          "variant": "label",
+          "calls": 3,
+          "older_bytes": 754,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": true,
+          "indirect": true,
+          "variant": "cardinal",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": true,
+          "indirect": true,
+          "variant": "cardinal",
+          "calls": 3,
+          "older_bytes": 754,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": true,
+          "indirect": true,
+          "variant": "ordinal",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": true,
+          "indirect": true,
+          "variant": "ordinal",
+          "calls": 3,
+          "older_bytes": 754,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": true,
+          "indirect": true,
+          "variant": "range",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": true,
+          "indirect": true,
+          "variant": "range",
+          "calls": 3,
+          "older_bytes": 782,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": false,
+          "past": true,
+          "indirect": true,
+          "variant": "wide",
+          "calls": 3,
+          "older_bytes": 5519,
+          "revision_guard": true
+        },
+        {
+          "memory": true,
+          "active": true,
+          "past": true,
+          "indirect": true,
+          "variant": "wide",
+          "calls": 4,
+          "older_bytes": 711,
+          "revision_guard": true
+        }
+      ],
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    }
+  ]
+}

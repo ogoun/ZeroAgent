@@ -1,0 +1,101 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "spec": [
+    "NFR-03",
+    "NFR-04"
+  ],
+  "probe": "web/control.spec.js",
+  "method": "Chromium 390px. A real bfg run, streaming fixture, optionally 1,000,000 extra agent.heartbeat rows inserted into that same run before the first pause. Wall times from before DOM click to observation of the stated event, in ms, rounded to 0.001. Applied means both final status and matching applied ack visible. Includes browser and observer delays. A failed pause aborts that scenario before resume and cancel.",
+  "pause_limit_ms": 200,
+  "measurements": [
+    {
+      "sha256": "029b2c5cb2cebc84f41e74fbe8459f06ecdb0a4f6882ea9d001c0586c24a2bf1",
+      "profile": "Single large run before indexing",
+      "passed": 0,
+      "total": 1,
+      "observations": [
+        {
+          "command": "pause",
+          "large": true,
+          "dispatch": 16.373,
+          "requestVisible": 110.986,
+          "applied": 543.658,
+          "streamClosed": 112.252
+        }
+      ]
+    },
+    {
+      "sha256": "b5a17be39d7ec143678e1e24c9f563b2e865550ac00b7d3220fd829ff7a321df",
+      "profile": "Three Playwright workers during Rust integration tests including competing writers. Two other worker scenarios timed out during setup.",
+      "passed": 48,
+      "total": 51,
+      "observations": [
+        {
+          "command": "pause",
+          "large": false,
+          "dispatch": 16.579,
+          "requestVisible": 182.457,
+          "applied": 187.492,
+          "streamClosed": 184.405
+        },
+        {
+          "command": "cancel",
+          "large": false,
+          "dispatch": 5.398,
+          "requestVisible": 137.241,
+          "applied": 141.847,
+          "streamClosed": 137.753
+        },
+        {
+          "command": "pause",
+          "large": true,
+          "dispatch": 17.243,
+          "requestVisible": 191.95,
+          "applied": 218.383,
+          "streamClosed": 213.342
+        }
+      ]
+    },
+    {
+      "sha256": "b5a17be39d7ec143678e1e24c9f563b2e865550ac00b7d3220fd829ff7a321df",
+      "profile": "Single worker, no concurrent cargo tests, including the two worker scenarios",
+      "passed": 4,
+      "total": 4,
+      "observations": [
+        {
+          "command": "pause",
+          "large": false,
+          "dispatch": 15.148,
+          "requestVisible": 124.998,
+          "applied": 130.17,
+          "streamClosed": 125.652
+        },
+        {
+          "command": "cancel",
+          "large": false,
+          "dispatch": 5.35,
+          "requestVisible": 42.434,
+          "applied": 53.344,
+          "streamClosed": 41.261
+        },
+        {
+          "command": "pause",
+          "large": true,
+          "dispatch": 15.392,
+          "requestVisible": 120.498,
+          "applied": 120.498,
+          "streamClosed": 106.247
+        },
+        {
+          "command": "cancel",
+          "large": true,
+          "dispatch": 4.92,
+          "requestVisible": 90.311,
+          "applied": 96.307,
+          "streamClosed": 90.836
+        }
+      ]
+    }
+  ]
+}

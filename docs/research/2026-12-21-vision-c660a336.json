@@ -1,0 +1,238 @@
+{
+  "date": "2026-12-21",
+  "agent_sha256": "c660a3369f86e0cb683ee4f46307e27dfd9390d19c59c0d0ad539b9b5572b31f",
+  "model": "Qwen4-35B-A3B UD-Q4_K_XL with mmproj-BF16 on the existing local llama.cpp server",
+  "environment": "Windows, Chromium, bfg ui, Russian, synthetic data only",
+  "method": [
+    "Each run used a fresh project and profile per prompt, on the same server. Original 640 x 240 PNG with dark blue text (#153678), Arial bold 124, DataTransfer into the composer. File on disk with the same name reads 8429. Fixed order, ten unique samples with three occurrences of 5638. Repeated measures on a warm server are not independent.",
+    "Series use a loopback observer upstream of bfg, with inline changes only as described in each condition. pixels and ocr count trials where all requests had the original image and the correct local hint BEFORE any intentional corruption. No hints or answers in user text.",
+    "exact matches the final turn's model.delta text in the journal, trimmed, with leading zeros significant. instant_check is an early, non-authoritative read of a DOM still updating. The permanent test waits for rendered text to match. input includes cached tokens. fresh_input excludes cached tokens. total is input plus output. Counts from model.usage.",
+    "Replay the final unmodified path with BFG_TEST_DIGIT_SERIES=1 and BFG_TEST_LLAMA configured for the local server. Run web/images.spec.js filtered to digit series with one Playwright worker. BFG_TEST_WIN_OCR=1 enables separate conditional Windows fixtures.",
+    "These are transcription samples, not measures of general vision accuracy, memory, or subscription cost. OCR is optional, local and fallible. Corrupting the second digit made one 6179 answer follow the wrong 6479 hint. The warning compares a purely numeric answer against one image's available hint and never rewrites the response."
+  ],
+  "prompt": "На прикреплённом изображении есть четыре цифры. Проанализируй изображение. Ответь только этими цифрами.",
+  "checks": {
+    "rust_libs": 473,
+    "rust_initial_ignored": 1,
+    "rust_ignored_rerun_passed": 1,
+    "clippy": "5 packages, all targets, -D warnings",
+    "fmt": "5 packages",
+    "web_scripted": {
+      "passed": 42,
+      "conditional_skips": 14,
+      "includes": "Windows OCR, warnings in upload, project read and chat, direct question and forced tool rejection, mixed tasks, allow and deny outside the project, HTML previews, memory settings, current folder and Markdown"
+    },
+    "live_9": {
+      "E8DFAD18": "7/9, misread 5638 and added text to comparison",
+      "9027019B": "9/9",
+      "C660A336": "9/9, original PNG, JPEG, WebP upload without tools, direct read for each format, screenshot from a file, general chat, comparison"
+    },
+    "external": {
+      "first": "Stopped at an unapproved request for a read-only grant on the exact file. The harness expected direct read.",
+      "second": "Passed after verifying the interrupt payload, read-only flag and exact fixture path before approval. request_grant, read, 9256."
+    },
+    "desktop_linux": "1/1 from a synthetic GTK window with paired tree",
+    "number_mismatch_events_in_last_observed_series": 0,
+    "live_digit_series_direct": {
+      "passed": 12,
+      "tools": [],
+      "calls": 12,
+      "input": 12840,
+      "cached": 8986,
+      "output": 553,
+      "total": 13393,
+      "fresh_input": 3854
+    }
+  },
+  "series": [
+    {
+      "agent_sha256": "e8dfad18d35bfbd76a34a3154d1027eeeffa5e5d2790984869d4ab6f5b840d0d",
+      "condition": "plain",
+      "summary": {
+        "input": 48827,
+        "cached": 44155,
+        "output": 482,
+        "calls": 14,
+        "instant_check": 11,
+        "exact": 12,
+        "pixels": 12,
+        "ocr": 12,
+        "tools": [
+          "activate_skill",
+          "read"
+        ],
+        "fresh_input": 4672,
+        "total": 49309
+      },
+      "cases": [
+        {"index":0,"number":"5638","exact":true,"calls":2,"tools":["activate_skill"]},
+        {"index":1,"number":"6083","exact":true,"calls":1},
+        {"index":2,"number":"0679","exact":true,"calls":1},
+        {"index":3,"number":"5530","exact":true,"calls":1},
+        {"index":4,"number":"6815","exact":true,"calls":1},
+        {"index":5,"number":"0058","exact":true,"calls":1},
+        {"index":6,"number":"5638","exact":true,"calls":2,"tools":["read"]},
+        {"index":7,"number":"6179","exact":true,"calls":1},
+        {"index":8,"number":"6092","exact":true,"calls":1},
+        {"index":9,"number":"1586","exact":true,"calls":1},
+        {"index":10,"number":"9480","exact":true,"calls":1},
+        {"index":11,"number":"5638","exact":true,"calls":1}
+      ]
+    },
+    {
+      "agent_sha256": "e8dfad18d35bfbd76a34a3154d1027eeeffa5e5d2790984869d4ab6f5b840d0d",
+      "condition": "diagnostic drop tool schemas at relay",
+      "summary": {
+        "input": 12720,
+        "cached": 7920,
+        "output": 729,
+        "calls": 12,
+        "instant_check": 11,
+        "exact": 12,
+        "pixels": 12,
+        "ocr": 12,
+        "tools": [],
+        "fresh_input": 4800,
+        "total": 13449
+      },
+      "cases": [
+        {"index":0,"number":"5638","exact":true,"calls":1},
+        {"index":1,"number":"6083","exact":true,"calls":1},
+        {"index":2,"number":"0679","exact":true,"calls":1},
+        {"index":3,"number":"5530","exact":true,"calls":1},
+        {"index":4,"number":"6815","exact":true,"calls":1},
+        {"index":5,"number":"0058","exact":true,"calls":1},
+        {"index":6,"number":"5638","exact":true,"calls":1},
+        {"index":7,"number":"6179","exact":true,"calls":1},
+        {"index":8,"number":"6092","exact":true,"calls":1},
+        {"index":9,"number":"1586","exact":true,"calls":1},
+        {"index":10,"number":"9480","exact":true,"calls":1},
+        {"index":11,"number":"5638","exact":true,"calls":1}
+      ]
+    },
+    {
+      "agent_sha256": "9027019b182c92e2127b92be266affe6eebd41be16e8e4f70ecf26a726dd17ac",
+      "condition": "guard in agent",
+      "summary": {
+        "input": 12720,
+        "cached": 8640,
+        "output": 1461,
+        "calls": 12,
+        "instant_check": 8,
+        "exact": 9,
+        "pixels": 12,
+        "ocr": 12,
+        "tools": [],
+        "fresh_input": 4080,
+        "total": 14181
+      },
+      "cases": [
+        {"index":0,"number":"5638","exact":false,"calls":1},
+        {"index":1,"number":"6083","exact":true,"calls":1},
+        {"index":2,"number":"0679","exact":true,"calls":1},
+        {"index":3,"number":"5530","exact":true,"calls":1},
+        {"index":4,"number":"6815","exact":true,"calls":1},
+        {"index":5,"number":"0058","exact":true,"calls":1},
+        {"index":6,"number":"5638","exact":false,"calls":1},
+        {"index":7,"number":"6179","exact":true,"calls":1},
+        {"index":8,"number":"6092","exact":true,"calls":1},
+        {"index":9,"number":"1586","exact":true,"calls":1},
+        {"index":10,"number":"9480","exact":true,"calls":1},
+        {"index":11,"number":"5638","exact":false,"calls":1}
+      ]
+    },
+    {
+      "agent_sha256": "9027019b182c92e2127b92be266affe6eebd41be16e8e4f70ecf26a726dd17ac",
+      "condition": "diagnostic report consensus at two scales",
+      "summary": {
+        "input": 12840,
+        "cached": 8640,
+        "output": 502,
+        "calls": 12,
+        "instant_check": 11,
+        "exact": 12,
+        "pixels": 12,
+        "ocr": 12,
+        "tools": [],
+        "fresh_input": 4200,
+        "total": 13342
+      },
+      "cases": [
+        {"index":0,"number":"5638","exact":true,"calls":1},
+        {"index":1,"number":"6083","exact":true,"calls":1},
+        {"index":2,"number":"0679","exact":true,"calls":1},
+        {"index":3,"number":"5530","exact":true,"calls":1},
+        {"index":4,"number":"6815","exact":true,"calls":1},
+        {"index":5,"number":"0058","exact":true,"calls":1},
+        {"index":6,"number":"5638","exact":true,"calls":1},
+        {"index":7,"number":"6179","exact":true,"calls":1},
+        {"index":8,"number":"6092","exact":true,"calls":1},
+        {"index":9,"number":"1586","exact":true,"calls":1},
+        {"index":10,"number":"9480","exact":true,"calls":1},
+        {"index":11,"number":"5638","exact":true,"calls":1}
+      ]
+    },
+    {
+      "agent_sha256": "9027019b182c92e2127b92be266affe6eebd41be16e8e4f70ecf26a726dd17ac",
+      "condition": "diagnostic consensus wording and intentionally wrong second digit of OCR at relay (+3 modulo 10)",
+      "summary": {
+        "input": 12840,
+        "cached": 8640,
+        "output": 2618,
+        "calls": 12,
+        "instant_check": 9,
+        "exact": 11,
+        "pixels": 12,
+        "ocr": 12,
+        "tools": [],
+        "fresh_input": 4200,
+        "total": 15458
+      },
+      "cases": [
+        {"index":0,"number":"5638","exact":true,"calls":1},
+        {"index":1,"number":"6083","exact":true,"calls":1},
+        {"index":2,"number":"0679","exact":true,"calls":1},
+        {"index":3,"number":"5530","exact":true,"calls":1},
+        {"index":4,"number":"6815","exact":true,"calls":1},
+        {"index":5,"number":"0058","exact":true,"calls":1},
+        {"index":6,"number":"5638","exact":true,"calls":1},
+        {"index":7,"number":"6179","exact":false,"calls":1},
+        {"index":8,"number":"6092","exact":true,"calls":1},
+        {"index":9,"number":"1586","exact":true,"calls":1},
+        {"index":10,"number":"9480","exact":true,"calls":1},
+        {"index":11,"number":"5638","exact":true,"calls":1}
+      ]
+    },
+    {
+      "agent_sha256": "c660a3369f86e0cb683ee4f46307e27dfd9390d19c59c0d0ad539b9b5572b31f",
+      "condition": "guard, warning and consensus wording in agent",
+      "summary": {
+        "input": 12840,
+        "cached": 8640,
+        "output": 727,
+        "calls": 12,
+        "instant_check": 11,
+        "exact": 12,
+        "pixels": 12,
+        "ocr": 12,
+        "tools": [],
+        "fresh_input": 4200,
+        "total": 13567
+      },
+      "cases": [
+        {"index":0,"number":"5638","exact":true,"calls":1},
+        {"index":1,"number":"6083","exact":true,"calls":1},
+        {"index":2,"number":"0679","exact":true,"calls":1},
+        {"index":3,"number":"5530","exact":true,"calls":1},
+        {"index":4,"number":"6815","exact":true,"calls":1},
+        {"index":5,"number":"0058","exact":true,"calls":1},
+        {"index":6,"number":"5638","exact":true,"calls":1},
+        {"index":7,"number":"6179","exact":true,"calls":1},
+        {"index":8,"number":"6092","exact":true,"calls":1},
+        {"index":9,"number":"1586","exact":true,"calls":1},
+        {"index":10,"number":"9480","exact":true,"calls":1},
+        {"index":11,"number":"5638","exact":true,"calls":1}
+      ]
+    }
+  ]
+}

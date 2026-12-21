@@ -146,7 +146,7 @@ impl ChatWire {
             body.insert("return_progress".into(), json!(true));
             body.insert("reasoning_format".into(), json!("auto"));
         }
-        self.reasoning(&mut body, &req.reasoning);
+        self.reasoning(&mut body, &req.reasoning, ctx);
         Ok(Value::Object(body))
     }
 
@@ -177,7 +177,11 @@ impl ChatWire {
         if !req.system.is_empty() {
             out.push(json!({"role": "system", "content": req.system}));
         }
-        for m in &req.messages {
+        for (index, m) in req.messages.iter().enumerate() {
+            let images = req
+                .images
+                .get(&index)
+                .filter(|_| matches!(m.role, Role::User | Role::Tool));
             let role = match m.role {
                 Role::Assistant => "assistant",
                 // Текст в сообщении результатов инструментов уходит от пользователя.
@@ -206,7 +210,7 @@ impl ChatWire {
                     Part::ToolCall(c) => calls.push(json!({
                         "id": c.id,
                         "type": "function",
-                        "function": {"name": c.name, "arguments": arguments_string(c)},
+                        "function": {"name": c.name, "arguments": arguments_string(c, self.dialect)},
                     })),
                     Part::ToolResult {
                         call_id, content, ..
@@ -223,12 +227,25 @@ impl ChatWire {
             } else {
                 !text.is_empty() || !calls.is_empty() || !has_results
             };
-            if !emit {
+            if !emit && images.is_none() {
                 continue;
             }
             let mut msg = Map::new();
             msg.insert("role".into(), json!(role));
-            if text.is_empty() && !calls.is_empty() {
+            if let Some(images) = images {
+                let mut blocks = Vec::new();
+                if !text.is_empty() {
+                    blocks.push(json!({"type":"text","text":text}));
+                }
+                for img in images {
+                    img.push_blocks(
+                        &mut blocks,
+                        json!({"type":"image_url","image_url":{"url":img.url()}}),
+                        "text",
+                    );
+                }
+                msg.insert("content".into(), Value::Array(blocks));
+            } else if text.is_empty() && !calls.is_empty() {
                 msg.insert("content".into(), Value::Null);
             } else {
                 msg.insert("content".into(), json!(text));
@@ -264,7 +281,7 @@ impl ChatWire {
     }
 
     /// Поля режима рассуждения по диалекту (D36).
-    fn reasoning(&self, body: &mut Map<String, Value>, mode: &ReasoningMode) {
+    fn reasoning(&self, body: &mut Map<String, Value>, mode: &ReasoningMode, ctx: &WireCtx<'_>) {
         use ChatDialect as D;
         let no_thinking = || json!({"enable_thinking": false});
         match (self.dialect, mode) {
@@ -296,7 +313,13 @@ impl ChatWire {
             (D::OpenRouter, ReasoningMode::Budget(n)) => {
                 body.insert("reasoning".into(), json!({"max_tokens": n}));
             }
-            (D::LlamaCpp | D::Vllm | D::Generic | D::OpenAi, ReasoningMode::Effort(e)) => {
+            (D::LlamaCpp, ReasoningMode::Effort(e)) => {
+                let levels = ctx.thinking.and_then(|t| t.llama_efforts.as_deref());
+                if let Some(effort) = llama_effort(*e, levels) {
+                    body.insert("reasoning_effort".into(), json!(effort));
+                }
+            }
+            (D::Vllm | D::Generic | D::OpenAi, ReasoningMode::Effort(e)) => {
                 body.insert("reasoning_effort".into(), json!(effort_no_max(*e)));
             }
             (D::Vllm | D::Generic | D::OpenAi, ReasoningMode::Budget(n)) => {
@@ -307,6 +330,24 @@ impl ChatWire {
             }
         }
     }
+}
+
+/// Ближайший поддерживаемый уровень в пределах запрошенного. Если его нет,
+/// оставляем выбор шаблону. Например, у Qwen4 отсутствует medium.
+fn llama_effort(e: Effort, levels: Option<&[String]>) -> Option<&'static str> {
+    let Some(levels) = levels else {
+        return Some(effort_no_max(e));
+    };
+    let candidates: &[&str] = match e {
+        Effort::Low => &["low", "minimal"],
+        Effort::Medium => &["medium", "low", "minimal"],
+        Effort::High => &["high", "medium", "low", "minimal"],
+        Effort::Max => &["max", "xhigh", "high", "medium", "low", "minimal"],
+    };
+    candidates
+        .iter()
+        .copied()
+        .find(|level| levels.iter().any(|s| s == level))
 }
 
 /// `reasoning_effort` OpenAI-совместимых серверов не знает `max`: он отправляется как `high`.
@@ -505,9 +546,20 @@ fn tool_choice(req: &ChatRequest) -> Result<Value, ModelError> {
     })
 }
 
-/// Аргументы вызова строкой JSON. Не разобранные аргументы (`Null`) возвращаются
-/// провайдеру так, как он их прислал.
-fn arguments_string(c: &ToolCall) -> String {
+/// llama.cpp parses every historical argument before rendering the template.
+/// A truncated call can otherwise make all subsequent turns fail with HTTP 500.
+/// Keep its ID and paired result. This projection never changes the journal or
+/// the arguments considered for execution and consent.
+fn arguments_string(c: &ToolCall, dialect: ChatDialect) -> String {
+    if dialect == ChatDialect::LlamaCpp && !c.arguments.is_object() {
+        if c.arguments.is_null()
+            && let Some(raw) = &c.raw_arguments
+            && serde_json::from_str::<Map<String, Value>>(raw).is_ok()
+        {
+            return raw.clone();
+        }
+        return "{}".to_owned();
+    }
     match (&c.arguments, &c.raw_arguments) {
         (Value::Null, Some(raw)) => raw.clone(),
         (Value::Null, None) => "{}".to_owned(),

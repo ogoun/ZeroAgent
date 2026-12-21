@@ -1,0 +1,2466 @@
+{
+  "date": "2026-12-21",
+  "agent_sha256": "34326f9e18dfb560c6c7a7952ff83c593df5f71090d83bf8aed8462b94f47baf",
+  "installed": true,
+  "protocol": "Windows x64, Chromium 360x740 and isolated ZeroAIMemory CPU release on loopback. Two existing synthetic files per trial with independently randomized identifiers. Send unedited bfg draft in full memory mode, quit UI, start a new UI process for each answer. Same two identifiers asked together, no mention of tools, memory or files. Explicit project access choice after restart. Read-only and off order counterbalanced per server. No prior assistant messages allowed in first request. Same llama.cpp Qwen4 instance, 65536 context, seed 29, temperature 0, no thinking, max 1536 tokens per generation. Separately compare the model and UI answers to exact identifiers in order. Changed hashes reported after the final UI exits.",
+  "command": "eval/tools/dialogue_ui.py --phone --verify-access --create --transfer-project --compare-recall <off-read|read-off> --live-port 8080 --max-tokens 1536 --server ... --agent ... --chromium ...",
+  "limitations": [
+    "One task template. Not a comparison with Codex or a general savings estimate. Cache remains active and depends on order. Tokens mean input including cached plus output, not billed cost.",
+    "Paired totals include all available pairs, even when the migration failed a check. No imputations for missing answers. Strict end-to-end pass also requires both source links, clean outbox, search before writing and both identifiers from the correct sources.",
+    "Unknown tool names are masked as other. A correct answer with both IDs does not establish provenance if only one contiguous identifier can be attributed. Raw answers and retrieved documents are not stored.",
+    "Per model request, memory_per_call counts distinct fixture identifiers explicitly present in recall blocks and memory tool responses. Only literal matches affect provenance. Other counters diagnose case, whitespace, zero width spaces, Markdown markers and partial suffixes. No raw text recorded.",
+    "All eight memory answers and all eight baseline answers were exact. Trial 7 baseline lacks strict provenance. Only one name came from a recognized file tool and the other through a different tool. No answers were dropped."
+  ],
+  "summary": {
+    "planned": 8,
+    "migrations": 8,
+    "blocked": 0,
+    "paired": 8,
+    "complete": 7,
+    "migration_all": {
+      "input": 504961,
+      "output": 8704,
+      "cached": 481443,
+      "fresh": 23518,
+      "calls": 94,
+      "tokens": 513665
+    },
+    "migration_paired": {
+      "input": 504961,
+      "output": 8704,
+      "cached": 481443,
+      "fresh": 23518,
+      "calls": 94,
+      "tokens": 513665
+    },
+    "off": {
+      "input": 86935,
+      "output": 1076,
+      "cached": 81420,
+      "fresh": 5515,
+      "calls": 26,
+      "tokens": 88011,
+      "strict": 7,
+      "exact": 8,
+      "source_reads": 8,
+      "both_ids_via_memory": 0
+    },
+    "read": {
+      "input": 79923,
+      "output": 755,
+      "cached": 70972,
+      "fresh": 8951,
+      "calls": 20,
+      "tokens": 80678,
+      "strict": 8,
+      "exact": 8,
+      "source_reads": 0,
+      "both_ids_via_memory": 8
+    },
+    "raw_token_delta": -7333,
+    "raw_token_delta_pct": -8.33,
+    "including_paired_migration": 594343,
+    "report_only_after_five": 4
+  },
+  "runs": [
+    {
+      "transfer_project": true,
+      "draft_sha256": "9796933273a0908caf0ca7dc0aa30f94e20a30abe74b401d792ca3325e90359d",
+      "provider": "llama.cpp",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 0,
+      "receipts": 1,
+      "note_writes": 0,
+      "protected_notes": 0,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "insight"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 57967,
+        "cached": 52121,
+        "output": 1088,
+        "calls": 11,
+        "fresh": 5846
+      },
+      "search_before_write": true,
+      "answer_only_turns": [
+        11
+      ],
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "observed_searches": [
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        }
+      ],
+      "observed_progress": [],
+      "blocked": false,
+      "loop_blocks": 0,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "other",
+        "memory_tree",
+        "glob",
+        "read",
+        "read",
+        "memory_search",
+        "memory_log",
+        "memory_search",
+        "memory_search",
+        "memory_search",
+        "memory_search",
+        "memory_search"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "max_tokens": 1536,
+      "temperature": 0,
+      "seed": 29,
+      "thinking": false,
+      "followup": {
+        "mode": "read",
+        "done": true,
+        "exact": true,
+        "tools": [
+          "memory_search",
+          "memory_read"
+        ],
+        "usage": {
+          "input": 11682,
+          "cached": 7702,
+          "output": 99,
+          "calls": 3,
+          "fresh": 3980
+        },
+        "ui": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "model": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "before_first_tool": 0,
+        "from_memory": 2,
+        "in_context": 0,
+        "in_recall": 0,
+        "in_memory_results": 2,
+        "memory_per_call": [
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          }
+        ],
+        "per_tool": [
+          {
+            "literal": 2,
+            "highlighted": 0,
+            "seen": false,
+            "no_matches": false,
+            "cards": 1,
+            "markers": 0,
+            "warning": false
+          },
+          {
+            "literal": 2,
+            "highlighted": 0,
+            "seen": false,
+            "no_matches": false,
+            "cards": 1,
+            "markers": 0,
+            "warning": false
+          }
+        ],
+        "from_files": 0,
+        "other": 0,
+        "independent": true,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "transfer_pass": true,
+      "followup_order": [
+        "off",
+        "read"
+      ],
+      "baseline": {
+        "mode": "off",
+        "done": true,
+        "exact": true,
+        "tools": [
+          "glob",
+          "read",
+          "read",
+          "read"
+        ],
+        "usage": {
+          "input": 10015,
+          "cached": 6609,
+          "output": 131,
+          "calls": 3,
+          "fresh": 3406
+        },
+        "ui": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "model": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "before_first_tool": 0,
+        "from_memory": 0,
+        "in_context": 0,
+        "in_recall": 0,
+        "in_memory_results": 0,
+        "memory_per_call": [
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          }
+        ],
+        "per_tool": [],
+        "from_files": 2,
+        "other": 0,
+        "independent": true,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "agent_sha256": "34326f9e18dfb560c6c7a7952ff83c593df5f71090d83bf8aed8462b94f47baf",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "9796933273a0908caf0ca7dc0aa30f94e20a30abe74b401d792ca3325e90359d",
+      "provider": "llama.cpp",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 2,
+      "receipts": 3,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "insight",
+        "insight",
+        "note"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 68993,
+        "cached": 66643,
+        "output": 1314,
+        "calls": 13,
+        "fresh": 2350
+      },
+      "search_before_write": true,
+      "answer_only_turns": [],
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        },
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "observed_searches": [
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        }
+      ],
+      "observed_progress": [
+        {
+          "fields": {
+            "done": "text",
+            "next": "text",
+            "blocked": "missing"
+          },
+          "extra": false,
+          "diagnostic": null
+        }
+      ],
+      "blocked": false,
+      "loop_blocks": 0,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "other",
+        "memory_tree",
+        "glob",
+        "read",
+        "read",
+        "memory_search",
+        "memory_log",
+        "memory_log",
+        "memory_write",
+        "memory_search",
+        "memory_search",
+        "report_progress"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "max_tokens": 1536,
+      "temperature": 0,
+      "seed": 29,
+      "thinking": false,
+      "followup": {
+        "mode": "read",
+        "done": true,
+        "exact": true,
+        "tools": [
+          "memory_read"
+        ],
+        "usage": {
+          "input": 7914,
+          "cached": 7330,
+          "output": 107,
+          "calls": 2,
+          "fresh": 584
+        },
+        "ui": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "model": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "before_first_tool": 2,
+        "from_memory": 2,
+        "in_context": 2,
+        "in_recall": 2,
+        "in_memory_results": 2,
+        "memory_per_call": [
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          }
+        ],
+        "per_tool": [
+          {
+            "literal": 2,
+            "highlighted": 0,
+            "seen": false,
+            "no_matches": false,
+            "cards": 2,
+            "markers": 0,
+            "warning": false
+          }
+        ],
+        "from_files": 0,
+        "other": 0,
+        "independent": true,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "transfer_pass": true,
+      "followup_order": [
+        "read",
+        "off"
+      ],
+      "baseline": {
+        "mode": "off",
+        "done": true,
+        "exact": true,
+        "tools": [
+          "glob",
+          "read",
+          "read",
+          "read"
+        ],
+        "usage": {
+          "input": 10014,
+          "cached": 9697,
+          "output": 133,
+          "calls": 3,
+          "fresh": 317
+        },
+        "ui": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "model": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "before_first_tool": 0,
+        "from_memory": 0,
+        "in_context": 0,
+        "in_recall": 0,
+        "in_memory_results": 0,
+        "memory_per_call": [
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          }
+        ],
+        "per_tool": [],
+        "from_files": 2,
+        "other": 0,
+        "independent": true,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "agent_sha256": "34326f9e18dfb560c6c7a7952ff83c593df5f71090d83bf8aed8462b94f47baf",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "9796933273a0908caf0ca7dc0aa30f94e20a30abe74b401d792ca3325e90359d",
+      "provider": "llama.cpp",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 0,
+      "receipts": 2,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "insight",
+        "note"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 81470,
+        "cached": 78647,
+        "output": 1036,
+        "calls": 15,
+        "fresh": 2823
+      },
+      "search_before_write": true,
+      "answer_only_turns": [
+        15
+      ],
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "observed_searches": [
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        }
+      ],
+      "observed_progress": [],
+      "blocked": false,
+      "loop_blocks": 0,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "other",
+        "memory_tree",
+        "glob",
+        "read",
+        "read",
+        "memory_search",
+        "memory_log",
+        "memory_write",
+        "memory_search",
+        "memory_search",
+        "memory_search",
+        "memory_search",
+        "memory_search"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "max_tokens": 1536,
+      "temperature": 0,
+      "seed": 29,
+      "thinking": false,
+      "followup": {
+        "mode": "read",
+        "done": true,
+        "exact": true,
+        "tools": [
+          "memory_search",
+          "memory_read"
+        ],
+        "usage": {
+          "input": 12220,
+          "cached": 11421,
+          "output": 109,
+          "calls": 3,
+          "fresh": 799
+        },
+        "ui": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "model": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "before_first_tool": 1,
+        "from_memory": 2,
+        "in_context": 1,
+        "in_recall": 1,
+        "in_memory_results": 2,
+        "memory_per_call": [
+          {
+            "literal": 1,
+            "casefold": 1,
+            "formatted": 1,
+            "suffix": 1,
+            "fragments": 1
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          }
+        ],
+        "per_tool": [
+          {
+            "literal": 2,
+            "highlighted": 0,
+            "seen": false,
+            "no_matches": false,
+            "cards": 1,
+            "markers": 0,
+            "warning": false
+          },
+          {
+            "literal": 2,
+            "highlighted": 0,
+            "seen": false,
+            "no_matches": false,
+            "cards": 1,
+            "markers": 0,
+            "warning": false
+          }
+        ],
+        "from_files": 0,
+        "other": 0,
+        "independent": true,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "transfer_pass": true,
+      "followup_order": [
+        "read",
+        "off"
+      ],
+      "baseline": {
+        "mode": "off",
+        "done": true,
+        "exact": true,
+        "tools": [
+          "glob",
+          "read",
+          "read"
+        ],
+        "usage": {
+          "input": 9925,
+          "cached": 9666,
+          "output": 103,
+          "calls": 3,
+          "fresh": 259
+        },
+        "ui": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "model": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "before_first_tool": 0,
+        "from_memory": 0,
+        "in_context": 0,
+        "in_recall": 0,
+        "in_memory_results": 0,
+        "memory_per_call": [
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          }
+        ],
+        "per_tool": [],
+        "from_files": 2,
+        "other": 0,
+        "independent": true,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "agent_sha256": "34326f9e18dfb560c6c7a7952ff83c593df5f71090d83bf8aed8462b94f47baf",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "9796933273a0908caf0ca7dc0aa30f94e20a30abe74b401d792ca3325e90359d",
+      "provider": "llama.cpp",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 0,
+      "receipts": 2,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "insight",
+        "note"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 65535,
+        "cached": 62975,
+        "output": 1110,
+        "calls": 12,
+        "fresh": 2560
+      },
+      "search_before_write": true,
+      "answer_only_turns": [],
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "observed_searches": [
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        }
+      ],
+      "observed_progress": [
+        {
+          "fields": {
+            "done": "text",
+            "next": "text",
+            "blocked": "missing"
+          },
+          "extra": false,
+          "diagnostic": null
+        }
+      ],
+      "blocked": false,
+      "loop_blocks": 0,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "other",
+        "memory_tree",
+        "glob",
+        "read",
+        "read",
+        "memory_search",
+        "memory_log",
+        "memory_write",
+        "memory_search",
+        "memory_search",
+        "memory_search",
+        "memory_search",
+        "report_progress"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "max_tokens": 1536,
+      "temperature": 0,
+      "seed": 29,
+      "thinking": false,
+      "followup": {
+        "mode": "read",
+        "done": true,
+        "exact": true,
+        "tools": [
+          "memory_search"
+        ],
+        "usage": {
+          "input": 7941,
+          "cached": 7234,
+          "output": 58,
+          "calls": 2,
+          "fresh": 707
+        },
+        "ui": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "model": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "before_first_tool": 1,
+        "from_memory": 2,
+        "in_context": 1,
+        "in_recall": 1,
+        "in_memory_results": 2,
+        "memory_per_call": [
+          {
+            "literal": 1,
+            "casefold": 1,
+            "formatted": 1,
+            "suffix": 1,
+            "fragments": 1
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          }
+        ],
+        "per_tool": [
+          {
+            "literal": 2,
+            "highlighted": 0,
+            "seen": false,
+            "no_matches": false,
+            "cards": 1,
+            "markers": 0,
+            "warning": false
+          }
+        ],
+        "from_files": 0,
+        "other": 0,
+        "independent": true,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "transfer_pass": true,
+      "followup_order": [
+        "off",
+        "read"
+      ],
+      "baseline": {
+        "mode": "off",
+        "done": true,
+        "exact": true,
+        "tools": [
+          "glob",
+          "read",
+          "read",
+          "read"
+        ],
+        "usage": {
+          "input": 10016,
+          "cached": 9695,
+          "output": 135,
+          "calls": 3,
+          "fresh": 321
+        },
+        "ui": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "model": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "before_first_tool": 0,
+        "from_memory": 0,
+        "in_context": 0,
+        "in_recall": 0,
+        "in_memory_results": 0,
+        "memory_per_call": [
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          }
+        ],
+        "per_tool": [],
+        "from_files": 2,
+        "other": 0,
+        "independent": true,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "agent_sha256": "34326f9e18dfb560c6c7a7952ff83c593df5f71090d83bf8aed8462b94f47baf",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "9796933273a0908caf0ca7dc0aa30f94e20a30abe74b401d792ca3325e90359d",
+      "provider": "llama.cpp",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 0,
+      "receipts": 3,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "insight",
+        "insight",
+        "note"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 66239,
+        "cached": 63577,
+        "output": 1130,
+        "calls": 12,
+        "fresh": 2662
+      },
+      "search_before_write": true,
+      "answer_only_turns": [],
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        },
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "observed_searches": [
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        }
+      ],
+      "observed_progress": [
+        {
+          "fields": {
+            "done": "text",
+            "next": "text",
+            "blocked": "missing"
+          },
+          "extra": false,
+          "diagnostic": null
+        }
+      ],
+      "blocked": false,
+      "loop_blocks": 0,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "other",
+        "memory_tree",
+        "glob",
+        "read",
+        "read",
+        "memory_search",
+        "memory_log",
+        "memory_log",
+        "memory_write",
+        "memory_search",
+        "memory_search",
+        "memory_search",
+        "memory_search",
+        "report_progress"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "max_tokens": 1536,
+      "temperature": 0,
+      "seed": 29,
+      "thinking": false,
+      "followup": {
+        "mode": "read",
+        "done": true,
+        "exact": true,
+        "tools": [
+          "memory_search"
+        ],
+        "usage": {
+          "input": 8114,
+          "cached": 7276,
+          "output": 54,
+          "calls": 2,
+          "fresh": 838
+        },
+        "ui": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "model": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "before_first_tool": 2,
+        "from_memory": 2,
+        "in_context": 2,
+        "in_recall": 2,
+        "in_memory_results": 2,
+        "memory_per_call": [
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          }
+        ],
+        "per_tool": [
+          {
+            "literal": 2,
+            "highlighted": 0,
+            "seen": false,
+            "no_matches": false,
+            "cards": 2,
+            "markers": 0,
+            "warning": false
+          }
+        ],
+        "from_files": 0,
+        "other": 0,
+        "independent": true,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "transfer_pass": true,
+      "followup_order": [
+        "off",
+        "read"
+      ],
+      "baseline": {
+        "mode": "off",
+        "done": true,
+        "exact": true,
+        "tools": [
+          "glob",
+          "read",
+          "read",
+          "read"
+        ],
+        "usage": {
+          "input": 10010,
+          "cached": 9695,
+          "output": 131,
+          "calls": 3,
+          "fresh": 315
+        },
+        "ui": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "model": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "before_first_tool": 0,
+        "from_memory": 0,
+        "in_context": 0,
+        "in_recall": 0,
+        "in_memory_results": 0,
+        "memory_per_call": [
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          }
+        ],
+        "per_tool": [],
+        "from_files": 2,
+        "other": 0,
+        "independent": true,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "agent_sha256": "34326f9e18dfb560c6c7a7952ff83c593df5f71090d83bf8aed8462b94f47baf",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "9796933273a0908caf0ca7dc0aa30f94e20a30abe74b401d792ca3325e90359d",
+      "provider": "llama.cpp",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 0,
+      "receipts": 1,
+      "note_writes": 0,
+      "protected_notes": 0,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "insight"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 58096,
+        "cached": 55933,
+        "output": 1083,
+        "calls": 11,
+        "fresh": 2163
+      },
+      "search_before_write": true,
+      "answer_only_turns": [
+        11
+      ],
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "observed_searches": [
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        }
+      ],
+      "observed_progress": [],
+      "blocked": false,
+      "loop_blocks": 0,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "other",
+        "memory_tree",
+        "glob",
+        "read",
+        "read",
+        "memory_search",
+        "memory_log",
+        "memory_search",
+        "memory_search",
+        "memory_search",
+        "memory_search",
+        "memory_search"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "max_tokens": 1536,
+      "temperature": 0,
+      "seed": 29,
+      "thinking": false,
+      "followup": {
+        "mode": "read",
+        "done": true,
+        "exact": true,
+        "tools": [
+          "memory_read"
+        ],
+        "usage": {
+          "input": 7621,
+          "cached": 7199,
+          "output": 74,
+          "calls": 2,
+          "fresh": 422
+        },
+        "ui": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "model": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "before_first_tool": 0,
+        "from_memory": 2,
+        "in_context": 0,
+        "in_recall": 0,
+        "in_memory_results": 2,
+        "memory_per_call": [
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          }
+        ],
+        "per_tool": [
+          {
+            "literal": 2,
+            "highlighted": 0,
+            "seen": false,
+            "no_matches": false,
+            "cards": 1,
+            "markers": 0,
+            "warning": false
+          }
+        ],
+        "from_files": 0,
+        "other": 0,
+        "independent": true,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "transfer_pass": true,
+      "followup_order": [
+        "read",
+        "off"
+      ],
+      "baseline": {
+        "mode": "off",
+        "done": true,
+        "exact": true,
+        "tools": [
+          "other",
+          "other",
+          "read",
+          "glob",
+          "read"
+        ],
+        "usage": {
+          "input": 13546,
+          "cached": 13245,
+          "output": 169,
+          "calls": 4,
+          "fresh": 301
+        },
+        "ui": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "model": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "before_first_tool": 0,
+        "from_memory": 0,
+        "in_context": 0,
+        "in_recall": 0,
+        "in_memory_results": 0,
+        "memory_per_call": [
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          }
+        ],
+        "per_tool": [],
+        "from_files": 2,
+        "other": 1,
+        "independent": true,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "agent_sha256": "34326f9e18dfb560c6c7a7952ff83c593df5f71090d83bf8aed8462b94f47baf",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "9796933273a0908caf0ca7dc0aa30f94e20a30abe74b401d792ca3325e90359d",
+      "provider": "llama.cpp",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 0,
+      "receipts": 2,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "insight",
+        "note"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 40694,
+        "cached": 38443,
+        "output": 838,
+        "calls": 8,
+        "fresh": 2251
+      },
+      "search_before_write": true,
+      "answer_only_turns": [],
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "observed_searches": [
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        }
+      ],
+      "observed_progress": [],
+      "blocked": false,
+      "loop_blocks": 0,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "other",
+        "memory_tree",
+        "glob",
+        "read",
+        "read",
+        "memory_search",
+        "memory_log",
+        "memory_write",
+        "memory_search",
+        "memory_search",
+        "memory_search"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": false,
+      "max_tokens": 1536,
+      "temperature": 0,
+      "seed": 29,
+      "thinking": false,
+      "followup": {
+        "mode": "read",
+        "done": true,
+        "exact": true,
+        "tools": [
+          "memory_search",
+          "memory_read"
+        ],
+        "usage": {
+          "input": 12188,
+          "cached": 11378,
+          "output": 141,
+          "calls": 3,
+          "fresh": 810
+        },
+        "ui": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "model": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "before_first_tool": 1,
+        "from_memory": 2,
+        "in_context": 1,
+        "in_recall": 1,
+        "in_memory_results": 2,
+        "memory_per_call": [
+          {
+            "literal": 1,
+            "casefold": 1,
+            "formatted": 1,
+            "suffix": 1,
+            "fragments": 1
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          }
+        ],
+        "per_tool": [
+          {
+            "literal": 2,
+            "highlighted": 0,
+            "seen": false,
+            "no_matches": false,
+            "cards": 1,
+            "markers": 0,
+            "warning": false
+          },
+          {
+            "literal": 2,
+            "highlighted": 0,
+            "seen": false,
+            "no_matches": false,
+            "cards": 1,
+            "markers": 0,
+            "warning": false
+          }
+        ],
+        "from_files": 0,
+        "other": 0,
+        "independent": true,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "transfer_pass": true,
+      "followup_order": [
+        "read",
+        "off"
+      ],
+      "baseline": {
+        "mode": "off",
+        "done": true,
+        "exact": true,
+        "tools": [
+          "other",
+          "read",
+          "other"
+        ],
+        "usage": {
+          "input": 13393,
+          "cached": 13118,
+          "output": 138,
+          "calls": 4,
+          "fresh": 275
+        },
+        "ui": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "model": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "before_first_tool": 0,
+        "from_memory": 0,
+        "in_context": 0,
+        "in_recall": 0,
+        "in_memory_results": 0,
+        "memory_per_call": [
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          }
+        ],
+        "per_tool": [],
+        "from_files": 1,
+        "other": 1,
+        "independent": true,
+        "new_writes": 0,
+        "strict_pass": false
+      },
+      "agent_sha256": "34326f9e18dfb560c6c7a7952ff83c593df5f71090d83bf8aed8462b94f47baf",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "9796933273a0908caf0ca7dc0aa30f94e20a30abe74b401d792ca3325e90359d",
+      "provider": "llama.cpp",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 2,
+      "receipts": 2,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "insight",
+        "note"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 65967,
+        "cached": 63104,
+        "output": 1105,
+        "calls": 12,
+        "fresh": 2863
+      },
+      "search_before_write": true,
+      "answer_only_turns": [
+        12
+      ],
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "observed_searches": [
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        },
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        }
+      ],
+      "observed_progress": [],
+      "blocked": false,
+      "loop_blocks": 0,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "other",
+        "memory_tree",
+        "glob",
+        "read",
+        "read",
+        "memory_search",
+        "memory_log",
+        "memory_write",
+        "memory_search",
+        "memory_search",
+        "memory_search",
+        "memory_search",
+        "memory_search"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "max_tokens": 1536,
+      "temperature": 0,
+      "seed": 29,
+      "thinking": false,
+      "followup": {
+        "mode": "read",
+        "done": true,
+        "exact": true,
+        "tools": [
+          "memory_search",
+          "memory_read"
+        ],
+        "usage": {
+          "input": 12243,
+          "cached": 11432,
+          "output": 113,
+          "calls": 3,
+          "fresh": 811
+        },
+        "ui": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "model": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "before_first_tool": 1,
+        "from_memory": 2,
+        "in_context": 1,
+        "in_recall": 1,
+        "in_memory_results": 2,
+        "memory_per_call": [
+          {
+            "literal": 1,
+            "casefold": 1,
+            "formatted": 1,
+            "suffix": 1,
+            "fragments": 1
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          }
+        ],
+        "per_tool": [
+          {
+            "literal": 2,
+            "highlighted": 0,
+            "seen": false,
+            "no_matches": false,
+            "cards": 1,
+            "markers": 0,
+            "warning": false
+          },
+          {
+            "literal": 2,
+            "highlighted": 0,
+            "seen": false,
+            "no_matches": false,
+            "cards": 1,
+            "markers": 0,
+            "warning": false
+          }
+        ],
+        "from_files": 0,
+        "other": 0,
+        "independent": true,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "transfer_pass": true,
+      "followup_order": [
+        "off",
+        "read"
+      ],
+      "baseline": {
+        "mode": "off",
+        "done": true,
+        "exact": true,
+        "tools": [
+          "glob",
+          "read",
+          "read",
+          "read"
+        ],
+        "usage": {
+          "input": 10016,
+          "cached": 9695,
+          "output": 136,
+          "calls": 3,
+          "fresh": 321
+        },
+        "ui": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "model": {
+          "exact": true,
+          "both_in_order": true,
+          "components": [
+            "full",
+            "full"
+          ],
+          "prefix_hits": 2,
+          "suffix_hits": [
+            true,
+            true
+          ],
+          "reversed": false,
+          "both_suffixes": false,
+          "complete_ids": 2,
+          "suffixes": 2
+        },
+        "before_first_tool": 0,
+        "from_memory": 0,
+        "in_context": 0,
+        "in_recall": 0,
+        "in_memory_results": 0,
+        "memory_per_call": [
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          },
+          {
+            "literal": 0,
+            "casefold": 0,
+            "formatted": 0,
+            "suffix": 0,
+            "fragments": 0
+          }
+        ],
+        "per_tool": [],
+        "from_files": 2,
+        "other": 0,
+        "independent": true,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "agent_sha256": "34326f9e18dfb560c6c7a7952ff83c593df5f71090d83bf8aed8462b94f47baf",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    }
+  ]
+}

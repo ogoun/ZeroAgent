@@ -1,4 +1,4 @@
-//! Запуск бинарника `zero-agent` из теста: чистые `ZA_HOME` и каталог проекта (свой у
+//! Запуск бинарника `bfg` из теста: чистые `ZA_HOME` и каталог проекта (свой у
 //! каждого теста и процесса, [`unique_dir`]) внутри
 //! `CARGO_TARGET_TMPDIR`, предел жизни процесса 60 с × `ZA_TEST_TIME_SCALE` (по
 //! истечении процесс убивается, тест падает с понятной паникой), чтение журнала run.
@@ -65,7 +65,7 @@ pub fn env_in(group: &str, name: &str, config: &str) -> Env {
 /// Префиксы переменных окружения разработчика, которых бинарник теста не наследует: ключи
 /// `ZA_SECRET_*`, токен памяти агента `ZA_MEMORY_*` и переменные клиента `zam` (`ZAM_*`,
 /// R1-M D159) — как `za_jail::child_env` у детей агента.
-const PRIVATE_PREFIXES: [&str; 3] = ["ZA_SECRET_", "ZA_MEMORY_", "ZAM_"];
+const PRIVATE_PREFIXES: [&str; 4] = ["ZA_SECRET_", "ZA_MEMORY_", "ZAM_", "ZA_LANG"];
 
 /// Снимает с `cmd` переменные окружения процесса теста с префиксами
 /// [`PRIVATE_PREFIXES`]: токен владельца не уходит поддельному серверу и не ломает
@@ -144,7 +144,36 @@ impl Env {
         vars: &[(&str, &str)],
         remove: &[&str],
     ) -> Out {
-        let mut child = self.command(cwd, args, vars, remove).spawn().unwrap();
+        let child = self.command(cwd, args, vars, remove).spawn().unwrap();
+        Self::collect(child, args)
+    }
+
+    /// Диалог из текущей папки с закрытием ввода после последнего ответа.
+    pub fn dialog(&self, input: &str, vars: &[(&str, &str)]) -> Out {
+        // Existing dialogue fixtures assert the Russian prompts. Tests of the
+        // default locale call command_input directly with a clean environment.
+        let mut localized = vec![("ZA_LANG", "ru")];
+        localized.extend_from_slice(vars);
+        self.command_input(&[], input, &localized)
+    }
+
+    pub fn command_input(&self, args: &[&str], input: &str, vars: &[(&str, &str)]) -> Out {
+        use std::io::Write;
+        let mut child = self
+            .command(Some(&self.project), args, vars, &[])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        Self::collect(child, args)
+    }
+
+    fn collect(mut child: std::process::Child, args: &[&str]) -> Out {
         let out = read_all(child.stdout.take().unwrap());
         let err = read_all(child.stderr.take().unwrap());
         let until = Instant::now() + process_limit();
@@ -157,7 +186,7 @@ impl Env {
                 let _ = child.wait();
                 let err = String::from_utf8_lossy(&err.join().unwrap_or_default()).into_owned();
                 panic!(
-                    "zero-agent {args:?} не завершился за {:?} и убит; stderr: {err}",
+                    "bfg {args:?} не завершился за {:?} и убит; stderr: {err}",
                     process_limit()
                 );
             }
@@ -214,7 +243,7 @@ impl Env {
         let caches = self.home.with_extension("caches");
         let _ = std::fs::create_dir_all(caches.join("cargo"));
         let _ = std::fs::create_dir_all(caches.join("uv"));
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_zero-agent"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_bfg"));
         if let Some(d) = cwd {
             cmd.current_dir(d);
         }
@@ -230,6 +259,14 @@ impl Env {
             .stderr(Stdio::piped());
         // Нужное тест задаёт сам через `vars`.
         strip_private_env(&mut cmd);
+        // Historical command fixtures assert the Russian human-readable output.
+        // Clean-profile tests can still remove ZA_LANG or select en explicitly.
+        if matches!(
+            args.first().copied(),
+            Some("doctor" | "run" | "skills" | "resume")
+        ) {
+            cmd.env("ZA_LANG", "ru");
+        }
         for k in remove {
             cmd.env_remove(k);
         }
@@ -353,7 +390,7 @@ impl Running {
         match found {
             Ok(Some(l)) => l,
             Ok(None) => panic!(
-                "zero-agent {:?} завершился без строки {needle:?}; stderr: {}",
+                "bfg {:?} завершился без строки {needle:?}; stderr: {}",
                 self.args,
                 self.stderr()
             ),
@@ -380,7 +417,7 @@ impl Running {
                 let _ = self.child.kill();
                 let _ = self.child.wait();
                 panic!(
-                    "zero-agent {:?} не завершился за {:?} и убит; stderr: {}",
+                    "bfg {:?} не завершился за {:?} и убит; stderr: {}",
                     self.args,
                     process_limit(),
                     self.stderr()

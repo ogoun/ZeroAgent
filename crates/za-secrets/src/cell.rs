@@ -62,6 +62,13 @@ impl MaskCell {
         Arc::clone(&self.read().current)
     }
 
+    /// Известные пары (имя, значение) на этот момент — для потребителя, которому нужны сами
+    /// значения, а не маскировщик: фильтр секретов чекпоинтов (D103) ищет их в байтах файла
+    /// (R1-M, M8 ревью задачи 5: токен памяти и раскрытые ключи). Значения не печатать.
+    pub fn known(&self) -> Vec<(String, String)> {
+        self.read().known.clone()
+    }
+
     fn read(&self) -> RwLockReadGuard<'_, Inner> {
         self.inner.read().unwrap_or_else(|e| e.into_inner())
     }

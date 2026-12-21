@@ -38,12 +38,13 @@ struct Writer {
     reader: Option<JoinHandle<()>>,
 }
 
-/// Режим писателя: события, события через `append_durable`, записи аудита.
+/// Режим писателя: события, события через `append_durable`, записи аудита, локальная пауза.
 #[derive(Clone, Copy)]
 enum Mode {
     Events,
     Durable,
     Audit,
+    Pause,
 }
 
 fn spawn_writer(d: &Path, mode: Mode) -> Writer {
@@ -56,6 +57,9 @@ fn spawn_writer(d: &Path, mode: Mode) -> Writer {
         }
         Mode::Audit => {
             cmd.arg("--audit");
+        }
+        Mode::Pause => {
+            cmd.arg("--pause");
         }
     }
     let mut child = cmd
@@ -164,6 +168,41 @@ fn crash_rounds(name: &str, rounds: u64, durable: bool) {
     }
 }
 
+#[tokio::test]
+async fn local_pause_survives_kill_before_the_loop_receives_it() {
+    use za_protocol::RunStatus;
+    use za_store::{StopAction, StopStatus};
+    let d = dir("crash-pause");
+    let mut w = spawn_writer(&d, Mode::Pause);
+    let confirmed = w.seqs.recv_timeout(FIRST_ACK_TIMEOUT);
+    kill(&mut w, &mut Vec::new());
+    let generation = confirmed.unwrap().0;
+    let store = open_after_kill(&d);
+    let pending = store.pending_stops().await.unwrap();
+    assert_eq!(pending.len(), 1);
+    let (run, action) = pending[0];
+    assert_eq!(action, StopAction::Pause);
+    let saved = store.pending_stop(run).await.unwrap().unwrap();
+    assert_eq!(saved.generation, generation);
+    assert_eq!(store.request_interactive_pause(run).await.unwrap(), saved);
+    let history = store.stop_receipts(run).await.unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].status, StopStatus::PendingSafePoint);
+    store
+        .set_status(run, RunStatus::Pausing, generation)
+        .await
+        .unwrap();
+    store
+        .set_status(run, RunStatus::Paused, generation + 1)
+        .await
+        .unwrap();
+    assert!(store.pending_stops().await.unwrap().is_empty());
+    let history = store.stop_receipts(run).await.unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].request, saved);
+    assert_eq!(history[0].status, StopStatus::Applied);
+}
+
 #[test]
 fn acknowledged_events_survive_kill() {
     crash_rounds("crash", 20, false);
@@ -262,12 +301,17 @@ fn abort_inside_migration_3_leaves_schema_2() {
     assert!(!out.status.success(), "писатель не упал: {out:?}");
     assert!(out.stdout.is_empty(), "писатель успел записать: {out:?}");
     assert_eq!(raw(&d), (2, 0, events_before), "миграция оставила следы");
+    let names = za_store::backup::list(&d).unwrap();
+    assert_eq!(names.len(), 1);
+    let restored = d.join("recovered");
+    za_store::backup::restore(&d, &names[0], &restored).unwrap();
+    assert_eq!(raw(&restored), (2, 0, events_before));
 
     let s = open_after_kill(&d);
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    assert_eq!(raw(&d).0, 3);
+    assert_eq!(raw(&d).0, 5);
     assert_eq!(raw(&d).2, events_before);
     let a = rt
         .block_on(s.append_audit(za_store::AuditNew {

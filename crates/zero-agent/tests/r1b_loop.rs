@@ -16,7 +16,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use za_protocol::EventKind;
 
-use support::fake_llama::{Fake, call_reply, chunk, llama_config, paced_reply, tail, text_reply};
+use support::fake_llama::{Fake, call_reply, chunk, llama_config, paced_reply, text_reply};
 use support::process::{Env, count, env_in, interrupt_id, is_subsequence, journal_exists, run_id};
 
 /// Окно `/props` сценариев R1-B1.
@@ -32,15 +32,20 @@ fn env(name: &str, config: &str) -> Env {
     env_in("r1b-loop", name, config)
 }
 
-/// «Пари», через 500 мс «ж» и конец: первая `model.delta` уходит на шину раньше
-/// второго чанка (склейка сбрасывается через 200 мс, D8).
-fn paced_paris(_: &[Value]) -> Response {
+/// Первая попытка остаётся открытой до обрыва клиентом. Даже на загруженной
+/// машине usage не может попасть в журнал раньше обработки model.delta.
+fn paced_paris(seen: &[Value]) -> Response {
+    if seen.len() > 1 {
+        return text_reply(&["Пари", "ж"]);
+    }
+    // Потоковая маска удерживает хвост ответа. Превышаем и её запас,
+    // и порог записи дельты, иначе короткий ответ остаётся в буфере до конца.
+    let prefix = (0..700).map(|i| format!("item {i}\n")).collect::<String>();
     let first =
-        chunk(json!({"role": "assistant", "content": null})) + &chunk(json!({"content": "Пари"}));
-    let second = chunk(json!({"content": "ж"})) + &tail("stop");
+        chunk(json!({"role": "assistant", "content": null})) + &chunk(json!({"content": prefix}));
     paced_reply(vec![
         (Duration::ZERO, first),
-        (Duration::from_millis(500), second),
+        (Duration::MAX, String::new()),
     ])
 }
 

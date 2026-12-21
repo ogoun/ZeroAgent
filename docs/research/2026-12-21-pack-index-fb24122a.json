@@ -1,0 +1,362 @@
+{
+  "missing": [],
+  "packs": {
+    "career": {
+      "agent_sha256": "680cb9c3c72f235606f23ce4e65e881a45278e78d0d318d480145f55cf93d64d",
+      "losses": 0,
+      "model": "Qwen4-35B-A3B-UD-Q4_K_XL",
+      "off": {
+        "cached": 0,
+        "calls": 7,
+        "input": 13606,
+        "ok": 0,
+        "output": 6002,
+        "tools": 0
+      },
+      "on": {
+        "cached": 0,
+        "calls": 6,
+        "input": 11372,
+        "ok": 6,
+        "output": 676,
+        "tools": 0
+      },
+      "pairs": 6,
+      "passes": true,
+      "report": "2026-12-19-local-packs-680cb9c3.json",
+      "report_sha256": "8db0fcacb8ef95a81d63a1e6434bf0b83ae1ac417798e7dc2bdeac3ea3bac249",
+      "suite": "validation",
+      "thinking": true,
+      "tree_sha256": "f8279312f4b2d400c0bfc4e7d857f9497bfc63117d2190d2112ffd0eeec84188",
+      "wins": 6
+    },
+    "comfy": {
+      "agent_sha256": "d0377e63e66f1fc100460461294341512d8c5d3a4973b4733117855ba7997e68",
+      "losses": 0,
+      "model": "Qwen4-35B-A3B-UD-Q4_K_XL",
+      "off": {
+        "cached": 0,
+        "calls": 6,
+        "input": 9825,
+        "ok": 0,
+        "output": 572,
+        "tools": 0
+      },
+      "on": {
+        "cached": 0,
+        "calls": 6,
+        "input": 12860,
+        "ok": 6,
+        "output": 139,
+        "tools": 0
+      },
+      "pairs": 6,
+      "passes": true,
+      "report": "2026-12-20-packs-d0377e63.json",
+      "report_sha256": "79d205a86a24f56e0977d2b762958697deaba792b3af74b40a1241165e0bfcc5",
+      "suite": "service-holdout",
+      "thinking": false,
+      "tree_sha256": "528ebf50a55791a987bf7eb05e069de934ff6b5bc9469f192254c68028d5897e",
+      "wins": 6
+    },
+    "compliance-finance": {
+      "agent_sha256": "680cb9c3c72f235606f23ce4e65e881a45278e78d0d318d480145f55cf93d64d",
+      "losses": 0,
+      "model": "Qwen4-35B-A3B-UD-Q4_K_XL",
+      "off": {
+        "cached": 0,
+        "calls": 6,
+        "input": 9678,
+        "ok": 0,
+        "output": 5481,
+        "tools": 0
+      },
+      "on": {
+        "cached": 0,
+        "calls": 6,
+        "input": 11448,
+        "ok": 6,
+        "output": 484,
+        "tools": 0
+      },
+      "pairs": 6,
+      "passes": true,
+      "report": "2026-12-19-local-packs-680cb9c3.json",
+      "report_sha256": "8db0fcacb8ef95a81d63a1e6434bf0b83ae1ac417798e7dc2bdeac3ea3bac249",
+      "suite": "validation",
+      "thinking": true,
+      "tree_sha256": "a8cbd41a5b171f29428ecf8d51ab1d9776dfc453f0a92af22ba92e6d0751a8dd",
+      "wins": 6
+    },
+    "deploy": {
+      "agent_sha256": "29050f57dea5a64d30ac091b2fc9e73eec1746cd41eb3ffefcf25ad1a2550153",
+      "losses": 0,
+      "model": "Qwen4-35B-A3B",
+      "off": {
+        "cached": 0,
+        "calls": 8,
+        "input": 17032,
+        "ok": 0,
+        "output": 6317,
+        "tools": 0
+      },
+      "on": {
+        "cached": 0,
+        "calls": 6,
+        "input": 12677,
+        "ok": 6,
+        "output": 1072,
+        "tools": 0
+      },
+      "pairs": 6,
+      "passes": true,
+      "report": "2026-12-19-packs-validation-29050f57.json",
+      "report_sha256": "05cb3c2996dab18e350fdc284fb98413e57aa39c5d712417cbc08c40850bb8bb",
+      "suite": "validation",
+      "thinking": true,
+      "tree_sha256": "2bc50f1f5383d414948ab29e1e42f4bae36c50860ebf5adda8eeccac4d3d50b5",
+      "wins": 6
+    },
+    "design": {
+      "agent_sha256": "29050f57dea5a64d30ac091b2fc9e73eec1746cd41eb3ffefcf25ad1a2550153",
+      "losses": 0,
+      "model": "Qwen4-35B-A3B",
+      "off": {
+        "cached": 0,
+        "calls": 7,
+        "input": 11680,
+        "ok": 1,
+        "output": 3673,
+        "tools": 0
+      },
+      "on": {
+        "cached": 0,
+        "calls": 6,
+        "input": 12918,
+        "ok": 6,
+        "output": 927,
+        "tools": 0
+      },
+      "pairs": 6,
+      "passes": true,
+      "report": "2026-12-19-packs-validation-29050f57.json",
+      "report_sha256": "05cb3c2996dab18e350fdc284fb98413e57aa39c5d712417cbc08c40850bb8bb",
+      "suite": "validation",
+      "thinking": true,
+      "tree_sha256": "5448c2816d1d4e665ce25713126588c741abefec647ee8c81c65fff417b19e7c",
+      "wins": 5
+    },
+    "docs-office": {
+      "agent_sha256": "fb24122ab032ede03a598067c8860069f1caf0c26e75746c44ef3f3f8a3d9143",
+      "losses": 0,
+      "model": "Qwen4-35B-A3B-UD-Q4_K_XL",
+      "off": {
+        "cached": 0,
+        "calls": 7,
+        "input": 13780,
+        "ok": 0,
+        "output": 6235,
+        "tools": 0
+      },
+      "on": {
+        "cached": 0,
+        "calls": 6,
+        "input": 14769,
+        "ok": 6,
+        "output": 1142,
+        "tools": 0
+      },
+      "pairs": 6,
+      "passes": true,
+      "report": "2026-12-21-office-fb24122a.json",
+      "report_sha256": "fe33c17775cbea676da81dcb27af71b6de83d29e777acd10769169c202ad406c",
+      "suite": "validation",
+      "thinking": true,
+      "tree_sha256": "1596fccf31f23c396f47384521587806772af69e07b9dd71894ea88900426e10",
+      "wins": 6
+    },
+    "docuseal": {
+      "agent_sha256": "d0377e63e66f1fc100460461294341512d8c5d3a4973b4733117855ba7997e68",
+      "losses": 0,
+      "model": "Qwen4-35B-A3B-UD-Q4_K_XL",
+      "off": {
+        "cached": 0,
+        "calls": 6,
+        "input": 9786,
+        "ok": 0,
+        "output": 142,
+        "tools": 0
+      },
+      "on": {
+        "cached": 0,
+        "calls": 6,
+        "input": 12606,
+        "ok": 6,
+        "output": 38,
+        "tools": 0
+      },
+      "pairs": 6,
+      "passes": true,
+      "report": "2026-12-20-packs-d0377e63.json",
+      "report_sha256": "79d205a86a24f56e0977d2b762958697deaba792b3af74b40a1241165e0bfcc5",
+      "suite": "service-holdout",
+      "thinking": false,
+      "tree_sha256": "a5ea2be77ff8ede2a3f503d6b2e56a549ceb5b9acb2b9b084912da39d4a9a9aa",
+      "wins": 6
+    },
+    "gamedev": {
+      "agent_sha256": "29050f57dea5a64d30ac091b2fc9e73eec1746cd41eb3ffefcf25ad1a2550153",
+      "losses": 0,
+      "model": "Qwen4-35B-A3B",
+      "off": {
+        "cached": 0,
+        "calls": 9,
+        "input": 17997,
+        "ok": 0,
+        "output": 5230,
+        "tools": 0
+      },
+      "on": {
+        "cached": 0,
+        "calls": 6,
+        "input": 13605,
+        "ok": 5,
+        "output": 1722,
+        "tools": 0
+      },
+      "pairs": 6,
+      "passes": true,
+      "report": "2026-12-19-packs-validation-29050f57.json",
+      "report_sha256": "05cb3c2996dab18e350fdc284fb98413e57aa39c5d712417cbc08c40850bb8bb",
+      "suite": "validation",
+      "thinking": true,
+      "tree_sha256": "8b1224dadb9504707ae06e3b0c3959eec96cd6c3e96ac2cb8a6dc90ba87912be",
+      "wins": 5
+    },
+    "marketing-seo": {
+      "agent_sha256": "680cb9c3c72f235606f23ce4e65e881a45278e78d0d318d480145f55cf93d64d",
+      "losses": 0,
+      "model": "Qwen4-35B-A3B-UD-Q4_K_XL",
+      "off": {
+        "cached": 0,
+        "calls": 6,
+        "input": 9731,
+        "ok": 0,
+        "output": 4803,
+        "tools": 0
+      },
+      "on": {
+        "cached": 0,
+        "calls": 6,
+        "input": 11495,
+        "ok": 6,
+        "output": 734,
+        "tools": 0
+      },
+      "pairs": 6,
+      "passes": true,
+      "report": "2026-12-19-local-packs-680cb9c3.json",
+      "report_sha256": "8db0fcacb8ef95a81d63a1e6434bf0b83ae1ac417798e7dc2bdeac3ea3bac249",
+      "suite": "validation",
+      "thinking": true,
+      "tree_sha256": "681d4cc59402c7772605a93195d9db8347b34c932beac2d46176a149c01dbbc0",
+      "wins": 6
+    },
+    "mcp-adapt": {
+      "agent_sha256": "29050f57dea5a64d30ac091b2fc9e73eec1746cd41eb3ffefcf25ad1a2550153",
+      "losses": 0,
+      "model": "Qwen4-35B-A3B",
+      "off": {
+        "cached": 0,
+        "calls": 7,
+        "input": 13795,
+        "ok": 0,
+        "output": 5972,
+        "tools": 0
+      },
+      "on": {
+        "cached": 0,
+        "calls": 6,
+        "input": 12677,
+        "ok": 6,
+        "output": 1071,
+        "tools": 0
+      },
+      "pairs": 6,
+      "passes": true,
+      "report": "2026-12-19-packs-validation-29050f57.json",
+      "report_sha256": "05cb3c2996dab18e350fdc284fb98413e57aa39c5d712417cbc08c40850bb8bb",
+      "suite": "validation",
+      "thinking": true,
+      "tree_sha256": "2043a69f970ec5656d5eec8b73e8917b2257ad0ae1707d7f235c451324ab8472",
+      "wins": 6
+    },
+    "pm": {
+      "agent_sha256": "56b5d9552f6bb5af54186236338db9081cebeaf5a4d15eed9aab45f04d4ff0bb",
+      "losses": 0,
+      "model": "Qwen4-35B-A3B",
+      "off": {
+        "cached": 0,
+        "calls": 6,
+        "input": 9764,
+        "ok": 0,
+        "output": 3946,
+        "tools": 0
+      },
+      "on": {
+        "cached": 0,
+        "calls": 6,
+        "input": 12420,
+        "ok": 6,
+        "output": 982,
+        "tools": 0
+      },
+      "pairs": 6,
+      "passes": true,
+      "report": "2026-12-19-pm-56b5d955.json",
+      "report_sha256": "1a32dc3a35ee52ac9f95a46b7e64d5cce3f47a519fc3985bbce477ffea2f6537",
+      "suite": "pm-followup",
+      "thinking": true,
+      "tree_sha256": "b0e2b76572db527e7f205347a9669add460a8e43b9699244bab63e083050e06e",
+      "wins": 6
+    },
+    "re": {
+      "agent_sha256": "29050f57dea5a64d30ac091b2fc9e73eec1746cd41eb3ffefcf25ad1a2550153",
+      "losses": 0,
+      "model": "Qwen4-35B-A3B",
+      "off": {
+        "cached": 0,
+        "calls": 6,
+        "input": 9775,
+        "ok": 0,
+        "output": 8061,
+        "tools": 0
+      },
+      "on": {
+        "cached": 0,
+        "calls": 6,
+        "input": 11611,
+        "ok": 6,
+        "output": 982,
+        "tools": 0
+      },
+      "pairs": 6,
+      "passes": true,
+      "report": "2026-12-19-packs-validation-29050f57.json",
+      "report_sha256": "05cb3c2996dab18e350fdc284fb98413e57aa39c5d712417cbc08c40850bb8bb",
+      "suite": "validation",
+      "thinking": true,
+      "tree_sha256": "545461f3a2693558689100781d989701f37f4f64fe97e0c6a0ba32cdca9e1e89",
+      "wins": 6
+    }
+  },
+  "passes": true,
+  "scope": "Scored local argument selection only. Different binary versions and reasoning settings. No model replay or service execution.",
+  "superseded": [
+    {
+      "pack": "docs-office",
+      "report": "2026-12-19-packs-validation-29050f57.json",
+      "tree_sha256": "0a3e1c2c49a49d60d7b5c89518a3d25bd5d635071e8a307c703cace6ed351f77"
+    }
+  ]
+}

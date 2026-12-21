@@ -970,6 +970,38 @@ async fn memory_hooks_called_around_compaction() {
     assert!(!text_of(&last.messages[0]).contains("<memory>"));
 }
 
+#[tokio::test]
+async fn recovery_keeps_first_revision_and_adds_new_tasks_across_compactions() {
+    let b0 = probe("recovery_version", 8192).await;
+    let mem = Arc::new(ScriptedMemory::new(MemoryLevel::L2));
+    let a = "k:00000000000000000000000001";
+    let b = "k:00000000000000000000000002";
+    mem.push_after(za_agent::RecallReply {
+        recall: Recall::Hits(a.into()),
+        task_revs: [(a.to_owned(), 3)].into(),
+        ideas: None,
+    });
+    mem.push_after(za_agent::RecallReply {
+        recall: Recall::Hits(format!("{a} {b}")),
+        task_revs: [(a.to_owned(), 4), (b.to_owned(), 7)].into(),
+        ideas: None,
+    });
+    let f = fx_in(&dir("recovery_version"), scripted(8192), mem);
+    two_compactions(&f, THRESHOLD_8K - b0);
+    let (_ctl, rx) = control_channel(f.store.clone(), f.run);
+    let mut setup = spec();
+    setup.recall_scope = Some("project".into());
+    let out = within("start", start_run(&f.deps, f.run, setup, rx))
+        .await
+        .unwrap();
+    assert_eq!(out, done("готово"));
+    let (_, snap) = f.store.latest_snapshot(f.run).await.unwrap().unwrap();
+    assert_eq!(snap["memory"]["task_revs"], json!({ (a):3, (b):7 }));
+    let last = turn_requests(&f.model).pop().unwrap();
+    let first = text_of(&last.messages[0]);
+    assert!(first.contains(b) && !first.contains("task_revs"));
+}
+
 /// D169, I3 ревью задачи 4 R1-M: драйвер передаёт порту последний признак режима идей run
 /// (`MemoryState.ideas`), а не режим, зафиксированный при сборке порта. Новый run идёт на шаг 0
 /// без признака; признак ответа шага 0 доходит до подсказки к задаче и до обоих пакетов
@@ -984,6 +1016,7 @@ async fn ideas_signal_reaches_recovery() {
     mem.push_snapshot(za_agent::RecallReply {
         recall: Recall::Empty,
         ideas: Some(IdeasSignal::Review),
+        task_revs: Default::default(),
     });
     let f = fx_in(&dir("ideas_recovery"), scripted(8192), mem.clone());
     two_compactions(&f, d);
@@ -1235,6 +1268,41 @@ async fn emergency_without_reduction_pauses() {
     assert_eq!(compacted[0].payload["emergency"], true);
     assert_eq!(alerts(&evs, "compaction_insufficient").len(), 1);
     assert_eq!(of_kind(&evs, EventKind::TurnStarted).len(), 1);
+}
+
+#[tokio::test]
+async fn unfinished_summary_never_replaces_history_even_with_next_step() {
+    let b0 = probe("incomplete", 8192).await;
+    for (reason, text) in [
+        (FinishReason::Length, "## Next step\npartial decision"),
+        (FinishReason::Refusal, "## Next step\nrefused"),
+        (FinishReason::ContentFilter, "## Next step\nfiltered"),
+        (
+            FinishReason::Other("unknown".into()),
+            "## Next step\nunknown",
+        ),
+        (FinishReason::Stop, "  \n"),
+    ] {
+        let f = fx("incomplete", scripted(8192));
+        f.model.push(note("c1", THRESHOLD_8K - b0 - 400));
+        f.model.push(note("c2", 800));
+        f.model.push(finished(
+            vec![Part::Text(text.into())],
+            reason,
+            Usage::default(),
+        ));
+        assert_eq!(start(&f).await.unwrap(), paused("provider"));
+        let evs = events(&f.store, f.run).await;
+        assert_eq!(compactions(&f.model), 1);
+        assert_eq!(alerts(&evs, "compaction_failed").len(), 1);
+        assert!(of_kind(&evs, EventKind::ContextCompacted).is_empty());
+        assert!(
+            !alerts(&evs, "compaction_failed")[0]
+                .payload
+                .to_string()
+                .contains("partial decision")
+        );
+    }
 }
 
 /// I-1: ошибка модели при компакции — одна попытка, `compaction_failed`, пауза по D11.

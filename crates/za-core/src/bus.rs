@@ -90,6 +90,23 @@ impl Journal {
             .store
             .set_status_with_reason(run, to, generation, reason)
             .await?;
+        Ok(self.publish_status(run, to, change, reason))
+    }
+
+    /// Явное продолжение. Как и для остановки, квитанцию читает UI из
+    /// журнала по фактическому переходу после фиксации транзакции.
+    pub async fn resume_top(&self, run: RunId, generation: u64) -> Result<u64, StoreError> {
+        let change = self.store.resume_top(run, generation).await?;
+        Ok(self.publish_status(run, RunStatus::Running, change, None))
+    }
+
+    fn publish_status(
+        &self,
+        run: RunId,
+        to: RunStatus,
+        change: za_store::StatusChange,
+        reason: Option<&str>,
+    ) -> u64 {
         self.bus.publish(
             None,
             NewEvent {
@@ -101,7 +118,7 @@ impl Journal {
                 tainted: false,
             },
         );
-        Ok(change.generation)
+        change.generation
     }
 
     /// [`ProjectStore::record_usage`] + публикация `model.usage` с `seq`.

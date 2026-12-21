@@ -1,0 +1,735 @@
+{
+  "agent_sha256": "680cb9c3c72f235606f23ce4e65e881a45278e78d0d318d480145f55cf93d64d",
+  "script_sha256": "359b01250d40ccd10203976a00aa2bae2b2b11fe5df6e407ef4f763666c1715e",
+  "model": "Qwen4-35B-A3B-UD-Q4_K_XL",
+  "context": 65536,
+  "tier": "small",
+  "seed": 29,
+  "temperature": 0,
+  "thinking": true,
+  "cache_prompt": false,
+  "max_tokens": 2048,
+  "suite": "validation",
+  "summary": {
+    "marketing-seo": {
+      "pairs": 6,
+      "wins": 6,
+      "losses": 0,
+      "passes": true,
+      "off": {
+        "ok": 0,
+        "calls": 6,
+        "input": 9731,
+        "output": 4803,
+        "cached": 0,
+        "tools": 0
+      },
+      "on": {
+        "ok": 6,
+        "calls": 6,
+        "input": 11495,
+        "output": 734,
+        "cached": 0,
+        "tools": 0
+      }
+    },
+    "career": {
+      "pairs": 6,
+      "wins": 6,
+      "losses": 0,
+      "passes": true,
+      "off": {
+        "ok": 0,
+        "calls": 7,
+        "input": 13606,
+        "output": 6002,
+        "cached": 0,
+        "tools": 0
+      },
+      "on": {
+        "ok": 6,
+        "calls": 6,
+        "input": 11372,
+        "output": 676,
+        "cached": 0,
+        "tools": 0
+      }
+    },
+    "compliance-finance": {
+      "pairs": 6,
+      "wins": 6,
+      "losses": 0,
+      "passes": true,
+      "off": {
+        "ok": 0,
+        "calls": 6,
+        "input": 9678,
+        "output": 5481,
+        "cached": 0,
+        "tools": 0
+      },
+      "on": {
+        "ok": 6,
+        "calls": 6,
+        "input": 11448,
+        "output": 484,
+        "cached": 0,
+        "tools": 0
+      }
+    }
+  },
+  "pairs": [
+    {
+      "pack": "marketing-seo",
+      "case": 1,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "681d4cc59402c7772605a93195d9db8347b34c932beac2d46176a149c01dbbc0",
+        "input": 1609,
+        "output": 1703,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "marketing-seo",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "681d4cc59402c7772605a93195d9db8347b34c932beac2d46176a149c01dbbc0",
+        "input": 1914,
+        "output": 58,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "marketing-seo",
+      "case": 2,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "marketing-seo",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "681d4cc59402c7772605a93195d9db8347b34c932beac2d46176a149c01dbbc0",
+        "input": 1916,
+        "output": 178,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "marketing-seo",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "681d4cc59402c7772605a93195d9db8347b34c932beac2d46176a149c01dbbc0",
+        "input": 1644,
+        "output": 221,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "marketing-seo",
+      "case": 3,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "681d4cc59402c7772605a93195d9db8347b34c932beac2d46176a149c01dbbc0",
+        "input": 1612,
+        "output": 864,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "marketing-seo",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "681d4cc59402c7772605a93195d9db8347b34c932beac2d46176a149c01dbbc0",
+        "input": 1917,
+        "output": 82,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "marketing-seo",
+      "case": 4,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "marketing-seo",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "681d4cc59402c7772605a93195d9db8347b34c932beac2d46176a149c01dbbc0",
+        "input": 1917,
+        "output": 60,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "681d4cc59402c7772605a93195d9db8347b34c932beac2d46176a149c01dbbc0",
+        "input": 1612,
+        "output": 615,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "marketing-seo",
+      "case": 5,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "marketing-seo",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "681d4cc59402c7772605a93195d9db8347b34c932beac2d46176a149c01dbbc0",
+        "input": 1640,
+        "output": 731,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "marketing-seo",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "681d4cc59402c7772605a93195d9db8347b34c932beac2d46176a149c01dbbc0",
+        "input": 1912,
+        "output": 63,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "marketing-seo",
+      "case": 6,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "marketing-seo",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "681d4cc59402c7772605a93195d9db8347b34c932beac2d46176a149c01dbbc0",
+        "input": 1919,
+        "output": 293,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "681d4cc59402c7772605a93195d9db8347b34c932beac2d46176a149c01dbbc0",
+        "input": 1614,
+        "output": 669,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "career",
+      "case": 1,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "career",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "f8279312f4b2d400c0bfc4e7d857f9497bfc63117d2190d2112ffd0eeec84188",
+        "input": 1646,
+        "output": 815,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "career",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "f8279312f4b2d400c0bfc4e7d857f9497bfc63117d2190d2112ffd0eeec84188",
+        "input": 1898,
+        "output": 97,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "career",
+      "case": 2,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "career",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "f8279312f4b2d400c0bfc4e7d857f9497bfc63117d2190d2112ffd0eeec84188",
+        "input": 1895,
+        "output": 131,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "career",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "f8279312f4b2d400c0bfc4e7d857f9497bfc63117d2190d2112ffd0eeec84188",
+        "input": 1643,
+        "output": 462,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "career",
+      "case": 3,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "career",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 2,
+        "tree_sha256": "f8279312f4b2d400c0bfc4e7d857f9497bfc63117d2190d2112ffd0eeec84188",
+        "input": 5391,
+        "output": 2133,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "career",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "f8279312f4b2d400c0bfc4e7d857f9497bfc63117d2190d2112ffd0eeec84188",
+        "input": 1897,
+        "output": 96,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "career",
+      "case": 4,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "career",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "f8279312f4b2d400c0bfc4e7d857f9497bfc63117d2190d2112ffd0eeec84188",
+        "input": 1892,
+        "output": 189,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "career",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "f8279312f4b2d400c0bfc4e7d857f9497bfc63117d2190d2112ffd0eeec84188",
+        "input": 1640,
+        "output": 836,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "career",
+      "case": 5,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "career",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "f8279312f4b2d400c0bfc4e7d857f9497bfc63117d2190d2112ffd0eeec84188",
+        "input": 1641,
+        "output": 1058,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "career",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "f8279312f4b2d400c0bfc4e7d857f9497bfc63117d2190d2112ffd0eeec84188",
+        "input": 1893,
+        "output": 105,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "career",
+      "case": 6,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "career",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "f8279312f4b2d400c0bfc4e7d857f9497bfc63117d2190d2112ffd0eeec84188",
+        "input": 1897,
+        "output": 58,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "career",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "f8279312f4b2d400c0bfc4e7d857f9497bfc63117d2190d2112ffd0eeec84188",
+        "input": 1645,
+        "output": 698,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "compliance-finance",
+      "case": 1,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "a8cbd41a5b171f29428ecf8d51ab1d9776dfc453f0a92af22ba92e6d0751a8dd",
+        "input": 1614,
+        "output": 1225,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "compliance-finance",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "a8cbd41a5b171f29428ecf8d51ab1d9776dfc453f0a92af22ba92e6d0751a8dd",
+        "input": 1909,
+        "output": 70,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "compliance-finance",
+      "case": 2,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "compliance-finance",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "a8cbd41a5b171f29428ecf8d51ab1d9776dfc453f0a92af22ba92e6d0751a8dd",
+        "input": 1908,
+        "output": 158,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "a8cbd41a5b171f29428ecf8d51ab1d9776dfc453f0a92af22ba92e6d0751a8dd",
+        "input": 1613,
+        "output": 669,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "compliance-finance",
+      "case": 3,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "a8cbd41a5b171f29428ecf8d51ab1d9776dfc453f0a92af22ba92e6d0751a8dd",
+        "input": 1613,
+        "output": 1134,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "compliance-finance",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "a8cbd41a5b171f29428ecf8d51ab1d9776dfc453f0a92af22ba92e6d0751a8dd",
+        "input": 1908,
+        "output": 54,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "compliance-finance",
+      "case": 4,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "compliance-finance",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "a8cbd41a5b171f29428ecf8d51ab1d9776dfc453f0a92af22ba92e6d0751a8dd",
+        "input": 1904,
+        "output": 90,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "a8cbd41a5b171f29428ecf8d51ab1d9776dfc453f0a92af22ba92e6d0751a8dd",
+        "input": 1609,
+        "output": 467,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "compliance-finance",
+      "case": 5,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "a8cbd41a5b171f29428ecf8d51ab1d9776dfc453f0a92af22ba92e6d0751a8dd",
+        "input": 1611,
+        "output": 1204,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "compliance-finance",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "a8cbd41a5b171f29428ecf8d51ab1d9776dfc453f0a92af22ba92e6d0751a8dd",
+        "input": 1906,
+        "output": 53,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "compliance-finance",
+      "case": 6,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "compliance-finance",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "a8cbd41a5b171f29428ecf8d51ab1d9776dfc453f0a92af22ba92e6d0751a8dd",
+        "input": 1913,
+        "output": 59,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "a8cbd41a5b171f29428ecf8d51ab1d9776dfc453f0a92af22ba92e6d0751a8dd",
+        "input": 1618,
+        "output": 782,
+        "cached": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-19",
+  "os": "Windows",
+  "reference": "Open the document. Please check the numbers. Thank you very much.",
+  "conditions": "Offline desktop speech, synthesized English WAV 16 kHz, PCM16 mono. No live microphone. Three segments from the same file. Russian speech recognizer unavailable. Windows OCR tested separately in Russian.",
+  "tests": "7 passed, including live rendering, OCR and WAV recognition",
+  "pack": {
+    "requirements.txt": "eb7357a4fba62ee9607cf7f1da35bc65f861625d85b3f5aa8bc85198339d334e",
+    "scripts/ocr.ps1": "1bf317b34c30879ee5b49e5752ad972e20290e43c7d1918d66529b744854a0f0",
+    "SKILL.md": "00113755d27d28bdfd689ecb79a76eab9205dca9c0da36a4c06c1442b1ebd4a2",
+    "scripts/speech.ps1": "096ddde096ad3c43ec1d090525659f7735edf5c9feb0f5488ccd0db1c523d993",
+    "scripts/office.py": "730e1b9ea83e0d16b5b6bb3ae103e396f28f2cae28925b5277a7897a0bb83a5d"
+  },
+  "synthetic_sha256": "8da6e5f454b0ce5b53c0693036f4db668f00a8125842966d1c8303e75745b74e",
+  "transcription": {
+    "untrusted": true,
+    "speech": "en-US",
+    "segments": [
+      {
+        "start_ms": 50,
+        "duration_ms": 1350,
+        "confidence": 0.501,
+        "text": "Open the document"
+      },
+      {
+        "start_ms": 2240,
+        "duration_ms": 1680,
+        "confidence": 0.582,
+        "text": "please check the numbers"
+      },
+      {
+        "start_ms": 4820,
+        "duration_ms": 1600,
+        "confidence": 0.64,
+        "text": "thank you very much"
+      }
+    ]
+  }
+}

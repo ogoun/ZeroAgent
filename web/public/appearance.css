@@ -1,0 +1,22 @@
+@media screen {
+  :root[data-theme=light] {color-scheme:light}
+  :root[data-theme=dark] {color-scheme:dark}
+}
+zero-appearance {flex:none;display:inline-flex}
+zero-appearance button {min-height:36px;font:600 13px/1 system-ui;cursor:pointer;white-space:nowrap;padding:6px 9px;border-radius:9px;color:inherit;background:transparent;border:1px solid var(--border,var(--line))}
+zero-appearance button:hover {background:var(--hover,var(--tint))}
+dialog.zero-appearance {position:fixed;inset:0;margin:auto;box-sizing:border-box;padding:22px;width:min(350px,92vw);max-height:92dvh;overflow:auto;background:var(--paper,var(--panel));color:inherit;border:1px solid var(--border,var(--line));border-radius:16px;box-shadow:0 12px 64px #0003}
+dialog.zero-appearance::backdrop {background:#08191d80}
+dialog.zero-appearance form,dialog.zero-appearance label {display:grid;gap:8px;margin:0}
+dialog.zero-appearance form {gap:16px}
+dialog.zero-appearance h2 {margin:0;font:600 20px/1.2 system-ui}
+dialog.zero-appearance p {margin:0;font-size:14px}
+dialog.zero-appearance p:empty {display:none}
+dialog.zero-appearance select,dialog.zero-appearance button {font:inherit;min-height:42px;border-radius:8px;padding:8px 12px;cursor:pointer;color:inherit;background:var(--paper,var(--panel));border:1px solid var(--border,var(--line))}
+dialog.zero-appearance div {display:flex;gap:10px;justify-content:flex-end}
+dialog.zero-appearance button[type=submit] {background:var(--accent);color:var(--accent-text,var(--paper));border:0;font-weight:600}
+@media (pointer:coarse) {
+  zero-appearance button,dialog.zero-appearance :is(select,button) {min-height:44px;min-width:44px}
+  dialog.zero-appearance select {font-size:16px}
+}
+@media print {zero-appearance,dialog.zero-appearance {display:none}}

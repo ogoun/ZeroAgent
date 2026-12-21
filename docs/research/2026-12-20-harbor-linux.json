@@ -1,0 +1,326 @@
+{
+  "agents": {
+    "base": "b16796901ee1740a3d30f34ca63c1a9d5b4dfa647d757f6e49e5a880988d16d8",
+    "candidate": "338b0e59b9910d809a7e545105247fcbcaf53b4bda74d9d2c48e2462a79ea8ed"
+  },
+  "k": 3,
+  "cases": 50,
+  "seed": 29,
+  "harbor": "0.30.0",
+  "wall_ms": 5718500,
+  "config_digest": "06d389beb6c55f7e77c80501aea4a5953c2fa5b7f3dda0a11a95a23bb5c08beb",
+  "pairs_digest": "b623827c44a806a1ec9e646897bfaaffa09105e1740071e8bef0b1ce6bc7a084",
+  "summary": {
+    "pairs": 150,
+    "invalid_pairs": [],
+    "invalid_rate": 0,
+    "verdict": "undecided",
+    "differences": [
+      {
+        "case": "log-retry",
+        "seed": 491436714,
+        "base": "0080-base/trajectory.json",
+        "candidate": "0080-candidate/trajectory.json"
+      },
+      {
+        "case": "source-switch",
+        "seed": 156340783,
+        "base": "0102-base/trajectory.json",
+        "candidate": "0102-candidate/trajectory.json"
+      },
+      {
+        "case": "log-retry",
+        "seed": 477406434,
+        "base": "0112-base/trajectory.json",
+        "candidate": "0112-candidate/trajectory.json"
+      },
+      {
+        "case": "config-list",
+        "seed": 145173228,
+        "base": "0127-base/trajectory.json",
+        "candidate": "0127-candidate/trajectory.json"
+      }
+    ],
+    "new_failures": [],
+    "cost": {
+      "base": {
+        "input": 1056526,
+        "output": 9474,
+        "cached": 972901,
+        "fresh": 83625,
+        "elapsed_ms": 335625
+      },
+      "candidate": {
+        "input": 1031260,
+        "output": 8429,
+        "cached": 946772,
+        "fresh": 84488,
+        "elapsed_ms": 333576
+      }
+    },
+    "cost_delta": {
+      "input": -25266,
+      "output": -1045,
+      "cached": -26129,
+      "fresh": 863,
+      "elapsed_ms": -2049
+    },
+    "successes": {
+      "base": 149,
+      "candidate": 147
+    },
+    "cost_per_success": {
+      "base": {
+        "input": 7090.778523489933,
+        "output": 63.58389261744966,
+        "cached": 6529.536912751678,
+        "fresh": 561.2416107382551,
+        "elapsed_ms": 2252.51677852349
+      },
+      "candidate": {
+        "input": 7015.374149659864,
+        "output": 57.34013605442177,
+        "cached": 6440.625850340136,
+        "fresh": 574.7482993197278,
+        "elapsed_ms": 2269.2244897959185
+      }
+    },
+    "tasks": 50,
+    "delta": -0.013333333333333334,
+    "ci": [
+      -0.04666666666666667,
+      0.013333333333333334
+    ],
+    "draws": 10000,
+    "sign_p": 1,
+    "task_scores": {
+      "table-quote": [
+        1,
+        1
+      ],
+      "notes-target": [
+        1,
+        1
+      ],
+      "log-retry": [
+        1,
+        0.3333333333333333
+      ],
+      "table-filter": [
+        1,
+        1
+      ],
+      "source-fallback": [
+        1,
+        1
+      ],
+      "table-rank": [
+        1,
+        1
+      ],
+      "log-error": [
+        1,
+        1
+      ],
+      "source-literal": [
+        1,
+        1
+      ],
+      "table-zero": [
+        1,
+        1
+      ],
+      "source-constant": [
+        1,
+        1
+      ],
+      "table-minimum": [
+        1,
+        1
+      ],
+      "source-aliasing": [
+        1,
+        1
+      ],
+      "log-order": [
+        1,
+        1
+      ],
+      "source-index": [
+        1,
+        1
+      ],
+      "config-attribute": [
+        1,
+        1
+      ],
+      "source-default": [
+        1,
+        1
+      ],
+      "log-tail": [
+        1,
+        1
+      ],
+      "source-branch": [
+        1,
+        1
+      ],
+      "config-section": [
+        1,
+        1
+      ],
+      "notes-checked": [
+        1,
+        1
+      ],
+      "notes-author": [
+        1,
+        1
+      ],
+      "notes-deadline": [
+        1,
+        1
+      ],
+      "notes-reverse": [
+        1,
+        1
+      ],
+      "log-sensor": [
+        1,
+        1
+      ],
+      "notes-old": [
+        1,
+        1
+      ],
+      "log-response": [
+        1,
+        1
+      ],
+      "config-inherit": [
+        1,
+        1
+      ],
+      "config-priority": [
+        1,
+        1
+      ],
+      "log-duration": [
+        1,
+        1
+      ],
+      "log-return": [
+        1,
+        1
+      ],
+      "table-lookup": [
+        1,
+        1
+      ],
+      "log-first": [
+        1,
+        1
+      ],
+      "notes-contact": [
+        1,
+        1
+      ],
+      "notes-accepted": [
+        1,
+        1
+      ],
+      "config-comment": [
+        1,
+        1
+      ],
+      "table-unit": [
+        1,
+        1
+      ],
+      "table-diagonal": [
+        1,
+        1
+      ],
+      "config-active": [
+        1,
+        1
+      ],
+      "config-nested": [
+        1,
+        1
+      ],
+      "log-warning": [
+        1,
+        1
+      ],
+      "notes-link": [
+        1,
+        1
+      ],
+      "config-list": [
+        0.6666666666666666,
+        1
+      ],
+      "source-override": [
+        1,
+        1
+      ],
+      "table-empty": [
+        1,
+        1
+      ],
+      "table-right": [
+        1,
+        1
+      ],
+      "config-alias": [
+        1,
+        1
+      ],
+      "source-params": [
+        1,
+        1
+      ],
+      "source-switch": [
+        1,
+        0.6666666666666666
+      ],
+      "notes-district": [
+        1,
+        1
+      ],
+      "config-enabled": [
+        1,
+        1
+      ]
+    },
+    "iqm_delta": 0,
+    "probability_improved": 0.49
+  },
+  "rechecked": {
+    "base": {
+      "input": 1056526,
+      "cached": 972901,
+      "fresh": 83625,
+      "output": 9474,
+      "trajectories": 150,
+      "exact": 149,
+      "correct_with_receipt": 149,
+      "reward": 149
+    },
+    "candidate": {
+      "input": 1031260,
+      "cached": 946772,
+      "fresh": 84488,
+      "output": 8429,
+      "trajectories": 150,
+      "exact": 148,
+      "correct_with_receipt": 148,
+      "reward": 147
+    }
+  },
+  "discrepancies": [
+    "0102-candidate"
+  ]
+}

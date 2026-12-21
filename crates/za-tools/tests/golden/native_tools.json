@@ -1,6 +1,6 @@
 [
   {
-    "description": "Run a shell command in the project directory. PowerShell on Windows, bash elsewhere; see shell in <env>. A non-zero exit code is reported in the result, it is not a tool error.",
+    "description": "PowerShell on Windows, bash elsewhere; see shell in <env>. Returns exit code even on failure.",
     "name": "bash",
     "parameters": {
       "additionalProperties": false,
@@ -10,7 +10,7 @@
           "type": "string"
         },
         "cwd": {
-          "description": "Working directory, relative to the project root (default: the root)",
+          "description": "Project-relative directory (default .)",
           "type": "string"
         },
         "timeout": {
@@ -27,13 +27,13 @@
     }
   },
   {
-    "description": "Replace the only occurrence of old with new in a file. Read the file first. Empty old creates a new file.",
+    "description": "Read first. Replace unique old with new. Empty old creates file.",
     "name": "edit",
     "parameters": {
       "additionalProperties": false,
       "properties": {
         "allow_shrink": {
-          "description": "Allow removing more than half of the lines of a file with 20+ lines",
+          "description": "Allow deleting over half of 20+ lines",
           "type": "boolean"
         },
         "new": {
@@ -41,11 +41,11 @@
           "type": "string"
         },
         "old": {
-          "description": "Exact text to replace, with enough lines to be unique",
+          "description": "Exact unique text",
           "type": "string"
         },
         "path": {
-          "description": "File path, relative to the project root",
+          "description": "Project-relative path",
           "type": "string"
         }
       },
@@ -81,7 +81,7 @@
       "additionalProperties": false,
       "properties": {
         "allow_shrink": {
-          "description": "Allow removing more than half of the lines of a file with 20+ lines",
+          "description": "Allow deleting over half of 20+ lines",
           "type": "boolean"
         },
         "edits": {
@@ -107,7 +107,7 @@
           "type": "array"
         },
         "path": {
-          "description": "File path, relative to the project root",
+          "description": "Project-relative path",
           "type": "string"
         }
       },
@@ -119,22 +119,22 @@
     }
   },
   {
-    "description": "Read a text file. Returns numbered lines: line number, tab, text. A PDF file is read by pages: start is the first page, limit the number of pages (default 10, at most 50).",
+    "description": "Read numbered lines, PDF pages (max 50), or view an image (PNG/JPEG/WebP) with a local vision model.",
     "name": "read",
     "parameters": {
       "additionalProperties": false,
       "properties": {
         "limit": {
-          "description": "Number of lines (default 500), or of PDF pages (default 10)",
+          "description": "Lines (500) or PDF pages (10)",
           "minimum": 1,
           "type": "integer"
         },
         "path": {
-          "description": "File path, relative to the project root",
+          "description": "Project-relative path",
           "type": "string"
         },
         "start": {
-          "description": "First line, or first page of a PDF (default 1)",
+          "description": "First line/page (default 1)",
           "minimum": 1,
           "type": "integer"
         }
@@ -146,17 +146,17 @@
     }
   },
   {
-    "description": "Search file contents with a regular expression. Returns path:line:text, up to 200 matches. Skips files ignored by .gitignore.",
+    "description": "Regex search respecting .gitignore. Up to 200 path:line:text matches.",
     "name": "search",
     "parameters": {
       "additionalProperties": false,
       "properties": {
         "glob": {
-          "description": "Only files matching this glob, e.g. *.rs",
+          "description": "File filter, e.g. *.rs",
           "type": "string"
         },
         "path": {
-          "description": "File or directory (default: project root)",
+          "description": "File or directory (default .)",
           "type": "string"
         },
         "pattern": {

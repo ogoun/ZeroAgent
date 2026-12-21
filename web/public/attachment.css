@@ -1,0 +1,15 @@
+.attachment{border-radius:11px;background:var(--tint);padding:10px;font-size:13px;overflow-wrap:anywhere}
+
+.attachment button{float:right;padding:1px 5px;color:var(--accent)}
+.attachment summary{cursor:pointer;font-weight:600}
+.attachment div{clear:both;color:var(--muted);padding-top:6px}
+.attachment pre{white-space:pre-wrap;max-height:18vh;overflow:auto}
+.excerpts{overflow-wrap:anywhere;max-height:90dvh}
+.excerpts h3,.excerpts p{margin:6px 0 12px}
+.excerpts label{display:grid;gap:6px;font-size:14px}
+.excerpts input{width:100%;min-width:0}
+.excerpts .excerpts-nav[hidden]{display:none}
+.excerpts-nav{margin-top:8px;font-size:13px}
+.excerpts-nav button{background:var(--tint);min-width:40px}
+.excerpts .excerpt-info{margin:8px 0 0;color:var(--muted);font-size:13px}
+.excerpts .buttons{margin-top:12px;justify-content:flex-end;flex-wrap:wrap}

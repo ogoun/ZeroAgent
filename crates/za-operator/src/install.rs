@@ -1,0 +1,299 @@
+//! Single-host, owner-initiated installation. The public interface cannot
+//! select a local file, remote path, executable, shell text or SSH options.
+use russh::{
+    ChannelMsg, client,
+    keys::{HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate, decode_secret_key},
+};
+use russh_sftp::{
+    client::SftpSession,
+    protocol::{FileAttributes, OpenFlags},
+};
+use serde::Deserialize;
+use std::{net::SocketAddr, sync::Arc, time::Duration};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use zeroize::Zeroize;
+
+const DIR: &str = "ZeroAgent-Operator";
+#[cfg(windows)]
+const FILE: &str = "ZeroAgent-Operator/bfg.exe";
+#[cfg(not(windows))]
+const FILE: &str = "ZeroAgent-Operator/bfg";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Login {
+    address: SocketAddr,
+    login: String,
+    fingerprint: String,
+    password: Option<String>,
+    key: Option<String>,
+    passphrase: Option<String>,
+}
+impl Drop for Login {
+    fn drop(&mut self) {
+        self.login.zeroize();
+        self.password.zeroize();
+        self.key.zeroize();
+        self.passphrase.zeroize();
+    }
+}
+
+#[derive(thiserror::Error, Debug)]
+pub enum Failure {
+    #[error("Проверьте IP, порт, имя пользователя, отпечаток SHA256 и способ входа.")]
+    Input,
+    #[error("Проверьте закрытый ключ Ed25519 и пароль к нему.")]
+    Key,
+    #[error("Нет защищённого соединения. Проверьте адрес и отпечаток ключа хоста Ed25519.")]
+    Connect,
+    #[error("Узел отклонил вход по SSH.")]
+    Auth,
+    #[error("Для установки требуется доступ по SFTP.")]
+    Sftp,
+    #[error("Не удалось создать каталог ZeroAgent-Operator. Существующий каталог не заменяется.")]
+    Directory,
+    #[error("Передача или проверка файла не завершена. Проверьте каталог ZeroAgent-Operator.")]
+    Transfer,
+    #[error(
+        "Узел не подтвердил регистрацию. Проверьте адрес агента и локальную привязку Оператора."
+    )]
+    Join,
+    #[error("Время установки истекло. Проверьте узел перед повтором.")]
+    Timeout,
+}
+type Result<T> = std::result::Result<T, Failure>;
+
+struct Host(String);
+impl client::Handler for Host {
+    type Error = russh::Error;
+
+    async fn check_server_key(
+        &mut self,
+        key: &PublicKeyOrCertificate,
+    ) -> std::result::Result<bool, Self::Error> {
+        Ok(matches!(key,PublicKeyOrCertificate::PublicKey{key,..}
+            if key.algorithm() == russh::keys::Algorithm::Ed25519
+            && key.fingerprint(HashAlg::Sha256).to_string() == self.0))
+    }
+}
+
+impl Login {
+    fn valid(&self) -> bool {
+        let user = self.login.as_bytes();
+        let fingerprint = self.fingerprint.strip_prefix("SHA256:");
+        !self.address.ip().is_unspecified()
+            && !self.address.ip().is_multicast()
+            && self.address.port() != 0
+            && !user.is_empty()
+            && user.len() <= 128
+            && !self.login.chars().any(char::is_control)
+            && fingerprint.is_some_and(|s| {
+                s.len() == 43
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/'))
+            })
+            && match (&self.password, &self.key, &self.passphrase) {
+                (Some(p), None, None) => !p.is_empty() && p.len() <= 1024,
+                (None, Some(k), p) => {
+                    k.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----")
+                        && k.len() <= 16384
+                        && p.as_ref().is_none_or(|v| v.len() <= 1024)
+                }
+                _ => false,
+            }
+    }
+
+    async fn connect(mut self) -> Result<client::Handle<Host>> {
+        if !self.valid() {
+            return Err(Failure::Input);
+        }
+        let cfg = client::Config {
+            inactivity_timeout: Some(Duration::from_secs(30)),
+            ..Default::default()
+        };
+        let mut ssh = client::connect(Arc::new(cfg), self.address, Host(self.fingerprint.clone()))
+            .await
+            .map_err(|_| Failure::Connect)?;
+        let user = std::mem::take(&mut self.login);
+        let auth = if let Some(password) = self.password.take() {
+            ssh.authenticate_password(user, password).await
+        } else {
+            let private = decode_secret_key(
+                self.key.as_deref().ok_or(Failure::Input)?,
+                self.passphrase.as_deref(),
+            )
+            .map_err(|_| Failure::Key)?;
+            if private.algorithm() != russh::keys::Algorithm::Ed25519 {
+                return Err(Failure::Key);
+            }
+            ssh.authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(private), None))
+                .await
+        };
+        if !auth.is_ok_and(|r| r.success()) {
+            return Err(Failure::Auth);
+        }
+        Ok(ssh)
+    }
+}
+
+// Install exactly the executable serving this UI. Do not follow a user-supplied path.
+async fn upload(fs: &SftpSession, created: &mut bool) -> Result<()> {
+    let path = std::env::current_exe().map_err(|_| Failure::Transfer)?;
+    let mut source = tokio::fs::File::open(path)
+        .await
+        .map_err(|_| Failure::Transfer)?;
+    let size = source
+        .metadata()
+        .await
+        .map_err(|_| Failure::Transfer)?
+        .len();
+    if !(1..=512 * 1024 * 1024).contains(&size) {
+        return Err(Failure::Transfer);
+    }
+    let mut mode = FileAttributes::empty();
+    mode.permissions = Some(0o700);
+    #[cfg(unix)]
+    fs.set_metadata(DIR, mode.clone())
+        .await
+        .map_err(|_| Failure::Transfer)?;
+    let mut target = fs
+        .open_with_flags_and_attributes(
+            FILE,
+            OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::EXCLUDE,
+            mode,
+        )
+        .await
+        .map_err(|_| Failure::Transfer)?;
+    *created = true;
+    let mut buffer = vec![0u8; 65536];
+    let mut expected = blake3::Hasher::new();
+    let mut sent = 0;
+    while sent < size {
+        let n = source
+            .read(&mut buffer)
+            .await
+            .map_err(|_| Failure::Transfer)?;
+        if n == 0 || sent + n as u64 > size {
+            return Err(Failure::Transfer);
+        }
+        expected.update(&buffer[..n]);
+        target
+            .write_all(&buffer[..n])
+            .await
+            .map_err(|_| Failure::Transfer)?;
+        sent += n as u64;
+    }
+    target.flush().await.map_err(|_| Failure::Transfer)?;
+    target.close().await.map_err(|_| Failure::Transfer)?;
+    let file = fs.open(FILE).await.map_err(|_| Failure::Transfer)?;
+    let mut read = file.take(size + 1);
+    let mut received = 0;
+    let mut actual = blake3::Hasher::new();
+    loop {
+        let n = read
+            .read(&mut buffer)
+            .await
+            .map_err(|_| Failure::Transfer)?;
+        if n == 0 {
+            break;
+        }
+        actual.update(&buffer[..n]);
+        received += n as u64;
+    }
+    if received != size || actual.finalize() != expected.finalize() {
+        return Err(Failure::Transfer);
+    }
+    Ok(())
+}
+
+// The only operation on the installation connection is enrollment. It cannot
+// start a service, change privileges or grant permission to execute jobs.
+async fn enroll(ssh: &client::Handle<Host>, agent: SocketAddr, invite: &str) -> Result<()> {
+    let mut ch = ssh
+        .channel_open_session()
+        .await
+        .map_err(|_| Failure::Join)?;
+    #[cfg(windows)]
+    let executable = r".\ZeroAgent-Operator\bfg.exe";
+    #[cfg(not(windows))]
+    let executable = "./ZeroAgent-Operator/bfg";
+    ch.exec(true, format!("{executable} operator join --agent {agent}"))
+        .await
+        .map_err(|_| Failure::Join)?;
+    if !matches!(ch.wait().await, Some(ChannelMsg::Success)) {
+        return Err(Failure::Join);
+    }
+    ch.data(invite.as_bytes())
+        .await
+        .map_err(|_| Failure::Join)?;
+    ch.eof().await.map_err(|_| Failure::Join)?;
+    let mut bytes = 0;
+    while let Some(event) = ch.wait().await {
+        match event {
+            ChannelMsg::ExitStatus { exit_status: 0 } => return Ok(()),
+            ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
+                bytes += data.len()
+            }
+            ChannelMsg::Eof => {}
+            _ => return Err(Failure::Join),
+        }
+        if bytes > 8192 {
+            break;
+        }
+    }
+    Err(Failure::Join)
+}
+
+pub async fn install(
+    login: Login,
+    agent: SocketAddr,
+    invite: &str,
+    registered: impl FnOnce() -> bool,
+) -> Result<()> {
+    if agent.ip().is_unspecified()
+        || agent.ip().is_multicast()
+        || agent.port() == 0
+        || (agent.ip().is_loopback() && !login.address.ip().is_loopback())
+    {
+        return Err(Failure::Input);
+    }
+    let (ssh, fs) = tokio::time::timeout(Duration::from_secs(35), async {
+        let ssh = login.connect().await?;
+        let ch = ssh
+            .channel_open_session()
+            .await
+            .map_err(|_| Failure::Sftp)?;
+        ch.request_subsystem(true, "sftp")
+            .await
+            .map_err(|_| Failure::Sftp)?;
+        let fs = SftpSession::new(ch.into_stream())
+            .await
+            .map_err(|_| Failure::Sftp)?;
+        fs.create_dir(DIR).await.map_err(|_| Failure::Directory)?;
+        Ok((ssh, fs))
+    })
+    .await
+    .map_err(|_| Failure::Timeout)??;
+    let mut created = false;
+    let mut joining = false;
+    let result = tokio::time::timeout(Duration::from_secs(300), async {
+        upload(&fs, &mut created).await?;
+        joining = true;
+        enroll(&ssh, agent, invite).await
+    })
+    .await
+    .unwrap_or(Err(Failure::Timeout));
+    // A lost SSH acknowledgement must not remove a working installation.
+    // Conversely, exit status alone is not proof of registration.
+    if joining && registered() {
+        return Ok(());
+    }
+    let _ = tokio::time::timeout(Duration::from_secs(5), async {
+        if created {
+            let _ = fs.remove_file(FILE).await;
+        }
+        let _ = fs.remove_dir(DIR).await;
+    })
+    .await;
+    Err(result.err().unwrap_or(Failure::Join))
+}

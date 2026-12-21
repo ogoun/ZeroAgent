@@ -41,6 +41,12 @@
 //!    supersede or set force». 409 `idea-mode` — ошибка [`ZamError`] с этим типом
 //!    ([`is_idea_mode`]): признак режима идей (D169) вызывающему; режим меняет задача 8.
 
+mod checks;
+mod step;
+
+pub use checks::VerifiedCheck;
+pub use step::{JournalStep, StepOutcome};
+
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -320,6 +326,15 @@ impl WriteGateway {
 
     /// Запись `op` в контексте `cx` (см. модуль).
     pub async fn write(&self, op: WriteOp, cx: &WriteCx) -> Result<WriteOutcome, ZamError> {
+        self.write_inner(op, cx, None).await
+    }
+
+    async fn write_inner(
+        &self,
+        op: WriteOp,
+        cx: &WriteCx,
+        proof: Option<&VerifiedCheck>,
+    ) -> Result<WriteOutcome, ZamError> {
         let mut op = op;
         let flags = Flags::from_features(&self.link.features());
         let mut notes = match taxonomy::check(&mut op, flags) {
@@ -364,8 +379,16 @@ impl WriteGateway {
             Err(r) => return Ok(WriteOutcome::Refused(r)),
         };
         notes.extend(more);
+        // Model-supplied status fields have already been removed by decide().
+        // Only the operator path has a typed receipt and a fixed note template.
+        if let Some(proof) = proof {
+            body["content"] = json!(proof.annotate(body["content"].as_str().unwrap_or_default()));
+        }
         mask_value(&self.masker.current(), &mut body);
         let req = self.request(&op, body, target.as_ref())?;
+        if proof.is_some() && !req.keyed {
+            return Ok(WriteOutcome::Refused("idempotent_nodes required".into()));
+        }
         if matches!(op, WriteOp::Review { .. }) {
             return self.review(&op, req, cx, deadline, notes).await;
         }
@@ -573,6 +596,12 @@ impl WriteGateway {
         let nodes_keyed = self.link.has(FEATURE_IDEMPOTENT_NODES);
         let entry = |id: &str, tail: &str| format!("{ENTRIES}/{}{tail}", enc(id));
         let mut body = body;
+        // Never allow a tool argument to disable server-side scanning of notes.
+        if matches!(op, WriteOp::Note { .. } | WriteOp::NodePatch { .. })
+            && self.link.has("reject_secrets")
+        {
+            body["reject_secrets"] = json!(true);
+        }
         let req = |method: Method, path: String, body: Value, if_match, keyed| Req {
             method,
             path,

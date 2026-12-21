@@ -1,0 +1,1708 @@
+{
+  "date": "2026-12-20",
+  "os": "Windows",
+  "command": "cargo run --offline --locked --quiet -p za-store --example wal_commit -- --truncate",
+  "method": "Three series of four pairs per series with alternating order. Each trial starts from a fully checkpointed WAL built separately. Checkpoints before FULL only in the alternate condition, after the following NORMAL in both. control_us covers FULL and NORMAL. total_us also includes all explicit checkpoints, excluding setup, frame observations and reopen verification. Frame arrays give WAL frames and backfilled frames. Counts and sum checked on reopen. Durations in microseconds. Not a UI latency test. The initial 12 pairs were followed by 20 separate validation pairs. control_plus_early_us is the sum of control_us and early_us.",
+  "comparison": {
+    "commit_us": {
+      "regular": {
+        "mean": 85735,
+        "median": 80352.5,
+        "max": 139079,
+        "p95": 139079
+      },
+      "truncate_first": {
+        "mean": 56718,
+        "median": 54908,
+        "max": 102176,
+        "p95": 102176
+      },
+      "early_faster": 10
+    },
+    "control_us": {
+      "regular": {
+        "mean": 86000,
+        "median": 80571,
+        "max": 139289,
+        "p95": 139289
+      },
+      "truncate_first": {
+        "mean": 56941,
+        "median": 55141.5,
+        "max": 102417,
+        "p95": 102417
+      },
+      "early_faster": 10
+    },
+    "early_us": {
+      "regular": {
+        "mean": 0,
+        "median": 0,
+        "max": 0,
+        "p95": 0
+      },
+      "truncate_first": {
+        "mean": 13490,
+        "median": 14164,
+        "max": 15435,
+        "p95": 15435
+      },
+      "early_faster": 0
+    },
+    "control_plus_early_us": {
+      "regular": {
+        "mean": 86000,
+        "median": 80571,
+        "max": 139289,
+        "p95": 139289
+      },
+      "truncate_first": {
+        "mean": 70431,
+        "median": 70026,
+        "max": 116156,
+        "p95": 116156
+      },
+      "early_faster": 10
+    },
+    "checkpoint_us": {
+      "regular": {
+        "mean": 64316,
+        "median": 62141.5,
+        "max": 91659,
+        "p95": 91659
+      },
+      "truncate_first": {
+        "mean": 61952,
+        "median": 58151,
+        "max": 116581,
+        "p95": 116581
+      },
+      "early_faster": 7
+    },
+    "total_us": {
+      "regular": {
+        "mean": 150316,
+        "median": 157481.5,
+        "max": 197612,
+        "p95": 197612
+      },
+      "truncate_first": {
+        "mean": 132383,
+        "median": 125950.5,
+        "max": 194263,
+        "p95": 194263
+      },
+      "early_faster": 8
+    }
+  },
+  "series": [
+    {
+      "samples": [
+        {
+          "after": 67108864,
+          "before": 169183712,
+          "checkpoint_us": 61716,
+          "commit_us": 66773,
+          "control_us": 67631,
+          "early_truncate": false,
+          "early_us": 0,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 67108864,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 129348
+        },
+        {
+          "after": 4152,
+          "before": 169183712,
+          "checkpoint_us": 67451,
+          "commit_us": 102176,
+          "control_us": 102417,
+          "early_truncate": true,
+          "early_us": 13739,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 8272,
+          "prior": [
+            0,
+            0
+          ],
+          "total_us": 183608
+        },
+        {
+          "after": 4152,
+          "before": 169183712,
+          "checkpoint_us": 58191,
+          "commit_us": 46474,
+          "control_us": 46705,
+          "early_truncate": true,
+          "early_us": 11273,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 8272,
+          "prior": [
+            0,
+            0
+          ],
+          "total_us": 116170
+        },
+        {
+          "after": 67108864,
+          "before": 169183712,
+          "checkpoint_us": 91659,
+          "commit_us": 75552,
+          "control_us": 75748,
+          "early_truncate": false,
+          "early_us": 0,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 67108864,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 167408
+        },
+        {
+          "after": 67108864,
+          "before": 169183712,
+          "checkpoint_us": 54773,
+          "commit_us": 112535,
+          "control_us": 112733,
+          "early_truncate": false,
+          "early_us": 0,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 67108864,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 167507
+        },
+        {
+          "after": 4152,
+          "before": 169183712,
+          "checkpoint_us": 41444,
+          "commit_us": 52358,
+          "control_us": 52600,
+          "early_truncate": true,
+          "early_us": 14474,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 8272,
+          "prior": [
+            0,
+            0
+          ],
+          "total_us": 108519
+        },
+        {
+          "after": 4152,
+          "before": 169183712,
+          "checkpoint_us": 58126,
+          "commit_us": 51040,
+          "control_us": 51263,
+          "early_truncate": true,
+          "early_us": 14030,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 8272,
+          "prior": [
+            0,
+            0
+          ],
+          "total_us": 123420
+        },
+        {
+          "after": 67108864,
+          "before": 169183712,
+          "checkpoint_us": 79199,
+          "commit_us": 80903,
+          "control_us": 81135,
+          "early_truncate": false,
+          "early_us": 0,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 67108864,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 160334
+        }
+      ],
+      "sqlite": "3.54.1"
+    },
+    {
+      "samples": [
+        {
+          "after": 67108864,
+          "before": 169183712,
+          "checkpoint_us": 58323,
+          "commit_us": 139079,
+          "control_us": 139289,
+          "early_truncate": false,
+          "early_us": 0,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 67108864,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 197612
+        },
+        {
+          "after": 4152,
+          "before": 169183712,
+          "checkpoint_us": 41514,
+          "commit_us": 39092,
+          "control_us": 39294,
+          "early_truncate": true,
+          "early_us": 10348,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 8272,
+          "prior": [
+            0,
+            0
+          ],
+          "total_us": 91158
+        },
+        {
+          "after": 4152,
+          "before": 169183712,
+          "checkpoint_us": 66496,
+          "commit_us": 57458,
+          "control_us": 57683,
+          "early_truncate": true,
+          "early_us": 15295,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 8272,
+          "prior": [
+            0,
+            0
+          ],
+          "total_us": 139474
+        },
+        {
+          "after": 67108864,
+          "before": 169183712,
+          "checkpoint_us": 82136,
+          "commit_us": 80061,
+          "control_us": 80283,
+          "early_truncate": false,
+          "early_us": 0,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 67108864,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 162419
+        },
+        {
+          "after": 67108864,
+          "before": 169183712,
+          "checkpoint_us": 41149,
+          "commit_us": 98664,
+          "control_us": 98863,
+          "early_truncate": false,
+          "early_us": 0,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 67108864,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 140012
+        },
+        {
+          "after": 4152,
+          "before": 169183712,
+          "checkpoint_us": 116581,
+          "commit_us": 67321,
+          "control_us": 67515,
+          "early_truncate": true,
+          "early_us": 10166,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 8272,
+          "prior": [
+            0,
+            0
+          ],
+          "total_us": 194263
+        },
+        {
+          "after": 4152,
+          "before": 169183712,
+          "checkpoint_us": 85911,
+          "commit_us": 58712,
+          "control_us": 58958,
+          "early_truncate": true,
+          "early_us": 14298,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 8272,
+          "prior": [
+            0,
+            0
+          ],
+          "total_us": 159168
+        },
+        {
+          "after": 67108864,
+          "before": 169183712,
+          "checkpoint_us": 74501,
+          "commit_us": 79906,
+          "control_us": 80127,
+          "early_truncate": false,
+          "early_us": 0,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 67108864,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 154629
+        }
+      ],
+      "sqlite": "3.54.1"
+    },
+    {
+      "samples": [
+        {
+          "after": 67108864,
+          "before": 169183712,
+          "checkpoint_us": 62567,
+          "commit_us": 80644,
+          "control_us": 80859,
+          "early_truncate": false,
+          "early_us": 0,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 67108864,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 143426
+        },
+        {
+          "after": 4152,
+          "before": 169183712,
+          "checkpoint_us": 49840,
+          "commit_us": 37945,
+          "control_us": 38184,
+          "early_truncate": true,
+          "early_us": 13821,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 8272,
+          "prior": [
+            0,
+            0
+          ],
+          "total_us": 101847
+        },
+        {
+          "after": 4152,
+          "before": 169183712,
+          "checkpoint_us": 49802,
+          "commit_us": 64047,
+          "control_us": 64269,
+          "early_truncate": true,
+          "early_us": 14409,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 8272,
+          "prior": [
+            0,
+            0
+          ],
+          "total_us": 128481
+        },
+        {
+          "after": 67108864,
+          "before": 169183712,
+          "checkpoint_us": 71735,
+          "commit_us": 90409,
+          "control_us": 90615,
+          "early_truncate": false,
+          "early_us": 0,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 67108864,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 162351
+        },
+        {
+          "after": 67108864,
+          "before": 169183712,
+          "checkpoint_us": 46889,
+          "commit_us": 57614,
+          "control_us": 57798,
+          "early_truncate": false,
+          "early_us": 0,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 67108864,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 104687
+        },
+        {
+          "after": 4152,
+          "before": 169183712,
+          "checkpoint_us": 58176,
+          "commit_us": 72839,
+          "control_us": 73055,
+          "early_truncate": true,
+          "early_us": 14593,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 8272,
+          "prior": [
+            0,
+            0
+          ],
+          "total_us": 145825
+        },
+        {
+          "after": 4152,
+          "before": 169183712,
+          "checkpoint_us": 49886,
+          "commit_us": 31150,
+          "control_us": 31345,
+          "early_truncate": true,
+          "early_us": 15435,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 8272,
+          "prior": [
+            0,
+            0
+          ],
+          "total_us": 96667
+        },
+        {
+          "after": 67108864,
+          "before": 169183712,
+          "checkpoint_us": 47147,
+          "commit_us": 66675,
+          "control_us": 66914,
+          "early_truncate": false,
+          "early_us": 0,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "next": 67108864,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 114061
+        }
+      ],
+      "sqlite": "3.54.1"
+    }
+  ],
+  "validation": {
+    "comparison": {
+      "commit_us": {
+        "regular": {
+          "mean": 86131,
+          "median": 81356,
+          "max": 148766,
+          "p95": 139298
+        },
+        "truncate_first": {
+          "mean": 48324,
+          "median": 45509,
+          "max": 101047,
+          "p95": 73517
+        },
+        "early_faster": 18
+      },
+      "control_us": {
+        "regular": {
+          "mean": 86346,
+          "median": 81570.5,
+          "max": 149114,
+          "p95": 139505
+        },
+        "truncate_first": {
+          "mean": 48538,
+          "median": 45729,
+          "max": 101434,
+          "p95": 73702
+        },
+        "early_faster": 18
+      },
+      "early_us": {
+        "regular": {
+          "mean": 0,
+          "median": 0,
+          "max": 0,
+          "p95": 0
+        },
+        "truncate_first": {
+          "mean": 12923,
+          "median": 13531.5,
+          "max": 15963,
+          "p95": 15369
+        },
+        "early_faster": 0
+      },
+      "control_plus_early_us": {
+        "regular": {
+          "mean": 86346,
+          "median": 81570.5,
+          "max": 149114,
+          "p95": 139505
+        },
+        "truncate_first": {
+          "mean": 61461,
+          "median": 58646.5,
+          "max": 116803,
+          "p95": 84943
+        },
+        "early_faster": 17
+      },
+      "checkpoint_us": {
+        "regular": {
+          "mean": 77087,
+          "median": 76497,
+          "max": 112554,
+          "p95": 105806
+        },
+        "truncate_first": {
+          "mean": 54789,
+          "median": 49879,
+          "max": 116506,
+          "p95": 73133
+        },
+        "early_faster": 18
+      },
+      "total_us": {
+        "regular": {
+          "mean": 163433,
+          "median": 159429.5,
+          "max": 236532,
+          "p95": 210895
+        },
+        "truncate_first": {
+          "mean": 116251,
+          "median": 105484,
+          "max": 200452,
+          "p95": 166624
+        },
+        "early_faster": 17
+      }
+    },
+    "series": [
+      {
+        "samples": [
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 80378,
+            "commit_us": 79854,
+            "control_us": 80125,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 160503
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 49820,
+            "commit_us": 101047,
+            "control_us": 101434,
+            "early_truncate": true,
+            "early_us": 15369,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 166624
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 58203,
+            "commit_us": 36151,
+            "control_us": 36347,
+            "early_truncate": true,
+            "early_us": 9458,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 104009
+          },
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 73923,
+            "commit_us": 69514,
+            "control_us": 69747,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 143671
+          },
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 80672,
+            "commit_us": 73059,
+            "control_us": 73253,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 153926
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 73133,
+            "commit_us": 55185,
+            "control_us": 55472,
+            "early_truncate": true,
+            "early_us": 9903,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 138509
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 41554,
+            "commit_us": 36136,
+            "control_us": 36331,
+            "early_truncate": true,
+            "early_us": 11161,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 89046
+          },
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 72161,
+            "commit_us": 80831,
+            "control_us": 81022,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 153184
+          }
+        ],
+        "sqlite": "3.54.1"
+      },
+      {
+        "samples": [
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 99679,
+            "commit_us": 84038,
+            "control_us": 84227,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 183907
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 50174,
+            "commit_us": 50432,
+            "control_us": 50642,
+            "early_truncate": true,
+            "early_us": 13664,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 114480
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 41588,
+            "commit_us": 49709,
+            "control_us": 49871,
+            "early_truncate": true,
+            "early_us": 10278,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 101738
+          },
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 79926,
+            "commit_us": 90229,
+            "control_us": 90409,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 170335
+          },
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 72266,
+            "commit_us": 99652,
+            "control_us": 99855,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 172122
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 49827,
+            "commit_us": 36500,
+            "control_us": 36724,
+            "early_truncate": true,
+            "early_us": 14907,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 101458
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 58487,
+            "commit_us": 45986,
+            "control_us": 46183,
+            "early_truncate": true,
+            "early_us": 14718,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 119390
+          },
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 87418,
+            "commit_us": 148766,
+            "control_us": 149114,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 236532
+          }
+        ],
+        "sqlite": "3.54.1"
+      },
+      {
+        "samples": [
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 62542,
+            "commit_us": 50306,
+            "control_us": 50522,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 113065
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 49878,
+            "commit_us": 50876,
+            "control_us": 51042,
+            "early_truncate": true,
+            "early_us": 13399,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 114320
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 49840,
+            "commit_us": 30281,
+            "control_us": 30491,
+            "early_truncate": true,
+            "early_us": 15132,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 95464
+          },
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 79278,
+            "commit_us": 82294,
+            "control_us": 82495,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 161773
+          },
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 55969,
+            "commit_us": 57053,
+            "control_us": 57262,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 113232
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 49891,
+            "commit_us": 39200,
+            "control_us": 39369,
+            "early_truncate": true,
+            "early_us": 10032,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 99293
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 116506,
+            "commit_us": 73517,
+            "control_us": 73702,
+            "early_truncate": true,
+            "early_us": 10242,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 200452
+          },
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 79646,
+            "commit_us": 76081,
+            "control_us": 76255,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 155901
+          }
+        ],
+        "sqlite": "3.54.1"
+      },
+      {
+        "samples": [
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 105806,
+            "commit_us": 74993,
+            "control_us": 75196,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 181003
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 41577,
+            "commit_us": 37797,
+            "control_us": 37997,
+            "early_truncate": true,
+            "early_us": 13792,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 93367
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 49904,
+            "commit_us": 30978,
+            "control_us": 31158,
+            "early_truncate": true,
+            "early_us": 13399,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 94461
+          },
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 56535,
+            "commit_us": 73731,
+            "control_us": 73926,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 130462
+          },
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 71389,
+            "commit_us": 139298,
+            "control_us": 139505,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 210895
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 41281,
+            "commit_us": 57392,
+            "control_us": 57629,
+            "early_truncate": true,
+            "early_us": 10669,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 109580
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 58181,
+            "commit_us": 47685,
+            "control_us": 47883,
+            "early_truncate": true,
+            "early_us": 15311,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 121377
+          },
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 73424,
+            "commit_us": 77201,
+            "control_us": 77426,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 150851
+          }
+        ],
+        "sqlite": "3.54.1"
+      },
+      {
+        "samples": [
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 79071,
+            "commit_us": 81881,
+            "control_us": 82119,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 161191
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 49814,
+            "commit_us": 45032,
+            "control_us": 45275,
+            "early_truncate": true,
+            "early_us": 11869,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 106959
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 49880,
+            "commit_us": 37146,
+            "control_us": 37327,
+            "early_truncate": true,
+            "early_us": 14076,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 101284
+          },
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 112554,
+            "commit_us": 91128,
+            "control_us": 91334,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 203888
+          },
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 53847,
+            "commit_us": 104303,
+            "control_us": 104508,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 158356
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 66400,
+            "commit_us": 68776,
+            "control_us": 68980,
+            "early_truncate": true,
+            "early_us": 15963,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 151343
+          },
+          {
+            "after": 4152,
+            "before": 169183712,
+            "checkpoint_us": 49840,
+            "commit_us": 36648,
+            "control_us": 36906,
+            "early_truncate": true,
+            "early_us": 15120,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 8272,
+            "prior": [
+              0,
+              0
+            ],
+            "total_us": 101867
+          },
+          {
+            "after": 67108864,
+            "before": 169183712,
+            "checkpoint_us": 65257,
+            "commit_us": 88399,
+            "control_us": 88615,
+            "early_truncate": false,
+            "early_us": 0,
+            "finished": [
+              2,
+              0
+            ],
+            "initial": [
+              41064,
+              41064
+            ],
+            "next": 67108864,
+            "prior": [
+              41064,
+              41064
+            ],
+            "total_us": 153872
+          }
+        ],
+        "sqlite": "3.54.1"
+      }
+    ]
+  }
+}

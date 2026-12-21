@@ -1,0 +1,79 @@
+Type a task and press Enter. The next task uses this folder and settings.
+  /mode     Choose a mode, e.g. /mode auto or /mode ask
+  /mode save  Remember this mode for this folder
+  /model    Select an endpoint by number or with /model ID
+  /resources  Inspect load, memory, GPU and endpoints
+  /chat     Chat without project access. Use /back to return
+  /projects  List folders and recent tasks
+  /project   Switch to another folder
+  /project open   Add an existing folder
+  /project new [PATH]   Create an empty folder after confirmation
+  /project draft [PATH]   Prepare a project with a README, memory or schedule
+  /project forget NUMBER   Remove a listing and keep its folder
+  @NAME QUESTION   Ask about a project by name or number in read-only mode
+  /schedule   List tasks in this folder. Create one with /schedule add
+  /schedule status   Show projects served by the current bfg daemon
+  /schedule preview   Check dates before creating a task
+  /schedule calendar   Show upcoming active tasks
+  /schedule history   List scheduled runs
+  /schedule due ID   Check a due date and confirm a single run
+  /schedule pause ID   Pause a task. Continue with /schedule resume ID
+  /schedule monitor   Schedule a daily topic review in a chosen time zone
+  /schedule report ID  Latest report. Use /schedule changes ID for new lines
+  /trust    Review folder trust
+  /untrust  Revoke folder trust
+  /memory   Toggle ZeroAIMemory hints
+  /memory hints   Receive hints without search or writes
+  /memory setup   Connect a ZeroAIMemory server
+  /memory read   Receive hints, search and read entries
+  /memory full   Also write entries and save snapshots
+  /memory init   Create a solution for this folder
+  /memory bind ID   Link the folder to an existing solution
+  /memory sync   Update the code map for the primary working copy
+  /memory sync auto|off   Toggle background map updates in full mode
+  /memory check  Check references against the working copy and mark stale ones
+  /memory verify PATH   Confirm all references to a file and its symbols
+  /memory report FILE.md [| ATTACHMENT]   Publish a report
+  /memory document [--index] FILE   Save a report or index a document for search
+  /memory status   Show memory mode, server and queue
+  /memory activity [ID [N]]  Show requests before event N
+  /memory feedback [ID [REFERENCE useful|useless]]   Rate a retrieved record
+  /memory session [ID]   Get a link to the session in ZeroAIMemory
+  /memory outbox   Inspect the local queue offline
+  /memory retry   Confirm and retry pending entries
+  /memory off   Disable memory for new tasks
+  /resume   Choose a paused task in this folder
+  /history  Reopen a completed conversation
+  /journal [N]  Show 100 recent events or events before N
+  /backups      Back up the journal or restore to a separate profile
+  /progress  Show the most recent active task tree and actions
+  /cost [ID]  Show usage for the main agent and workers
+  /cost memory [ID]   Include estimated hint tokens and retrieval time
+  /stats [ID]  Inspect model tokens and response time
+  /plan     Prepare and approve a phased plan with a verification command
+  /goal COMMAND :: TASK   Set a goal with mandatory planning and verification
+  /goal --plan ["Step"] COMMAND :: TASK   Approve steps in advance
+  /evidence [ID]  Show the plan, command results and file changes
+  /network [ID]   Show searches and page requests
+  /inspect [ID]   Inspect context for the latest turn
+  /checkpoints   List checkpoints
+  /checkpoints prune   Show storage usage and preview cleanup
+  /files [PATTERN]   List project files, e.g. /files **/*.rs
+  /articles FILE.jsonl | PHRASE   Analyze up to 200 articles locally, --step pauses after 100
+  /checks | /checks save NUMBER   List checks or save a successful run to memory
+  /study FILE.jsonl | FIELD = VALUE | FIELD   Compare up to 500 sources and save a report
+  /utility   Shared line-processing utilities in ZeroAIMemory
+  /migrations PATH   Pending SQLx migrations for a project SQLite database
+  /file PATH   Open a text file in the project
+  /skills [TEXT]  Find available skills without calling a model
+  /packs    Install a bundled skill. Use /packs update NAME to update with a backup
+  /skill NAME TASK   Use the skill from the first turn
+  /review TASK   Independent review on the same model without edits or commands
+  /review --pair TASK   Review main logic and edge cases separately
+  /review --auto TASK   Choose reviewer count by queue and budget
+  /team QUESTION [| QUESTION]   Answer directly or delegate two read-only questions
+  /work FILE | FILE | TASK   Edit sequentially in accept-edits or auto mode
+  /new      Start without previous messages
+  /exit     Exit
+At [y/N], y approves and n or Enter declines.
+Enter /pause at a task prompt to defer your answer.

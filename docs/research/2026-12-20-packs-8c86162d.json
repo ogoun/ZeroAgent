@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-20",
+  "agent_sha256": "8c86162d98a11589fcf4100b67d6994e7125671ffbabc8d172128ae9a099c0f9",
+  "platform": "Windows",
+  "method": "Install all bundled packs from one executable in a new project with isolated ZA_HOME. Compare exact normalized source bytes and an independent tree digest to both preview and lock. Check the catalog before trust, after trust and after an edit with valid Markdown and renewed trust. Run package tests against the matching source files. No live cloud credentials, deployment or document submission.",
+  "catalog": {
+    "untrusted": 0,
+    "trusted": 12,
+    "after_change": 11,
+    "modified_pack": "career",
+    "reason": "skills.lock mismatch"
+  },
+  "packs": {
+    "career": {
+      "files": 2,
+      "tree_sha256": "f8279312f4b2d400c0bfc4e7d857f9497bfc63117d2190d2112ffd0eeec84188"
+    },
+    "comfy": {
+      "files": 2,
+      "tree_sha256": "528ebf50a55791a987bf7eb05e069de934ff6b5bc9469f192254c68028d5897e"
+    },
+    "compliance-finance": {
+      "files": 2,
+      "tree_sha256": "a8cbd41a5b171f29428ecf8d51ab1d9776dfc453f0a92af22ba92e6d0751a8dd"
+    },
+    "deploy": {
+      "files": 3,
+      "tree_sha256": "2bc50f1f5383d414948ab29e1e42f4bae36c50860ebf5adda8eeccac4d3d50b5"
+    },
+    "design": {
+      "files": 2,
+      "tree_sha256": "5448c2816d1d4e665ce25713126588c741abefec647ee8c81c65fff417b19e7c"
+    },
+    "docs-office": {
+      "files": 6,
+      "tree_sha256": "1596fccf31f23c396f47384521587806772af69e07b9dd71894ea88900426e10"
+    },
+    "docuseal": {
+      "files": 2,
+      "tree_sha256": "a5ea2be77ff8ede2a3f503d6b2e56a549ceb5b9acb2b9b084912da39d4a9a9aa"
+    },
+    "gamedev": {
+      "files": 7,
+      "tree_sha256": "8b1224dadb9504707ae06e3b0c3959eec96cd6c3e96ac2cb8a6dc90ba87912be"
+    },
+    "marketing-seo": {
+      "files": 2,
+      "tree_sha256": "681d4cc59402c7772605a93195d9db8347b34c932beac2d46176a149c01dbbc0"
+    },
+    "mcp-adapt": {
+      "files": 1,
+      "tree_sha256": "2043a69f970ec5656d5eec8b73e8917b2257ad0ae1707d7f235c451324ab8472"
+    },
+    "pm": {
+      "files": 2,
+      "tree_sha256": "b0e2b76572db527e7f205347a9669add460a8e43b9699244bab63e083050e06e"
+    },
+    "re": {
+      "files": 2,
+      "tree_sha256": "545461f3a2693558689100781d989701f37f4f64fe97e0c6a0ba32cdca9e1e89"
+    }
+  },
+  "runs": [
+    {
+      "modules": [
+        "test_office",
+        "test_office_sources",
+        "test_gamedev",
+        "test_design",
+        "test_domains",
+        "test_pm",
+        "test_docuseal",
+        "test_comfy",
+        "test_arena_packs"
+      ],
+      "passed": 62,
+      "skipped": 0,
+      "seconds": 49.228,
+      "enabled": [
+        "LibreOffice",
+        "OCR ru",
+        "Speech en-US (WAV)",
+        "OpenPencil 0.18.0",
+        "Godot 4.5.1 headless"
+      ]
+    },
+    {
+      "modules": [
+        "test_installed_packs",
+        "test_deploy",
+        "test_mcp_adapter"
+      ],
+      "passed": 18,
+      "skipped": 0,
+      "seconds": 7.119,
+      "enabled": [
+        "bfg",
+        "MCP SDK"
+      ]
+    },
+    {
+      "modules": [
+        "test_image_info"
+      ],
+      "passed": 4,
+      "skipped": 0,
+      "seconds": 20.411,
+      "enabled": [
+        "QEMU",
+        "Alpine"
+      ]
+    }
+  ],
+  "setup": "The initial combined office environment lacked referencing and MCP. The final runs split these modules across two existing Python environments.",
+  "limits": "Does not measure the model selecting skills, sequence success on arbitrary projects, external providers, or external security review."
+}

@@ -1,0 +1,83 @@
+{
+  "schema": "bfg.linux-guest.v1",
+  "date": "2026-12-19",
+  "host": "Windows x86_64",
+  "target": "x86_64-unknown-linux-musl",
+  "rust": "1.99.1",
+  "zig": "0.15.2",
+  "profile": "dev, debug=0",
+  "emulator": "QEMU 11.2.0 TCG, 2 CPUs, 1536 MiB, no NIC, no host shares",
+  "qemu_setup_sha512": "ce9e978ccf715a9cb987c7097ce7e99eb60567af771672eb215895943e89e3e0fa86dafa21394cd4dcfcb9b3f796515c43daa3dd1bef8983917bcc0466a6d2c8",
+  "os": "Linux 6.12.115-0-virt x86_64 Linux",
+  "alpine_virt_iso_sha256": "93ccf2243ee4fc19c78063774f92ff3d328390bae76bda5bfeaf42db46ce5059",
+  "sha256": {
+    "kernel": "8ce908a8cb28d55adcacacf8a16609fa400e07a8826f0084ae5b13b8cb91b9ab",
+    "busybox": "6dcd5f0190e8f4b055c2823b3d97660704b97d70c60cd3d3cf9805922fde1302",
+    "ld-musl-x86_64.so.1": "6600020aec4ea506e4310a4f48ce8a998e85885d90863bade0e7344dcb067552",
+    "crash_writer": "5857528e6e1c4dedaf725a018b2008572771f89da8f07a3b3f2f6394e7130b0f",
+    "bfg": "4fcf8a323268b171f2f2746ba021c74b75eec1359432f6f1312afca8bfe4e495",
+    "crash-9dc443556a30a020": "13aac99c0535039a3f24bcd7bfcffc2eb39d0c5eef5a740fc2aba8f5e69d384d",
+    "conformance-4f913ff827300b70": "a90ffeaf5efb898ab820c6250fb45da8fb101b639882736699f30a4c777dc0d0",
+    "control-1caa48856e4e44a3": "3c3fd27b33c91909ab72f256b52a2398ed3eb8feee513481f3903e4cebe92b76",
+    "resume-a177eddc794b3ee2": "a2515ed1ca9a21ff782e32f67c6f6631cc2fdc8197a867a3a01eb7dcaa4fcba8",
+    "zero_agent_relay-7ada94fd30046c39": "1f7e37b558f711854e42211e663083dd69c4a07dd65a0c47229d89a037147e68",
+    "r0_acceptance-51c369254f790b14": "ecee50779eedfe2723e54e77601a3a5bc505b0ad03f3e836e9cb2a8f0edd0087",
+    "trace-da20d4d2b0093650": "14d660557d01f23426b1e48e56b35edcf59f71ca027f0a30a27cc51b1ee3d165",
+    "journal-6dd43e920103e3f4": "a9ce15514ed1cf7f52f7b65133295ea766053f352944857e497eb2e4cca06e4b",
+    "detect_repeat-34897fc2f6b9848b": "872189c986bca8d5621469c1a0d3834b74bae0ab69bd1f290edc09009bc7f6bd",
+    "zero-agent-relay": "8680cefe6fd8115d1d5551b0a29db0af22a91eb9e32432aac28fcc3bae521166",
+    "relay_control-5ebba852e6433a05": "b63220dff78669ab6ee0147bdda78cc52e41bac1c0ec8ce9eb353923085f64db"
+  },
+  "suites": {
+    "crash": {
+      "passed": 4,
+      "seconds": 19.96
+    },
+    "conformance": {
+      "passed": 47,
+      "seconds": 17.35
+    },
+    "control": {
+      "passed": 17,
+      "seconds": 8.36
+    },
+    "resume": {
+      "passed": 54,
+      "seconds": 42.34
+    },
+    "zero_agent_relay": {
+      "passed": 5,
+      "seconds": 4.54
+    },
+    "r0_acceptance": {
+      "passed": 13,
+      "seconds": 8.79
+    },
+    "trace": {
+      "passed": 3,
+      "seconds": 10.22
+    },
+    "journal": {
+      "passed": 24,
+      "seconds": 43.99
+    },
+    "detect_repeat": {
+      "passed": 31,
+      "seconds": 13
+    },
+    "relay_control": {
+      "passed": 1,
+      "seconds": 4.01
+    }
+  },
+  "total_passed": 199,
+  "failed": 0,
+  "ignored": 0,
+  "guest_exit": 0,
+  "limits": [
+    "Ephemeral in-memory filesystem and emulated CPU. No physical power loss or hardware timing claims.",
+    "No WSL2, Docker, real relay clients on separate hosts, or live model in guest.",
+    "CARGO_BIN_EXE_bfg contains literal backslashes. A shell exec forwards the original arguments to /bin/bfg.",
+    "relay_control ran on a second boot with the same kernel and bfg, a separate relay binary and a Vault fixture on loopback."
+  ]
+}

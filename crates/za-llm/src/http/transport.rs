@@ -11,8 +11,9 @@ use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::Value;
 
 use super::limits::classify_status;
-use super::secret::{Secret, redact};
+use super::secret::{Secret, SecretSource, redact};
 use super::sse::{SseEvent, SseParser};
+use crate::config::EndpointConfig;
 use crate::error::{ErrorClass, ModelError};
 
 /// Сколько тела ответа с ошибкой читается для сообщения.
@@ -70,7 +71,19 @@ pub struct HttpTransport {
     /// Ошибка сборки клиента (инициализация TLS) не паникует, а возвращается
     /// каждым запросом как `Transport`.
     client: Result<reqwest::Client, String>,
+    local: bool,
+    protect: bool,
     timeouts: Timeouts,
+    zam: Option<ZamRoute>,
+}
+
+#[derive(Debug, Clone)]
+struct ZamRoute {
+    subscription: Option<(Secret, Secret)>,
+    base: String,
+    path: &'static str,
+    port: u16,
+    key: Secret,
 }
 
 impl HttpTransport {
@@ -101,8 +114,133 @@ impl HttpTransport {
         });
         Self {
             client,
+            local,
+            protect: !local,
             timeouts: t,
+            zam: None,
         }
+    }
+
+    // A loopback mediator or a local quota pool cannot downgrade a cloud model.
+    pub(crate) fn for_endpoint(mut self, ep: &EndpointConfig) -> Self {
+        self.protect |= ep.pool() == crate::caps::PoolKind::Cloud
+            || !ep.host_is_local()
+            || ep.zam_proxy.is_some();
+        self
+    }
+
+    fn json_request<B: serde::Serialize + ?Sized>(
+        &self,
+        target: &str,
+        body: &B,
+        redact: &[&Secret],
+    ) -> Result<reqwest::RequestBuilder, ModelError> {
+        let req = self.client(redact)?.post(target);
+        if self.protect || self.zam.is_some() {
+            let bytes = super::privacy::checked_body(body, redact)?;
+            Ok(req.header(CONTENT_TYPE, "application/json").body(bytes))
+        } else {
+            Ok(req.json(body))
+        }
+    }
+
+    /// Шлюз и зонд используют одну и ту же политику. При ошибке маршрута
+    /// запрещён повтор напрямую. В URL профиля ключ установки не попадает.
+    pub(crate) fn routed(
+        &self,
+        ep: &EndpointConfig,
+        source: &dyn SecretSource,
+    ) -> Result<Self, ModelError> {
+        if ep.backend == crate::caps::BackendKind::CodexSubscription {
+            let invalid = || {
+                ModelError::new(
+                    ErrorClass::Auth,
+                    "подписка не подключена для этой команды. Для проверки используйте bfg models probe, для входа bfg models login",
+                )
+            };
+            ep.validate().map_err(|_| invalid())?;
+            let session = source.subscription(&ep.id).ok_or_else(invalid)?;
+            if session.port == 0
+                || session.key.expose().len() != 32
+                || !session.key.expose().bytes().all(|b| b.is_ascii_hexdigit())
+                || session.access.expose().is_empty()
+                || session.account.expose().is_empty()
+            {
+                return Err(invalid());
+            }
+            let mut routed = Self::local(self.timeouts);
+            routed.zam = Some(ZamRoute {
+                base: crate::config::CODEX_BASE.to_owned(),
+                path: "codex/backend-api/codex",
+                port: session.port,
+                key: session.key,
+                subscription: Some((session.access, session.account)),
+            });
+            return Ok(routed);
+        }
+        let Some(z) = &ep.zam_proxy else {
+            return Ok(self.clone().for_endpoint(ep));
+        };
+        let invalid =
+            || ModelError::new(ErrorClass::Auth, "неверный маршрут или ключ посредника ZAM");
+        let path = ep.zam_path().ok_or_else(invalid)?;
+        if ep.validate().is_err() {
+            return Err(invalid());
+        }
+        let key = source.get(&z.key_ref).ok_or_else(invalid)?;
+        if key.expose().len() != 32 || !key.expose().bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(invalid());
+        }
+        // Локальный транспорт игнорирует системный HTTP_PROXY, таймаут остаётся облачным.
+        let mut routed = if self.local {
+            self.clone()
+        } else {
+            Self::local(self.timeouts)
+        };
+        routed.zam = Some(ZamRoute {
+            subscription: None,
+            base: ep.effective_base_url(),
+            path,
+            port: z.port,
+            key,
+        });
+        Ok(routed)
+    }
+
+    fn target<'a>(
+        &'a self,
+        url: &'a str,
+        secrets: &[&'a Secret],
+    ) -> Result<(std::borrow::Cow<'a, str>, Vec<&'a Secret>), ModelError> {
+        let mut mask = secrets.to_vec();
+        let Some(z) = &self.zam else {
+            return Ok((url.into(), mask));
+        };
+        let tail = url
+            .strip_prefix(&z.base)
+            .filter(|s| s.starts_with('/'))
+            .ok_or_else(|| ModelError::new(ErrorClass::Auth, "несовпадение маршрута ZAM"))?;
+        if let Some((access, account)) = &z.subscription {
+            if tail != "/responses" && tail != crate::config::CODEX_MODELS {
+                return Err(ModelError::new(
+                    ErrorClass::Auth,
+                    "неизвестный маршрут подписки",
+                ));
+            }
+            mask.extend([access, account]);
+        }
+        mask.push(&z.key);
+        Ok((
+            format!(
+                "http://127.0.0.1:{}/k/{}/{}{}",
+                z.port,
+                z.key.expose(),
+                z.path,
+                tail
+            )
+            .into(),
+            mask,
+        ))
     }
 
     pub fn timeouts(&self) -> Timeouts {
@@ -124,7 +262,9 @@ impl HttpTransport {
         if !headers.contains_key(ACCEPT) {
             headers.insert(ACCEPT, HeaderValue::from_static("text/event-stream"));
         }
-        let req = self.client(redact)?.post(url).json(body);
+        let (target, mask) = self.target(url, redact)?;
+        let redact = mask.as_slice();
+        let req = self.json_request(target.as_ref(), body, redact)?;
         let resp = self.send(req, headers, redact).await?;
         let mut resp = self.check_status(resp, redact).await?;
         let is_json = resp
@@ -158,7 +298,9 @@ impl HttpTransport {
         headers: HeaderMap,
         redact: &[&Secret],
     ) -> Result<Value, ModelError> {
-        let req = self.client(redact)?.get(url);
+        let (target, mask) = self.target(url, redact)?;
+        let redact = mask.as_slice();
+        let req = self.client(redact)?.get(target.as_ref());
         let resp = self.send(req, headers, redact).await?;
         self.read_json(resp, redact).await.map(|(v, _)| v)
     }
@@ -171,7 +313,9 @@ impl HttpTransport {
         body: &Value,
         redact: &[&Secret],
     ) -> Result<(Value, HeaderMap), ModelError> {
-        let req = self.client(redact)?.post(url).json(body);
+        let (target, mask) = self.target(url, redact)?;
+        let redact = mask.as_slice();
+        let req = self.json_request(target.as_ref(), body, redact)?;
         let resp = self.send(req, headers, redact).await?;
         self.read_json(resp, redact).await
     }
@@ -192,6 +336,18 @@ impl HttpTransport {
         mut headers: HeaderMap,
         secrets: &[&Secret],
     ) -> Result<reqwest::Response, ModelError> {
+        if let Some((access, account)) = self
+            .zam
+            .as_ref()
+            .and_then(|route| route.subscription.as_ref())
+        {
+            headers.insert(
+                reqwest::header::AUTHORIZATION,
+                access.header_value("Bearer ")?,
+            );
+            headers.insert("chatgpt-account-id", account.header_value("")?);
+            headers.insert("originator", HeaderValue::from_static("zero_agent"));
+        }
         mark_sensitive(&mut headers, secrets);
         let fut = req.headers(headers).send();
         match tokio::time::timeout(self.timeouts.first_byte, fut).await {

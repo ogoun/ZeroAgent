@@ -1,0 +1,594 @@
+{
+  "date": "2026-12-20",
+  "os": "Windows",
+  "command": "cargo run --offline --locked --quiet -p za-store --example wal_commit -- --restart",
+  "method": "Three series of four pairs per series. Order alternates. A separate bulk load prepares a checkpointed WAL for each trial. The same three writes in both conditions. control_us covers FULL and next NORMAL. ordinary_us is the independent NORMAL write placed before or after them. total_us sums both intervals and explicit TRUNCATE, excluding bulk setup and frame observations. Frame arrays give WAL frames and backfilled frames. Counts and sum checked on reopen. Durations are microseconds. Not a UI latency test.",
+  "comparison": {
+    "commit_us": {
+      "ordinary_last": {
+        "mean": 95227,
+        "median": 89238,
+        "max": 135366
+      },
+      "ordinary_first": {
+        "mean": 44603,
+        "median": 43643.5,
+        "max": 74215
+      },
+      "ordinary_first_faster": 12
+    },
+    "control_us": {
+      "ordinary_last": {
+        "mean": 95478,
+        "median": 89443,
+        "max": 135582
+      },
+      "ordinary_first": {
+        "mean": 44784,
+        "median": 43833.5,
+        "max": 74385
+      },
+      "ordinary_first_faster": 12
+    },
+    "ordinary_us": {
+      "ordinary_last": {
+        "mean": 19,
+        "median": 18.5,
+        "max": 21
+      },
+      "ordinary_first": {
+        "mean": 55593,
+        "median": 46493.5,
+        "max": 140609
+      },
+      "ordinary_first_faster": 0
+    },
+    "checkpoint_us": {
+      "ordinary_last": {
+        "mean": 79820,
+        "median": 81263,
+        "max": 89752
+      },
+      "ordinary_first": {
+        "mean": 61607,
+        "median": 62290,
+        "max": 79062
+      },
+      "ordinary_first_faster": 10
+    },
+    "total_us": {
+      "ordinary_last": {
+        "mean": 175317,
+        "median": 174997.5,
+        "max": 221892
+      },
+      "ordinary_first": {
+        "mean": 161984,
+        "median": 152635.5,
+        "max": 277439
+      },
+      "ordinary_first_faster": 8
+    }
+  },
+  "series": [
+    {
+      "samples": [
+        {
+          "before": 169183712,
+          "checkpoint_us": 89736,
+          "commit_us": 87789,
+          "control_us": 88135,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": false,
+          "ordinary_us": 19,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 177891
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 53797,
+          "commit_us": 60275,
+          "control_us": 60491,
+          "finished": [
+            3,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": true,
+          "ordinary_us": 51540,
+          "prior": [
+            1,
+            0
+          ],
+          "total_us": 165828
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 51142,
+          "commit_us": 35288,
+          "control_us": 35464,
+          "finished": [
+            3,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": true,
+          "ordinary_us": 36450,
+          "prior": [
+            1,
+            0
+          ],
+          "total_us": 123057
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 78134,
+          "commit_us": 94322,
+          "control_us": 94527,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": false,
+          "ordinary_us": 19,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 172681
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 89650,
+          "commit_us": 87445,
+          "control_us": 87643,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": false,
+          "ordinary_us": 21,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 177314
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 45396,
+          "commit_us": 35857,
+          "control_us": 36023,
+          "finished": [
+            3,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": true,
+          "ordinary_us": 38844,
+          "prior": [
+            1,
+            0
+          ],
+          "total_us": 120264
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 70358,
+          "commit_us": 52663,
+          "control_us": 52803,
+          "finished": [
+            3,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": true,
+          "ordinary_us": 29363,
+          "prior": [
+            1,
+            0
+          ],
+          "total_us": 152526
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 76479,
+          "commit_us": 88913,
+          "control_us": 89111,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": false,
+          "ordinary_us": 18,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 165609
+        }
+      ],
+      "sqlite": "3.54.1"
+    },
+    {
+      "samples": [
+        {
+          "before": 169183712,
+          "checkpoint_us": 85370,
+          "commit_us": 109241,
+          "control_us": 109454,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": false,
+          "ordinary_us": 18,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 194843
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 70529,
+          "commit_us": 34608,
+          "control_us": 34771,
+          "finished": [
+            3,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": true,
+          "ordinary_us": 47444,
+          "prior": [
+            1,
+            0
+          ],
+          "total_us": 152745
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 53617,
+          "commit_us": 44055,
+          "control_us": 44226,
+          "finished": [
+            3,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": true,
+          "ordinary_us": 45543,
+          "prior": [
+            1,
+            0
+          ],
+          "total_us": 143388
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 86291,
+          "commit_us": 135366,
+          "control_us": 135582,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": false,
+          "ordinary_us": 19,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 221892
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 56102,
+          "commit_us": 56351,
+          "control_us": 56655,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": false,
+          "ordinary_us": 18,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 112776
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 78809,
+          "commit_us": 43748,
+          "control_us": 43936,
+          "finished": [
+            3,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": true,
+          "ordinary_us": 54362,
+          "prior": [
+            1,
+            0
+          ],
+          "total_us": 177108
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 70619,
+          "commit_us": 52172,
+          "control_us": 52397,
+          "finished": [
+            3,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": true,
+          "ordinary_us": 58624,
+          "prior": [
+            1,
+            0
+          ],
+          "total_us": 181642
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 64022,
+          "commit_us": 67272,
+          "control_us": 67543,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": false,
+          "ordinary_us": 18,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 131584
+        }
+      ],
+      "sqlite": "3.54.1"
+    },
+    {
+      "samples": [
+        {
+          "before": 169183712,
+          "checkpoint_us": 81344,
+          "commit_us": 110365,
+          "control_us": 110563,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": false,
+          "ordinary_us": 18,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 191926
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 79062,
+          "commit_us": 43539,
+          "control_us": 43731,
+          "finished": [
+            3,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": true,
+          "ordinary_us": 91796,
+          "prior": [
+            1,
+            0
+          ],
+          "total_us": 214589
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 62136,
+          "commit_us": 27013,
+          "control_us": 27197,
+          "finished": [
+            3,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": true,
+          "ordinary_us": 33622,
+          "prior": [
+            1,
+            0
+          ],
+          "total_us": 122955
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 79776,
+          "commit_us": 86905,
+          "control_us": 87261,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": false,
+          "ordinary_us": 20,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 167057
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 89752,
+          "commit_us": 129196,
+          "control_us": 129483,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": false,
+          "ordinary_us": 18,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 219255
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 62444,
+          "commit_us": 74215,
+          "control_us": 74385,
+          "finished": [
+            3,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": true,
+          "ordinary_us": 140609,
+          "prior": [
+            1,
+            0
+          ],
+          "total_us": 277439
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 41369,
+          "commit_us": 31802,
+          "control_us": 31981,
+          "finished": [
+            3,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": true,
+          "ordinary_us": 38915,
+          "prior": [
+            1,
+            0
+          ],
+          "total_us": 112266
+        },
+        {
+          "before": 169183712,
+          "checkpoint_us": 81182,
+          "commit_us": 89563,
+          "control_us": 89775,
+          "finished": [
+            2,
+            0
+          ],
+          "initial": [
+            41064,
+            41064
+          ],
+          "ordinary_first": false,
+          "ordinary_us": 19,
+          "prior": [
+            41064,
+            41064
+          ],
+          "total_us": 170976
+        }
+      ],
+      "sqlite": "3.54.1"
+    }
+  ]
+}

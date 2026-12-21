@@ -1,8 +1,8 @@
 //! Запросы `POST /api/v1/recall` агента (R1-M D140, D141, D142, D168, D169) и разбор ответа.
 //!
 //! - **Без `output_limit`** ни у одного события (D141): укладку в бюджет делает клиент
-//!   ([`crate::fit`]). Без `source`, `code_map` и `agent_block_version` (D140): так нет предела
-//!   хука 7500 байт и напоминания о блоке инструкции ZAM, которого у агента нет.
+//!   ([`crate::fit`]). Без `source` и `agent_block_version` (D140). Для автоматических
+//!   `brief` и `recovery` при выключенной карте кода явно задаём `code_map: false`.
 //! - **Запас:** `budget_tokens = fetch_budget(b) = min(4 × b, 6000)` — сервер отбирает разделы в
 //!   пределах `budget_tokens`, запас оставляет выбор клиенту; Rules сервер шлёт сверх него
 //!   резервом. Принятый риск (ADR 0007): сервер отмечает показанным всё, что отдал.
@@ -71,10 +71,23 @@ pub fn fetch_budget(b: u32) -> u32 {
 pub(crate) struct Ask {
     pub event: &'static str,
     pub timeout_ms: u64,
+    /// Локальная настройка. В тело запроса к серверу не входит.
+    pub resume: bool,
     fields: Map<String, Value>,
 }
 
 impl Ask {
+    /// Пакет исполнителю. Не допускаем пустой task, он включает общий дайджест.
+    pub(crate) fn brief(masker: &SecretMasker, task: &str) -> Option<Self> {
+        let task = truncate(&masker.mask(task.trim()), 2000);
+        if task.trim().is_empty() {
+            return None;
+        }
+        let mut a = Self::new("brief", 2000);
+        a.fields.insert("task".into(), json!(task));
+        Some(a)
+    }
+
     /// Дайджест `session_start` со сроком `timeout_ms` (шаг 0 или повтор).
     pub fn digest(timeout_ms: u64) -> Self {
         Self::new(SESSION_START_EVENT, timeout_ms)
@@ -105,6 +118,7 @@ impl Ask {
         Self {
             event,
             timeout_ms,
+            resume: false,
             fields: Map::new(),
         }
     }
@@ -244,7 +258,7 @@ pub(crate) fn outcome(fitted: &Fitted, timed_out: bool) -> Recall {
 /// `/recall`, итог, счёт выданного модели (после укладки), резерв Rules по счёту сервера,
 /// снятые разделы, длительность, предупреждения сервера (и клиента: отказ в регистрации
 /// сессии — `session not registered: <код> <вид>`) и выключенные типы подсказок (из
-/// `session_start` этого run). Пишет их в журнал владелец порта (бинарник).
+/// `session_start` этого run). В журнал порт передаёт только коды и числа.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecallReport {
     pub event: &'static str,

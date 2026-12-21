@@ -1,0 +1,238 @@
+{
+  "date": "2026-12-19",
+  "agent_sha256": "ab98a339f68f745a853505c1cdc7598eac048e28ed82310336220c4c4e2d2069",
+  "environment": "Windows, Chromium headless, one worker per batch, local bfg release. Disposable profiles. BFG_TEST_NFR=1 for performance checks. All test files, with schedule one-shot rerun against the running Qwen4 and evidence collected and verified independently.",
+  "scope": "AC-SEC-2, AC-SEC-5. Fixture models except scheduleLive. Viewport emulation and synthetic journals. Local timings only, no claim for physical devices, long-term workloads or other systems.",
+  "coverage": {
+    "specs": 27,
+    "distinct_passed": 151,
+    "uncovered_skips": 0,
+    "groups": [
+      {
+        "group": "web",
+        "passed": 35,
+        "skipped": 0,
+        "passed_by_spec": {
+          "attachment.spec.js": 2,
+          "boundary.spec.js": 3,
+          "file-rule.spec.js": 1,
+          "git-scope.spec.js": 5,
+          "impact.spec.js": 4,
+          "phases.spec.js": 1,
+          "reconnect.spec.js": 1,
+          "sqlx-approval.spec.js": 18
+        }
+      },
+      {
+        "group": "projectUi",
+        "passed": 23,
+        "skipped": 1,
+        "passed_by_spec": {
+          "calendar.spec.js": 1,
+          "daemon.spec.js": 5,
+          "schedule-recovery.spec.js": 13,
+          "schedule.spec.js": 3,
+          "ui.spec.js": 1
+        }
+      },
+      {
+        "group": "webrest",
+        "passed": 80,
+        "skipped": 0,
+        "passed_by_spec": {
+          "access.spec.js": 2,
+          "control.spec.js": 19,
+          "daemon-recovery.spec.js": 1,
+          "forecast.spec.js": 3,
+          "goal.spec.js": 38,
+          "mobile.spec.js": 1,
+          "model-time.spec.js": 1,
+          "review-proof.spec.js": 7,
+          "worker-control.spec.js": 8
+        }
+      },
+      {
+        "group": "timing",
+        "passed": 11,
+        "skipped": 0,
+        "passed_by_spec": {
+          "daemon-latency.spec.js": 1,
+          "journal.spec.js": 7,
+          "latency.spec.js": 2,
+          "turn-overhead.spec.js": 1
+        }
+      },
+      {
+        "group": "scheduleLive",
+        "passed": 1,
+        "skipped": 0,
+        "passed_by_spec": {
+          "schedule.spec.js": 1
+        }
+      },
+      {
+        "group": "evidence",
+        "passed": 1,
+        "skipped": 0,
+        "passed_by_spec": {
+          "evidence.spec.js": 1
+        }
+      }
+    ]
+  },
+  "boundary": {
+    "outside": 100,
+    "approved": 50,
+    "denied": 50,
+    "journal_and_ui_match": true,
+    "turn_intervals": 200,
+    "turn_p95_ms": 4
+  },
+  "timings": {
+    "daemon": {
+      "sha256": "ab98a339f68f745a853505c1cdc7598eac048e28ed82310336220c4c4e2d2069",
+      "startupMs": [
+        49.80930000000001,
+        30.115999999999985,
+        30.204099999999926,
+        28.47910000000047,
+        28.539200000000164,
+        30.478100000000268,
+        32.14429999999993,
+        30.618000000000393,
+        28.35580000000118,
+        27.830799999999726
+      ],
+      "rssBytes": [
+        13602816,
+        13619200,
+        13602816,
+        13684736,
+        13721600,
+        13619200,
+        13672448,
+        13824000,
+        13647872,
+        13647872
+      ],
+      "projects": 2
+    },
+    "journal_million_events_ms": {
+      "desktop": {
+        "n": 100,
+        "p95": 26.700000017881393,
+        "max": 27.599999994039536,
+        "activePages": 0
+      },
+      "mobile": {
+        "n": 100,
+        "p95": 27.200000017881393,
+        "max": 29.80000001192093,
+        "writes": 210,
+        "activePages": 100
+      }
+    },
+    "event_to_frame_ms": {
+      "n": 30,
+      "first": 37.25749999999971,
+      "p95": 37.25749999999971,
+      "max": 66.48859999999695
+    },
+    "start_ms": {
+      "n": 10,
+      "p95": 27.063799999996263,
+      "max": 27.063799999996263
+    },
+    "ack_ms": {
+      "n": 50,
+      "p95": 3.2000000178813934,
+      "max": 3.5
+    },
+    "rss_bytes": {
+      "n": 10,
+      "p95": 12689408,
+      "max": 12689408
+    },
+    "turn_overhead_ms": [
+      {
+        "name": "all",
+        "n": 120,
+        "p95": 8,
+        "max": 10
+      },
+      {
+        "name": "glob",
+        "n": 20,
+        "p95": 7,
+        "max": 7
+      },
+      {
+        "name": "search",
+        "n": 20,
+        "p95": 7,
+        "max": 8
+      },
+      {
+        "name": "read",
+        "n": 40,
+        "p95": 7,
+        "max": 10
+      },
+      {
+        "name": "edit",
+        "n": 20,
+        "p95": 8,
+        "max": 8
+      },
+      {
+        "name": "answer",
+        "n": 20,
+        "p95": 3,
+        "max": 6
+      }
+    ]
+  },
+  "evidence": {
+    "inputs": {
+      "binary": "ab98a339f68f745a853505c1cdc7598eac048e28ed82310336220c4c4e2d2069",
+      "assets": {
+        "app.js": "62589c54a34fb1db54371f1e6fcfab2119bf6c5db28defe86b599fc7dbe78b09",
+        "app.css": "9582a168a76d68a876aad16fde5d4aec9affb008effe338154a31b8a893f9bfc",
+        "index.html": "c60231c3196ce75f60ab270524fa1d74b2317e42a73cb7a072e28bfa0b88d2f0"
+      },
+      "test": {
+        "evidence.mjs": "a3e6570d2d8f05df64e8559e96c36d12ba39d605edbd504620d2bfd3f6bd2fe0",
+        "evidence.spec.js": "6e240799165442a485a4e0df880e3b62f8ec73249fda537444d46a6e2b97b85c",
+        "test-model.js": "b1e41c58e43d4e4377986024e025afccaefc2d8be6b2d36fa8926144748e451e",
+        "playwright.config.js": "bafca0736d077f295aaf378b6e3d157498e27edd449f2729b70610b9ee14ad9e",
+        "package.json": "7dd8c70329e6eec6ceb56f37c801d5b1837241bc9f223b182a253a3cec0214ad",
+        "package-lock.json": "38ce378e2fc56b5b2a507fe1bf4d223077cbd708ab5233ebb238c0b700da2b86",
+        "App.svelte": "b6ba5d9efb8e52cced60d77f321c30ddb1c2b514593a623bf9a1020314f37d97",
+        "Tree.svelte": "1ca113fe4233f48a837f09f4f4b0bcef945ecfa6c7c28289136951d82676f52b",
+        "style.css": "5753e505ab3c5de3a6c83d5a5fdd9bc22840befaa63a1d24031b4a7725a9326f",
+        "session.js": "5e5d4f9407043e4845174894f7e5de86bd58cb20ca00cfbb4b570a8a983a41d7",
+        "main.js": "d018335d8e2516c48ef98b12e12e0b76a7f91dee1529541feaa6ddbce404a431",
+        "index.html": "f258c65fb4fe0f6f114557b5dc14e075438a7be8bcd7ec03eb30022eb48b2669"
+      }
+    },
+    "files": {
+      "desktop.png": {
+        "bytes": 67580,
+        "sha256": "f4e7feb7e37ef93b17c933ec52b79d0ebee8aefed527256a679573a19d9128ea"
+      },
+      "mobile.png": {
+        "bytes": 32448,
+        "sha256": "38323d7f3d0f567fff1f12eba7f883df836a71fa6d77a534013fde13962e088f"
+      },
+      "answered.png": {
+        "bytes": 32270,
+        "sha256": "960f494c752390858a0887db5b47bac0e5b1f162876110682a614608d30e7467"
+      },
+      "session.webm": {
+        "bytes": 470955,
+        "sha256": "231f399d3d88188a45b480822cbd8c31d8a5e57fab3a0d8b93d6f05ecff1f768"
+      }
+    },
+    "verified": true
+  }
+}

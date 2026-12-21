@@ -20,6 +20,7 @@ Pick at most one skill for the current step, or none.
 - pin down terms or record a decision: domain-model
 - look back at finished work: retro
 - pass the work on: handoff
+- resume a project task or save its next step in ZeroAIMemory: memory-protocol
 
 A skill catalog, when one is shown, may list more skills; each description says when its skill applies.
 

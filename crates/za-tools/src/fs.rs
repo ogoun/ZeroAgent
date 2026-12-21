@@ -373,16 +373,13 @@ pub fn read_tool(
 ) -> Arc<dyn Tool> {
     let schema = ToolSchema {
         name: "read".into(),
-        description: "Read a text file. Returns numbered lines: line number, tab, text. A PDF \
-file is read by pages: start is the first page, limit the number of pages (default 10, at most \
-50)."
-            .into(),
+        description: "Read numbered lines, PDF pages (max 50), or view an image (PNG/JPEG/WebP) with a local vision model.".into(),
         parameters: json!({
             "type": "object",
             "properties": {
-                "path": { "type": "string", "description": "File path, relative to the project root" },
-                "start": { "type": "integer", "minimum": 1, "description": "First line, or first page of a PDF (default 1)" },
-                "limit": { "type": "integer", "minimum": 1, "description": "Number of lines (default 500), or of PDF pages (default 10)" }
+                "path": { "type": "string", "description": "Project-relative path" },
+                "start": { "type": "integer", "minimum": 1, "description": "First line/page (default 1)" },
+                "limit": { "type": "integer", "minimum": 1, "description": "Lines (500) or PDF pages (10)" }
             },
             "required": ["path"],
             "additionalProperties": false
@@ -401,6 +398,16 @@ impl Tool for ReadTool {
     }
 
     fn call(&self, args: Value, cx: ToolCx) -> BoxFuture<'static, ToolOutput> {
+        self.call_in_run(args, cx, None, za_core::RunFacts::default())
+    }
+
+    fn call_in_run(
+        &self,
+        args: Value,
+        cx: ToolCx,
+        _basis: Option<String>,
+        facts: za_core::RunFacts,
+    ) -> BoxFuture<'static, ToolOutput> {
         let tracker = self.tracker.clone();
         let extractor = self.extractor.clone();
         let timeout = self.spec.timeout;
@@ -435,7 +442,15 @@ impl Tool for ReadTool {
             let run = cx.run;
             let lines = limit.unwrap_or(READ_DEFAULT_LIMIT);
             let step = blocking_value(move || {
-                read_blocking(&cx.project_dir, &lex, start, lines, run, pdf, &tracker)
+                read_blocking(
+                    &cx.project_dir,
+                    &lex,
+                    (start, lines),
+                    run,
+                    pdf,
+                    &tracker,
+                    (&facts, &cx.call_id),
+                )
             })
             .await;
             match (step, extractor) {
@@ -573,11 +588,11 @@ async fn read_pdf(
 fn read_blocking(
     project: &Path,
     lex: &LexPath,
-    start: usize,
-    limit: usize,
+    (start, limit): (usize, usize),
     run: RunId,
     pdf: Option<PdfTarget>,
     tracker: &ReadTracker,
+    (facts, call_id): (&za_core::RunFacts, &str),
 ) -> ReadStep {
     let (root, r) = match resolve_in(project, lex) {
         Ok(x) => x,
@@ -591,11 +606,21 @@ fn read_blocking(
         Err(e) => return ReadStep::Done(open_error(&root, &r, &e)),
     }
     let pdf = pdf.map(|to| (root.as_path(), to));
-    match read_file(&r, start, limit, pdf) {
+    let stamp = facts.read_stamp.as_deref();
+    match read_file(
+        &r,
+        start,
+        limit,
+        pdf,
+        facts.images.as_ref().map(|images| (images, call_id)),
+    ) {
         Ok(FileRead::Text(out, hash)) => {
             // Ошибка (`start` за концом) — файл модель не видела, трекер не отмечается (M3).
             if let Some(h) = hash.filter(|_| !out.is_error) {
                 tracker.mark(run, &r.path, &h);
+                if let Some(stamp) = stamp {
+                    let _ = stamp.set((crate::tracker::read_basis(run, &r.path, &h), h));
+                }
             }
             ReadStep::Done(out)
         }
@@ -619,7 +644,7 @@ enum FileRead {
 /// декодированы с заменой), невидимые и bidi-символы в показанных строках (они не
 /// удаляются: `old` у `edit` должен совпасть с файлом), файл больше [`READ_MAX_BYTES`].
 pub fn read_at(r: &ResolvedPath, start: usize, limit: usize) -> io::Result<ToolOutput> {
-    Ok(match read_file(r, start, limit, None)? {
+    Ok(match read_file(r, start, limit, None, None)? {
         FileRead::Text(o, _) => o,
         // Без места копии PDF не копируется.
         FileRead::Pdf(_) => ToolOutput::error(INTERNAL),
@@ -636,10 +661,31 @@ fn read_file(
     start: usize,
     limit: usize,
     pdf: Option<(&Path, PdfTarget)>,
+    vision: Option<(&za_core::vision::Inputs, &str)>,
 ) -> io::Result<FileRead> {
     let f = open_checked(r, false)?;
     let mut bytes = Vec::new();
     (&f).take(BINARY_SNIFF as u64).read_to_end(&mut bytes)?;
+    if let Some((images, id)) = vision
+        && matches!(mime(&bytes), "image/png" | "image/jpeg" | "image/webp")
+    {
+        let limit = za_core::vision::MAX_BYTES;
+        let rest = (limit + 1).saturating_sub(bytes.len()) as u64;
+        (&f).take(rest).read_to_end(&mut bytes)?;
+        let result = if bytes.len() > limit {
+            ToolOutput::error("Image exceeds 8 MiB.")
+        } else {
+            match images.read(id, bytes) {
+                Ok(marker) => {
+                    let mut output = ToolOutput::ok(marker);
+                    output.taint = Some(za_protocol::taint_origin::ATTACHMENT.into());
+                    output
+                }
+                Err(reason) => ToolOutput::error(reason),
+            }
+        };
+        return Ok(FileRead::Text(result, None));
+    }
     if bytes.starts_with(PDF_SIGNATURE) {
         let size = f.metadata()?.len();
         let Some((root, to)) = pdf else {
@@ -870,24 +916,36 @@ pub(crate) struct ProjectWalk {
     pub over_budget: bool,
 }
 
-/// Файлы проекта для чекпоинта (D89): тот же обход, что у `search` и `glob` — правила
-/// игнорирования читает агент сам, без ссылок и junction, без `.git`, `.zero-agent` и
-/// защищённых мест корней `roots` (D157: проект — домашний каталог пользователя или
-/// предок `ZA_HOME`); файл `.git` (gitdir) тоже не входит. Корень — `roots.project`.
-pub(crate) fn project_files(roots: &Roots, deadline: Instant) -> ProjectWalk {
-    let limits = WalkLimits::new(deadline);
+/// Обходит имена файлов проекта по правилам `search` и `glob`. Возвращает
+/// `false` при остановке обхода или превышении бюджета правил игнорирования.
+/// Перед открытием файла путь нужно заново проверить.
+pub fn visit_project_files(roots: &Roots, limits: &WalkLimits, visit: impl FnMut(&Path)) -> bool {
+    let end = walk_project(roots, limits, visit);
+    !end.stopped && !end.rules_over_budget
+}
+
+fn walk_project(roots: &Roots, limits: &WalkLimits, mut visit: impl FnMut(&Path)) -> WalkEnd {
     let root = roots.project.as_path();
     let base = ResolvedPath {
         path: root.to_path_buf(),
         inside: true,
         protected: false,
     };
-    let mut out = Vec::new();
-    let end = walk_files(root, &base, &limits, roots, |p| {
+    walk_files(root, &base, limits, roots, |p| {
         if !p.file_name().is_some_and(|n| same_name(n, ".git")) {
-            out.push(p.to_path_buf());
+            visit(p);
         }
-    });
+    })
+}
+
+/// Файлы проекта для чекпоинта (D89): тот же обход, что у `search` и `glob` — правила
+/// игнорирования читает агент сам, без ссылок и junction, без `.git`, `.zero-agent` и
+/// защищённых мест корней `roots` (D157: проект — домашний каталог пользователя или
+/// предок `ZA_HOME`); файл `.git` (gitdir) тоже не входит. Корень — `roots.project`.
+pub(crate) fn project_files(roots: &Roots, deadline: Instant) -> ProjectWalk {
+    let limits = WalkLimits::new(deadline);
+    let mut out = Vec::new();
+    let end = walk_project(roots, &limits, |p| out.push(p.to_path_buf()));
     ProjectWalk {
         files: out,
         stopped: end.stopped,
@@ -955,13 +1013,13 @@ struct SearchTool {
 pub fn search_tool() -> Arc<dyn Tool> {
     let schema = ToolSchema {
         name: "search".into(),
-        description: "Search file contents with a regular expression. Returns path:line:text, up to 200 matches. Skips files ignored by .gitignore.".into(),
+        description: "Regex search respecting .gitignore. Up to 200 path:line:text matches.".into(),
         parameters: json!({
             "type": "object",
             "properties": {
                 "pattern": { "type": "string", "description": "Regular expression" },
-                "path": { "type": "string", "description": "File or directory (default: project root)" },
-                "glob": { "type": "string", "description": "Only files matching this glob, e.g. *.rs" }
+                "path": { "type": "string", "description": "File or directory (default .)" },
+                "glob": { "type": "string", "description": "File filter, e.g. *.rs" }
             },
             "required": ["pattern"],
             "additionalProperties": false

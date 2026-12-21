@@ -42,6 +42,9 @@ struct State {
 
 /// Связь с сервером памяти: уровень, флаги, проба.
 pub struct Link {
+    // У автономного запуска нет подтверждённой сессии. Одна лишь удачная
+    // проба /health не даёт ему права читать данные и досылать записи.
+    deferred: bool,
     client: Arc<ZamClient>,
     clock: Arc<dyn Clock>,
     level: watch::Sender<Level>,
@@ -72,11 +75,22 @@ impl Link {
         };
         let (level, _) = watch::channel(discovery.level);
         Self {
+            deferred: false,
             client,
             clock,
             level,
             state: Mutex::new(state),
         }
+    }
+
+    pub(crate) fn defer(&mut self) {
+        self.deferred = true;
+        self.level.send_replace(Level::L0);
+        self.state().features.clear();
+    }
+
+    pub fn deferred(&self) -> bool {
+        self.deferred
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -115,6 +129,9 @@ impl Link {
 
     /// Можно ли обращаться к серверу: при L0 — проба не чаще раза в [`PROBE_INTERVAL`].
     pub async fn available(&self) -> bool {
+        if self.deferred {
+            return false;
+        }
         if self.level() != Level::L0 {
             return true;
         }
@@ -151,7 +168,7 @@ impl Link {
             st.timeouts = 0;
         }
         if self.level.send_replace(Level::L0) != Level::L0 {
-            tracing::warn!(error = %e, "zero-agent: память недоступна; записи — в очередь");
+            tracing::warn!(error = %e, "bfg: память недоступна; записи — в очередь");
         }
     }
 

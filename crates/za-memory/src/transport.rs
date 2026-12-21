@@ -126,6 +126,9 @@ impl ZamClient {
     pub fn new(cfg: &MemoryConfig, token: Option<Token>) -> Result<Self, ConfigError> {
         let url = base_url(&cfg.url)?;
         let base = url.as_str().trim_end_matches('/').to_owned();
+        if token.as_ref().is_some_and(|t| !t.matches_server(&base)) {
+            return Err(ConfigError::Token);
+        }
         let machine_name = match &cfg.machine {
             Some(m) => Some(check_attrib(m).map_err(ConfigError::Machine)?),
             None => host_machine(),
@@ -163,6 +166,10 @@ impl ZamClient {
     /// Есть ли токен.
     pub fn has_token(&self) -> bool {
         self.token.is_some()
+    }
+
+    pub fn machine(&self) -> Option<&str> {
+        self.machine_name.as_deref()
     }
 
     /// Базовый адрес сервера (без последнего `/`).
@@ -205,6 +212,24 @@ impl ZamClient {
             req = req.header(IF_MATCH, HeaderValue::from(rev));
         }
         self.json_reply(req.json(body), deadline).await
+    }
+
+    /// Явная публикация проверенного документа. Multipart собирает document.
+    pub(crate) async fn attach_document(
+        &self,
+        body: Vec<u8>,
+        boundary: &str,
+        cx: &Ctx<'_>,
+    ) -> Result<(u16, Value), ZamError> {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let req = self
+            .request(Method::POST, "/api/v1/blobs", cx, true, JSON)?
+            .header(
+                CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(body);
+        self.json_reply(req, deadline).await
     }
 
     /// `GET /api/v1/health` без токена и без `X-Zam-*` (D136): ответ 2xx — JSON.

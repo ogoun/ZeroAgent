@@ -1,0 +1,517 @@
+{
+  "date": "2026-12-21",
+  "purpose": "Read a previously indexed scanned page through bfg using CPU PP-OCR. The agent project has no source image.",
+  "model": "Qwen4-35B-A3B UD-Q4_K_XL (llama.cpp) for live runs only",
+  "method": "A separate process uploads a synthetic Russian test scan to an isolated memory server. Search for знания, read document d: at page:1 and verify that the tool returns PaddleOCR. Live check requires the reference name in the answer. Scripted checks also read a: and try a cross-project read.",
+  "limitations": [
+    "One scan, repeated on both server releases. Cached tokens can be shared across runs. No accuracy or savings claim.",
+    "Initial OCR check on .43 missed the literal Markdown. It was mixed with Cyrillic letters. All reported runs track this mismatch and use a Cyrillic search word."
+  ],
+  "script": "eval/tools/dialogue_ocr.py",
+  "runs": [
+    {
+      "agent_sha256": "466652c0cd9ee7c979401267805212a109ca5bb418b38285bdf6b2785e4e0e72",
+      "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+      "index_seconds": 4.1,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": true,
+      "foreign_denied": true,
+      "live": false,
+      "outcomes": [
+        "read",
+        "read",
+        "read"
+      ],
+      "answer_verified": null,
+      "usage": {
+        "input": 8000,
+        "cached": 0,
+        "output": 48,
+        "calls": 4,
+        "fresh": 8000
+      },
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "agent_sha256": "466652c0cd9ee7c979401267805212a109ca5bb418b38285bdf6b2785e4e0e72",
+      "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+      "index_seconds": 3.03,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "live": true,
+      "outcomes": [
+        "read",
+        "read"
+      ],
+      "answer_verified": true,
+      "usage": {
+        "input": 14080,
+        "cached": 12911,
+        "output": 195,
+        "calls": 3,
+        "fresh": 1169
+      },
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "agent_sha256": "466652c0cd9ee7c979401267805212a109ca5bb418b38285bdf6b2785e4e0e72",
+      "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+      "index_seconds": 3.39,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": true,
+      "foreign_denied": true,
+      "live": false,
+      "outcomes": [
+        "read",
+        "read",
+        "read"
+      ],
+      "answer_verified": null,
+      "usage": {
+        "input": 8000,
+        "cached": 0,
+        "output": 48,
+        "calls": 4,
+        "fresh": 8000
+      },
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "agent_sha256": "466652c0cd9ee7c979401267805212a109ca5bb418b38285bdf6b2785e4e0e72",
+      "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+      "index_seconds": 2.96,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "live": true,
+      "outcomes": [
+        "read",
+        "read"
+      ],
+      "answer_verified": true,
+      "usage": {
+        "input": 14008,
+        "cached": 8878,
+        "output": 168,
+        "calls": 3,
+        "fresh": 5130
+      },
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    }
+  ],
+  "project_transfer": {
+    "script": "eval/tools/dialogue_ui.py",
+    "flags": "--phone --verify-access --create --transfer-project --transfer-map --review-report --verify-search-limit --transfer-recall",
+    "runs": [
+      {
+        "transfer_project": true,
+        "draft_sha256": "9796933273a0908caf0ca7dc0aa30f94e20a30abe74b401d792ca3325e90359d",
+        "provider": "scripted",
+        "source_unchanged": true,
+        "sources": 2,
+        "visible": 2,
+        "matched": 2,
+        "linked": 2,
+        "cited": 2,
+        "receipts": 3,
+        "note_writes": 1,
+        "protected_notes": 1,
+        "stale_on_changed_hash": 2,
+        "reports": 0,
+        "kinds": [
+          "note",
+          "insight",
+          "insight"
+        ],
+        "pending_or_failed": 0,
+        "usage": {
+          "input": 25200,
+          "cached": 0,
+          "output": 12,
+          "calls": 12,
+          "fresh": 25200
+        },
+        "search_before_write": true,
+        "answer_only_turns": [
+          12
+        ],
+        "observed_logs": [
+          {
+            "kind": "insight",
+            "subtype": "discovery",
+            "top_refs": false,
+            "nested_refs": true,
+            "diagnostic": null
+          },
+          {
+            "kind": "insight",
+            "subtype": "discovery",
+            "top_refs": false,
+            "nested_refs": true,
+            "diagnostic": null
+          }
+        ],
+        "observed_searches": [
+          {
+            "nonempty": true,
+            "text": true,
+            "filtered": false,
+            "diagnostic": null
+          },
+          {
+            "nonempty": true,
+            "text": true,
+            "filtered": false,
+            "diagnostic": null
+          },
+          {
+            "nonempty": true,
+            "text": true,
+            "filtered": false,
+            "diagnostic": null
+          },
+          {
+            "nonempty": true,
+            "text": true,
+            "filtered": false,
+            "diagnostic": null
+          },
+          {
+            "nonempty": true,
+            "text": true,
+            "filtered": false,
+            "diagnostic": null
+          },
+          {
+            "nonempty": true,
+            "text": true,
+            "filtered": false,
+            "diagnostic": null
+          }
+        ],
+        "observed_progress": [],
+        "blocked": false,
+        "loop_blocks": 0,
+        "token_in_model_request": false,
+        "token_in_journal": false,
+        "other_solution_excluded": true,
+        "tools": [
+          "memory_search",
+          "read",
+          "memory_write",
+          "memory_log",
+          "read",
+          "memory_log",
+          "memory_search",
+          "memory_search",
+          "memory_search",
+          "memory_search",
+          "memory_search"
+        ],
+        "failed_tools": [],
+        "done": true,
+        "strict_pass": true,
+        "code_map": {
+          "confirmed": true,
+          "decline_checked": true,
+          "symbol_on_server": true,
+          "source_unchanged": true
+        },
+        "report": {
+          "reviewed": true,
+          "blocked": 5,
+          "retry_same_id": true,
+          "owner_verified": true,
+          "english_review": true
+        },
+        "followup": {
+          "scripted": true,
+          "literal": [
+            0,
+            2,
+            2
+          ],
+          "per_tool": [
+            {
+              "literal": 2,
+              "highlighted": 0,
+              "seen": false,
+              "no_matches": false,
+              "cards": 2,
+              "markers": 0,
+              "warning": false
+            },
+            {
+              "literal": 1,
+              "highlighted": 0,
+              "seen": false,
+              "no_matches": false,
+              "cards": 1,
+              "markers": 0,
+              "warning": false
+            }
+          ],
+          "target_hits": [
+            true,
+            true
+          ],
+          "memory_per_call": [
+            {
+              "literal": 1,
+              "casefold": 1,
+              "formatted": 1,
+              "suffix": 1,
+              "fragments": 1
+            },
+            {
+              "literal": 2,
+              "casefold": 2,
+              "formatted": 2,
+              "suffix": 2,
+              "fragments": 2
+            },
+            {
+              "literal": 2,
+              "casefold": 2,
+              "formatted": 2,
+              "suffix": 2,
+              "fragments": 2
+            }
+          ],
+          "failed": 0,
+          "new_writes": 0,
+          "strict_pass": true
+        },
+        "transfer_pass": true,
+        "agent_sha256": "466652c0cd9ee7c979401267805212a109ca5bb418b38285bdf6b2785e4e0e72",
+        "server_build": {
+          "version": "0.0.42",
+          "git": "1506dfacab97",
+          "context_blocks_v2": true,
+          "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+        }
+      },
+      {
+        "transfer_project": true,
+        "draft_sha256": "9796933273a0908caf0ca7dc0aa30f94e20a30abe74b401d792ca3325e90359d",
+        "provider": "scripted",
+        "source_unchanged": true,
+        "sources": 2,
+        "visible": 2,
+        "matched": 2,
+        "linked": 2,
+        "cited": 2,
+        "receipts": 3,
+        "note_writes": 1,
+        "protected_notes": 1,
+        "stale_on_changed_hash": 2,
+        "reports": 0,
+        "kinds": [
+          "note",
+          "insight",
+          "insight"
+        ],
+        "pending_or_failed": 0,
+        "usage": {
+          "input": 25200,
+          "cached": 0,
+          "output": 12,
+          "calls": 12,
+          "fresh": 25200
+        },
+        "search_before_write": true,
+        "answer_only_turns": [
+          12
+        ],
+        "observed_logs": [
+          {
+            "kind": "insight",
+            "subtype": "discovery",
+            "top_refs": false,
+            "nested_refs": true,
+            "diagnostic": null
+          },
+          {
+            "kind": "insight",
+            "subtype": "discovery",
+            "top_refs": false,
+            "nested_refs": true,
+            "diagnostic": null
+          }
+        ],
+        "observed_searches": [
+          {
+            "nonempty": true,
+            "text": true,
+            "filtered": false,
+            "diagnostic": null
+          },
+          {
+            "nonempty": true,
+            "text": true,
+            "filtered": false,
+            "diagnostic": null
+          },
+          {
+            "nonempty": true,
+            "text": true,
+            "filtered": false,
+            "diagnostic": null
+          },
+          {
+            "nonempty": true,
+            "text": true,
+            "filtered": false,
+            "diagnostic": null
+          },
+          {
+            "nonempty": true,
+            "text": true,
+            "filtered": false,
+            "diagnostic": null
+          },
+          {
+            "nonempty": true,
+            "text": true,
+            "filtered": false,
+            "diagnostic": null
+          }
+        ],
+        "observed_progress": [],
+        "blocked": false,
+        "loop_blocks": 0,
+        "token_in_model_request": false,
+        "token_in_journal": false,
+        "other_solution_excluded": true,
+        "tools": [
+          "memory_search",
+          "read",
+          "memory_write",
+          "memory_log",
+          "read",
+          "memory_log",
+          "memory_search",
+          "memory_search",
+          "memory_search",
+          "memory_search",
+          "memory_search"
+        ],
+        "failed_tools": [],
+        "done": true,
+        "strict_pass": true,
+        "code_map": {
+          "confirmed": true,
+          "decline_checked": true,
+          "symbol_on_server": true,
+          "source_unchanged": true
+        },
+        "report": {
+          "reviewed": true,
+          "blocked": 5,
+          "retry_same_id": true,
+          "owner_verified": true,
+          "english_review": true
+        },
+        "followup": {
+          "scripted": true,
+          "literal": [
+            0,
+            2,
+            2
+          ],
+          "per_tool": [
+            {
+              "literal": 2,
+              "highlighted": 0,
+              "seen": false,
+              "no_matches": false,
+              "cards": 2,
+              "markers": 0,
+              "warning": false
+            },
+            {
+              "literal": 1,
+              "highlighted": 0,
+              "seen": false,
+              "no_matches": false,
+              "cards": 1,
+              "markers": 0,
+              "warning": false
+            }
+          ],
+          "target_hits": [
+            true,
+            true
+          ],
+          "memory_per_call": [
+            {
+              "literal": 1,
+              "casefold": 1,
+              "formatted": 1,
+              "suffix": 1,
+              "fragments": 1
+            },
+            {
+              "literal": 2,
+              "casefold": 2,
+              "formatted": 2,
+              "suffix": 2,
+              "fragments": 2
+            },
+            {
+              "literal": 2,
+              "casefold": 2,
+              "formatted": 2,
+              "suffix": 2,
+              "fragments": 2
+            }
+          ],
+          "failed": 0,
+          "new_writes": 0,
+          "strict_pass": true
+        },
+        "transfer_pass": true,
+        "agent_sha256": "466652c0cd9ee7c979401267805212a109ca5bb418b38285bdf6b2785e4e0e72",
+        "server_build": {
+          "version": "0.0.43",
+          "git": "6061e46b3796",
+          "context_blocks_v2": true,
+          "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+        }
+      }
+    ]
+  }
+}

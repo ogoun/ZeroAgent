@@ -1,0 +1,327 @@
+{
+  "provider": "llama.cpp",
+  "condition": "preview-first",
+  "seed": 29,
+  "setup": [
+    {
+      "calls": 1,
+      "input": 3435,
+      "output": 938,
+      "cached": 3099
+    },
+    {
+      "calls": 1,
+      "input": 4390,
+      "output": 882,
+      "cached": 4372
+    },
+    {
+      "calls": 1,
+      "input": 4341,
+      "output": 2,
+      "cached": 3099
+    }
+  ],
+  "agent": "fb24122ab032ede03a598067c8860069f1caf0c26e75746c44ef3f3f8a3d9143",
+  "runner": "c5e03049b24098841147a27ce42cad64bab83559d38267a200252694eb5cd3b0",
+  "model_settings": "cadd73a01b89773e1772adb79e82f3fe9135afb6ebc0c57e1f28e2b076bd7994",
+  "cache_prompt": true,
+  "temperature": 0,
+  "thinking": false,
+  "setup_ms": 23557,
+  "lines": 40,
+  "catalog": "bb7bba7ac172b5a5e5601304ba04fad089017412d281d3aa5563cc045f0e248e",
+  "pairs": [
+    {
+      "case": "label",
+      "order": [
+        "preview",
+        "full"
+      ],
+      "preview": {
+        "sequence": 0,
+        "question": "1faa7b1e55ca2e4298e22c7653119eda8bde2813c020bb7cc92cb5d94d7ce123",
+        "reference": "2f899481db6fbaf3c0b3b78ef854e6b9d16763f2e387f09b4c800755533b7f24",
+        "old_bytes": 819,
+        "selected": true,
+        "window": false,
+        "present": true,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 3891,
+            "output": 25,
+            "cached": 3274
+          }
+        ],
+        "ms": 1789,
+        "exact": true,
+        "outer_space_only": false,
+        "printed_exact": true,
+        "reference_padding": 0,
+        "expected_bytes": 89,
+        "answer_bytes": 89,
+        "in_answer": true
+      },
+      "full": {
+        "sequence": 4,
+        "question": "1faa7b1e55ca2e4298e22c7653119eda8bde2813c020bb7cc92cb5d94d7ce123",
+        "reference": "2f899481db6fbaf3c0b3b78ef854e6b9d16763f2e387f09b4c800755533b7f24",
+        "old_bytes": 3588,
+        "selected": false,
+        "window": false,
+        "present": true,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 4372,
+            "output": 25,
+            "cached": 4174
+          }
+        ],
+        "ms": 1368,
+        "exact": true,
+        "outer_space_only": false,
+        "printed_exact": true,
+        "reference_padding": 0,
+        "expected_bytes": 89,
+        "answer_bytes": 89,
+        "in_answer": true
+      }
+    },
+    {
+      "case": "current",
+      "order": [
+        "preview",
+        "full"
+      ],
+      "preview": {
+        "sequence": 1,
+        "question": "09883ce97ef9cdac661ef6cab469314e07ad2adbb672f333aee4f8f39d030758",
+        "reference": "cf853cd153d9afce5b400f5444d7bc9df0b00e1b9fe05be8b661265e59024128",
+        "old_bytes": 710,
+        "selected": false,
+        "window": false,
+        "present": true,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 3859,
+            "output": 11,
+            "cached": 3375
+          }
+        ],
+        "ms": 1209,
+        "exact": true,
+        "outer_space_only": false,
+        "printed_exact": true,
+        "reference_padding": 0,
+        "expected_bytes": 10,
+        "answer_bytes": 10,
+        "in_answer": true
+      },
+      "full": {
+        "sequence": 5,
+        "question": "09883ce97ef9cdac661ef6cab469314e07ad2adbb672f333aee4f8f39d030758",
+        "reference": "cf853cd153d9afce5b400f5444d7bc9df0b00e1b9fe05be8b661265e59024128",
+        "old_bytes": 3588,
+        "selected": false,
+        "window": false,
+        "present": true,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 4295,
+            "output": 11,
+            "cached": 4200
+          }
+        ],
+        "ms": 1122,
+        "exact": true,
+        "outer_space_only": false,
+        "printed_exact": true,
+        "reference_padding": 0,
+        "expected_bytes": 10,
+        "answer_bytes": 10,
+        "in_answer": true
+      }
+    },
+    {
+      "case": "ordinal",
+      "order": [
+        "preview",
+        "full"
+      ],
+      "preview": {
+        "sequence": 2,
+        "question": "9758f4b8d2b05300e3e179275c53fcd31e5236effcfee09ae19688351dcbb2d0",
+        "reference": "7dea9206f42f9ee513eb3229e33832d4c397253d83331a04e189f5d57912c0b7",
+        "old_bytes": 813,
+        "selected": true,
+        "window": false,
+        "present": true,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 3896,
+            "output": 24,
+            "cached": 3375
+          }
+        ],
+        "ms": 1486,
+        "exact": true,
+        "outer_space_only": false,
+        "printed_exact": true,
+        "reference_padding": 0,
+        "expected_bytes": 83,
+        "answer_bytes": 83,
+        "in_answer": true
+      },
+      "full": {
+        "sequence": 6,
+        "question": "9758f4b8d2b05300e3e179275c53fcd31e5236effcfee09ae19688351dcbb2d0",
+        "reference": "7dea9206f42f9ee513eb3229e33832d4c397253d83331a04e189f5d57912c0b7",
+        "old_bytes": 3588,
+        "selected": false,
+        "window": false,
+        "present": true,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 4300,
+            "output": 24,
+            "cached": 4200
+          }
+        ],
+        "ms": 1210,
+        "exact": true,
+        "outer_space_only": false,
+        "printed_exact": true,
+        "reference_padding": 0,
+        "expected_bytes": 83,
+        "answer_bytes": 83,
+        "in_answer": true
+      }
+    },
+    {
+      "case": "range",
+      "order": [
+        "preview",
+        "full"
+      ],
+      "preview": {
+        "sequence": 3,
+        "question": "dce36683aef4b8c693f51e6276bd9384eb9f12cead4ca908138c59bb1867abd1",
+        "reference": "d0f83d4b07e9e055b462560a45a2e42da104a06311a5ad34f88553a04700b1e8",
+        "old_bytes": 907,
+        "selected": false,
+        "window": true,
+        "present": true,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 3919,
+            "output": 20,
+            "cached": 3380
+          }
+        ],
+        "ms": 1439,
+        "exact": true,
+        "outer_space_only": false,
+        "printed_exact": true,
+        "reference_padding": 0,
+        "expected_bytes": 89,
+        "answer_bytes": 89,
+        "in_answer": true
+      },
+      "full": {
+        "sequence": 7,
+        "question": "dce36683aef4b8c693f51e6276bd9384eb9f12cead4ca908138c59bb1867abd1",
+        "reference": "d0f83d4b07e9e055b462560a45a2e42da104a06311a5ad34f88553a04700b1e8",
+        "old_bytes": 3588,
+        "selected": false,
+        "window": false,
+        "present": true,
+        "calls": [
+          {
+            "calls": 1,
+            "input": 4299,
+            "output": 20,
+            "cached": 4200
+          }
+        ],
+        "ms": 1035,
+        "exact": true,
+        "outer_space_only": false,
+        "printed_exact": true,
+        "reference_padding": 0,
+        "expected_bytes": 89,
+        "answer_bytes": 89,
+        "in_answer": true
+      }
+    }
+  ],
+  "summary": {
+    "full": {
+      "exact": 4,
+      "follow": {
+        "steps": 4,
+        "input": 17266,
+        "cached": 16774,
+        "output": 80,
+        "fresh": 492,
+        "total": 17346
+      },
+      "including_setup": {
+        "steps": 7,
+        "input": 29432,
+        "cached": 27344,
+        "output": 1902,
+        "fresh": 2088,
+        "total": 31334
+      },
+      "after_first_case": {
+        "steps": 3,
+        "input": 12894,
+        "cached": 12600,
+        "output": 55,
+        "fresh": 294,
+        "total": 12949
+      }
+    },
+    "preview": {
+      "exact": 4,
+      "follow": {
+        "steps": 4,
+        "input": 15565,
+        "cached": 13404,
+        "output": 80,
+        "fresh": 2161,
+        "total": 15645
+      },
+      "including_setup": {
+        "steps": 7,
+        "input": 27731,
+        "cached": 23974,
+        "output": 1902,
+        "fresh": 3757,
+        "total": 29633
+      },
+      "after_first_case": {
+        "steps": 3,
+        "input": 11674,
+        "cached": 10130,
+        "output": 55,
+        "fresh": 1544,
+        "total": 11729
+      }
+    }
+  },
+  "stale_refusals": 2,
+  "server_build": {
+    "version": "0.0.43",
+    "git": "6061e46b3796",
+    "context_blocks_v2": true,
+    "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+  }
+}

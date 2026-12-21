@@ -35,6 +35,9 @@ use crate::trust::{TRUSTED_TREES, TrustCheck, TrustSet, current_set, trust_check
 
 /// Каталог пользовательских скиллов в `ZA_HOME`.
 pub const USER_SKILLS_DIR: &str = "skills";
+mod install;
+pub use install::install;
+pub(crate) use install::pick_pack;
 /// Причина пропуска дерева проекта, изменённого после проверки доверия (D116).
 pub const TREE_CHANGED: &str = "tree changed since trust";
 /// Причина пропуска дерева проекта, которое набор доверия не читает: ссылка в пути или
@@ -132,8 +135,7 @@ pub fn limit_lines(cat: &Catalog, s: &SkillsSettings) -> Vec<String> {
         .iter()
         .filter(|k| k.reason.starts_with(LIMIT_ENTRIES) && k.reason.ends_with(" entries"))
         .map(|k| {
-            format!(
-                "корень {} не прочитан: больше {} записей (предел [skills] max_entries = {}); поднимите предел, разнесите скиллы по нескольким [skills] dirs или уберите из каталога лишнее",
+            crate::interactive::message!("could not read root {}. More than {} entries ([skills] max_entries = {}). Raise the limit, split skills across several [skills] dirs, or remove unused files", "корень {} не прочитан: больше {} записей (предел [skills] max_entries = {}); поднимите предел, разнесите скиллы по нескольким [skills] dirs или уберите из каталога лишнее",
                 k.path, s.max_entries, s.max_entries
             )
         })
@@ -147,8 +149,7 @@ pub fn linked_lines(cat: &Catalog) -> Vec<String> {
         .iter()
         .filter(|k| k.reason == LINKED_SKILL_DIR)
         .map(|k| {
-            format!(
-                "каталог скилла {} подключён ссылкой и не читается: ссылки не разворачиваются; скопируйте каталог скилла на место ссылки или перечислите каталог, где он лежит, в [skills] dirs",
+            crate::interactive::message!("skipped linked skill directory {}. Links are not followed. Replace the link with a copy or add its parent directory to [skills] dirs", "каталог скилла {} подключён ссылкой и не читается: ссылки не разворачиваются; скопируйте каталог скилла на место ссылки или перечислите каталог, где он лежит, в [skills] dirs",
                 k.path
             )
         })
@@ -188,7 +189,7 @@ pub enum SkillsCmdError {
 /// Доверие к проекту для `skills list`: журнала нет — проект ни разу не доверяли (без
 /// отличий); журнал не создаётся.
 async fn project_trust(home: &Path, project: &Path) -> Result<TrustCheck, RunError> {
-    match open_existing(home, project) {
+    match open_existing(home, project).await {
         Ok(store) => trust_check(&store, project).await,
         Err(RunError::NoJournal(_)) => Ok(TrustCheck {
             trusted: false,
@@ -201,7 +202,75 @@ async fn project_trust(home: &Path, project: &Path) -> Result<TrustCheck, RunErr
     }
 }
 
-/// `zero-agent skills list [--project P]` (D122): таблица `name  source  путь` с
+/// Выбор в терминале использует те же корни и проверку доверия, что и run.
+/// В выводе каталога нет путей и текста шагов. Запуск заново проверяет доверие.
+pub(crate) async fn terminal_skill(
+    home: &Path,
+    project: &Path,
+    input: &str,
+    select: bool,
+) -> Result<Option<String>, SkillsCmdError> {
+    let cfg = crate::interactive::config(home)?;
+    if !cfg.skills.enabled {
+        eprintln!("Навыки выключены в настройках.");
+        return Ok(None);
+    }
+    let project = canonical_project(project)?;
+    let check = project_trust(home, &project).await?;
+    let cat = catalog(
+        home,
+        &cfg.skills,
+        check.trusted.then_some((project.as_path(), &check.set)),
+    )
+    .await?;
+    if !check.trusted {
+        eprintln!("Навыки проекта скрыты до подтверждения доверия через /trust.");
+    }
+    if select {
+        let Some((name, task)) = input
+            .split_once(char::is_whitespace)
+            .filter(|(name, task)| za_skills::valid_name(name) && !task.trim().is_empty())
+        else {
+            eprintln!("Введите /skill ИМЯ ЗАДАНИЕ. Список доступен через /skills.");
+            return Ok(None);
+        };
+        if !cat.skills.iter().any(|skill| skill.name == name) {
+            eprintln!("Навык недоступен. Проверьте имя и источник через /skills.");
+            return Ok(None);
+        }
+        return Ok(Some(format!("/{name} {}", task.trim())));
+    }
+    let query = input.to_lowercase();
+    let mask = za_memory::process_mask(crate::config::memory_token_from_env().as_ref()).current();
+    let mut found = 0;
+    for skill in cat.skills {
+        let line = format!("{}  ({})  {}", skill.name, skill.source, skill.description);
+        let label = mask.mask(&line);
+        if !label.to_lowercase().contains(&query) {
+            continue;
+        }
+        found += 1;
+        if found <= 30 {
+            let line = printable(&label);
+            let mut short: String = line.chars().take(180).collect();
+            if short.len() < line.len() {
+                short.push('…');
+            }
+            eprintln!("  {short}");
+        }
+    }
+    if found == 0 {
+        eprintln!("Подходящих навыков нет.");
+    } else {
+        if found > 30 {
+            eprintln!("Показаны первые 30 из {found}. Уточните поиск через /skills ТЕКСТ.");
+        }
+        eprintln!("Для запуска введите /skill ИМЯ ЗАДАНИЕ.");
+    }
+    Ok(None)
+}
+
+/// `bfg skills list [--project P]` (D122): таблица `name  source  путь` с
 /// предупреждениями скилла, затем пропущенные с причинами и корни, не прочитанные пределом
 /// записей. Проектные скиллы — только у доверенного проекта; иначе строка «проект не
 /// доверен» и отличие доверия (`TrustDiff`), если оно есть.
@@ -227,11 +296,11 @@ pub async fn cmd_skills_list(
     let trusted = checked.as_ref().filter(|(_, c)| c.trusted);
     if let Some((p, c)) = checked.as_ref().filter(|(_, c)| !c.trusted) {
         notes.push(format!(
-            "проект не доверен: скиллы проекта не читаются (доверие: zero-agent trust --project \"{}\")",
+            "проект не доверен: скиллы проекта не читаются (доверие: bfg trust --project \"{}\")",
             display_path(p)
         ));
         if c.chain_broken {
-            notes.push("цепочка журнала аудита проекта не сходится (zero-agent audit --verify): прежнее доверие не действует".to_owned());
+            notes.push("цепочка журнала аудита проекта не сходится (bfg audit --verify): прежнее доверие не действует".to_owned());
         }
         if let Some(d) = c.diff.as_ref().filter(|d| !d.is_empty()) {
             notes.push(format!(

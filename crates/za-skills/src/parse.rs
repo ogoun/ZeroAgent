@@ -19,8 +19,9 @@ pub const DESCRIPTION_MAX_CHARS: usize = 1024;
 pub const NAME_MAX_CHARS: usize = 64;
 /// Длина `compatibility`, символы: длиннее — предупреждение.
 pub const COMPATIBILITY_MAX_CHARS: usize = 500;
-/// Поля спецификации Agent Skills.
+/// Поля спецификации Agent Skills и признак установленного пакета bfg.
 const KNOWN_FIELDS: &[&str] = &[
+    crate::managed::MARKER,
     "name",
     "description",
     "license",

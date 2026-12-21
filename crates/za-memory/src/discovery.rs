@@ -26,9 +26,19 @@ use crate::transport::{Ctx, Method, NOT_ZAM_TITLE, STATUS_LIMIT, VAULT_LIMIT, Za
 /// Флаг выпуска M6 в `features` — признак уровня L2.
 pub const FEATURE_M6: &str = "m6";
 
-/// Типы подсказок, которые выключают REST `/recall` агента (D136): дайджест на старте,
-/// подсказка к вводу и к ошибке инструмента.
-pub const RECALL_HOOKS: [&str; 3] = ["session_start", "prompt", "post_tool"];
+/// Переключатели пользователя из ответа `session_start` в порядке сервера.
+pub const RECALL_HOOKS: [&str; 10] = [
+    "session_start",
+    "prompt",
+    "pre_tool",
+    "post_tool",
+    "checkpoint",
+    "subagent_start",
+    "file_context",
+    "session_journal",
+    "recovery",
+    "code_map",
+];
 
 /// Уровень памяти (D136): L2 и L3 части 04 на `0.0.11-m6` слились.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -249,7 +259,8 @@ pub async fn status(c: &ZamClient, solution: Option<&str>) -> MemoryStatus {
     }
 }
 
-async fn check_token(c: &ZamClient) -> TokenState {
+/// Проверяет токен без привязки решения, запросов к Vault и вызова хуков.
+pub async fn check_token(c: &ZamClient) -> TokenState {
     match c
         .get_json("/api/v1/spaces", &Ctx::default(), STATUS_LIMIT)
         .await
@@ -268,7 +279,46 @@ fn guid_ok(g: &str) -> bool {
     !g.is_empty() && g.len() <= 64 && g.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
-async fn check_solution(c: &ZamClient, solution: Option<&str>) -> SolutionState {
+/// Older servers report membership only. A token can narrow that grant.
+pub(crate) fn solution_access(v: &Value, id: &str) -> Option<&'static str> {
+    if !v["agent_solution_id"].as_str()?.eq_ignore_ascii_case(id) {
+        return None;
+    }
+    let role = v["access"].as_str()?;
+    let effective = match v.get("effective_access") {
+        None => role,
+        Some(value) => value.as_str()?,
+    };
+    match (role, effective) {
+        ("rw", "rw") => Some("rw"),
+        ("ro", "ro" | "rw") | ("rw", "ro") => Some("ro"),
+        _ => None,
+    }
+}
+
+#[test]
+fn effective_access_can_only_restrict_the_matching_solution() {
+    let mut v = serde_json::json!({"agent_solution_id":"A","access":"rw"});
+    assert_eq!(solution_access(&v, "a"), Some("rw"));
+    assert_eq!(solution_access(&v, "b"), None);
+    for bad in [Value::Null, Value::Bool(true), Value::from("unknown")] {
+        v["effective_access"] = bad;
+        assert_eq!(solution_access(&v, "a"), None);
+    }
+    v["effective_access"] = Value::from("rw");
+    assert_eq!(solution_access(&v, "a"), Some("rw"));
+    v["effective_access"] = Value::from("ro");
+    assert_eq!(solution_access(&v, "a"), Some("ro"));
+    v["access"] = Value::from("ro");
+    assert_eq!(solution_access(&v, "a"), Some("ro"));
+    v["effective_access"] = Value::from("rw");
+    assert_eq!(solution_access(&v, "a"), Some("ro"));
+    v["access"] = Value::Null;
+    assert_eq!(solution_access(&v, "a"), None);
+}
+
+/// Проверка привязки и прав на одно решение без открытия сессии.
+pub async fn check_solution(c: &ZamClient, solution: Option<&str>) -> SolutionState {
     let Some(g) = solution else {
         return SolutionState::NotBound;
     };
@@ -278,6 +328,11 @@ async fn check_solution(c: &ZamClient, solution: Option<&str>) -> SolutionState 
     let path = format!("/api/v1/solutions/{g}");
     match c.get_json(&path, &Ctx::default(), STATUS_LIMIT).await {
         Ok(v) => {
+            let Some(access) = solution_access(&v, g) else {
+                return SolutionState::Unchecked(
+                    "Сервер не подтвердил идентификатор или права решения".to_owned(),
+                );
+            };
             let s = |k: &str| {
                 v.get(k)
                     .and_then(Value::as_str)
@@ -287,7 +342,7 @@ async fn check_solution(c: &ZamClient, solution: Option<&str>) -> SolutionState 
             SolutionState::Bound {
                 name: s("name"),
                 role: s("role"),
-                access: s("access"),
+                access: access.to_owned(),
             }
         }
         Err(e) => match e.kind {
@@ -331,7 +386,7 @@ async fn check_vault(c: &ZamClient) -> VaultState {
 /// Выключенные типы подсказок: `hooks` ответа `/recall` `session_start` без сессии и без
 /// учёта (`record: false`). Ошибка запроса или ответ без объекта `hooks` — `Err(причина)`:
 /// подсказки не проверены.
-async fn check_hooks(c: &ZamClient) -> Result<Vec<String>, String> {
+pub(crate) async fn check_hooks(c: &ZamClient) -> Result<Vec<String>, String> {
     let body = json!({"event": "session_start", "record": false, "budget_tokens": 1});
     match c
         .send_json(

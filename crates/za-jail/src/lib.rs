@@ -179,7 +179,27 @@ pub enum RunnerError {
     Io(#[from] std::io::Error),
 }
 
+/// Получает строку stdout без LF или None при отсутствии первого ответа.
+/// Возвращает очередную запись stdin с LF или None для закрытия канала.
+/// Не должен блокировать цикл ввода-вывода.
+pub type OnLine = Box<dyn FnMut(Option<&[u8]>) -> std::io::Result<Option<Vec<u8>>> + Send>;
+pub struct LineHandler {
+    /// Однократный тайм-аут только для первого ответа до получения данных.
+    pub first_timeout: Option<Duration>,
+    pub on_line: OnLine,
+}
+
 /// Запуск дочерних процессов. Бросок future убивает всё дерево процессов.
 pub trait Runner: Send + Sync {
     fn run(&self, spec: CommandSpec) -> BoxFuture<'static, Result<Output, RunnerError>>;
+
+    /// Диалог с начальным сообщением в spec.stdin. Общие пределы времени
+    /// и объёма действуют на весь обмен. Без поддержки запуск запрещён.
+    fn exchange(
+        &self,
+        _spec: CommandSpec,
+        _handler: LineHandler,
+    ) -> BoxFuture<'static, Result<Output, RunnerError>> {
+        Box::pin(async { Err(std::io::Error::from(std::io::ErrorKind::Unsupported).into()) })
+    }
 }

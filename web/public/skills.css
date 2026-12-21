@@ -1,0 +1,17 @@
+.palette.skills{width:min(565px,95vw);padding:16px;overflow-wrap:anywhere}
+.skills header,.skills footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0;border:0;height:auto}
+.skills h2{margin:0;font-size:20px}
+.skills header button{font-size:23px}
+.skills input{width:100%;margin-top:12px;padding:9px;color:inherit;background:var(--side);border:1px solid var(--line);border-radius:8px}
+.skills p,.skills small,.skills span{color:var(--muted);font-size:14px}
+.skills p{margin:8px 0}
+.skills section{overscroll-behavior:contain}
+.skills section button,.skills article{display:grid;grid-template-columns:1fr auto;gap:4px 8px;padding:10px;line-height:1.35;margin:0 0 6px}
+.skills section button{background:var(--side);color:var(--accent)}
+.skills small{grid-column:1/-1}
+.skills details{grid-column:1/-1;font-size:14px}
+.skills summary{cursor:pointer;color:var(--accent);padding:6px 0}
+.skills details div{padding:5px 0;border-top:1px solid var(--line)}
+.skills pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;background:var(--side);padding:8px;margin:0}
+.skills footer{margin-top:8px}
+.skills footer button:last-child{margin-left:auto}

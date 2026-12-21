@@ -34,6 +34,23 @@ async fn reads_n_ctx_from_root() {
     assert_eq!(p.n_ctx, 32768);
     assert_eq!(p.model, "m.gguf");
     assert_eq!(p.total_slots, Some(4));
+    assert_eq!(p.vision, None);
+}
+
+#[tokio::test]
+async fn vision_requires_an_explicit_boolean() {
+    for (body, expected) in [
+        (r#"{"n_ctx":8192,"modalities":{"vision":true}}"#, Some(true)),
+        (
+            r#"{"n_ctx":8192,"modalities":{"vision":false}}"#,
+            Some(false),
+        ),
+        (r#"{"n_ctx":8192,"modalities":{"vision":"true"}}"#, None),
+        (r#"{"n_ctx":8192,"vision":false}"#, None),
+    ] {
+        let base = serve(body, "application/json").await;
+        assert_eq!(probe_llama(&base).await.unwrap().vision, expected);
+    }
 }
 
 #[tokio::test]

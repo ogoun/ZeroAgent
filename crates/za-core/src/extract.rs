@@ -4,7 +4,7 @@
 //! Разборщики HTML и PDF работают только в отдельном процессе: падение, переполнение стека
 //! и зависание разборщика убивают подпроцесс, а не агента. Здесь — только контракт; его
 //! реализует бинарник (`zero_agent::extract::ProcessExtractor`, подкоманда
-//! `zero-agent extract <html|pdf>`), потребители — `web_fetch` (`za-web`) и `read` у PDF.
+//! `bfg extract <html|pdf>`), потребители — `web_fetch` (`za-web`) и `read` у PDF.
 //! [`Markdown`] и [`PdfText`] — JSON в stdout подкоманды: та же форма, что у `za-extract`.
 //!
 //! Общее у потребителей PDF (задача 10): пределы ([`PDF_MAX_BYTES`], [`PDF_MAX_CHARS`]),
@@ -27,6 +27,14 @@ pub struct HtmlRequest {
     pub html: String,
     /// Итоговый адрес страницы: для относительных ссылок.
     pub base_url: String,
+}
+
+/// Сырой результат DuckDuckGo Lite. Адрес проверяет шлюз после извлечения.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchRow {
+    pub href: String,
+    pub title: String,
+    pub snippet: String,
 }
 
 /// Итог разбора HTML (D109): Markdown тела и текст `<title>` отдельным полем.
@@ -100,6 +108,13 @@ pub enum ExtractError {
 
 /// Извлекатель текста (D113, D127). `Send + Sync`: его держат инструменты в `Arc`.
 pub trait Extractor: Send + Sync {
+    /// Таблица результатов DuckDuckGo Lite в изолированном процессе.
+    fn duckduckgo(
+        &self,
+        _html: String,
+    ) -> BoxFuture<'static, Result<Vec<SearchRow>, ExtractError>> {
+        Box::pin(async { Err(ExtractError::Unavailable) })
+    }
     /// HTML → Markdown и заголовок.
     fn html(&self, req: HtmlRequest) -> BoxFuture<'static, Result<Markdown, ExtractError>>;
     /// Текст страниц PDF.

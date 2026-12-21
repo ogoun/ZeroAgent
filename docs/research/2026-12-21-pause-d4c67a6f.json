@@ -1,0 +1,2343 @@
+{
+  "date": "2026-12-21",
+  "spec": "NFR-03, SWM-063..065 and CORE-005",
+  "platform": "Windows x64, Chrome, software rendering, loopback HTTP streaming fixture",
+  "method": "Same web/control.spec.js tests, pause, reconnect to the task, with BFG_TEST_NFR enabled, three repetitions each on fresh journals and after inserting a million records. Planned six pauses and six cancellations per condition. A setup failure counts as a missing observation. Elapsed times in milliseconds include browser dispatch and polling. Applied requires BOTH the run state and applied receipt. Also measure disconnection of the managed stream. Transactions seen in asynchronous diagnostics by observation time are in microseconds. A single worker means no concurrent storage test. The three-worker runs overlapped with cargo test --locked --offline -p za-store --tests -- --test-threads=4. Live model runs with a separate .43 server operated on the same host during both measurements. This measures the local main task, not worker or remote commands. No power failure was simulated.",
+  "cases": [
+    {
+      "agent_sha256": "d4c67a6f2f916e29f068a4a471173e234472ae96af02f0298059c4a8ae3d4109",
+      "workers": 1,
+      "storage": null,
+      "plannedPairs": 6,
+      "metrics": [
+        {
+          "command": "pause",
+          "count": 6,
+          "passed": 6,
+          "limitMs": 200,
+          "worstAppliedMs": 129.15,
+          "worstStreamClosedMs": 120.14,
+          "observedForcedCommits": [
+            [],
+            [],
+            [],
+            [],
+            [],
+            []
+          ]
+        },
+        {
+          "command": "cancel",
+          "count": 6,
+          "passed": 6,
+          "limitMs": 2000,
+          "worstAppliedMs": 112.9,
+          "worstStreamClosedMs": 103.99,
+          "observedForcedCommits": [
+            [
+              40691
+            ],
+            [
+              95628
+            ],
+            [
+              71464
+            ],
+            [
+              46109
+            ],
+            [
+              74698
+            ],
+            [
+              34002
+            ]
+          ]
+        }
+      ],
+      "samples": [
+        {
+          "command": "pause",
+          "large": false,
+          "dispatch": 17.33809999999994,
+          "sent": 15.90230000000065,
+          "responded": 19.544400000000678,
+          "requestVisible": 17.458599999999933,
+          "applied": 22.289200000000164,
+          "streamClosed": 18.91030000000046,
+          "reads": 2,
+          "slowestRead": 0.2655000000004293,
+          "slowestWait": 4.561399999999594,
+          "transactions": [
+            {
+              "walProbeUs": 22
+            },
+            {
+              "commitUs": 107,
+              "prepareUs": 622,
+              "durable": false,
+              "before": [
+                131,
+                0
+              ],
+              "after": [
+                137,
+                0
+              ]
+            },
+            {
+              "pauseStoreUs": 840
+            },
+            {
+              "commitUs": 45,
+              "prepareUs": 243,
+              "durable": false,
+              "before": [
+                137,
+                0
+              ],
+              "after": [
+                141,
+                0
+              ]
+            },
+            {
+              "commitUs": 58,
+              "prepareUs": 346,
+              "durable": false,
+              "before": [
+                141,
+                0
+              ],
+              "after": [
+                146,
+                0
+              ]
+            },
+            {
+              "commitUs": 60,
+              "prepareUs": 277,
+              "durable": false,
+              "before": [
+                146,
+                0
+              ],
+              "after": [
+                151,
+                0
+              ]
+            },
+            {
+              "commitUs": 67,
+              "prepareUs": 350,
+              "durable": false,
+              "before": [
+                151,
+                0
+              ],
+              "after": [
+                157,
+                0
+              ]
+            },
+            {
+              "commitUs": 127,
+              "prepareUs": 254,
+              "durable": false,
+              "before": [
+                157,
+                0
+              ],
+              "after": [
+                162,
+                0
+              ]
+            },
+            {
+              "commitUs": 98,
+              "prepareUs": 173,
+              "durable": false,
+              "before": [
+                162,
+                0
+              ],
+              "after": [
+                169,
+                0
+              ]
+            },
+            {
+              "commitUs": 48,
+              "prepareUs": 539,
+              "durable": false,
+              "before": [
+                169,
+                0
+              ],
+              "after": [
+                176,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "command": "cancel",
+          "large": false,
+          "dispatch": 6.446700000000419,
+          "sent": 5.996900000000096,
+          "responded": 50.02680000000146,
+          "requestVisible": 48.082900000001246,
+          "applied": 53.68630000000121,
+          "streamClosed": 48.95130000000063,
+          "reads": 5,
+          "slowestRead": 0.4422999999987951,
+          "slowestWait": 15.926799999999275,
+          "transactions": [
+            {
+              "walProbeUs": 39
+            },
+            {
+              "commitUs": 40691,
+              "prepareUs": 660,
+              "durable": true,
+              "before": [
+                261,
+                0
+              ],
+              "after": [
+                267,
+                0
+              ]
+            },
+            {
+              "commitUs": 120,
+              "prepareUs": 173,
+              "durable": false,
+              "before": [
+                267,
+                0
+              ],
+              "after": [
+                271,
+                0
+              ]
+            },
+            {
+              "commitUs": 199,
+              "prepareUs": 330,
+              "durable": false,
+              "before": [
+                271,
+                0
+              ],
+              "after": [
+                276,
+                0
+              ]
+            },
+            {
+              "commitUs": 129,
+              "prepareUs": 153,
+              "durable": false,
+              "before": [
+                276,
+                0
+              ],
+              "after": [
+                281,
+                0
+              ]
+            },
+            {
+              "commitUs": 120,
+              "prepareUs": 348,
+              "durable": false,
+              "before": [
+                281,
+                0
+              ],
+              "after": [
+                287,
+                0
+              ]
+            },
+            {
+              "commitUs": 53,
+              "prepareUs": 156,
+              "durable": false,
+              "before": [
+                287,
+                0
+              ],
+              "after": [
+                292,
+                0
+              ]
+            },
+            {
+              "commitUs": 56,
+              "prepareUs": 760,
+              "durable": false,
+              "before": [
+                292,
+                0
+              ],
+              "after": [
+                299,
+                0
+              ]
+            },
+            {
+              "commitUs": 86,
+              "prepareUs": 164,
+              "durable": false,
+              "before": [
+                299,
+                0
+              ],
+              "after": [
+                306,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "command": "pause",
+          "large": true,
+          "dispatch": 25.44629999999961,
+          "sent": 24.98609999999826,
+          "responded": 121.4481999999989,
+          "requestVisible": 118.54400000000169,
+          "applied": 129.14570000000094,
+          "streamClosed": 120.13829999999871,
+          "reads": 9,
+          "slowestRead": 0.13520000000062282,
+          "slowestWait": 17.981700000000274,
+          "transactions": [
+            {
+              "checkpointUs": 13897,
+              "bytes": 166081352
+            },
+            {
+              "walProbeUs": 14049
+            },
+            {
+              "commitUs": 78655,
+              "prepareUs": 844,
+              "durable": false,
+              "before": [
+                0,
+                0
+              ],
+              "after": [
+                6,
+                0
+              ]
+            },
+            {
+              "pauseStoreUs": 93687
+            },
+            {
+              "commitUs": 47,
+              "prepareUs": 291,
+              "durable": false,
+              "before": [
+                6,
+                0
+              ],
+              "after": [
+                10,
+                0
+              ]
+            },
+            {
+              "commitUs": 54,
+              "prepareUs": 364,
+              "durable": false,
+              "before": [
+                10,
+                0
+              ],
+              "after": [
+                15,
+                0
+              ]
+            },
+            {
+              "commitUs": 90,
+              "prepareUs": 261,
+              "durable": false,
+              "before": [
+                15,
+                0
+              ],
+              "after": [
+                20,
+                0
+              ]
+            },
+            {
+              "commitUs": 69,
+              "prepareUs": 318,
+              "durable": false,
+              "before": [
+                20,
+                0
+              ],
+              "after": [
+                26,
+                0
+              ]
+            },
+            {
+              "commitUs": 55,
+              "prepareUs": 239,
+              "durable": false,
+              "before": [
+                26,
+                0
+              ],
+              "after": [
+                31,
+                0
+              ]
+            },
+            {
+              "commitUs": 118,
+              "prepareUs": 342,
+              "durable": false,
+              "before": [
+                31,
+                0
+              ],
+              "after": [
+                38,
+                0
+              ]
+            },
+            {
+              "commitUs": 52,
+              "prepareUs": 506,
+              "durable": false,
+              "before": [
+                38,
+                0
+              ],
+              "after": [
+                45,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "command": "cancel",
+          "large": true,
+          "dispatch": 6.546200000000681,
+          "sent": 6.1437000000005355,
+          "responded": 105.3940999999977,
+          "requestVisible": 102.59720000000016,
+          "applied": 112.89879999999903,
+          "streamClosed": 103.98219999999856,
+          "reads": 10,
+          "slowestRead": 0.17339999999967404,
+          "slowestWait": 16.544099999999162,
+          "transactions": [
+            {
+              "walProbeUs": 19
+            },
+            {
+              "commitUs": 95628,
+              "prepareUs": 763,
+              "durable": true,
+              "before": [
+                91,
+                0
+              ],
+              "after": [
+                97,
+                0
+              ]
+            },
+            {
+              "commitUs": 58,
+              "prepareUs": 324,
+              "durable": false,
+              "before": [
+                97,
+                0
+              ],
+              "after": [
+                101,
+                0
+              ]
+            },
+            {
+              "commitUs": 76,
+              "prepareUs": 426,
+              "durable": false,
+              "before": [
+                101,
+                0
+              ],
+              "after": [
+                109,
+                0
+              ]
+            },
+            {
+              "commitUs": 111,
+              "prepareUs": 360,
+              "durable": false,
+              "before": [
+                109,
+                0
+              ],
+              "after": [
+                114,
+                0
+              ]
+            },
+            {
+              "commitUs": 47,
+              "prepareUs": 401,
+              "durable": false,
+              "before": [
+                114,
+                0
+              ],
+              "after": [
+                120,
+                0
+              ]
+            },
+            {
+              "commitUs": 39,
+              "prepareUs": 222,
+              "durable": false,
+              "before": [
+                120,
+                0
+              ],
+              "after": [
+                125,
+                0
+              ]
+            },
+            {
+              "commitUs": 112,
+              "prepareUs": 919,
+              "durable": false,
+              "before": [
+                125,
+                0
+              ],
+              "after": [
+                132,
+                0
+              ]
+            },
+            {
+              "commitUs": 46,
+              "prepareUs": 176,
+              "durable": false,
+              "before": [
+                132,
+                0
+              ],
+              "after": [
+                139,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "command": "pause",
+          "large": false,
+          "dispatch": 22.716099999999642,
+          "sent": 21.954099999999926,
+          "responded": 25.85699999999997,
+          "requestVisible": 22.843599999999242,
+          "applied": 34.13459999999941,
+          "streamClosed": 25.3183999999992,
+          "reads": 3,
+          "slowestRead": 0.18469999999979336,
+          "slowestWait": 6.13169999999991,
+          "transactions": [
+            {
+              "walProbeUs": 24
+            },
+            {
+              "commitUs": 141,
+              "prepareUs": 784,
+              "durable": false,
+              "before": [
+                205,
+                0
+              ],
+              "after": [
+                211,
+                0
+              ]
+            },
+            {
+              "pauseStoreUs": 1060
+            },
+            {
+              "commitUs": 58,
+              "prepareUs": 312,
+              "durable": false,
+              "before": [
+                211,
+                0
+              ],
+              "after": [
+                215,
+                0
+              ]
+            },
+            {
+              "commitUs": 63,
+              "prepareUs": 314,
+              "durable": false,
+              "before": [
+                215,
+                0
+              ],
+              "after": [
+                220,
+                0
+              ]
+            },
+            {
+              "commitUs": 153,
+              "prepareUs": 348,
+              "durable": false,
+              "before": [
+                220,
+                0
+              ],
+              "after": [
+                225,
+                0
+              ]
+            },
+            {
+              "commitUs": 72,
+              "prepareUs": 313,
+              "durable": false,
+              "before": [
+                225,
+                0
+              ],
+              "after": [
+                231,
+                0
+              ]
+            },
+            {
+              "commitUs": 63,
+              "prepareUs": 324,
+              "durable": false,
+              "before": [
+                231,
+                0
+              ],
+              "after": [
+                236,
+                0
+              ]
+            },
+            {
+              "commitUs": 131,
+              "prepareUs": 273,
+              "durable": false,
+              "before": [
+                236,
+                0
+              ],
+              "after": [
+                243,
+                0
+              ]
+            },
+            {
+              "commitUs": 61,
+              "prepareUs": 782,
+              "durable": false,
+              "before": [
+                243,
+                0
+              ],
+              "after": [
+                250,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "command": "cancel",
+          "large": false,
+          "dispatch": 7.007600000000821,
+          "sent": 6.615500000000793,
+          "responded": 81.80490000000009,
+          "requestVisible": 82.33000000000084,
+          "applied": 89.58470000000034,
+          "streamClosed": 80.98070000000007,
+          "reads": 8,
+          "slowestRead": 0.11430000000018481,
+          "slowestWait": 16.103900000000067,
+          "transactions": [
+            {
+              "walProbeUs": 39
+            },
+            {
+              "commitUs": 71464,
+              "prepareUs": 895,
+              "durable": true,
+              "before": [
+                335,
+                0
+              ],
+              "after": [
+                341,
+                0
+              ]
+            },
+            {
+              "commitUs": 52,
+              "prepareUs": 279,
+              "durable": false,
+              "before": [
+                341,
+                0
+              ],
+              "after": [
+                345,
+                0
+              ]
+            },
+            {
+              "commitUs": 135,
+              "prepareUs": 408,
+              "durable": false,
+              "before": [
+                345,
+                0
+              ],
+              "after": [
+                350,
+                0
+              ]
+            },
+            {
+              "commitUs": 96,
+              "prepareUs": 166,
+              "durable": false,
+              "before": [
+                350,
+                0
+              ],
+              "after": [
+                355,
+                0
+              ]
+            },
+            {
+              "commitUs": 43,
+              "prepareUs": 279,
+              "durable": false,
+              "before": [
+                355,
+                0
+              ],
+              "after": [
+                361,
+                0
+              ]
+            },
+            {
+              "commitUs": 46,
+              "prepareUs": 159,
+              "durable": false,
+              "before": [
+                361,
+                0
+              ],
+              "after": [
+                366,
+                0
+              ]
+            },
+            {
+              "commitUs": 82,
+              "prepareUs": 782,
+              "durable": false,
+              "before": [
+                366,
+                0
+              ],
+              "after": [
+                373,
+                0
+              ]
+            },
+            {
+              "commitUs": 101,
+              "prepareUs": 258,
+              "durable": false,
+              "before": [
+                373,
+                0
+              ],
+              "after": [
+                380,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "command": "pause",
+          "large": true,
+          "dispatch": 23.671599999997852,
+          "sent": 23.13590000000113,
+          "responded": 58.5721999999987,
+          "requestVisible": 53.703300000001036,
+          "applied": 63.603800000000774,
+          "streamClosed": 55.73619999999937,
+          "reads": 5,
+          "slowestRead": 0.10289999999804422,
+          "slowestWait": 16.215899999999237,
+          "transactions": [
+            {
+              "checkpointUs": 17084,
+              "bytes": 166386232
+            },
+            {
+              "walProbeUs": 17233
+            },
+            {
+              "commitUs": 13001,
+              "prepareUs": 648,
+              "durable": false,
+              "before": [
+                0,
+                0
+              ],
+              "after": [
+                6,
+                0
+              ]
+            },
+            {
+              "pauseStoreUs": 31003
+            },
+            {
+              "commitUs": 165,
+              "prepareUs": 328,
+              "durable": false,
+              "before": [
+                6,
+                0
+              ],
+              "after": [
+                10,
+                0
+              ]
+            },
+            {
+              "commitUs": 128,
+              "prepareUs": 1029,
+              "durable": false,
+              "before": [
+                10,
+                0
+              ],
+              "after": [
+                15,
+                0
+              ]
+            },
+            {
+              "commitUs": 223,
+              "prepareUs": 541,
+              "durable": false,
+              "before": [
+                15,
+                0
+              ],
+              "after": [
+                20,
+                0
+              ]
+            },
+            {
+              "commitUs": 44,
+              "prepareUs": 387,
+              "durable": false,
+              "before": [
+                20,
+                0
+              ],
+              "after": [
+                26,
+                0
+              ]
+            },
+            {
+              "commitUs": 34,
+              "prepareUs": 156,
+              "durable": false,
+              "before": [
+                26,
+                0
+              ],
+              "after": [
+                31,
+                0
+              ]
+            },
+            {
+              "commitUs": 70,
+              "prepareUs": 199,
+              "durable": false,
+              "before": [
+                31,
+                0
+              ],
+              "after": [
+                38,
+                0
+              ]
+            },
+            {
+              "commitUs": 47,
+              "prepareUs": 371,
+              "durable": false,
+              "before": [
+                38,
+                0
+              ],
+              "after": [
+                45,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "command": "cancel",
+          "large": true,
+          "dispatch": 6.285400000000664,
+          "sent": 5.874700000000303,
+          "responded": 54.88600000000224,
+          "requestVisible": 54.72149999999965,
+          "applied": 60.65320000000065,
+          "streamClosed": 54.14490000000296,
+          "reads": 6,
+          "slowestRead": 0.08449999999720603,
+          "slowestWait": 15.955400000002555,
+          "transactions": [
+            {
+              "walProbeUs": 28
+            },
+            {
+              "commitUs": 46109,
+              "prepareUs": 823,
+              "durable": true,
+              "before": [
+                91,
+                0
+              ],
+              "after": [
+                97,
+                0
+              ]
+            },
+            {
+              "commitUs": 48,
+              "prepareUs": 236,
+              "durable": false,
+              "before": [
+                97,
+                0
+              ],
+              "after": [
+                101,
+                0
+              ]
+            },
+            {
+              "commitUs": 66,
+              "prepareUs": 431,
+              "durable": false,
+              "before": [
+                101,
+                0
+              ],
+              "after": [
+                109,
+                0
+              ]
+            },
+            {
+              "commitUs": 80,
+              "prepareUs": 241,
+              "durable": false,
+              "before": [
+                109,
+                0
+              ],
+              "after": [
+                114,
+                0
+              ]
+            },
+            {
+              "commitUs": 40,
+              "prepareUs": 244,
+              "durable": false,
+              "before": [
+                114,
+                0
+              ],
+              "after": [
+                120,
+                0
+              ]
+            },
+            {
+              "commitUs": 34,
+              "prepareUs": 170,
+              "durable": false,
+              "before": [
+                120,
+                0
+              ],
+              "after": [
+                125,
+                0
+              ]
+            },
+            {
+              "commitUs": 97,
+              "prepareUs": 490,
+              "durable": false,
+              "before": [
+                125,
+                0
+              ],
+              "after": [
+                132,
+                0
+              ]
+            },
+            {
+              "commitUs": 42,
+              "prepareUs": 160,
+              "durable": false,
+              "before": [
+                132,
+                0
+              ],
+              "after": [
+                139,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "command": "pause",
+          "large": false,
+          "dispatch": 16.67609999999968,
+          "sent": 15.886099999999715,
+          "responded": 18.838700000000244,
+          "requestVisible": 16.8166999999994,
+          "applied": 22.39310000000023,
+          "streamClosed": 18.34729999999945,
+          "reads": 2,
+          "slowestRead": 0.141500000000633,
+          "slowestWait": 5.431700000000092,
+          "transactions": [
+            {
+              "walProbeUs": 22
+            },
+            {
+              "commitUs": 79,
+              "prepareUs": 678,
+              "durable": false,
+              "before": [
+                205,
+                0
+              ],
+              "after": [
+                211,
+                0
+              ]
+            },
+            {
+              "pauseStoreUs": 881
+            },
+            {
+              "commitUs": 39,
+              "prepareUs": 419,
+              "durable": false,
+              "before": [
+                211,
+                0
+              ],
+              "after": [
+                215,
+                0
+              ]
+            },
+            {
+              "commitUs": 42,
+              "prepareUs": 329,
+              "durable": false,
+              "before": [
+                215,
+                0
+              ],
+              "after": [
+                220,
+                0
+              ]
+            },
+            {
+              "commitUs": 86,
+              "prepareUs": 238,
+              "durable": false,
+              "before": [
+                220,
+                0
+              ],
+              "after": [
+                225,
+                0
+              ]
+            },
+            {
+              "commitUs": 45,
+              "prepareUs": 267,
+              "durable": false,
+              "before": [
+                225,
+                0
+              ],
+              "after": [
+                231,
+                0
+              ]
+            },
+            {
+              "commitUs": 37,
+              "prepareUs": 201,
+              "durable": false,
+              "before": [
+                231,
+                0
+              ],
+              "after": [
+                236,
+                0
+              ]
+            },
+            {
+              "commitUs": 80,
+              "prepareUs": 203,
+              "durable": false,
+              "before": [
+                236,
+                0
+              ],
+              "after": [
+                243,
+                0
+              ]
+            },
+            {
+              "commitUs": 63,
+              "prepareUs": 607,
+              "durable": false,
+              "before": [
+                243,
+                0
+              ],
+              "after": [
+                250,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "command": "cancel",
+          "large": false,
+          "dispatch": 6.6721000000006825,
+          "sent": 6.29989999999998,
+          "responded": 85.02970000000005,
+          "requestVisible": 83.39850000000024,
+          "applied": 88.16940000000068,
+          "streamClosed": 83.23340000000007,
+          "reads": 8,
+          "slowestRead": 0.11740000000008877,
+          "slowestWait": 16.035400000000664,
+          "transactions": [
+            {
+              "walProbeUs": 27
+            },
+            {
+              "commitUs": 74698,
+              "prepareUs": 506,
+              "durable": true,
+              "before": [
+                85,
+                0
+              ],
+              "after": [
+                91,
+                0
+              ]
+            },
+            {
+              "commitUs": 64,
+              "prepareUs": 434,
+              "durable": false,
+              "before": [
+                91,
+                0
+              ],
+              "after": [
+                95,
+                0
+              ]
+            },
+            {
+              "commitUs": 136,
+              "prepareUs": 444,
+              "durable": false,
+              "before": [
+                95,
+                0
+              ],
+              "after": [
+                100,
+                0
+              ]
+            },
+            {
+              "commitUs": 54,
+              "prepareUs": 252,
+              "durable": false,
+              "before": [
+                100,
+                0
+              ],
+              "after": [
+                105,
+                0
+              ]
+            },
+            {
+              "commitUs": 79,
+              "prepareUs": 469,
+              "durable": false,
+              "before": [
+                105,
+                0
+              ],
+              "after": [
+                111,
+                0
+              ]
+            },
+            {
+              "commitUs": 165,
+              "prepareUs": 247,
+              "durable": false,
+              "before": [
+                111,
+                0
+              ],
+              "after": [
+                116,
+                0
+              ]
+            },
+            {
+              "commitUs": 188,
+              "prepareUs": 712,
+              "durable": false,
+              "before": [
+                116,
+                0
+              ],
+              "after": [
+                123,
+                0
+              ]
+            },
+            {
+              "commitUs": 211,
+              "prepareUs": 285,
+              "durable": false,
+              "before": [
+                123,
+                0
+              ],
+              "after": [
+                130,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "command": "pause",
+          "large": true,
+          "dispatch": 30.171900000001187,
+          "sent": 29.267400000000634,
+          "responded": 80.77770000000237,
+          "requestVisible": 77.24910000000091,
+          "applied": 83.08520000000135,
+          "streamClosed": 79.26330000000235,
+          "reads": 6,
+          "slowestRead": 0.15260000000125729,
+          "slowestWait": 15.098500000000058,
+          "transactions": [
+            {
+              "checkpointUs": 10498,
+              "bytes": 166081352
+            },
+            {
+              "walProbeUs": 10716
+            },
+            {
+              "commitUs": 36558,
+              "prepareUs": 569,
+              "durable": false,
+              "before": [
+                0,
+                0
+              ],
+              "after": [
+                6,
+                0
+              ]
+            },
+            {
+              "pauseStoreUs": 47955
+            },
+            {
+              "commitUs": 75,
+              "prepareUs": 510,
+              "durable": false,
+              "before": [
+                6,
+                0
+              ],
+              "after": [
+                10,
+                0
+              ]
+            },
+            {
+              "commitUs": 39,
+              "prepareUs": 298,
+              "durable": false,
+              "before": [
+                10,
+                0
+              ],
+              "after": [
+                15,
+                0
+              ]
+            },
+            {
+              "commitUs": 71,
+              "prepareUs": 115,
+              "durable": false,
+              "before": [
+                15,
+                0
+              ],
+              "after": [
+                20,
+                0
+              ]
+            },
+            {
+              "commitUs": 43,
+              "prepareUs": 226,
+              "durable": false,
+              "before": [
+                20,
+                0
+              ],
+              "after": [
+                26,
+                0
+              ]
+            },
+            {
+              "commitUs": 35,
+              "prepareUs": 153,
+              "durable": false,
+              "before": [
+                26,
+                0
+              ],
+              "after": [
+                31,
+                0
+              ]
+            },
+            {
+              "commitUs": 63,
+              "prepareUs": 163,
+              "durable": false,
+              "before": [
+                31,
+                0
+              ],
+              "after": [
+                38,
+                0
+              ]
+            },
+            {
+              "commitUs": 49,
+              "prepareUs": 341,
+              "durable": false,
+              "before": [
+                38,
+                0
+              ],
+              "after": [
+                45,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "command": "cancel",
+          "large": true,
+          "dispatch": 8.576499999999214,
+          "sent": 8.039699999997538,
+          "responded": 45.600500000000466,
+          "requestVisible": 42.94830000000002,
+          "applied": 48.14809999999852,
+          "streamClosed": 44.733799999998155,
+          "reads": 5,
+          "slowestRead": 0.1709999999984575,
+          "slowestWait": 16.086699999999837,
+          "transactions": [
+            {
+              "walProbeUs": 24
+            },
+            {
+              "commitUs": 34002,
+              "prepareUs": 626,
+              "durable": true,
+              "before": [
+                91,
+                0
+              ],
+              "after": [
+                97,
+                0
+              ]
+            },
+            {
+              "commitUs": 71,
+              "prepareUs": 424,
+              "durable": false,
+              "before": [
+                97,
+                0
+              ],
+              "after": [
+                101,
+                0
+              ]
+            },
+            {
+              "commitUs": 75,
+              "prepareUs": 285,
+              "durable": false,
+              "before": [
+                101,
+                0
+              ],
+              "after": [
+                109,
+                0
+              ]
+            },
+            {
+              "commitUs": 95,
+              "prepareUs": 230,
+              "durable": false,
+              "before": [
+                109,
+                0
+              ],
+              "after": [
+                114,
+                0
+              ]
+            },
+            {
+              "commitUs": 71,
+              "prepareUs": 439,
+              "durable": false,
+              "before": [
+                114,
+                0
+              ],
+              "after": [
+                120,
+                0
+              ]
+            },
+            {
+              "commitUs": 52,
+              "prepareUs": 90,
+              "durable": false,
+              "before": [
+                120,
+                0
+              ],
+              "after": [
+                125,
+                0
+              ]
+            },
+            {
+              "commitUs": 142,
+              "prepareUs": 705,
+              "durable": false,
+              "before": [
+                125,
+                0
+              ],
+              "after": [
+                132,
+                0
+              ]
+            },
+            {
+              "commitUs": 65,
+              "prepareUs": 284,
+              "durable": false,
+              "before": [
+                132,
+                0
+              ],
+              "after": [
+                139,
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "agent_sha256": "d4c67a6f2f916e29f068a4a471173e234472ae96af02f0298059c4a8ae3d4109",
+      "workers": 3,
+      "storage": {
+        "passed": 143,
+        "failed": 0,
+        "ignored": 1
+      },
+      "plannedPairs": 6,
+      "metrics": [
+        {
+          "command": "pause",
+          "count": 3,
+          "passed": 2,
+          "limitMs": 200,
+          "worstAppliedMs": 290.99,
+          "worstStreamClosedMs": 284.25,
+          "observedForcedCommits": [
+            [],
+            [],
+            []
+          ]
+        },
+        {
+          "command": "cancel",
+          "count": 3,
+          "passed": 3,
+          "limitMs": 2000,
+          "worstAppliedMs": 607.03,
+          "worstStreamClosedMs": 508.35,
+          "observedForcedCommits": [
+            [
+              501154
+            ],
+            [
+              131934
+            ],
+            [
+              187371
+            ]
+          ]
+        }
+      ],
+      "samples": [
+        {
+          "command": "pause",
+          "large": false,
+          "dispatch": 20.64560000000165,
+          "sent": 19.437300000001414,
+          "responded": 23.31210000000101,
+          "requestVisible": 20.813900000001013,
+          "applied": 25.9312000000009,
+          "streamClosed": 22.71900000000096,
+          "reads": 2,
+          "slowestRead": 0.16680000000087603,
+          "slowestWait": 5.036200000000463,
+          "transactions": [
+            {
+              "walProbeUs": 36
+            },
+            {
+              "commitUs": 194,
+              "prepareUs": 1183,
+              "durable": false,
+              "before": [
+                205,
+                0
+              ],
+              "after": [
+                211,
+                0
+              ]
+            },
+            {
+              "pauseStoreUs": 1538
+            },
+            {
+              "commitUs": 42,
+              "prepareUs": 225,
+              "durable": false,
+              "before": [
+                211,
+                0
+              ],
+              "after": [
+                215,
+                0
+              ]
+            },
+            {
+              "commitUs": 40,
+              "prepareUs": 326,
+              "durable": false,
+              "before": [
+                215,
+                0
+              ],
+              "after": [
+                220,
+                0
+              ]
+            },
+            {
+              "commitUs": 80,
+              "prepareUs": 331,
+              "durable": false,
+              "before": [
+                220,
+                0
+              ],
+              "after": [
+                225,
+                0
+              ]
+            },
+            {
+              "commitUs": 68,
+              "prepareUs": 294,
+              "durable": false,
+              "before": [
+                225,
+                0
+              ],
+              "after": [
+                231,
+                0
+              ]
+            },
+            {
+              "commitUs": 40,
+              "prepareUs": 252,
+              "durable": false,
+              "before": [
+                231,
+                0
+              ],
+              "after": [
+                236,
+                0
+              ]
+            },
+            {
+              "commitUs": 132,
+              "prepareUs": 175,
+              "durable": false,
+              "before": [
+                236,
+                0
+              ],
+              "after": [
+                243,
+                0
+              ]
+            },
+            {
+              "commitUs": 66,
+              "prepareUs": 620,
+              "durable": false,
+              "before": [
+                243,
+                0
+              ],
+              "after": [
+                250,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "command": "cancel",
+          "large": false,
+          "dispatch": 6.128000000000611,
+          "sent": 5.6939000000002125,
+          "responded": 510.97700000000077,
+          "requestVisible": 507.21830000000045,
+          "applied": 607.0259999999998,
+          "streamClosed": 508.3491000000013,
+          "reads": 42,
+          "slowestRead": 0.07879999999931897,
+          "slowestWait": 16.099599999999555,
+          "transactions": [
+            {
+              "walProbeUs": 28
+            },
+            {
+              "commitUs": 501154,
+              "prepareUs": 564,
+              "durable": true,
+              "before": [
+                335,
+                0
+              ],
+              "after": [
+                341,
+                0
+              ]
+            },
+            {
+              "commitUs": 51,
+              "prepareUs": 234,
+              "durable": false,
+              "before": [
+                341,
+                0
+              ],
+              "after": [
+                345,
+                0
+              ]
+            },
+            {
+              "commitUs": 85,
+              "prepareUs": 402,
+              "durable": false,
+              "before": [
+                345,
+                0
+              ],
+              "after": [
+                350,
+                0
+              ]
+            },
+            {
+              "commitUs": 48,
+              "prepareUs": 343,
+              "durable": false,
+              "before": [
+                350,
+                0
+              ],
+              "after": [
+                355,
+                0
+              ]
+            },
+            {
+              "commitUs": 52,
+              "prepareUs": 387,
+              "durable": false,
+              "before": [
+                355,
+                0
+              ],
+              "after": [
+                361,
+                0
+              ]
+            },
+            {
+              "commitUs": 90868,
+              "prepareUs": 280,
+              "durable": false,
+              "before": [
+                361,
+                0
+              ],
+              "after": [
+                366,
+                0
+              ]
+            },
+            {
+              "commitUs": 50,
+              "prepareUs": 854,
+              "durable": false,
+              "before": [
+                366,
+                0
+              ],
+              "after": [
+                373,
+                0
+              ]
+            },
+            {
+              "commitUs": 43,
+              "prepareUs": 181,
+              "durable": false,
+              "before": [
+                373,
+                0
+              ],
+              "after": [
+                380,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "command": "pause",
+          "large": true,
+          "dispatch": 25.88760000000184,
+          "sent": 25.3125,
+          "responded": 289.2198999999964,
+          "requestVisible": 281.28429999999935,
+          "applied": 290.9856,
+          "streamClosed": 284.2459000000017,
+          "reads": 21,
+          "slowestRead": 0.2128999999986263,
+          "slowestWait": 16.137300000002142,
+          "transactions": [
+            {
+              "checkpointUs": 16252,
+              "bytes": 166386232
+            },
+            {
+              "walProbeUs": 16409
+            },
+            {
+              "commitUs": 239389,
+              "prepareUs": 695,
+              "durable": false,
+              "before": [
+                0,
+                0
+              ],
+              "after": [
+                6,
+                0
+              ]
+            },
+            {
+              "pauseStoreUs": 256649
+            },
+            {
+              "commitUs": 49,
+              "prepareUs": 334,
+              "durable": false,
+              "before": [
+                6,
+                0
+              ],
+              "after": [
+                10,
+                0
+              ]
+            },
+            {
+              "commitUs": 44,
+              "prepareUs": 411,
+              "durable": false,
+              "before": [
+                10,
+                0
+              ],
+              "after": [
+                15,
+                0
+              ]
+            },
+            {
+              "commitUs": 192,
+              "prepareUs": 231,
+              "durable": false,
+              "before": [
+                15,
+                0
+              ],
+              "after": [
+                20,
+                0
+              ]
+            },
+            {
+              "commitUs": 129,
+              "prepareUs": 253,
+              "durable": false,
+              "before": [
+                20,
+                0
+              ],
+              "after": [
+                26,
+                0
+              ]
+            },
+            {
+              "commitUs": 53,
+              "prepareUs": 278,
+              "durable": false,
+              "before": [
+                26,
+                0
+              ],
+              "after": [
+                31,
+                0
+              ]
+            },
+            {
+              "commitUs": 44,
+              "prepareUs": 218,
+              "durable": false,
+              "before": [
+                31,
+                0
+              ],
+              "after": [
+                38,
+                0
+              ]
+            },
+            {
+              "commitUs": 50,
+              "prepareUs": 423,
+              "durable": false,
+              "before": [
+                38,
+                0
+              ],
+              "after": [
+                45,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "command": "cancel",
+          "large": true,
+          "dispatch": 7.968199999995704,
+          "sent": 7.521600000000035,
+          "responded": 145.83060000000114,
+          "requestVisible": 142.99689999999828,
+          "applied": 148.37290000000212,
+          "streamClosed": 142.39229999999952,
+          "reads": 12,
+          "slowestRead": 0.14050000000133878,
+          "slowestWait": 16.152399999999034,
+          "transactions": [
+            {
+              "walProbeUs": 25
+            },
+            {
+              "commitUs": 131934,
+              "prepareUs": 878,
+              "durable": true,
+              "before": [
+                91,
+                0
+              ],
+              "after": [
+                97,
+                0
+              ]
+            },
+            {
+              "commitUs": 60,
+              "prepareUs": 353,
+              "durable": false,
+              "before": [
+                97,
+                0
+              ],
+              "after": [
+                101,
+                0
+              ]
+            },
+            {
+              "commitUs": 105,
+              "prepareUs": 475,
+              "durable": false,
+              "before": [
+                101,
+                0
+              ],
+              "after": [
+                109,
+                0
+              ]
+            },
+            {
+              "commitUs": 102,
+              "prepareUs": 359,
+              "durable": false,
+              "before": [
+                109,
+                0
+              ],
+              "after": [
+                114,
+                0
+              ]
+            },
+            {
+              "commitUs": 69,
+              "prepareUs": 424,
+              "durable": false,
+              "before": [
+                114,
+                0
+              ],
+              "after": [
+                120,
+                0
+              ]
+            },
+            {
+              "commitUs": 68,
+              "prepareUs": 320,
+              "durable": false,
+              "before": [
+                120,
+                0
+              ],
+              "after": [
+                125,
+                0
+              ]
+            },
+            {
+              "commitUs": 142,
+              "prepareUs": 702,
+              "durable": false,
+              "before": [
+                125,
+                0
+              ],
+              "after": [
+                132,
+                0
+              ]
+            },
+            {
+              "commitUs": 64,
+              "prepareUs": 278,
+              "durable": false,
+              "before": [
+                132,
+                0
+              ],
+              "after": [
+                139,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "command": "pause",
+          "large": true,
+          "dispatch": 29.67609999999695,
+          "sent": 28.472099999999045,
+          "responded": 136.73649999999907,
+          "requestVisible": 129.5080999999991,
+          "applied": 158.6585999999952,
+          "streamClosed": 131.9893000000011,
+          "reads": 13,
+          "slowestRead": 0.1444000000046799,
+          "slowestWait": 16.48240000000078,
+          "transactions": [
+            {
+              "checkpointUs": 14915,
+              "bytes": 166081352
+            },
+            {
+              "walProbeUs": 15097
+            },
+            {
+              "commitUs": 86035,
+              "prepareUs": 487,
+              "durable": false,
+              "before": [
+                0,
+                0
+              ],
+              "after": [
+                6,
+                0
+              ]
+            },
+            {
+              "pauseStoreUs": 101769
+            },
+            {
+              "commitUs": 54,
+              "prepareUs": 446,
+              "durable": false,
+              "before": [
+                6,
+                0
+              ],
+              "after": [
+                10,
+                0
+              ]
+            },
+            {
+              "commitUs": 58,
+              "prepareUs": 393,
+              "durable": false,
+              "before": [
+                10,
+                0
+              ],
+              "after": [
+                15,
+                0
+              ]
+            },
+            {
+              "commitUs": 15914,
+              "prepareUs": 325,
+              "durable": false,
+              "before": [
+                15,
+                0
+              ],
+              "after": [
+                20,
+                0
+              ]
+            },
+            {
+              "commitUs": 66,
+              "prepareUs": 438,
+              "durable": false,
+              "before": [
+                20,
+                0
+              ],
+              "after": [
+                26,
+                0
+              ]
+            },
+            {
+              "commitUs": 77,
+              "prepareUs": 411,
+              "durable": false,
+              "before": [
+                26,
+                0
+              ],
+              "after": [
+                31,
+                0
+              ]
+            },
+            {
+              "commitUs": 98,
+              "prepareUs": 308,
+              "durable": false,
+              "before": [
+                31,
+                0
+              ],
+              "after": [
+                38,
+                0
+              ]
+            },
+            {
+              "commitUs": 54,
+              "prepareUs": 852,
+              "durable": false,
+              "before": [
+                38,
+                0
+              ],
+              "after": [
+                45,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "command": "cancel",
+          "large": true,
+          "dispatch": 8.26929999999993,
+          "sent": 7.807600000000093,
+          "responded": 213.47690000000148,
+          "requestVisible": 195.84279999999853,
+          "applied": 213.6883999999991,
+          "streamClosed": 210.168700000002,
+          "reads": 17,
+          "slowestRead": 0.1250999999974738,
+          "slowestWait": 16.35460000000603,
+          "transactions": [
+            {
+              "walProbeUs": 41
+            },
+            {
+              "commitUs": 187371,
+              "prepareUs": 760,
+              "durable": true,
+              "before": [
+                136,
+                0
+              ],
+              "after": [
+                142,
+                0
+              ]
+            },
+            {
+              "commitUs": 129,
+              "prepareUs": 179,
+              "durable": false,
+              "before": [
+                142,
+                0
+              ],
+              "after": [
+                146,
+                0
+              ]
+            },
+            {
+              "commitUs": 83,
+              "prepareUs": 355,
+              "durable": false,
+              "before": [
+                146,
+                0
+              ],
+              "after": [
+                154,
+                0
+              ]
+            },
+            {
+              "commitUs": 49,
+              "prepareUs": 309,
+              "durable": false,
+              "before": [
+                154,
+                0
+              ],
+              "after": [
+                159,
+                0
+              ]
+            },
+            {
+              "commitUs": 89,
+              "prepareUs": 277,
+              "durable": false,
+              "before": [
+                159,
+                0
+              ],
+              "after": [
+                165,
+                0
+              ]
+            },
+            {
+              "commitUs": 40,
+              "prepareUs": 80,
+              "durable": false,
+              "before": [
+                165,
+                0
+              ],
+              "after": [
+                170,
+                0
+              ]
+            },
+            {
+              "commitUs": 86,
+              "prepareUs": 566,
+              "durable": false,
+              "before": [
+                170,
+                0
+              ],
+              "after": [
+                177,
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "conditions": [
+    "D4C67A6F. Same control and storage implementation as 4898E196. Initialization of the project catalog and read-only mode reminders changed.",
+    "Two trust confirmations exceeded the 5 s setup limit. A third trial timed out waiting for the initial model request. Only three of the six loaded trials reached pause. Two of them met both thresholds. No missing trial is counted as a pass."
+  ],
+  "units": "Timing fields in milliseconds. Asynchronous samples ending in Us in microseconds. walProbeUs includes checkpointUs if any, pauseStoreUs includes the write, overlapping intervals must not be summed. No status, token, project path or message payload captured."
+}

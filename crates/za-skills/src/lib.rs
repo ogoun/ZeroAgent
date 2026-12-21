@@ -1,7 +1,7 @@
 //! Скиллы (R1-C2, SKL-001…007, D114–D118): разбор `SKILL.md` своим подмножеством YAML
 //! ([`parse_skill_md`]), обход доверенных деревьев ([`tree_listing`] — один код для набора
 //! доверия проекта и для чтения скиллов), обнаружение и каталог ([`discover`]), загрузка с
-//! проверкой хэша ([`load`]), поставка — core pack из 14 скиллов своими текстами
+//! проверкой хэша ([`load`]), поставка — core pack с собственными текстами
 //! ([`bundled`], [`PACK`], D120), роутер карточек tier small ([`route`], D119).
 //!
 //! Зависит только от `za-protocol` и `za-core` (`cargo xtask policy`); `za-agent` может
@@ -10,6 +10,7 @@
 
 mod discover;
 mod load;
+pub mod managed;
 mod pack;
 mod parse;
 mod route;

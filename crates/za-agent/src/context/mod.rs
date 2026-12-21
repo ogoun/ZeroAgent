@@ -27,10 +27,10 @@ pub(crate) use compact::{
 };
 pub use compact::{COMPACT_RUBRIC, CompactInput, Compacted, compact, summary_block};
 pub use prune::prune;
-pub(crate) use prune::{PRUNE_KEEP_TURNS, PRUNE_MIN_BYTES};
+pub(crate) use prune::{prune_boundary, prune_candidates};
 pub(crate) use spill::{
     DIGEST_POINTER as SPILL_DIGEST_POINTER, NOT_SAVED as SPILL_NOT_SAVED, OMITTED as SPILL_OMITTED,
-    SEARCH as SPILL_SEARCH, cut as spill_cut, spill_digest,
+    SEARCH as SPILL_SEARCH, cut as spill_cut, digest_view, spill_path, write_spill,
 };
 pub use spill::{SPILL_DIR, SpillCfg, SpillResult, spill, spill_limit_bytes, spill_name};
 
@@ -54,6 +54,8 @@ pub struct ContextBudget {
     pub prompt: u32,
     /// Описания инструментов; `None` — «по запросу» (64k+).
     pub tools: Option<u32>,
+    /// Описания инструментов ZeroAIMemory, отдельно от нативных инструментов (D166).
+    pub memory_tools: u32,
     /// Снимок памяти: [`memory_budget`].
     pub memory: u32,
     pub output_reserve: u32,
@@ -98,6 +100,12 @@ impl ContextBudget {
             prompt,
             tools,
             memory: memory_budget(n_ctx),
+            memory_tools: match n_ctx {
+                ..16_384 => 100,
+                16_384..32_768 => 150,
+                32_768..65_536 => 300,
+                _ => 500,
+            },
             output_reserve,
             compaction_reserve,
             catalog,
@@ -170,6 +178,24 @@ pub struct ContextConfig {
     pub prune_at: f32,
     /// Лимит выгрузки вывода инструмента, доля окна (0,15–0,20).
     pub spill_share: f32,
+    /// Предпросмотр числовых CSV в ответах на ask_user с чтением по диапазону.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub table_replies: bool,
+    /// Предпросмотр явно выделенного блока текста в ответе на ask_user.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub text_replies: bool,
+    /// Предпросмотр непрерывного журнала с метками времени и уровнем события.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub log_replies: bool,
+    /// Давние длинные результаты read доступны по строкам в текущем разговоре.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub read_history: bool,
+    /// Предпросмотр давних ответов в восстановленной истории разговора.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dialogue_history: bool,
+    /// Сокращать справку инструментов с поиском по исходным описаниям.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tool_search: bool,
 }
 
 impl Default for ContextConfig {
@@ -179,6 +205,12 @@ impl Default for ContextConfig {
             compact_at: 0.75,
             prune_at: 0.65,
             spill_share: 0.15,
+            table_replies: false,
+            text_replies: false,
+            log_replies: false,
+            read_history: false,
+            dialogue_history: false,
+            tool_search: false,
         }
     }
 }
@@ -193,6 +225,14 @@ pub struct ContextConfigError {
 }
 
 impl ContextConfig {
+    pub fn previews_replies(&self) -> bool {
+        self.table_replies
+            || self.text_replies
+            || self.log_replies
+            || self.read_history
+            || self.dialogue_history
+    }
+
     /// Диапазоны D65: `compact_at` 0,70–0,80, `spill_share` 0,15–0,20, `prune_at`
     /// больше 0 и меньше `compact_at`. NaN — вне любого диапазона.
     pub fn validate(&self) -> Result<(), ContextConfigError> {
@@ -268,6 +308,10 @@ pub struct ContextMeter {
     pub truncation_turn: Option<u32>,
     /// D70.
     pub suppressed: bool,
+    /// Для старых снимков остаётся false, чтобы воспроизвести границу
+    /// шага тем же способом, которым считался записанный эффект context.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub read_previews: bool,
 }
 
 impl ContextMeter {

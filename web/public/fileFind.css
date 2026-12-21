@@ -1,0 +1,10 @@
+.fx-main:has(>.fx-find)>:not(.fx-find){display:none}
+.fx-find{display:flex;flex-direction:column;flex:1;min-height:0}
+.fx-find>div:not(.fx-stage){display:flex;align-items:center;padding:4px 12px;gap:6px;min-height:44px}
+.fx-find>div:nth-child(3){border-bottom:1px solid var(--line);font-size:14px;color:var(--muted)}
+.fx-find strong,.fx-find input,.fx-find span{flex:1;min-width:0}
+.fx-find strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx-find button{min-width:40px;min-height:40px}
+.fx-find button:not(.fx-link){font-size:20px}
+.fx-find input{font-size:16px}
+.fx-find .fx-stage{padding-top:12px}

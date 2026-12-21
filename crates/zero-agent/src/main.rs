@@ -1,4 +1,4 @@
-//! Бинарник `zero-agent`: `doctor`, `demo-run`, `replay` (R0), `models`, `ask`,
+//! Бинарник `bfg`: `doctor`, `demo-run`, `replay` (R0), `models`, `ask`,
 //! `resources` (R1-A), `run`, `answer` (R1-B1), `inspect`, `stats` (R1-B2), `audit`,
 //! `journal export`, `checkpoints`, `secret list`, `trust` (R1-C1), `skills list` и скрытая
 //! `extract` (R1-C2).
@@ -14,6 +14,8 @@
 //! Логи `tracing` ядра и хранилища пишутся в stderr; уровень по умолчанию
 //! `warn`, фильтр задаётся `ZA_LOG` (приоритетнее) или `RUST_LOG` в формате
 //! `info` или `warn,za_store=debug`.
+
+use zero_agent::connectors;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -32,7 +34,8 @@ use zero_agent::checkpoints::{self as checkpoints_cmd, CheckpointsCmdError};
 use zero_agent::doctor::{self, LLAMA_URL_ENV};
 use zero_agent::home::{self, NoHome};
 use zero_agent::inspect::{self as inspector, InspectArgs, InspectCmdError};
-use zero_agent::journal::open_retrying;
+use zero_agent::journal::open_retrying_async;
+use zero_agent::memory;
 use zero_agent::models::{self, AskArgs, CommandError};
 use zero_agent::resources;
 use zero_agent::run::{
@@ -54,19 +57,116 @@ const EXIT_REMOVED_FLAG: u8 = 2;
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "zero-agent",
+    name = "bfg",
     version,
-    about = "zero-agent, этапы R0, R1-A и R1-B: журнал, эффекты, модели, ресурсы, цикл агента, контекст"
+    about = "ZeroAgent. Запустите bfg без аргументов для диалога в текущем каталоге."
 )]
 struct Cli {
     #[command(subcommand)]
-    cmd: Cmd,
+    cmd: Option<Cmd>,
 }
 
 #[derive(Debug, Subcommand)]
 enum Cmd {
-    /// Проверка окружения: SQLite, llama.cpp (`LLAMA_URL`), GPU, модели, версия Rust.
+    /// Выполнить назначенную в памяти проверку заметки или проголосовать по плану.
+    Reflect {
+        /// Исполнитель или рецензент из списка локальных моделей.
+        #[arg(long)]
+        model: Option<String>,
+        /// Проверять очередь каждые 60 секунд до Ctrl+C.
+        #[arg(long, conflicts_with = "once")]
+        watch: bool,
+        /// Взять не больше одного задания (по умолчанию).
+        #[arg(long)]
+        once: bool,
+    },
+    /// Выполнить разовое поручение владельца из Human на локальной модели.
+    Human {
+        /// Локальная модель llama.cpp из настроек.
+        #[arg(long)]
+        model: Option<String>,
+    },
+    /// Защищённое подключение Оператора на узле владельца.
+    Operator {
+        #[command(subcommand)]
+        action: zero_agent::operator::Command,
+    },
+    /// Расписание для текущего проекта.
+    Schedule {
+        #[command(subcommand)]
+        action: zero_agent::schedule::Command,
+    },
+    /// Обслуживать расписания проектов и открыть локальный интерфейс.
+    Daemon {
+        /// Папка расписания. Повторите для нескольких проектов. По умолчанию текущая.
+        #[arg(long = "project", value_name = "DIR")]
+        projects: Vec<PathBuf>,
+        /// Работать без веб-сервера и кода входа.
+        #[arg(long, conflicts_with_all = ["port", "metrics", "otlp_port"])]
+        headless: bool,
+        /// Порт loopback. По умолчанию свободный порт выбирает ОС.
+        #[arg(long)]
+        port: Option<u16>,
+        #[command(flatten)]
+        telemetry: zero_agent::ui::Telemetry,
+    },
+    /// Открыть локальный веб-интерфейс текущего проекта.
+    Ui {
+        /// Порт loopback. По умолчанию свободный порт выбирает ОС.
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        #[command(flatten)]
+        telemetry: zero_agent::ui::Telemetry,
+    },
+    /// Диагностика памяти и явная отправка шага из журнала.
+    Memory {
+        #[command(subcommand)]
+        action: MemoryCmd,
+    },
+    /// Подключение к сети ZeroAgent через защищённый relay.
+    Relay {
+        #[command(subcommand)]
+        action: zero_agent::relay::Command,
+    },
+    /// Диалог из редактора по ACP через stdio. Только чтение доверенного проекта.
+    Acp {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        /// Разрешить поиск и чтение в подключённой памяти.
+        #[arg(long)]
+        memory_read: bool,
+        /// Идентификатор модели из профиля bfg.
+        #[arg(long)]
+        model: Option<String>,
+    },
+    /// Сервер проекта через stdio, проверка сервера MCP и подготовка коннектора.
+    Mcp {
+        #[command(subcommand)]
+        action: connectors::Command,
+    },
+    /// Предпросмотр SQLx в migrations/ для локальной SQLite. Не запускает SQL.
+    Migrations {
+        /// Путь к существующей базе относительно корня проекта.
+        database: String,
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Проверка SQLite, порта, прав профиля, llama.cpp, GPU, моделей и памяти.
     Doctor {
+        /// Проверить порт для ui или daemon. По умолчанию свободный порт выбирает ОС.
+        #[arg(long, conflicts_with = "journal")]
+        port: Option<u16>,
+        /// Проверить только схему журнала проекта без подключения к сети и моделям.
+        #[arg(long)]
+        journal: bool,
+        /// Применить ожидающие миграции журнала после проверки резервной копии.
+        #[arg(long, requires = "journal")]
+        fix: bool,
+        /// Каталог проекта для --journal. По умолчанию текущая папка.
+        #[arg(long, requires = "journal")]
+        project: Option<PathBuf>,
         /// Отчёт в JSON.
         #[arg(long)]
         json: bool,
@@ -124,7 +224,7 @@ enum Cmd {
         watch: bool,
     },
     /// Run агента: ответ — в stdout, первая строка stderr — `run <id>`; Ctrl+C — пауза.
-    Run(RunCli),
+    Run(Box<RunCli>),
     /// Ответ на прерывание run: вопрос модели, одобрение вызова, доверие к проекту,
     /// неизвестный исход. Одобрение и доверие пишутся в журнал аудита.
     #[command(group(
@@ -176,6 +276,20 @@ enum Cmd {
         #[command(subcommand)]
         action: CheckpointsCmd,
     },
+    /// Снимок журнала проекта и его данных. Восстановление только в новый профиль.
+    Backup {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        /// Показать имена сохранённых копий.
+        #[arg(long, conflicts_with = "restore")]
+        list: bool,
+        /// Имя снимка из --list.
+        #[arg(long, requires = "into")]
+        restore: Option<String>,
+        /// Абсолютный путь нового профиля ZA_HOME. Каталог не должен существовать.
+        #[arg(long, requires = "restore")]
+        into: Option<PathBuf>,
+    },
     /// Журнал проекта.
     Journal {
         #[command(subcommand)]
@@ -218,13 +332,44 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Расходы основного агента и исполнителей по журналу проекта
+    Cost {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        /// Любой запуск выбранного дерева (по умолчанию последнее активное)
+        #[arg(long, value_parser = parse_run)]
+        run: Option<RunId>,
+        /// Вернуть отчёт только для указанной позиции журнала этого дерева
+        #[arg(long, requires = "run")]
+        expect_seq: Option<u64>,
+        /// Добавить отдельную оценку токенов подсказок памяти и время их получения.
+        #[arg(long)]
+        memory: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Состояние дерева и последние действия из журнала, в том числе во время работы
+    Progress {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        /// Любой запуск нужного дерева (по умолчанию последнее активное)
+        #[arg(long,value_parser=parse_run)]
+        run: Option<RunId>,
+        /// Только события выбранного исполнителя
+        #[arg(long,value_parser=parse_run)]
+        agent: Option<RunId>,
+        #[arg(long,default_value_t=12,value_parser=clap::value_parser!(u16).range(1..=100))]
+        limit: u16,
+        #[arg(long)]
+        json: bool,
+    },
     /// Разбор враждебного HTML или PDF в отдельном процессе (R1-C2 D113, D127): запускает
     /// только сам агент (`ProcessExtractor` через `za_jail::Runner`). Ответ — JSON в stdout.
     #[command(hide = true)]
     Extract(ExtractCli),
 }
 
-/// `zero-agent extract [--hang|--crash] <html|pdf>` (скрытая).
+/// `bfg extract [--hang|--crash] <html|pdf>` (скрытая).
 #[derive(Debug, clap::Args)]
 struct ExtractCli {
     /// Тест (D128): не завершаться — проверка тайм-аута и броска future.
@@ -241,6 +386,8 @@ struct ExtractCli {
 
 #[derive(Debug, Subcommand)]
 enum ExtractCmd {
+    /// HTML DuckDuckGo Lite на stdin, строки выдачи в JSON.
+    Duckduckgo,
     /// HTML (UTF-8) на stdin → JSON `{"ok": {title, text, simplified}}`.
     Html,
     /// Текст страниц PDF → JSON `{"ok": {pages_total, pages}}`.
@@ -269,6 +416,7 @@ fn cmd_extract(e: ExtractCli) -> ExitCode {
     }
     match e.what {
         ExtractCmd::Html => zero_agent::extract::cmd_html(),
+        ExtractCmd::Duckduckgo => zero_agent::extract::cmd_duckduckgo(),
         ExtractCmd::Pdf {
             path,
             first,
@@ -301,9 +449,37 @@ struct InspectCli {
 /// Аргументы `run`.
 #[derive(Debug, clap::Args)]
 struct RunCli {
+    /// Печатать в stdout только итоговый ответ, без текста промежуточных шагов.
+    #[arg(long)]
+    final_only: bool,
+    /// Два файла проекта для последовательной правки исполнителями в accept-edits или auto.
+    #[arg(long, num_args=2, value_names=["FIRST","SECOND"], conflicts_with_all=["resume","review","work_mode"])]
+    work: Option<Vec<String>>,
+    /// Независимая проверка на той же модели перед ответом. Только чтение файлов.
+    #[arg(long, conflicts_with_all = ["resume", "mode"])]
+    review: bool,
+    /// Только чтение. Для двух вопросов через | выбрать основной агент или пару по ресурсам.
+    #[arg(long, conflicts_with_all = ["resume", "mode", "work", "review", "work_mode"])]
+    team: bool,
+    /// Два независимых проверяющих с разными заданиями на одной модели.
+    #[arg(long, requires = "review")]
+    pair: bool,
+    /// Выбрать одного или двух проверяющих с учётом очереди модели и бюджета.
+    #[arg(long, requires = "review", conflicts_with = "pair")]
+    auto: bool,
     /// Каталог проекта (должен существовать).
     #[arg(long)]
     project: PathBuf,
+    /// Подсказки ZeroAIMemory. Передаёт памяти очищенный ввод и ошибки инструментов.
+    /// Повторите флаг при продолжении такого запуска.
+    #[arg(long)]
+    recall: bool,
+    /// Подсказки, поиск и чтение ZeroAIMemory без изменения записей и отправки снимков.
+    #[arg(long, conflicts_with_all = ["recall", "memory"])]
+    memory_read: bool,
+    /// Подсказки, инструменты чтения и записи, отправка снимков и повтор очереди.
+    #[arg(long, conflicts_with = "recall")]
+    memory: bool,
     /// Продолжить run.
     #[arg(long, value_parser = parse_run)]
     resume: Option<RunId>,
@@ -337,7 +513,7 @@ struct RunCli {
     /// Предел активного времени run, с, поверх `[budgets.run]` (`duration_ms`).
     #[arg(long, value_name = "СЕК")]
     max_duration: Option<u64>,
-    /// Удалён (D83): `AGENTS.md` читается у доверенного проекта (`zero-agent trust`).
+    /// Удалён (D83): `AGENTS.md` читается у доверенного проекта (`bfg trust`).
     #[arg(long, hide = true)]
     agents_md: bool,
     /// Грант доступа вне проекта: `<путь>[=ro|=rw]` (по умолчанию `ro`); можно повторять.
@@ -360,6 +536,10 @@ struct RunCli {
     #[cfg(feature = "test-hooks")]
     #[arg(long = "web-resolve", hide = true, value_parser = agent_run::parse_web_resolve)]
     web_resolve: Vec<(String, std::net::SocketAddr)>,
+    /// Явный живой тест с изолированной памятью и обычным профилем подписки bfg.
+    #[cfg(all(feature = "test-hooks", debug_assertions))]
+    #[arg(long, hide = true)]
+    test_default_subscription: bool,
     /// Текст задачи.
     #[arg(required_unless_present = "resume", conflicts_with = "resume")]
     task: Option<String>,
@@ -429,16 +609,39 @@ impl From<TierArg> for Tier {
     }
 }
 
+#[derive(Debug, clap::Subcommand)]
+enum QueueCmd {
+    List,
+    Retry,
+    Drop { id: i64 },
+}
+
 fn run_args(r: RunCli) -> RunArgs {
     let action = match r.resume {
         Some(run) => RunAction::Resume(ResumeArgs {
             run,
+            explicit: true,
             model: r.model,
             input: r.input,
         }),
         None => RunAction::New(NewRunArgs {
+            attachment: None,
+            work: r.work,
+            review: (r.review || r.team).then_some(if r.team {
+                za_agent::ReviewMode::Team
+            } else if r.pair {
+                za_agent::ReviewMode::Pair
+            } else if r.auto {
+                za_agent::ReviewMode::Auto
+            } else {
+                za_agent::ReviewMode::Single
+            }),
             model: r.model,
-            run_mode: r.mode.map(Into::into).unwrap_or_default(),
+            run_mode: if r.team {
+                RunMode::ReadOnly
+            } else {
+                r.mode.map(Into::into).unwrap_or_default()
+            },
             work_mode: r.work_mode.map(Into::into),
             tier: r.tier.map(Into::into),
             max_wait: r.max_wait.map(Duration::from_secs),
@@ -447,6 +650,15 @@ fn run_args(r: RunCli) -> RunArgs {
     };
     RunArgs {
         project: r.project,
+        memory_mode: if r.memory {
+            memory::MemoryMode::Full
+        } else if r.memory_read {
+            memory::MemoryMode::Read
+        } else if r.recall {
+            memory::MemoryMode::Hints
+        } else {
+            memory::MemoryMode::Off
+        },
         action,
         budget: BudgetFlags {
             steps: r.max_steps,
@@ -456,20 +668,32 @@ fn run_args(r: RunCli) -> RunArgs {
             duration_secs: r.max_duration,
         },
         grants: r.grants,
+        final_only: r.final_only,
         crash: r.crash_at,
         checkpoint_timeout: r.checkpoint_timeout.map(Duration::from_secs),
         hooks: RunHooks {
             #[cfg(feature = "test-hooks")]
             web_resolve: r.web_resolve,
+            #[cfg(all(feature = "test-hooks", debug_assertions))]
+            test_default_subscription: r.test_default_subscription,
         },
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum JournalFormat {
+    /// События одного запуска по порядку seq.
+    Jsonl,
+    /// ATIF v1.8 для Harbor, включая вложенные запуски.
+    Atif,
+}
+
 #[derive(Debug, Subcommand)]
 enum JournalCmd {
-    /// События run в JSONL по порядку `seq`, секреты замаскированы шаблонами ключей
-    /// (журнал маскировался при записи).
+    /// Выгрузить события или траекторию. Секреты маскируются по шаблонам.
     Export {
+        #[arg(long, value_enum, default_value_t = JournalFormat::Jsonl)]
+        format: JournalFormat,
         /// Каталог проекта.
         #[arg(long)]
         project: PathBuf,
@@ -481,13 +705,152 @@ enum JournalCmd {
 
 #[derive(Debug, Subcommand)]
 enum SkillsCmd {
+    /// Установить дополнительный навык из bfg в текущий проект без запуска скриптов.
+    Install {
+        /// Имя пакета из поставки (docs-office, mcp-adapt, gamedev, design, re, deploy,
+        /// pm, marketing-seo, career, compliance-finance, docuseal, comfy).
+        name: String,
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        /// Показать состав и отпечаток без записи.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Скиллы каталога: имя, источник, путь, предупреждения; затем пропущенные с причинами.
-    /// Скиллы проекта — только у доверенного проекта (`zero-agent trust`).
+    /// Скиллы проекта — только у доверенного проекта (`bfg trust`).
     List {
         /// Каталог проекта: с ним — и скиллы проекта (`.zero-agent/skills`,
         /// `.agents/skills`, `.claude/skills`).
         #[arg(long)]
         project: Option<PathBuf>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum MemoryCmd {
+    /// Перечислить прочитанные записи успешного запуска или оценить одну из них.
+    Feedback {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        #[arg(long, value_parser = parse_run)]
+        run: Option<RunId>,
+        #[arg(requires_all = ["run", "rating"])]
+        entry: Option<String>,
+        #[arg(requires = "entry", value_parser = ["useful", "useless"])]
+        rating: Option<String>,
+    },
+    /// Показать ссылку на сеанс в WebUI текущего сервера ZeroAIMemory.
+    Session {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        #[arg(long, value_parser = parse_run)]
+        run: Option<RunId>,
+    },
+    /// Показать обращения к памяти по журналу проекта без подключения к серверу.
+    Activity {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        /// Запуск основного агента или исполнителя. По умолчанию последнее дерево.
+        #[arg(long, value_parser = parse_run)]
+        run: Option<RunId>,
+        /// Показать до 100 событий строго раньше указанного номера.
+        #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
+        before: Option<u64>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Отправить один текстовый документ после локальной проверки чувствительных данных.
+    Document {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        /// Открыть текст для поиска агентами в решении. По умолчанию сохраняется отчёт для человека.
+        #[arg(long)]
+        index: bool,
+        /// Путь от корня проекта к файлу .txt, .md или .csv в UTF-8.
+        path: String,
+    },
+    /// Отправить отчёт Markdown в ZeroAIMemory с явно выбранными вложениями.
+    Report {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        /// Путь от корня проекта к файлу .md с заголовком первого уровня.
+        path: String,
+        /// Разрешить вложение по ссылке относительно файла .md. Можно повторять.
+        #[arg(long = "attach")]
+        attachments: Vec<String>,
+    },
+    /// Сверить ссылки памяти с файлами и отметить устаревшие.
+    Check {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
+    /// Подтвердить актуальность ВСЕХ ссылок памяти на файл и его символы.
+    Verify {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        /// Путь от корня проекта.
+        path: String,
+    },
+    /// Обновить карту кода из основной рабочей копии через zam code sync.
+    Sync {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
+    /// Создать новое решение и привязать доверенный проект.
+    Init {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Проверить сервер, доступ, привязку и состояние очереди.
+    Status {
+        #[arg(long)]
+        json: bool,
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
+    /// Показать очередь, повторить отправку или снять запись с отправки.
+    Outbox {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        #[command(subcommand)]
+        action: QueueCmd,
+    },
+    /// Парный опыт на синтетическом журнале и локальном ответчике, без исполнения инструментов.
+    #[cfg(feature = "test-hooks")]
+    Compare {
+        #[arg(long)]
+        project: PathBuf,
+        #[arg(long, value_parser = parse_run)]
+        run: RunId,
+        #[arg(long, value_enum)]
+        mode: zero_agent::memory::trial::Mode,
+        #[arg(long, value_parser = clap::value_parser!(u64).range(1..=32))]
+        revision: u64,
+        #[arg(long, default_value_t = 4096, value_parser = clap::value_parser!(u32).range(1..=16384))]
+        budget_bytes: u32,
+    },
+    /// Отправить в память текст задачи и ответа завершённого одношагового запуска и расход.
+    SendStep {
+        /// Доверенный проект с неизменной привязкой к решению.
+        #[arg(long)]
+        project: PathBuf,
+        /// Запуск с одним текстовым ответом без инструментов.
+        #[arg(long, value_parser = parse_run)]
+        run: RunId,
+    },
+    /// Проверить контекст «Продолжай» для существующей сессии. Только числа и статус в JSON.
+    Shadow {
+        /// Доверенный проект с привязкой к решению.
+        #[arg(long)]
+        project: PathBuf,
+        /// Идентификатор запуска из журнала проекта.
+        #[arg(long, value_parser = parse_run)]
+        run: RunId,
+        /// Предел вставки в байтах UTF-8.
+        #[arg(long, default_value_t = 4096, value_parser = clap::value_parser!(u32).range(1..=16384))]
+        budget_bytes: u32,
     },
 }
 
@@ -506,6 +869,14 @@ enum SecretCmd {
 
 #[derive(Debug, Subcommand)]
 enum CheckpointsCmd {
+    /// Предпросмотр очистки всех контрольных точек проекта. Удаление только с --all и подтверждением.
+    Prune {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        /// Запросить необратимое удаление всего локального хранилища точек этого проекта.
+        #[arg(long)]
+        all: bool,
+    },
     /// Чекпоинты проекта: id, вид, коммит.
     List {
         /// Каталог проекта.
@@ -534,6 +905,8 @@ enum CheckpointsCmd {
 
 #[derive(Debug, Subcommand)]
 enum ModelsCmd {
+    /// Вход в ChatGPT в браузере для отдельного профиля ZeroAgent.
+    Login,
     /// Повторный зонд эндпоинта и сохранение профиля; код 0 — эндпоинт готов.
     Probe {
         /// id эндпоинта.
@@ -564,6 +937,16 @@ impl From<AskPriority> for Priority {
 /// Ошибки команд.
 #[derive(Debug, thiserror::Error)]
 enum AppError {
+    #[error("{0}")]
+    Operator(#[from] za_operator::Error),
+    #[error("расписание: {0}")]
+    Schedule(#[from] zero_agent::schedule::Error),
+    #[error("веб-интерфейс: {0}")]
+    Ui(std::io::Error),
+    #[error("MCP: {0}")]
+    Connector(&'static str),
+    #[error("ACP: {0}")]
+    Editor(&'static str),
     #[error(transparent)]
     NoHome(#[from] NoHome),
     #[error("{what} {}: {source}", path.display())]
@@ -625,11 +1008,15 @@ fn init_logging() {
     let filter = match spec.as_deref().map(str::parse::<Targets>) {
         Some(Ok(t)) => t,
         Some(Err(e)) => {
-            eprintln!("zero-agent: фильтр логов не разобран ({e}), уровень {DEFAULT_LOG}");
+            eprintln!("bfg: фильтр логов не разобран ({e}), уровень {DEFAULT_LOG}");
             default_filter()
         }
         None => default_filter(),
     };
+    // SSH runs only in the owner panel. Library traces must not reach agent logs.
+    let filter = filter
+        .with_target("russh", tracing::level_filters::LevelFilter::OFF)
+        .with_target("russh_sftp", tracing::level_filters::LevelFilter::OFF);
     let subscriber = tracing_subscriber::registry()
         .with(
             tracing_subscriber::fmt::layer()
@@ -638,17 +1025,29 @@ fn init_logging() {
         )
         .with(filter);
     if tracing::subscriber::set_global_default(subscriber).is_err() {
-        eprintln!("zero-agent: подписчик логов уже установлен");
+        eprintln!("bfg: подписчик логов уже установлен");
     }
 }
 
 fn default_filter() -> Targets {
-    Targets::new().with_default(tracing::Level::WARN)
+    let targets = Targets::new().with_default(tracing::Level::WARN);
+    if std::env::args_os().len() == 1 {
+        // Сохранение слотов необязательно. Отказы ключей и остальные предупреждения видны.
+        targets.with_target("za_llm::gateway::slot_cache", tracing::Level::ERROR)
+    } else {
+        targets
+    }
 }
 
+mod cli_help;
+
 fn main() -> ExitCode {
+    use clap::{CommandFactory, FromArgMatches};
     init_logging();
-    let cli = match Cli::try_parse() {
+    let cli = match cli_help::localized(Cli::command())
+        .try_get_matches()
+        .and_then(|mut args| Cli::from_arg_matches_mut(&mut args))
+    {
         Ok(c) => c,
         Err(e) => {
             let _ = e.print();
@@ -663,21 +1062,26 @@ fn main() -> ExitCode {
     match run(cli) {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("zero-agent: ошибка: {e}");
+            eprintln!("bfg: ошибка: {e}");
             ExitCode::FAILURE
         }
     }
 }
 
 fn run(cli: Cli) -> Result<ExitCode, AppError> {
-    if let Cmd::Extract(e) = cli.cmd {
+    if let Some(Cmd::Extract(e)) = cli.cmd {
         return Ok(cmd_extract(e));
     }
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(AppError::Runtime)?;
-    let result = rt.block_on(dispatch(cli.cmd));
+    let result = match cli.cmd {
+        Some(cmd) => rt.block_on(dispatch(cmd)),
+        None => rt
+            .block_on(zero_agent::interactive::start(&home::za_home()?))
+            .map_err(Into::into),
+    };
     // Фоновые задачи (зонды, монитор, обход каталогов) отменяются; блокирующие вызовы
     // ждутся не дольше `SHUTDOWN_TIMEOUT`.
     rt.shutdown_timeout(SHUTDOWN_TIMEOUT);
@@ -686,7 +1090,294 @@ fn run(cli: Cli) -> Result<ExitCode, AppError> {
 
 async fn dispatch(cmd: Cmd) -> Result<ExitCode, AppError> {
     match cmd {
-        Cmd::Doctor { json } => cmd_doctor(json).await,
+        Cmd::Reflect { model, watch, .. } => Ok(Box::pin(zero_agent::ui::reflect::command(
+            &home::za_home()?,
+            model,
+            watch,
+        ))
+        .await),
+        Cmd::Human { model } => {
+            Ok(Box::pin(zero_agent::ui::human::command(&home::za_home()?, model)).await)
+        }
+        Cmd::Operator { action } => {
+            Box::pin(zero_agent::operator::command(&home::za_home()?, action)).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Schedule { action } => {
+            Box::pin(zero_agent::schedule::command(&home::za_home()?, action)).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Daemon {
+            projects,
+            headless,
+            port,
+            telemetry,
+        } => {
+            zero_agent::ui::daemon(
+                home::za_home()?,
+                projects,
+                headless,
+                port.unwrap_or(0),
+                telemetry,
+            )
+            .await
+            .map_err(AppError::Ui)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Ui { port, telemetry } => {
+            zero_agent::ui::serve(home::za_home()?, port, telemetry)
+                .await
+                .map_err(AppError::Ui)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        #[cfg(feature = "test-hooks")]
+        Cmd::Memory {
+            action:
+                MemoryCmd::Compare {
+                    project,
+                    run,
+                    mode,
+                    revision,
+                    budget_bytes,
+                },
+        } => {
+            let home = home::za_home()?;
+            let result = zero_agent::memory::trial::compare(
+                &home,
+                &project,
+                run,
+                mode,
+                revision,
+                budget_bytes,
+            )
+            .await?;
+            println!("{result}");
+            Ok(if result["state"] == "finished" {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
+        }
+        Cmd::Memory {
+            action:
+                MemoryCmd::Document {
+                    project,
+                    path,
+                    index,
+                },
+        } => {
+            if let Some(summary) = zero_agent::memory::upload_document(
+                &home::za_home()?,
+                &project,
+                &path,
+                index,
+                || Ok(true),
+            )
+            .await?
+            {
+                println!("{summary}");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Memory {
+            action:
+                MemoryCmd::Report {
+                    project,
+                    path,
+                    attachments,
+                },
+        } => {
+            println!(
+                "{}",
+                zero_agent::memory::upload_report(&home::za_home()?, &project, &path, &attachments)
+                    .await?
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Memory {
+            action: MemoryCmd::Check { project },
+        } => {
+            println!(
+                "{}",
+                zero_agent::memory::check_refs(&home::za_home()?, &project).await?
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Memory {
+            action: MemoryCmd::Verify { project, path },
+        } => {
+            println!(
+                "{}",
+                zero_agent::memory::verify_refs(&home::za_home()?, &project, &path).await?
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Memory {
+            action: MemoryCmd::Sync { project },
+        } => {
+            println!(
+                "{}",
+                zero_agent::memory::sync_code(&home::za_home()?, &project).await?
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Memory {
+            action: MemoryCmd::Init { project, name },
+        } => {
+            zero_agent::memory::init(&home::za_home()?, &project, name).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Memory {
+            action:
+                MemoryCmd::Activity {
+                    project,
+                    run,
+                    before,
+                    json,
+                },
+        } => {
+            print!(
+                "{}",
+                inspector::memory_activity(&home::za_home()?, &project, run, before, json).await?
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Memory {
+            action:
+                MemoryCmd::Feedback {
+                    project,
+                    run,
+                    entry,
+                    rating,
+                },
+        } => {
+            let choice = entry.as_deref().zip(rating.as_deref());
+            print!(
+                "{}",
+                zero_agent::memory::feedback::feedback(&home::za_home()?, &project, run, choice)
+                    .await?
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Memory {
+            action: MemoryCmd::Session { project, run },
+        } => {
+            println!(
+                "{}",
+                inspector::memory_session(&home::za_home()?, &project, run).await?
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Memory {
+            action: MemoryCmd::Status { project, json },
+        } => {
+            zero_agent::memory::status(&home::za_home()?, &project, json).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Memory {
+            action: MemoryCmd::Outbox { project, action },
+        } => {
+            use zero_agent::memory::OutboxAction as A;
+            zero_agent::memory::outbox(
+                &home::za_home()?,
+                &project,
+                match action {
+                    QueueCmd::List => A::List,
+                    QueueCmd::Retry => A::Retry,
+                    QueueCmd::Drop { id } => A::Drop(id),
+                },
+            )
+            .await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Memory {
+            action: MemoryCmd::SendStep { project, run },
+        } => {
+            use za_memory::gateway::StepOutcome;
+            let home = home::za_home()?;
+            let outcome = zero_agent::memory::send_step(&home, &project, run).await?;
+            println!(
+                "{}",
+                serde_json::to_string(&outcome).map_err(AppError::Json)?
+            );
+            Ok(match outcome {
+                StepOutcome::Recorded | StepOutcome::AlreadyRecorded => ExitCode::SUCCESS,
+                _ => ExitCode::FAILURE,
+            })
+        }
+        Cmd::Memory {
+            action:
+                MemoryCmd::Shadow {
+                    project,
+                    run,
+                    budget_bytes,
+                },
+        } => {
+            let home = home::za_home()?;
+            let report =
+                zero_agent::memory::context_shadow(&home, &project, run, budget_bytes).await?;
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(AppError::Json)?
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Relay { action } => Ok(Box::pin(action.run(&home::za_home()?)).await),
+        Cmd::Acp {
+            project,
+            memory_read,
+            model,
+        } => {
+            Box::pin(zero_agent::acp::serve(
+                &home::za_home()?,
+                &project,
+                memory_read,
+                model,
+            ))
+            .await
+            .map_err(AppError::Editor)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Mcp { action } => {
+            action.run().await.map_err(AppError::Connector)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Migrations {
+            project,
+            database,
+            json,
+        } => {
+            let report =
+                zero_agent::migrations::preview(&home::za_home()?, &project, &database).await;
+            println!("{}", report.render(json));
+            Ok(if report.success() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
+        }
+        Cmd::Doctor {
+            json,
+            port,
+            journal,
+            fix,
+            project,
+        } => {
+            // Preserve the original serialized report for scripts in both locales.
+            let ru = std::env::var("ZA_LANG").as_deref() == Ok("ru");
+            zero_agent::ui::in_language(
+                json || ru,
+                cmd_doctor(
+                    json,
+                    journal,
+                    fix,
+                    project.as_deref(),
+                    port.unwrap_or(0),
+                    ru,
+                ),
+            )
+            .await
+        }
         Cmd::DemoRun {
             project,
             steps,
@@ -698,6 +1389,7 @@ async fn dispatch(cmd: Cmd) -> Result<ExitCode, AppError> {
             let home = home::za_home()?;
             Ok(match action {
                 None => models::cmd_models(&home, json).await?,
+                Some(ModelsCmd::Login) => zero_agent::subscription::login(&home).await?,
                 Some(ModelsCmd::Probe { id }) => models::cmd_probe(&home, &id, json).await?,
             })
         }
@@ -722,13 +1414,13 @@ async fn dispatch(cmd: Cmd) -> Result<ExitCode, AppError> {
             if r.agents_md {
                 // D83: флаг удалён, инструкции проекта — по доверию.
                 eprintln!(
-                    "zero-agent: флаг --agents-md удалён: AGENTS.md (или CLAUDE.md) читается у доверенного проекта; доверие: zero-agent trust --project \"{}\"",
+                    "bfg: флаг --agents-md удалён: AGENTS.md (или CLAUDE.md) читается у доверенного проекта; доверие: bfg trust --project \"{}\"",
                     r.project.display()
                 );
                 return Ok(ExitCode::from(EXIT_REMOVED_FLAG));
             }
             let home = home::za_home()?;
-            Ok(agent_run::cmd_run(&home, run_args(r)).await?)
+            Ok(agent_run::cmd_run(&home, run_args(*r)).await?)
         }
         Cmd::Answer {
             project,
@@ -762,6 +1454,34 @@ async fn dispatch(cmd: Cmd) -> Result<ExitCode, AppError> {
             };
             Ok(inspector::cmd_inspect(&home, args).await?)
         }
+        Cmd::Cost {
+            project,
+            run,
+            expect_seq,
+            memory,
+            json,
+        } => {
+            let home = home::za_home()?;
+            print!(
+                "{}",
+                inspector::cost(&home, &project, run, expect_seq, json, memory).await?
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Progress {
+            project,
+            run,
+            agent,
+            limit,
+            json,
+        } => {
+            let home = home::za_home()?;
+            print!(
+                "{}",
+                inspector::progress(&home, &project, run, agent, limit, json).await?
+            );
+            Ok(ExitCode::SUCCESS)
+        }
         Cmd::Stats { project, run, json } => {
             let home = home::za_home()?;
             Ok(inspector::cmd_stats(&home, &project, run, json).await?)
@@ -782,6 +1502,9 @@ async fn dispatch(cmd: Cmd) -> Result<ExitCode, AppError> {
         Cmd::Checkpoints { action } => {
             let home = home::za_home()?;
             Ok(match action {
+                CheckpointsCmd::Prune { project, all } => {
+                    checkpoints_cmd::cmd_prune(&home, &project, all).await?
+                }
                 CheckpointsCmd::List { project, json } => {
                     checkpoints_cmd::cmd_list(&home, &project, json).await?
                 }
@@ -793,13 +1516,47 @@ async fn dispatch(cmd: Cmd) -> Result<ExitCode, AppError> {
                 } => checkpoints_cmd::cmd_restore(&home, &project, &id, delete_new, json).await?,
             })
         }
+        Cmd::Backup {
+            project,
+            list,
+            restore,
+            into,
+        } => {
+            let dir = journal_dir(&project)?;
+            if list {
+                for name in za_store::backup::list(&dir)? {
+                    println!("{name}");
+                }
+            } else if let (Some(name), Some(target)) = (restore, into) {
+                let dest = zero_agent::journal::restore_profile(&dir, &project, &name, &target)?;
+                println!(
+                    "Журнал восстановлен в {}. Перед продолжением проверьте доверие, разрешения и выполненные действия.",
+                    dest.display()
+                );
+            } else {
+                let store = zero_agent::journal::open_read_only_async(&dir).await?;
+                let path = store.backup().await?;
+                println!("{}", path.display());
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Cmd::Journal {
-            action: JournalCmd::Export { project, run },
+            action:
+                JournalCmd::Export {
+                    project,
+                    run,
+                    format,
+                },
         } => {
             let home = home::za_home()?;
             // D144: только шаблоны, как у `audit`.
             let masker = StoreSecrets::patterns_only().masker();
-            Ok(audit_cmd::cmd_journal_export(&home, &project, run, &masker).await?)
+            Ok(match format {
+                JournalFormat::Jsonl => {
+                    audit_cmd::cmd_journal_export(&home, &project, run, &masker).await?
+                }
+                JournalFormat::Atif => audit_cmd::cmd_atif(&home, &project, run, &masker).await?,
+            })
         }
         Cmd::Trust { project, revoke } => {
             let home = home::za_home()?;
@@ -812,6 +1569,17 @@ async fn dispatch(cmd: Cmd) -> Result<ExitCode, AppError> {
             Ok(cmd_secret_list(&home, project.as_deref()).await)
         }
         Cmd::Skills {
+            action:
+                SkillsCmd::Install {
+                    name,
+                    project,
+                    dry_run,
+                },
+        } => {
+            zero_agent::skills::install(&home::za_home()?, &project, &name, dry_run)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Skills {
             action: SkillsCmd::List { project },
         } => {
             let home = home::za_home()?;
@@ -820,7 +1588,51 @@ async fn dispatch(cmd: Cmd) -> Result<ExitCode, AppError> {
     }
 }
 
-async fn cmd_doctor(json: bool) -> Result<ExitCode, AppError> {
+async fn cmd_doctor(
+    json: bool,
+    journal: bool,
+    fix: bool,
+    project: Option<&Path>,
+    port: u16,
+    ru: bool,
+) -> Result<ExitCode, AppError> {
+    if journal {
+        let report = doctor::journal_with_fix(
+            home::za_home().ok().as_deref(),
+            project.unwrap_or(Path::new(".")),
+            fix,
+        )
+        .await;
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report).map_err(AppError::Json)?
+            );
+        } else {
+            if let Some(repair) = &report.repair {
+                if ru {
+                    println!(
+                        "Обновление с v{}. Резервная копия {}",
+                        repair.from, repair.backup
+                    );
+                } else {
+                    println!("Upgrade from v{}. Backup {}", repair.from, repair.backup);
+                }
+            }
+            println!(
+                "journal {} {}",
+                report.journal.label(),
+                report.journal.detail()
+            );
+        }
+        return Ok(
+            if matches!(report.journal, doctor::Check::Fail(_)) || report.schema.is_none() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            },
+        );
+    }
     let url = std::env::var(LLAMA_URL_ENV).ok();
     let token = zero_agent::config::memory_token_from_env();
     let za_home = home::za_home().ok();
@@ -828,7 +1640,7 @@ async fn cmd_doctor(json: bool) -> Result<ExitCode, AppError> {
     for line in doctor::sealed_in_cwd_lines(za_home.as_deref()).await {
         eprintln!("{line}");
     }
-    let report = doctor::run(url.as_deref(), za_home.as_deref(), token).await;
+    let report = doctor::run_with_port(url.as_deref(), za_home.as_deref(), token, port).await;
     if json {
         let text = serde_json::to_string_pretty(&report).map_err(AppError::Json)?;
         println!("{text}");
@@ -857,7 +1669,7 @@ async fn cmd_demo(
     // Продолжение часто идёт сразу после аварийного завершения: блокировка
     // убитого процесса может сниматься не мгновенно.
     let store = if resume.is_some() {
-        open_retrying(&dir)?
+        open_retrying_async(&dir).await?
     } else {
         ProjectStore::open(&dir)?
     };
@@ -890,7 +1702,7 @@ async fn cmd_demo(
                 println!("{id}");
             }
             eprintln!(
-                "zero-agent: исход необратимых действий неизвестен, run приостановлен до решения пользователя"
+                "bfg: исход необратимых действий неизвестен, run приостановлен до решения пользователя"
             );
             Ok(ExitCode::from(EXIT_NEEDS_DECISION))
         }
@@ -902,7 +1714,7 @@ async fn cmd_replay(project: &Path, run: RunId) -> Result<ExitCode, AppError> {
     if !dir.join(JOURNAL_FILE).is_file() {
         return Err(AppError::NoJournal(dir));
     }
-    let store = open_retrying(&dir)?;
+    let store = open_retrying_async(&dir).await?;
     println!("{}", replay_hash(&store, run).await?);
     Ok(ExitCode::SUCCESS)
 }
@@ -934,7 +1746,7 @@ mod tests {
     #[test]
     fn grant_flag_parsed() {
         let cli = Cli::try_parse_from([
-            "zero-agent",
+            "bfg",
             "run",
             "--project",
             "p",
@@ -945,8 +1757,8 @@ mod tests {
             "задача",
         ])
         .unwrap();
-        let Cmd::Run(r) = cli.cmd else { panic!() };
-        let args = run_args(r);
+        let Some(Cmd::Run(r)) = cli.cmd else { panic!() };
+        let args = run_args(*r);
         assert_eq!(args.grants.len(), 2);
         assert_eq!(args.grants[0], (PathBuf::from(r"D:\data"), GrantMode::Rw));
         assert_eq!(args.grants[1].1, GrantMode::Ro);
@@ -954,7 +1766,7 @@ mod tests {
         let id = RunId::new().to_string();
         assert!(
             Cli::try_parse_from([
-                "zero-agent",
+                "bfg",
                 "run",
                 "--project",
                 "p",
@@ -966,32 +1778,15 @@ mod tests {
             .is_ok()
         );
         assert!(
-            Cli::try_parse_from([
-                "zero-agent",
-                "run",
-                "--project",
-                "p",
-                "--grant",
-                "/x=wr",
-                "t"
-            ])
-            .is_err()
+            Cli::try_parse_from(["bfg", "run", "--project", "p", "--grant", "/x=wr", "t"]).is_err()
         );
     }
 
     #[test]
     fn bypass_mode_parses() {
-        let cli = Cli::try_parse_from([
-            "zero-agent",
-            "run",
-            "--project",
-            "p",
-            "--mode",
-            "bypass",
-            "t",
-        ])
-        .unwrap();
-        let Cmd::Run(r) = cli.cmd else { panic!() };
+        let cli =
+            Cli::try_parse_from(["bfg", "run", "--project", "p", "--mode", "bypass", "t"]).unwrap();
+        let Some(Cmd::Run(r)) = cli.cmd else { panic!() };
         assert_eq!(r.mode.map(RunMode::from), Some(RunMode::Bypass));
     }
 

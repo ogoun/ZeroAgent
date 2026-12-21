@@ -752,7 +752,112 @@ async fn mid_merge_and_submodule() {
     assert_eq!(before, (c.git(&["status", "--porcelain"]), c.index_bytes()));
 }
 
+#[tokio::test]
+async fn compare_reads_only_the_requested_copy_and_rechecks_secret_filters() {
+    let c = case("compare");
+    c.init();
+    c.write("part/[a].txt", "version 1\r\n");
+    c.write("part/a.txt", "other");
+    c.write("big.txt", vec![b'a'; 65537]);
+    let ck = c
+        .ck()
+        .with_secret_filter(value_filter("unrelated".to_owned()));
+    let req = c.req_edit(&["part/[a].txt"], true, RunId::new());
+    let cp = create(&ck, req).await;
+    assert_eq!(cp.kind, checkpoint_kind::GIT, "{cp:?}");
+    c.write("part/[a].txt", "version 2");
+    let root = c.root();
+    let path = "part/[a].txt";
+    assert_eq!(
+        ck.snapshot_text(&root, &cp.id, path, true).await.as_deref(),
+        Some("version 1\r\n")
+    );
+    assert!(ck.snapshot_text(&root, &cp.id, path, false).await.is_none());
+    for bad in [
+        "part/../big.txt",
+        "big.txt",
+        "part/*.txt",
+        ".env",
+        "missing",
+    ] {
+        assert!(ck.snapshot_text(&root, &cp.id, bad, true).await.is_none());
+    }
+    let redact = c
+        .ck()
+        .with_secret_filter(value_filter("version 1".to_owned()));
+    assert!(
+        redact
+            .snapshot_text(&root, &cp.id, path, true)
+            .await
+            .is_none()
+    );
+    assert_eq!(c.read(path), b"version 2");
+
+    let req = c.req_edit(&[path], true, RunId::new());
+    let id = ck
+        .editor_snapshot(req, b"version 2".to_vec())
+        .await
+        .unwrap();
+    assert_eq!(
+        ck.snapshot_text(&root, &id, path, false).await.as_deref(),
+        Some("version 2")
+    );
+    assert!(
+        ck.snapshot_text(&root, &id, "part/a.txt", true)
+            .await
+            .is_none()
+    );
+    let dir = c
+        .home
+        .za_home
+        .join("projects")
+        .join(&c.home.project_id)
+        .join("checkpoints")
+        .join(&id);
+    std::fs::hard_link(dir.join("0"), dir.join("other")).unwrap();
+    assert!(ck.snapshot_text(&root, &id, path, false).await.is_none());
+}
+
 // ---- копия файлов: недоверенный проект и не git ----
+
+#[tokio::test]
+async fn manual_save_requires_one_exact_copy_and_can_restore_it_without_git() {
+    let c = case("editor");
+    let ck = c.ck();
+    let bytes = "\u{feff}текст\r\n".as_bytes().to_vec();
+    let request = |rel: &str| c.req_edit(&[rel], true, RunId::new());
+    c.write("file.txt", &bytes);
+    c.write("key.pem", &bytes);
+    for name in ["missing.txt", "key.pem"] {
+        assert!(
+            ck.editor_snapshot(request(name), bytes.clone())
+                .await
+                .is_err()
+        );
+    }
+    assert!(
+        ck.editor_snapshot(request("file.txt"), vec![b'a'; bytes.len()])
+            .await
+            .is_err()
+    );
+    let (all, edits) = ck.list_with_editor(&c.root(), false).await.unwrap();
+    assert!(all.is_empty() && edits.is_empty());
+    let id = ck
+        .editor_snapshot(request("file.txt"), bytes.clone())
+        .await
+        .unwrap();
+    let (all, edits) = ck.list_with_editor(&c.root(), false).await.unwrap();
+    assert_eq!((all.len(), edits.len()), (1, 1));
+    assert_eq!(edits[0].id, id);
+    assert_eq!(edits[0].path, "file.txt");
+    assert!(edits[0].at > 0);
+    assert_eq!(all[0].id, id);
+    c.write("file.txt", "updated");
+    restore(&ck, &c.root(), &all[0], false, false)
+        .await
+        .unwrap();
+    assert_eq!(c.read("file.txt"), bytes);
+}
 
 #[tokio::test]
 async fn untrusted_or_non_git_uses_files() {

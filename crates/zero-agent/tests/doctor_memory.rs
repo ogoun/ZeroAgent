@@ -23,6 +23,7 @@ fn token() -> Option<Token> {
 
 #[tokio::test]
 async fn doctor_memory_line() {
+    zero_agent::ui::in_language(true, async {
     let fake = FakeZam::start().await;
     fake.require_token(&token_raw());
     let cfg = MemoryConfig::new(&fake.url());
@@ -104,35 +105,40 @@ async fn doctor_memory_line() {
         matches!(&c, Check::Warn(t) if t.contains("Vault заблокирован: no master key") && t.contains("post_tool")),
         "{c:?}"
     );
+    }).await;
 }
 
 /// Сервер недоступен или отвечает не ZAM — `Warn` «работа без памяти (L0)», не `Fail`.
 #[tokio::test]
 async fn doctor_memory_unreachable_is_warn() {
-    let cfg = MemoryConfig::new(&fake_zam::closed_port_url());
-    let c = within(WAIT, "offline", check_memory_live(Some(&cfg), token())).await;
-    assert!(
-        matches!(&c, Check::Warn(t) if t.contains("память недоступна") && t.contains("L0")),
-        "{c:?}"
-    );
-    let fake = FakeZam::start().await;
-    fake.set_health(Health::Html);
-    let c = within(
-        WAIT,
-        "html",
-        check_memory_live(Some(&MemoryConfig::new(&fake.url())), token()),
-    )
+    zero_agent::ui::in_language(true, async {
+        let cfg = MemoryConfig::new(&fake_zam::closed_port_url());
+        let c = within(WAIT, "offline", check_memory_live(Some(&cfg), token())).await;
+        assert!(
+            matches!(&c, Check::Warn(t) if t.contains("память недоступна") && t.contains("L0")),
+            "{c:?}"
+        );
+        let fake = FakeZam::start().await;
+        fake.set_health(Health::Html);
+        let c = within(
+            WAIT,
+            "html",
+            check_memory_live(Some(&MemoryConfig::new(&fake.url())), token()),
+        )
+        .await;
+        assert!(
+            matches!(&c, Check::Warn(t) if t.contains("not a ZeroAIMemory API")),
+            "{c:?}"
+        );
+    })
     .await;
-    assert!(
-        matches!(&c, Check::Warn(t) if t.contains("not a ZeroAIMemory API")),
-        "{c:?}"
-    );
 }
 
 /// «Не проверено» — `Warn` с причиной, а не `Ok` (M2 ревью задачи 2): `/recall` для
 /// подсказок не удался; ответ Vault без поля `locked`.
 #[tokio::test]
 async fn doctor_memory_unchecked_is_warn() {
+    zero_agent::ui::in_language(true, async {
     let fake = FakeZam::start().await;
     fake.fail("/api/v1/recall", 500, "about:blank", None);
     let cfg = MemoryConfig::new(&fake.url());
@@ -153,6 +159,7 @@ async fn doctor_memory_unchecked_is_warn() {
         matches!(&c, Check::Warn(t) if t.contains("Vault: не проверено: в ответе Vault нет поля locked") && !t.contains("Vault открыт")),
         "{c:?}"
     );
+    }).await;
 }
 
 /// Открытый текст виден и при L0 (M9 ревью задачи 2): `http` на хост вне loopback и частных
@@ -160,6 +167,7 @@ async fn doctor_memory_unchecked_is_warn() {
 /// с закрытого порта `127.0.0.1`, адрес конфигурации — другой: сети тест не трогает.
 #[tokio::test]
 async fn doctor_memory_plaintext_warned_at_l0() {
+    zero_agent::ui::in_language(true, async {
     let client = ZamClient::new(&MemoryConfig::new(&fake_zam::closed_port_url()), token()).unwrap();
     let st = within(WAIT, "status", za_memory::status(&client, None)).await;
     assert_eq!(st.discovery.level, za_memory::Level::L0);
@@ -182,12 +190,14 @@ async fn doctor_memory_plaintext_warned_at_l0() {
             "{quiet}: {c:?}"
         );
     }
+    }).await;
 }
 
 /// Ветки строки `memory` (M9 ревью задачи 2): токен отклонён (401), лимит запросов (429 с
 /// `Retry-After`), нет доступа к решению (403 `solution-access`) — `Warn` с причиной.
 #[tokio::test]
 async fn doctor_memory_rejected_rate_limited_forbidden() {
+    zero_agent::ui::in_language(true, async {
     const GUID: &str = "01a1e164-0ff6-77dc-b4cb-84f08cc1f69e";
     let fake = FakeZam::start().await;
     fake.require_token("other");
@@ -220,4 +230,21 @@ async fn doctor_memory_rejected_rate_limited_forbidden() {
         matches!(&c, Check::Warn(t) if t.contains("нет доступа к решению: ") && t.contains("ждёт")),
         "{c:?}"
     );
+    }).await;
+}
+
+#[tokio::test]
+async fn doctor_english_memory_status_preserves_user_values_and_redaction() {
+    let fake = FakeZam::start().await;
+    fake.require_token(&token_raw());
+    let cfg = MemoryConfig::new(&fake.url());
+    zero_agent::ui::in_language(false, async {
+        let c = within(WAIT, "live", check_memory_live(Some(&cfg), token())).await;
+        let Check::Ok(text) = &c else { panic!("{c:?}"); };
+        assert!(text.contains("token accepted"), "{text}");
+        assert!(text.contains("Vault unlocked"), "{text}");
+        assert!(!text.contains(TAIL));
+        let off = check_memory(None,token(),None);
+        assert!(matches!(off,Check::Warn(t) if t.contains("memory is not configured") && t.contains("L0")));
+    }).await;
 }

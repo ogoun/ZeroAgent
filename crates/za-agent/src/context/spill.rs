@@ -62,6 +62,16 @@ pub struct SpillCfg {
     pub share: f32,
 }
 
+impl SpillCfg {
+    /// Последний пакет остаётся в истории целиком даже при аварийном сжатии.
+    /// Разделяем объём двух обычных результатов между всеми чтениями до запуска.
+    pub(crate) fn read_limit(self, reads: usize, tool_limit: Option<usize>) -> usize {
+        let total = spill_limit_bytes(self.n_ctx, self.share * 2.0, None);
+        let per_file = total / reads.max(2);
+        tool_limit.map_or(per_file, |n| n.min(per_file))
+    }
+}
+
 /// Лимит вывода в байтах (D44): `⌊spill_share × n_ctx × 4⌋`; `ToolSpec.output_limit`
 /// уменьшает его, но не увеличивает.
 pub fn spill_limit_bytes(n_ctx: u32, share: f32, tool_limit: Option<usize>) -> usize {
@@ -127,43 +137,22 @@ pub fn spill(
 /// Начало строки-указателя после сжатого представления вывода (R1-C1 D75, D86).
 pub(crate) const DIGEST_POINTER: &str = "[output digest; full output: ";
 
-/// Выгрузка вывода со сжатым представлением (R1-C1 D86): в файл — исходный вывод `raw`,
-/// в контекст — `digest` (экранированный, при длине сверх лимита — голова и хвост) и
-/// строка `[output digest; full output: search <путь>]`. `save = false` — файла нет
-/// (`ToolEnv::spill = None`): строка `[output digest; full output: full output not saved]`.
-pub(crate) fn spill_digest(
-    project_dir: Option<&Path>,
-    name: &str,
-    digest: &str,
-    raw: &str,
-    limit_bytes: usize,
-) -> io::Result<SpillResult> {
-    let (pointer, path) = match project_dir {
-        Some(dir) => {
-            write_spill(dir, name, raw.as_bytes())?;
-            let path = spill_path(name);
-            (format!("{SEARCH}{path}"), Some(path))
-        }
-        None => (NOT_SAVED.to_owned(), None),
-    };
+/// Представление для модели. Файл записывается один раз, даже если
+/// счётчик токенов потребовал повторно сократить текст.
+pub(crate) fn digest_view(digest: &str, pointer: &str, limit_bytes: usize) -> String {
     let line = format!("{DIGEST_POINTER}{pointer}]");
     let budget = limit_bytes.saturating_sub(line.len() + 1);
     let body = if digest.len() <= budget {
         digest.to_owned()
     } else {
-        cut(digest, budget, &pointer).content
+        cut(digest, budget, pointer).content
     };
     let mut content = body;
     if !content.is_empty() && !content.ends_with('\n') {
         content.push('\n');
     }
     content.push_str(&line);
-    Ok(SpillResult {
-        content,
-        path,
-        omitted_lines: 0,
-        omitted_bytes: 0,
-    })
+    content
 }
 
 /// Голова, строка пропуска и хвост текста длиннее `limit` (D44). Строка пропуска —
@@ -341,6 +330,23 @@ fn ceil_boundary(s: &str, i: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_batch_fits_two_outputs_and_respects_smaller_tool_limits() {
+        for share in [0.15, 0.20] {
+            let cfg = SpillCfg {
+                n_ctx: 16384,
+                share,
+            };
+            let one = spill_limit_bytes(cfg.n_ctx, share, None);
+            assert_eq!(cfg.read_limit(1, None), one);
+            assert_eq!(cfg.read_limit(2, None), one);
+            assert_eq!(cfg.read_limit(8, Some(100)), 100);
+            for n in 3..=32 {
+                assert!(cfg.read_limit(n, None) * n <= 2 * one + 1);
+            }
+        }
+    }
 
     #[test]
     fn limit_bytes_values() {

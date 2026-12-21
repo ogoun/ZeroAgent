@@ -1,13 +1,14 @@
 //! Тестовый писатель для проверки устойчивости журнала к `kill -9`
 //! (`tests/crash.rs`). Не для использования вне тестов.
 //!
-//! `crash_writer <dir> [--durable | --audit | --abort-in-migration N]`: открывает журнал в `<dir>` и бесконечно
+//! `crash_writer <dir> [--durable | --audit | --pause | --abort-in-migration N]`: открывает журнал в `<dir>` и бесконечно
 //! пишет события из нескольких потоков (чтобы убийство попадало и в середину
 //! group commit). После подтверждения каждого события печатает его `seq`
 //! отдельной строкой и сразу сбрасывает stdout. С `--durable` пишет через
 //! `append_durable`, с `--audit` — записи аудита (`append_audit`, R1-C1 D91) и печатает
 //! их `seq`. С `--abort-in-migration N` процесс аварийно завершается посреди миграции
 //! схемы версии N (после её SQL, до COMMIT) и ничего не пишет.
+//! С `--pause` печатает поколение подтверждённой команды и ждёт завершения процесса.
 
 use std::future::Future;
 use std::io::Write;
@@ -31,13 +32,14 @@ enum Mode {
     Events,
     Durable,
     Audit,
+    Pause,
 }
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     let Some(dir) = args.next().map(PathBuf::from) else {
         eprintln!(
-            "использование: crash_writer <dir> [--durable | --audit | --abort-in-migration N]"
+            "использование: crash_writer <dir> [--durable | --audit | --pause | --abort-in-migration N]"
         );
         return ExitCode::from(2);
     };
@@ -54,6 +56,7 @@ fn main() -> ExitCode {
         }
         Some(a) if a == "--durable" => Mode::Durable,
         Some(a) if a == "--audit" => Mode::Audit,
+        Some(a) if a == "--pause" => Mode::Pause,
         Some(a) => {
             eprintln!("crash_writer: неизвестный режим {a:?}");
             return ExitCode::from(2);
@@ -78,6 +81,30 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if mode == Mode::Pause {
+        let run = RunId::new();
+        block_on(async {
+            store
+                .create_run(za_store::NewRun {
+                    id: run,
+                    parent_id: None,
+                    role: za_protocol::RunRole::Top,
+                    project_id: "control".into(),
+                    model_profile: None,
+                })
+                .await
+                .unwrap();
+            store
+                .set_status(run, za_protocol::RunStatus::Running, 0)
+                .await
+                .unwrap();
+            let request = store.request_interactive_pause(run).await.unwrap();
+            print_seq(request.generation).unwrap();
+        });
+        loop {
+            thread::park();
+        }
+    }
     let clients: Vec<_> = (0..CLIENTS)
         .map(|_| {
             let s = store.clone();

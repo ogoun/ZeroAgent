@@ -1,0 +1,113 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "f094ebe5e948c3d8c64c359cd06d326d9ac39080f8cb644911bc060380e321cf",
+  "probe": "Chromium 3 workers, 167 passed, 11 skipped. Two study tests passed separately on 250 sources and 5 pages. Seven tests passed separately with the existing llama.cpp server. Each before and after pair contains WAL frame and backfilled counts.",
+  "controls": [
+    {
+      "command": "pause",
+      "large": false,
+      "dispatch": 15.289,
+      "requestVisible": 109.341,
+      "applied": 114.056,
+      "streamClosed": 107.458,
+      "reads": 9,
+      "slowestRead": 0.072,
+      "slowestWait": 16.13,
+      "durableSamples": [
+        {
+          "commitUs": 90749,
+          "prepareUs": 625,
+          "durable": true,
+          "before": [
+            205,
+            0
+          ],
+          "after": [
+            211,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": false,
+      "dispatch": 4.914,
+      "requestVisible": 90.122,
+      "applied": 95.337,
+      "streamClosed": 91.083,
+      "reads": 8,
+      "slowestRead": 0.128,
+      "slowestWait": 16.754,
+      "durableSamples": [
+        {
+          "commitUs": 84764,
+          "prepareUs": 478,
+          "durable": true,
+          "before": [
+            85,
+            0
+          ],
+          "after": [
+            91,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "command": "pause",
+      "large": true,
+      "dispatch": 15.396,
+      "requestVisible": 142.786,
+      "applied": 147.415,
+      "streamClosed": 143.456,
+      "reads": 11,
+      "slowestRead": 0.106,
+      "slowestWait": 16.028,
+      "durableSamples": [
+        {
+          "commitUs": 126016,
+          "prepareUs": 700,
+          "durable": true,
+          "before": [
+            40385,
+            40385
+          ],
+          "after": [
+            6,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": true,
+      "dispatch": 5.161,
+      "requestVisible": 58.168,
+      "applied": 58.168,
+      "streamClosed": 55.551,
+      "reads": 5,
+      "slowestRead": 0.082,
+      "slowestWait": 16.469,
+      "durableSamples": [
+        {
+          "commitUs": 48871,
+          "prepareUs": 499,
+          "durable": true,
+          "before": [
+            91,
+            0
+          ],
+          "after": [
+            97,
+            0
+          ]
+        }
+      ]
+    }
+  ],
+  "units": "Command measurements are milliseconds from click. Applied means committed status and matching acknowledgement. Durable samples in microseconds. The large case inserts one million events."
+}

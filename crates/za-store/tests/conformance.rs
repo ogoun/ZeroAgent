@@ -38,6 +38,43 @@ fn ev() -> NewEvent {
     ev_for(RunId::new())
 }
 
+#[test]
+fn schema_preview_observes_committed_wal_and_never_downgrades_future_versions() {
+    use za_store::backup::{list, schema_plan};
+    let d = dir("schema-preview");
+    let path = d.join("journal.db");
+    let latest = schema_plan(&d).unwrap().supported;
+    assert!(!path.exists());
+    let c = rusqlite::Connection::open(&path).unwrap();
+    c.pragma_update(None, "journal_mode", "WAL").unwrap();
+    c.pragma_update(None, "user_version", latest - 1).unwrap();
+    c.execute_batch("BEGIN IMMEDIATE").unwrap();
+    c.pragma_update(None, "user_version", latest + 1).unwrap();
+    let committed = schema_plan(&d).unwrap();
+    assert_eq!(committed.current, Some(latest - 1));
+    assert_eq!(committed.pending, vec![latest]);
+    assert!(committed.backup_required);
+    c.execute_batch("COMMIT").unwrap();
+    let future = schema_plan(&d).unwrap();
+    assert_eq!(future.current, Some(latest + 1));
+    assert!(future.pending.is_empty());
+    assert!(!future.backup_required);
+    assert!(!d.join("journal.lock").exists());
+    assert!(list(&d).unwrap().is_empty());
+    assert_eq!(user_version(&d), latest + 1);
+}
+
+#[test]
+fn schema_preview_can_read_a_running_project() {
+    let d = dir("live-preview");
+    let store = ProjectStore::open(&d).unwrap();
+    let report = za_store::backup::schema_plan(&d).unwrap();
+    assert_eq!(report.current, Some(report.supported));
+    assert!(report.pending.is_empty());
+    assert!(!report.backup_required);
+    drop(store);
+}
+
 #[tokio::test]
 async fn seq_is_monotonic_and_read_after_resumes() {
     let s = open("seq");
@@ -90,6 +127,38 @@ async fn concurrent_appends_get_unique_seq() {
 }
 
 #[tokio::test]
+async fn tool_start_matches_only_this_run_and_resolves_large_arguments() {
+    let s = open("tool-start");
+    let run = RunId::new();
+    let foreign = RunId::new();
+    let tool = |id, name: &str, len| NewEvent {
+        kind: EventKind::ToolStarted,
+        payload: json!({"name": name, "arguments":{"text":"x".repeat(len)}}),
+        ..ev_for(id)
+    };
+    s.append_batch(vec![
+        tool(foreign, "web_search", 0),
+        tool(run, "web_fetch", BLOB_THRESHOLD + 1),
+        NewEvent {
+            kind: EventKind::ToolFinished,
+            ..tool(run, "web_search", 0)
+        },
+    ])
+    .await
+    .unwrap();
+    assert!(s.has_tool_start(foreign, "web_search").await.unwrap());
+    assert!(!s.has_tool_start(run, "web_search").await.unwrap());
+    s.append(tool(run, "web_search", BLOB_THRESHOLD + 1))
+        .await
+        .unwrap();
+    s.append_batch((0..513).map(|_| tool(run, "read", 0)).collect())
+        .await
+        .unwrap();
+    assert!(s.has_tool_start(run, "web_search").await.unwrap());
+    assert!(!s.has_tool_start(run, "search").await.unwrap());
+}
+
+#[tokio::test]
 async fn append_batch_is_ordered_and_read_run_filters() {
     let s = open("batch");
     let run = RunId::new();
@@ -118,6 +187,109 @@ async fn append_batch_is_ordered_and_read_run_filters() {
         .collect();
     assert_eq!(after_first, vec![seqs[1]]);
     assert!(s.append_batch(Vec::new()).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn boundary_pages_keep_a_fixed_tail_and_defer_concurrent_input() {
+    let d = dir("boundary-pages");
+    let run = RunId::new();
+    let s = ProjectStore::open(&d).unwrap();
+    assert_eq!(s.last_event_seq(run).await.unwrap(), Seq(0));
+    let row = |kind| NewEvent {
+        kind,
+        ..ev_for(run)
+    };
+    let text = "x".repeat(BLOB_THRESHOLD + 1);
+    let input = || NewEvent {
+        kind: EventKind::TurnInput,
+        actor: Actor::User,
+        payload: json!({"text": text}),
+        ..ev_for(run)
+    };
+    let ids = s
+        .append_batch(vec![
+            row(EventKind::AgentHeartbeat),
+            row(EventKind::WorkPlanned),
+            NewEvent {
+                run_id: RunId::new(),
+                ..input()
+            },
+            input(),
+            row(EventKind::ModelDelta),
+            NewEvent {
+                tainted: true,
+                ..row(EventKind::ControlRequested)
+            },
+            row(EventKind::WorkMeasured),
+            row(EventKind::AgentHeartbeat),
+        ])
+        .await
+        .unwrap();
+    let tail = s.last_event_seq(run).await.unwrap();
+    assert_eq!(tail, ids[7]);
+    let page = s.boundary_events(run, Seq(0), tail, 2).await.unwrap();
+    assert_eq!([page[0].seq, page[1].seq], [ids[1], ids[3]]);
+    assert!(page[1].blob_ref.is_some());
+    assert_eq!(page[1].payload["text"], text);
+    let late = s.append(input()).await.unwrap();
+    let next = s.boundary_events(run, page[1].seq, tail, 8).await.unwrap();
+    assert_eq!(next.len(), 2);
+    assert_eq!([next[0].seq, next[1].seq], [ids[5], ids[6]]);
+    assert!(next[0].tainted);
+    drop(s);
+    let s = ProjectStore::open(&d).unwrap();
+    let end = s.last_event_seq(run).await.unwrap();
+    let remaining = s.boundary_events(run, tail, end, 8).await.unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].seq, late);
+    assert_eq!(s.read_run(run, Seq(0), 16).await.unwrap().len(), 8);
+}
+
+#[tokio::test]
+async fn resume_index_is_built_for_existing_runs_without_rewriting_history() {
+    let d = dir("resume-index");
+    let run = RunId::new();
+    let s = ProjectStore::open(&d).unwrap();
+    let ids = s
+        .append_batch(
+            [
+                EventKind::TurnFinished,
+                EventKind::AgentHeartbeat,
+                EventKind::EffectIntent,
+                EventKind::EffectReceipt,
+                EventKind::RunStatus,
+                EventKind::TurnFinished,
+            ]
+            .into_iter()
+            .map(|kind| NewEvent {
+                kind,
+                ..ev_for(run)
+            })
+            .collect(),
+        )
+        .await
+        .unwrap();
+    let original = s.read_run(run, Seq(0), 16).await.unwrap();
+    drop(s);
+    // Simulate the last release's schema in this private test database.
+    rusqlite::Connection::open(d.join("journal.db"))
+        .unwrap()
+        .execute_batch(
+            "DROP INDEX events_boundary; DROP INDEX events_resume; DROP INDEX events_run_kind;",
+        )
+        .unwrap();
+    let s = ProjectStore::open(&d).unwrap();
+    let state = s.resume_events(run, ids[0], ids[4], 16).await.unwrap();
+    assert_eq!(state.len(), 2);
+    assert_eq!([state[0].seq, state[1].seq], [ids[2], ids[4]]);
+    assert!(
+        s.boundary_events(run, Seq(0), ids[5], 16)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let restored = s.read_run(run, Seq(0), 16).await.unwrap();
+    assert_eq!(restored, original);
 }
 
 #[tokio::test]
@@ -208,6 +380,123 @@ fn lock_is_released_on_drop() {
     let d = dir("relock");
     drop(ProjectStore::open(&d).unwrap());
     ProjectStore::open(&d).unwrap();
+}
+
+/// R1-M (M14 ревью задачи 5): журнал только для чтения не мигрирует схему, не пишет и не
+/// создаётся; блокировка — как у обычного открытия.
+#[tokio::test]
+async fn read_only_open_neither_migrates_nor_writes() {
+    let golden = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../za-agent/tests/golden/r1b1_v1");
+    let src = golden.join("mid_step");
+    let d = dir("read-only");
+    std::fs::copy(src.join("store/journal.db"), d.join("journal.db")).unwrap();
+    assert_eq!(user_version(&d), 2, "фикстура не схемы 2");
+    let run: RunId = serde_json::from_value(json!(
+        std::fs::read_to_string(src.join("run.txt")).unwrap().trim()
+    ))
+    .unwrap();
+    {
+        let s = ProjectStore::open_read_only(&d).unwrap();
+        // Второй процесс журнал не откроет — ни так, ни для записи.
+        assert!(matches!(
+            ProjectStore::open_read_only(&d),
+            Err(StoreError::Locked)
+        ));
+        assert!(matches!(ProjectStore::open(&d), Err(StoreError::Locked)));
+        assert!(s.get_run(run).await.unwrap().is_some());
+        // Таблицы `audit` в схеме 2 ещё нет: миграции не было.
+        assert!(s.last_audit("trust.").await.is_err());
+        assert_eq!(
+            s.append_audit(n("user", "grant.added", "/x", json!({})))
+                .await
+                .unwrap_err(),
+            StoreError::Closed
+        );
+    }
+    assert_eq!(user_version(&d), 2, "журнал только для чтения мигрирован");
+    // Нет журнала — ошибка, каталог не создаётся.
+    let none = dir("read-only-none").join("absent");
+    assert!(matches!(
+        ProjectStore::open_read_only(&none),
+        Err(StoreError::Io(_))
+    ));
+    assert!(!none.exists());
+    // Схема новее известной — отказ.
+    let d = dir("read-only-new");
+    drop(ProjectStore::open(&d).unwrap());
+    rusqlite::Connection::open(d.join("journal.db"))
+        .unwrap()
+        .pragma_update(None, "user_version", 99)
+        .unwrap();
+    assert!(matches!(
+        ProjectStore::open_read_only(&d),
+        Err(StoreError::SchemaTooNew { found: 99, .. })
+    ));
+}
+
+#[tokio::test]
+async fn resume_lookup_only_opens_a_writer_for_pending_recovery() {
+    let d = dir("resume-pending");
+    let s = ProjectStore::open(&d).unwrap();
+    let id = s.create_run(new_run(None)).await.unwrap().id;
+    s.set_status(id, RunStatus::Running, 0).await.unwrap();
+    drop(s);
+    let read = ProjectStore::open_for_resume(&d, Some(id)).unwrap();
+    assert!(read.pending_stop(id).await.unwrap().is_none());
+    assert_eq!(
+        read.request_interactive_pause(id).await.unwrap_err(),
+        StoreError::Closed
+    );
+    assert!(matches!(ProjectStore::open(&d), Err(StoreError::Locked)));
+    drop(read);
+    let writer = ProjectStore::open(&d).unwrap();
+    let command = writer.request_interactive_pause(id).await.unwrap().command;
+    drop(writer);
+    let picker = ProjectStore::open_for_resume(&d, None).unwrap();
+    assert_eq!(picker.pending_stops().await.unwrap()[0].0, id);
+    assert_eq!(
+        picker.request_interactive_pause(id).await.unwrap_err(),
+        StoreError::Closed
+    );
+    drop(picker);
+    let recovery = ProjectStore::open_for_resume(&d, Some(id)).unwrap();
+    let existing = recovery.request_interactive_pause(id).await.unwrap();
+    assert_eq!(existing.command, command);
+    assert_eq!(recovery.pending_stops().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn resume_lookup_checks_schema_and_backs_up_before_migration() {
+    let d = dir("resume-legacy");
+    let path = d.join("journal.db");
+    assert!(ProjectStore::open_for_resume(&d, None).is_err());
+    assert!(!path.exists());
+    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../za-agent/tests/golden/r1b1_v1/mid_step/store/journal.db");
+    std::fs::copy(src, &path).unwrap();
+    assert_eq!(user_version(&d), 2);
+    let newer = za_store::backup::schema_plan(&d).unwrap().supported;
+    let migrated = ProjectStore::open_for_resume(&d, None).unwrap();
+    assert!(migrated.last_audit("trust.").await.is_ok());
+    drop(migrated);
+    assert_eq!(user_version(&d), newer);
+    assert_eq!(za_store::backup::list(&d).unwrap().len(), 1);
+    let lookup = ProjectStore::open_for_resume(&d, None).unwrap();
+    assert_eq!(
+        lookup.create_run(new_run(None)).await.unwrap_err(),
+        StoreError::Closed
+    );
+    drop(lookup);
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .pragma_update(None, "user_version", newer + 1)
+        .unwrap();
+    assert!(matches!(
+        ProjectStore::open_for_resume(&d, None),
+        Err(StoreError::SchemaTooNew { .. })
+    ));
+    assert_eq!(user_version(&d), newer + 1);
+    assert_eq!(za_store::backup::list(&d).unwrap().len(), 1);
 }
 
 #[test]
@@ -639,6 +928,7 @@ async fn usage_rows_sum_per_run() {
         s.usage_totals(run_a).await.unwrap(),
         UsageTotals {
             calls: 2,
+            metered: 2,
             input: 200,
             cached: 80,
             output: 20,
@@ -690,6 +980,60 @@ async fn usage_row_shares_ts_and_seq_with_its_event() {
 }
 
 #[tokio::test]
+async fn schedule_billing_uses_a_complete_stream_of_requests_and_matching_charges() {
+    let s = open("billing-proof");
+    let run = s.create_run(new_run(None)).await.unwrap().id;
+    assert_eq!(s.verified_tokens(run).await.unwrap(), None);
+    for (turn, kind) in [(1, None), (1, Some("compact")), (2, None)] {
+        let mut p = json!({"turn":turn,"endpoint":"local","effect_key":format!("{turn}-{kind:?}")});
+        if let Some(kind) = kind {
+            p["kind"] = json!(kind);
+        }
+        s.append(NewEvent {
+            kind: EventKind::ModelRequest,
+            payload: p.clone(),
+            ..ev_for(run)
+        })
+        .await
+        .unwrap();
+        assert_eq!(s.verified_tokens(run).await.unwrap(), None);
+        p["usage"] = json!({"input":100,"cached":40,"output":10,"reasoning":5});
+        s.record_usage(run, usage_row(), p).await.unwrap();
+    }
+    assert_eq!(s.verified_tokens(run).await.unwrap(), Some(330));
+    s.append(NewEvent {
+        kind: EventKind::ModelUsage,
+        actor: Actor::Model,
+        ..ev_for(run)
+    })
+    .await
+    .unwrap();
+    assert_eq!(s.verified_tokens(run).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn pricing_stops_at_the_last_observed_event() {
+    let s = open("pricing-through");
+    let run = s.create_run(new_run(None)).await.unwrap().id;
+    let other = s.create_run(new_run(None)).await.unwrap().id;
+    let mut row = usage_row();
+    row.cost_usd = None;
+    let missing = s.record_usage(run, row.clone(), json!({})).await.unwrap();
+    row.cost_usd = Some(0.0);
+    let free = s.record_usage(run, row, json!({})).await.unwrap();
+    s.record_usage(other, usage_row(), json!({})).await.unwrap();
+    let paid = s.record_usage(run, usage_row(), json!({})).await.unwrap();
+    for (seq, calls, known) in [
+        (missing, 1, None),
+        (free, 2, Some(0.0)),
+        (paid, 3, Some(0.25)),
+    ] {
+        let p = s.pricing_through(run, seq).await.unwrap();
+        assert_eq!((p.calls, p.unpriced, p.known_usd), (calls, 1, known));
+    }
+}
+
+#[tokio::test]
 async fn usage_without_gpu_and_cost_sums_as_zero() {
     let s = open("usage-null");
     let run = s.create_run(new_run(None)).await.unwrap().id;
@@ -732,7 +1076,7 @@ async fn migrations_apply_to_v1_journal() {
         .unwrap()
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, 5);
     let old = s.read_run(run, Seq(0), 100).await.unwrap();
     assert!(
         old.iter()
@@ -1109,10 +1453,10 @@ async fn migration_3_opens_golden_r1b1_journals() {
             assert_eq!(s.verify_audit().await.unwrap(), Ok(()));
             events
         };
-        assert_eq!(user_version(&d), 3, "{name}");
+        assert_eq!(user_version(&d), 5, "{name}");
         // Повторное открытие: миграция не повторяется, данные и цепочка те же.
         let s = ProjectStore::open(&d).unwrap();
-        assert_eq!(user_version(&d), 3, "{name}");
+        assert_eq!(user_version(&d), 5, "{name}");
         let again = s.read_run(run, Seq(0), usize::MAX).await.unwrap();
         assert!(again.len() >= events.len(), "{name}: пропали события");
         assert_eq!(again[..events.len()], events[..], "{name}");

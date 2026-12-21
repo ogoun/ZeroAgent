@@ -1,0 +1,216 @@
+{
+  "date": "2026-12-19",
+  "method": "Windows, Chromium. Scripted model, 20 runs, one serial tool per turn with concurrent bfg progress. Each interval ends at the next turn or completion, subtracting recorded model and tool durations. NFR-02 threshold 50 ms at p95. First run under concurrent build and other tests. Targeted runs after builds. BFG_TEST_NFR_PROFILE points at a separate test parent in the last two runs. Device effects are descriptive and not isolated from background processes.",
+  "runs": [
+    {
+      "agent_sha256": "21996cf001dde8a571bb2035f7e3bd933e83ae992c5d49fd19653e82ea89df05",
+      "profile": "HDD",
+      "workspace": "HDD",
+      "suite": "full",
+      "peak_bytes": 13728,
+      "initial_bytes": 5436,
+      "observed": 20,
+      "values": {
+        "all": {
+          "n": 120,
+          "p95_ms": 139,
+          "max_ms": 328
+        },
+        "glob": {
+          "n": 20,
+          "p95_ms": 10,
+          "max_ms": 10
+        },
+        "search": {
+          "n": 20,
+          "p95_ms": 10,
+          "max_ms": 12
+        },
+        "read": {
+          "n": 40,
+          "p95_ms": 222,
+          "max_ms": 291
+        },
+        "edit": {
+          "n": 20,
+          "p95_ms": 11,
+          "max_ms": 14
+        },
+        "answer": {
+          "n": 20,
+          "p95_ms": 4,
+          "max_ms": 328
+        }
+      },
+      "passed": false
+    },
+    {
+      "agent_sha256": "133043f4629270efdab66368780a523fd8211342cc079333a15265815a3159f5",
+      "profile": "NVMe",
+      "workspace": "NVMe",
+      "suite": "full",
+      "peak_bytes": 13728,
+      "initial_bytes": 5436,
+      "observed": 20,
+      "values": {
+        "all": {
+          "n": 120,
+          "p95_ms": 11,
+          "max_ms": 13
+        },
+        "glob": {
+          "n": 20,
+          "p95_ms": 9,
+          "max_ms": 10
+        },
+        "search": {
+          "n": 20,
+          "p95_ms": 10,
+          "max_ms": 11
+        },
+        "read": {
+          "n": 40,
+          "p95_ms": 11,
+          "max_ms": 13
+        },
+        "edit": {
+          "n": 20,
+          "p95_ms": 11,
+          "max_ms": 12
+        },
+        "answer": {
+          "n": 20,
+          "p95_ms": 4,
+          "max_ms": 6
+        }
+      },
+      "passed": true
+    },
+    {
+      "agent_sha256": "133043f4629270efdab66368780a523fd8211342cc079333a15265815a3159f5",
+      "profile": "HDD",
+      "workspace": "HDD",
+      "suite": "targeted",
+      "peak_bytes": 13728,
+      "initial_bytes": 5436,
+      "observed": 20,
+      "values": {
+        "all": {
+          "n": 120,
+          "p95_ms": 58,
+          "max_ms": 371
+        },
+        "glob": {
+          "n": 20,
+          "p95_ms": 8,
+          "max_ms": 231
+        },
+        "search": {
+          "n": 20,
+          "p95_ms": 8,
+          "max_ms": 8
+        },
+        "read": {
+          "n": 40,
+          "p95_ms": 230,
+          "max_ms": 371
+        },
+        "edit": {
+          "n": 20,
+          "p95_ms": 29,
+          "max_ms": 319
+        },
+        "answer": {
+          "n": 20,
+          "p95_ms": 3,
+          "max_ms": 340
+        }
+      },
+      "passed": false
+    },
+    {
+      "agent_sha256": "133043f4629270efdab66368780a523fd8211342cc079333a15265815a3159f5",
+      "profile": "NVMe",
+      "workspace": "HDD",
+      "suite": "targeted",
+      "peak_bytes": 13728,
+      "initial_bytes": 5436,
+      "observed": 20,
+      "values": {
+        "all": {
+          "n": 120,
+          "p95_ms": 7,
+          "max_ms": 9
+        },
+        "glob": {
+          "n": 20,
+          "p95_ms": 7,
+          "max_ms": 8
+        },
+        "search": {
+          "n": 20,
+          "p95_ms": 7,
+          "max_ms": 7
+        },
+        "read": {
+          "n": 40,
+          "p95_ms": 7,
+          "max_ms": 9
+        },
+        "edit": {
+          "n": 20,
+          "p95_ms": 9,
+          "max_ms": 9
+        },
+        "answer": {
+          "n": 20,
+          "p95_ms": 2,
+          "max_ms": 3
+        }
+      },
+      "passed": true
+    },
+    {
+      "agent_sha256": "133043f4629270efdab66368780a523fd8211342cc079333a15265815a3159f5",
+      "profile": "NVMe",
+      "workspace": "HDD",
+      "suite": "targeted",
+      "peak_bytes": 13728,
+      "initial_bytes": 5436,
+      "observed": 20,
+      "values": {
+        "all": {
+          "n": 120,
+          "p95_ms": 8,
+          "max_ms": 10
+        },
+        "glob": {
+          "n": 20,
+          "p95_ms": 8,
+          "max_ms": 8
+        },
+        "search": {
+          "n": 20,
+          "p95_ms": 7,
+          "max_ms": 7
+        },
+        "read": {
+          "n": 40,
+          "p95_ms": 8,
+          "max_ms": 9
+        },
+        "edit": {
+          "n": 20,
+          "p95_ms": 9,
+          "max_ms": 10
+        },
+        "answer": {
+          "n": 20,
+          "p95_ms": 3,
+          "max_ms": 5
+        }
+      },
+      "passed": true
+    }
+  ]
+}

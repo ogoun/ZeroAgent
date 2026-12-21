@@ -25,6 +25,8 @@ use crate::profile::{
     OVERFLOW_PROBE_CHARS, ProbedEndpoint, parse_context_limit, quant_from_filename,
     resolve_context,
 };
+#[cfg(feature = "gateway")]
+use crate::queue::{GroupId, ModelQueue, Permit};
 use crate::wire::ANTHROPIC_VERSION;
 
 /// Таймаут установки соединения: недоступный сервер должен определяться быстро.
@@ -42,6 +44,8 @@ pub struct LlamaProbe {
     pub model: String,
     /// Число слотов (`total_slots`), если сервер его сообщает.
     pub total_slots: Option<u32>,
+    /// Image input as reported by this running server, if known.
+    pub vision: Option<bool>,
     /// Путь к файлу модели (`model_path`): из имени берётся квант.
     pub model_path: Option<String>,
     /// Сборка сервера (`build_info`, `b<номер>-<коммит>`).
@@ -120,6 +124,7 @@ pub(crate) fn parse_props(props: &Value) -> Result<LlamaProbe, String> {
         n_ctx,
         model,
         total_slots,
+        vision: props.pointer("/modalities/vision").and_then(Value::as_bool),
         model_path: non_empty_str(props, "model_path").map(str::to_owned),
         build_info: non_empty_str(props, "build_info").map(str::to_owned),
         parallel_tool_calls: props
@@ -147,6 +152,8 @@ fn basename(path: &str) -> String {
 pub fn probe_transport(ep: &EndpointConfig) -> HttpTransport {
     if ep.host_is_local() {
         HttpTransport::local(Timeouts::probe_local())
+    } else if ep.zam_proxy.is_some() || ep.backend == BackendKind::CodexSubscription {
+        HttpTransport::local(Timeouts::probe_cloud())
     } else {
         HttpTransport::cloud(Timeouts::probe_cloud())
     }
@@ -158,18 +165,42 @@ pub fn probe_transport(ep: &EndpointConfig) -> HttpTransport {
 /// соединения, таймаут, ошибка сервера, ответ не по протоколу — `Unreachable`.
 /// Таймауты и прокси — у переданного транспорта (рабочему коду — [`probe_transport`]).
 /// Ключ не попадает ни в профиль, ни в причину состояния: тексты проходят [`redact`].
+/// Самостоятельный зонд не запускает генерацию. Пробу переполнения
+/// выполняет только шлюз с общей очередью запросов.
 pub async fn probe_endpoint(
     ep: &EndpointConfig,
     http: &HttpTransport,
     secrets: &dyn SecretSource,
 ) -> EndpointState {
+    probe_with_queue(
+        ep,
+        http,
+        secrets,
+        #[cfg(feature = "gateway")]
+        None,
+    )
+    .await
+}
+
+pub(crate) async fn probe_with_queue(
+    ep: &EndpointConfig,
+    http: &HttpTransport,
+    secrets: &dyn SecretSource,
+    #[cfg(feature = "gateway")] queue: Option<(&ModelQueue, &GroupId)>,
+) -> EndpointState {
     let secret = match endpoint_secret(ep, secrets) {
         Ok(s) => s,
         Err(reason) => return EndpointState::Inactive { reason },
     };
+    let transport = match http.routed(ep, secrets) {
+        Ok(t) => t,
+        Err(e) => return EndpointState::Inactive { reason: e.message },
+    };
     let probe = Probe {
         ep,
-        http,
+        #[cfg(feature = "gateway")]
+        queue,
+        http: &transport,
         secret: secret.as_ref(),
         base: ep.effective_base_url(),
     };
@@ -179,7 +210,11 @@ pub async fn probe_endpoint(
         BackendKind::OpenRouter => probe.openrouter().await,
         BackendKind::Anthropic => probe.anthropic().await,
         BackendKind::OpenAiResponses | BackendKind::OpenAiChat => probe.openai().await,
-        BackendKind::OpenAiCompatible => probe.compatible().await,
+        BackendKind::CodexSubscription => probe.subscription().await,
+        BackendKind::OpenAiCompatible
+        | BackendKind::Strata
+        | BackendKind::Maya
+        | BackendKind::Ollama => probe.compatible().await,
     };
     let secrets_list = probe.secrets();
     match result {
@@ -214,6 +249,7 @@ fn endpoint_secret(
             .get(k)
             .map(Some)
             .ok_or_else(|| secrets.missing_reason(k)),
+        None if ep.backend == BackendKind::CodexSubscription => Ok(None),
         None if ep.pool() == PoolKind::Cloud => Err(format!(
             "ключ не настроен: у облачного эндпоинта {} нет key_ref",
             ep.id
@@ -251,6 +287,7 @@ struct Found {
     max_output_tokens: Option<u32>,
     price: Option<Price>,
     slots: Option<u32>,
+    vision: Option<bool>,
     /// Заметки о модели (в профиль связки).
     notes: Vec<String>,
     /// Заметки об эндпоинте: контекст, проба переполнения (в факты эндпоинта).
@@ -270,6 +307,7 @@ impl Found {
             max_output_tokens: None,
             price: None,
             slots: None,
+            vision: None,
             notes: Vec::new(),
             ep_notes: Vec::new(),
         }
@@ -278,6 +316,8 @@ impl Found {
 
 struct Probe<'a> {
     ep: &'a EndpointConfig,
+    #[cfg(feature = "gateway")]
+    queue: Option<(&'a ModelQueue, &'a GroupId)>,
     http: &'a HttpTransport,
     secret: Option<&'a Secret>,
     base: String,
@@ -357,6 +397,7 @@ impl Probe<'_> {
             context_source: source,
             runtime_context: f.runtime_ctx.map(|(n, _)| n),
             slots: f.slots,
+            vision: f.vision,
             slot_save: None,
             probed_at,
             notes: clean(ep_notes),
@@ -382,7 +423,21 @@ impl Probe<'_> {
         f.quant = lp.model_path.as_deref().and_then(quant_from_filename);
         f.runtime_version = lp.build_info.clone();
         f.slots = lp.total_slots;
+        f.vision = lp.vision;
         f.runtime_ctx = Some((lp.n_ctx, "/props".to_owned()));
+        if let Some(caps) = props.get("chat_template_caps") {
+            f.thinking.llama_efforts = if caps["supports_reasoning_effort"] == false {
+                Some(Vec::new())
+            } else {
+                caps["reasoning_effort_levels"].as_array().map(|levels| {
+                    ["minimal", "low", "medium", "high", "xhigh", "max"]
+                        .into_iter()
+                        .filter(|level| levels.iter().any(|v| v == level))
+                        .map(str::to_owned)
+                        .collect()
+                })
+            };
+        }
         if let Some(p) = lp.parallel_tool_calls {
             f.caps.parallel_tools = p;
         }
@@ -543,6 +598,7 @@ impl Probe<'_> {
                     budget: thinks && sup("/thinking/types/enabled/supported"),
                     effort_xhigh: sup("/effort/xhigh/supported"),
                     effort_max: sup("/effort/max/supported"),
+                    llama_efforts: None,
                     sampling: false,
                 };
                 f.caps.strict_schema = sup("/structured_outputs/supported");
@@ -558,6 +614,31 @@ impl Probe<'_> {
                     "Models API не сообщил capabilities: adaptive и effort по умолчанию".to_owned(),
                 );
             }
+        }
+        Ok(f)
+    }
+
+    /// Каталог моделей подписки доступен через отдельный маршрут ZAM.
+    async fn subscription(&self) -> Result<Found, Fail> {
+        let model = self.configured_model();
+        let catalog = self.get_bearer(crate::config::CODEX_MODELS).await?;
+        let items = catalog
+            .get("models")
+            .and_then(Value::as_array)
+            .ok_or_else(|| Fail::Unreachable("неверный каталог подписки".into()))?;
+        let entry = items
+            .iter()
+            .find(|m| m.get("slug").and_then(Value::as_str) == Some(model.as_str()))
+            .ok_or_else(|| Fail::Inactive("модель отсутствует в каталоге подписки".into()))?;
+        let mut f = Found::new(self.ep, model.clone());
+        f.thinking = openai_thinking(&model);
+        if let Some(ctx) = entry
+            .get("context_window")
+            .and_then(Value::as_u64)
+            .and_then(|v| u32::try_from(v).ok())
+            .filter(|v| *v > 0)
+        {
+            f.runtime_ctx = Some((ctx, "models[].context_window".into()));
         }
         Ok(f)
     }
@@ -586,6 +667,12 @@ impl Probe<'_> {
     /// `context_window`), иначе проба переполнения (D17, D18).
     async fn compatible(&self) -> Result<Found, Fail> {
         let mut f = Found::new(self.ep, self.configured_model());
+        // Именованные профили могут обслуживать несколько моделей. Не брать
+        // первую из каталога и не посылать огромный пробный запрос при запуске.
+        let named = self.ep.backend != BackendKind::OpenAiCompatible;
+        if named && f.model.trim().is_empty() {
+            return Err(Fail::Inactive("нужно явное имя модели".into()));
+        }
         let models = match self.bearer() {
             Ok(h) => self.get("/models", h).await,
             Err(e) => Err(e),
@@ -597,6 +684,9 @@ impl Probe<'_> {
                 } else {
                     find_model(&models, &f.model)
                 };
+                if named && entry.is_none() {
+                    return Err(Fail::Inactive("модель отсутствует в /models".into()));
+                }
                 if let Some(e) = entry {
                     if f.model.is_empty() {
                         f.model = model_id(e);
@@ -616,13 +706,52 @@ impl Probe<'_> {
             {
                 return Err(Fail::from_error("GET /models", &e));
             }
-            // Списка моделей нет (404 и т. п.): контекст ищется пробой.
+            Err(e) if named && e.class != ErrorClass::NotFound => {
+                return Err(Fail::from_error("GET /models", &e));
+            }
+            // Списка моделей нет (404 и т. п.): для старого профиля остаётся проба.
             Err(e) => f
                 .ep_notes
                 .push(format!("GET /models: {:?}: {}", e.class, e.message)),
         }
-        self.overflow_if_needed(&mut f).await;
+        if !named {
+            self.overflow_if_needed(&mut f).await;
+        }
         Ok(f)
+    }
+
+    // У диагностической заявки нет метки эндпоинта: её выдача не зависит
+    // от завершения собственного зонда. Общие лимиты и ресурсы сохраняются.
+    // Занятая группа не делает сервер недоступным при истечении срока зонда.
+    #[cfg(feature = "gateway")]
+    async fn overflow_permit(&self) -> Option<Permit> {
+        let (queue, group) = self.queue?;
+        let ticket = queue
+            .enqueue(
+                group,
+                za_protocol::RunId::new(),
+                za_protocol::Priority::Worker,
+                None,
+            )
+            .ok()?;
+        let state = ticket.status().borrow().state.clone();
+        match state {
+            crate::WaitState::Granted => ticket.granted().await.ok(),
+            // На старте монитор может ещё не получить первую пробу GPU.
+            crate::WaitState::WaitingResource { kind } if kind == "vram" => {
+                tokio::time::timeout(Duration::from_millis(750), ticket.granted())
+                    .await
+                    .ok()?
+                    .ok()
+            }
+            _ => None,
+        }
+    }
+
+    // В сборке только с HTTP очереди нет. Генерацию начинать нельзя.
+    #[cfg(not(feature = "gateway"))]
+    async fn overflow_permit(&self) -> Option<()> {
+        None
     }
 
     /// Проба переполнения (D18): только сервер на этом хосте и только если ни
@@ -631,6 +760,11 @@ impl Probe<'_> {
         if self.ep.context_tokens.is_some() || f.runtime_ctx.is_some() || !self.ep.on_host() {
             return;
         }
+        let Some(_permit) = self.overflow_permit().await else {
+            f.ep_notes
+                .push("проба переполнения пропущена без свободного места в очереди".into());
+            return;
+        };
         let mut body = json!({
             "messages": [{"role": "user", "content": overflow_prompt()}],
             "max_tokens": 1,

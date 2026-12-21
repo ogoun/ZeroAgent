@@ -86,7 +86,7 @@
     }
   },
   {
-    "description": "Ask the user for access to a path outside the project. Use it before reading or writing there; the user approves or denies.",
+    "description": "Request missing access for one outside path. For a planned edit, request rw before reading. Reuse an existing sufficient grant.",
     "name": "request_grant",
     "parameters": {
       "additionalProperties": false,
@@ -100,7 +100,7 @@
           "type": "string"
         },
         "path": {
-          "description": "Absolute path outside the project",
+          "description": "Exact file or directory outside the project. Preserve relative paths like ../file.txt.",
           "type": "string"
         },
         "reason": {

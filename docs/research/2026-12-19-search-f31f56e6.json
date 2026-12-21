@@ -1,0 +1,62 @@
+{
+  "agent_sha256": "f31f56e612c32a35f1b91c8f0fd7b171b9c84be4b6c8121f54e0366b41304424",
+  "exit_code": 0,
+  "plain": true,
+  "explicit_skill": false,
+  "search_started": true,
+  "search_warning": false,
+  "pages_cited": 2,
+  "links_hidden": 0,
+  "verified_quotes": 2,
+  "total_quotes": 2,
+  "warning_lines": 0,
+  "independent_hosts": 2,
+  "search_http_ok": true,
+  "query_statuses": [
+    200
+  ],
+  "search_hits": true,
+  "outside_warnings": 0,
+  "model_requests": 3,
+  "network": [
+    {
+      "host": "lite.duckduckgo.com",
+      "status": 200,
+      "readable": false
+    },
+    {
+      "host": "lite.duckduckgo.com",
+      "status": 200,
+      "readable": false
+    },
+    {
+      "host": "tokio.rs",
+      "status": 404,
+      "readable": false
+    },
+    {
+      "host": "tokio.rs",
+      "status": 200,
+      "readable": true
+    },
+    {
+      "host": "docs.rs",
+      "status": 307,
+      "readable": false
+    },
+    {
+      "host": "docs.rs",
+      "status": 200,
+      "readable": false
+    },
+    {
+      "host": "docs.rs",
+      "status": 200,
+      "readable": true
+    }
+  ],
+  "two_pages_and_quotes": true,
+  "discover": true,
+  "fetched_from_hits": 2,
+  "cited_hit_hosts": 2
+}

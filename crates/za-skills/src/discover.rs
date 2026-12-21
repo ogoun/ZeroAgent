@@ -545,6 +545,16 @@ impl Discovery {
                 limits.files_per_skill
             ));
         }
+        if parsed.fields.contains_key(crate::managed::MARKER)
+            || files.contains_key(crate::managed::LOCK)
+        {
+            let Some(lock) = files.get(crate::managed::LOCK) else {
+                return self.skip(shown, "missing skills.lock");
+            };
+            if !crate::managed::verify(&abs, dir_name, lock) {
+                return self.skip(shown, "skills.lock mismatch or unsupported package");
+            }
+        }
         self.add(
             root.source,
             Some(abs),

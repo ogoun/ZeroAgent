@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-18",
+  "platform": "Windows",
+  "models": {
+    "local": "Qwen4-35B-A3B",
+    "astra": "gpt-6.3-astra"
+  },
+  "script": "scripts/model_handover.py",
+  "cases": [
+    {
+      "bfg_sha256": "f13efb56901dbc2157d1e08d933813f065f718f4a2bce9e983f5a8771eb7e975",
+      "mode": "read-only",
+      "memory": false,
+      "read_count": 1,
+      "exact_reply": true,
+      "unchanged_file": true,
+      "calls": [
+        {
+          "endpoint": "local",
+          "prompt_tokens": 3181,
+          "cached_tokens": 2760,
+          "completion_tokens": 26
+        },
+        {
+          "endpoint": "astra",
+          "prompt_tokens": 2274,
+          "cached_tokens": 0,
+          "completion_tokens": 11
+        }
+      ]
+    },
+    {
+      "bfg_sha256": "f13efb56901dbc2157d1e08d933813f065f718f4a2bce9e983f5a8771eb7e975",
+      "mode": "read-only",
+      "memory": false,
+      "read_count": 1,
+      "exact_reply": true,
+      "unchanged_file": true,
+      "calls": [
+        {
+          "endpoint": "astra",
+          "prompt_tokens": 2184,
+          "cached_tokens": 0,
+          "completion_tokens": 18
+        },
+        {
+          "endpoint": "local",
+          "prompt_tokens": 3288,
+          "cached_tokens": 3062,
+          "completion_tokens": 13
+        }
+      ]
+    }
+  ]
+}

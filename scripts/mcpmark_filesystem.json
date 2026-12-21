@@ -1,0 +1,55 @@
+{
+  "commit": "cd45b7f57923b9b3985467f5139927575f83141c",
+  "datasets": {
+    "file_context": "d133c03da0ea824a41dbae4ae9af38cf3c4086a0145174aad0ea5666249bbcd8",
+    "file_property": "99d5449cef45bfcda6e5260f6ef4cd356bdbae59818d37ffa840054cdee19ec4",
+    "folder_structure": "231f9d42040216bb64d4148154b89040f00ac830271dc8f338ac2df719424137",
+    "legal_document": "225e469124d2159a2ba5b77b2d39805ac2cce8099870a7482fb37a630dd74c09",
+    "papers": "927da33d642186fbf23eb551bb52171cc0b8902813c238de1a41fb258e7bf28d",
+    "student_database": "b070246c99332f817a65fd4ad50b6a60db3ad635718915afae7a12d463358633"
+  },
+  "tasks": {
+    "file_context/file_splitting": {
+      "description": "208bee7e7efdff08576c6c3a5e286c5bd201f1d468638b115325e6ce1d0741fd",
+      "verify": "0b97077b44f6120f38e32755a76e88b2eb350a119fc68b8ce15790574566f3f0"
+    },
+    "file_context/pattern_matching": {
+      "description": "a0c91a0e4959350e5d1f2a1698360fbd1a32229c570be48961af39539f136da5",
+      "verify": "b16e9d8d836e5623dc71178009627b868e2c57444398e1c3762ea942cfd171f9"
+    },
+    "file_context/uppercase": {
+      "description": "8b837e7f422f00b54afab5c642f8d1317d4204ebcd1d6029cb61e0f47556128e",
+      "verify": "565a345dad277aefea20cf02f6b6bcef84e3b81cfb77ccfc33398dec4913ac49"
+    },
+    "file_property/largest_rename": {
+      "description": "7828f0e51f4a6b1099b21960355553d8c4c793a24ab7c38cf10105db1b78de47",
+      "verify": "66d975fd8e1b96d46da04576769ddf8d3c0c22a8eefdb1cfb82726284bdc097d"
+    },
+    "file_property/txt_merging": {
+      "description": "ef6c330caa6d2bcd1835d8e0152365d2cf4dc1c8ad6c507971edc53ff6df7d66",
+      "verify": "790690ed72bbd48a4a770af7dbbb2c558d641b2aed6b3f1448fbca0944b4b05b"
+    },
+    "folder_structure/structure_analysis": {
+      "description": "ed194bda852f4c0b8cef11d3a4c7c62741393e09e1aaa3f94e9289e606a0c1ae",
+      "verify": "c96c2c19305afc0fc572936fbb0002801e5bcbfcc2b3f1d5d3b25dd724446a73"
+    },
+    "legal_document/file_reorganize": {
+      "description": "a35c6b0a06b0479ee9eb2fbf699bbb02f460f83fc87307b867f7f36aa3f03f74",
+      "verify": "0e6213d5d68dbf59e4a58e7eb4694a903e340405b2c57f65cdf0c35bdee739e4"
+    },
+    "papers/papers_counting": {
+      "description": "b0a2a9a76f92d8ed05838bb4f52ed12c8df37ae3b383264eae11a511150fd8aa",
+      "verify": "58a5ef71a1f50e3fd91dbecb79cc3ef3ce8fce1418f3d95ec9a01ca6f2b442e7"
+    },
+    "student_database/duplicate_name": {
+      "description": "3cc06e2db69f53a96bd8902adefcb3fe5f4787913ed9d93dc080967a3821a4a4",
+      "verify": "8a688b6bfef1bb8d46036c24daed5978343fd94368ee9eb6d57a52c1407506ba"
+    },
+    "student_database/recommender_name": {
+      "description": "864bdc9c4dfb5d3f9302ab4bf939f3d5e5b1e5dced1777aa7c3ab6aa07697e84",
+      "verify": "06738efd0ffb853b007dc6048116d123cfbabae28889db25060ff85533eea404"
+    }
+  },
+  "server": "2.5.0",
+  "entry": "0b75a8b03c8bb8a9c3d7991a879f2d402f63d630c80072628f91c08d8d610eab"
+}

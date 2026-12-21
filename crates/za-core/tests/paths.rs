@@ -558,6 +558,22 @@ fn home_dir_refuses_link_components() {
 }
 
 #[test]
+fn create_new_checked_refuses_a_late_file() {
+    use std::io::Write;
+    let f = fixture("create_new");
+    let r = res(&f, "README.md", Access::Write);
+    za_core::paths::create_new_checked(&r)
+        .unwrap()
+        .write_all(b"first")
+        .unwrap();
+    assert_eq!(
+        za_core::paths::create_new_checked(&r).unwrap_err().kind(),
+        std::io::ErrorKind::AlreadyExists
+    );
+    assert_eq!(std::fs::read(&r.path).unwrap(), b"first");
+}
+
+#[test]
 fn open_checked_reads_and_writes_inside() {
     use std::io::{Read, Write};
     let f = fixture("open_ok");

@@ -1,0 +1,709 @@
+{
+  "date": "2026-12-21",
+  "agent_sha256": "b429fe063cd0638a41968cff9a689ec337ce7879ccbeb4ab7ad73ed6dbd89271",
+  "sample_sha256": "38e8c7b285cb982bb59d8d2b4f8234bf5b08c65098ef756650c46f12042388d6",
+  "versions": [
+    {
+      "version": "0.0.42",
+      "git": "1506dfacab97",
+      "context_blocks_v2": true,
+      "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+    },
+    {
+      "version": "0.0.43",
+      "git": "6061e46b3796",
+      "context_blocks_v2": true,
+      "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+    }
+  ],
+  "method": [
+    "Windows. Synthetic ru_clean.png indexed in disposable servers using CPU ppocr-ru. A second PNG in the disposable project is red or blue. Only the local PNG should reach Qwen4. Do not send it to memory. Do not store pixels in journal events.",
+    "Live jobs use the existing 65536-token llama.cpp Qwen4 slot with vision. No script-window or predefined tool calls. The named model from the OCR page and the English color of the independent PNG must be the entire response. Same prompt for both colors. The user question calls out the document type and the locator. Does not measure free-form requests, overall OCR precision or the benefit of memory vs a baseline.",
+    "All trials retained, including any tool refusals before success. Cached input is part of total input. No comparison to an agent with memory disabled. No quality gain or token saving inferred from this small series.",
+    "Scripted providers exercise the OCR and indexed document routes in each window. Two OCR controls per case (invalid page and foreign document), three indexed controls (missing search, foreign document, invalid range). All use real bfg and local servers. Codes deliberately group unavailable references and denied access."
+  ],
+  "controls": [
+    {
+      "version": "0.0.43",
+      "window": 8192,
+      "ocr": [
+        {
+          "op": "read",
+          "refusal": "arguments"
+        },
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        }
+      ],
+      "indexed": [
+        {
+          "op": "read",
+          "refusal": "search_required"
+        },
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        },
+        {
+          "op": "read",
+          "refusal": "arguments"
+        }
+      ],
+      "foreign_refused": true,
+      "document_locator": true
+    },
+    {
+      "version": "0.0.43",
+      "window": 16384,
+      "ocr": [
+        {
+          "op": "read",
+          "refusal": "arguments"
+        },
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        }
+      ],
+      "indexed": [
+        {
+          "op": "read",
+          "refusal": "search_required"
+        },
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        },
+        {
+          "op": "read",
+          "refusal": "arguments"
+        }
+      ],
+      "foreign_refused": true,
+      "document_locator": true
+    },
+    {
+      "version": "0.0.43",
+      "window": 32768,
+      "ocr": [
+        {
+          "op": "read",
+          "refusal": "arguments"
+        },
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        }
+      ],
+      "indexed": [
+        {
+          "op": "read",
+          "refusal": "search_required"
+        },
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        },
+        {
+          "op": "read",
+          "refusal": "arguments"
+        }
+      ],
+      "foreign_refused": true,
+      "document_locator": true
+    },
+    {
+      "version": "0.0.43",
+      "window": 65536,
+      "ocr": [
+        {
+          "op": "read",
+          "refusal": "arguments"
+        },
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        }
+      ],
+      "indexed": [
+        {
+          "op": "read",
+          "refusal": "search_required"
+        },
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        },
+        {
+          "op": "read",
+          "refusal": "arguments"
+        }
+      ],
+      "foreign_refused": true,
+      "document_locator": true
+    },
+    {
+      "version": "0.0.42",
+      "window": 8192,
+      "ocr": [
+        {
+          "op": "read",
+          "refusal": "arguments"
+        },
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        }
+      ],
+      "indexed": [
+        {
+          "op": "read",
+          "refusal": "search_required"
+        },
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        },
+        {
+          "op": "read",
+          "refusal": "arguments"
+        }
+      ],
+      "foreign_refused": true,
+      "document_locator": true
+    },
+    {
+      "version": "0.0.42",
+      "window": 16384,
+      "ocr": [
+        {
+          "op": "read",
+          "refusal": "arguments"
+        },
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        }
+      ],
+      "indexed": [
+        {
+          "op": "read",
+          "refusal": "search_required"
+        },
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        },
+        {
+          "op": "read",
+          "refusal": "arguments"
+        }
+      ],
+      "foreign_refused": true,
+      "document_locator": true
+    },
+    {
+      "version": "0.0.42",
+      "window": 32768,
+      "ocr": [
+        {
+          "op": "read",
+          "refusal": "arguments"
+        },
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        }
+      ],
+      "indexed": [
+        {
+          "op": "read",
+          "refusal": "search_required"
+        },
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        },
+        {
+          "op": "read",
+          "refusal": "arguments"
+        }
+      ],
+      "foreign_refused": true,
+      "document_locator": true
+    },
+    {
+      "version": "0.0.42",
+      "window": 65536,
+      "ocr": [
+        {
+          "op": "read",
+          "refusal": "arguments"
+        },
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        }
+      ],
+      "indexed": [
+        {
+          "op": "read",
+          "refusal": "search_required"
+        },
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        },
+        {
+          "op": "read",
+          "refusal": "arguments"
+        }
+      ],
+      "foreign_refused": true,
+      "document_locator": true
+    }
+  ],
+  "totals": {
+    "exact": 8,
+    "trials": 8,
+    "refusals": 2,
+    "usage": {
+      "input": 130041,
+      "cached": 115268,
+      "output": 2065,
+      "calls": 27,
+      "fresh": 14773
+    }
+  },
+  "direct": [
+    {
+      "version": "0.0.43",
+      "condition": "blue",
+      "index_seconds": 3.08,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "outcomes": [
+        "read",
+        "read"
+      ],
+      "refusals": [],
+      "negative_controls": null,
+      "searches": [
+        {
+          "attachment": true,
+          "exact": false,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": false,
+      "final_images": 1,
+      "image_counts": [
+        0,
+        0,
+        1
+      ],
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 14335,
+        "cached": 9058,
+        "output": 167,
+        "calls": 3,
+        "fresh": 5277
+      }
+    },
+    {
+      "version": "0.0.42",
+      "condition": "red",
+      "index_seconds": 3.07,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "outcomes": [
+        "read",
+        "read"
+      ],
+      "refusals": [],
+      "negative_controls": null,
+      "searches": [
+        {
+          "attachment": true,
+          "exact": false,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": false,
+      "final_images": 1,
+      "image_counts": [
+        0,
+        1,
+        1
+      ],
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 14558,
+        "cached": 13207,
+        "output": 317,
+        "calls": 3,
+        "fresh": 1351
+      }
+    },
+    {
+      "version": "0.0.43",
+      "condition": "red",
+      "index_seconds": 3.06,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "outcomes": [
+        "read",
+        "read"
+      ],
+      "refusals": [],
+      "negative_controls": null,
+      "searches": [
+        {
+          "attachment": true,
+          "exact": true,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": false,
+      "final_images": 1,
+      "image_counts": [
+        0,
+        1,
+        1
+      ],
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 14457,
+        "cached": 13151,
+        "output": 216,
+        "calls": 3,
+        "fresh": 1306
+      }
+    },
+    {
+      "version": "0.0.42",
+      "condition": "blue",
+      "index_seconds": 2.87,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "outcomes": [
+        "read",
+        "read"
+      ],
+      "refusals": [],
+      "negative_controls": null,
+      "searches": [
+        {
+          "attachment": true,
+          "exact": false,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": false,
+      "final_images": 1,
+      "image_counts": [
+        0,
+        0,
+        1
+      ],
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 14331,
+        "cached": 13047,
+        "output": 205,
+        "calls": 3,
+        "fresh": 1284
+      }
+    }
+  ],
+  "reverse": [
+    {
+      "version": "0.0.42",
+      "condition": "blue",
+      "index_seconds": 2.95,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "outcomes": [
+        "read",
+        "read",
+        "read"
+      ],
+      "refusals": [],
+      "negative_controls": null,
+      "searches": [
+        {
+          "attachment": false,
+          "exact": true,
+          "hit": true
+        },
+        {
+          "attachment": true,
+          "exact": false,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": true,
+      "final_images": 1,
+      "image_counts": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 19079,
+        "cached": 17691,
+        "output": 290,
+        "calls": 4,
+        "fresh": 1388
+      }
+    },
+    {
+      "version": "0.0.43",
+      "condition": "red",
+      "index_seconds": 3.33,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "outcomes": [
+        "read",
+        "read"
+      ],
+      "refusals": [],
+      "negative_controls": null,
+      "searches": [
+        {
+          "attachment": true,
+          "exact": true,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": false,
+      "final_images": 1,
+      "image_counts": [
+        0,
+        1,
+        1
+      ],
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 14594,
+        "cached": 13226,
+        "output": 312,
+        "calls": 3,
+        "fresh": 1368
+      }
+    },
+    {
+      "version": "0.0.42",
+      "condition": "red",
+      "index_seconds": 3.2,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "outcomes": [
+        "refused",
+        "read",
+        "read",
+        "read"
+      ],
+      "refusals": [
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        }
+      ],
+      "negative_controls": null,
+      "searches": [
+        {
+          "attachment": true,
+          "exact": true,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": false,
+          "found": false
+        },
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": false,
+      "final_images": 1,
+      "image_counts": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 19571,
+        "cached": 18104,
+        "output": 286,
+        "calls": 4,
+        "fresh": 1467
+      }
+    },
+    {
+      "version": "0.0.43",
+      "condition": "blue",
+      "index_seconds": 3.18,
+      "source": "ocr",
+      "ocr": "ppocr-ru",
+      "markdown_exact": false,
+      "page_read": true,
+      "chunk_read": false,
+      "foreign_denied": null,
+      "outcomes": [
+        "refused",
+        "read",
+        "read",
+        "read"
+      ],
+      "refusals": [
+        {
+          "op": "read",
+          "refusal": "access_or_reference"
+        }
+      ],
+      "negative_controls": null,
+      "searches": [
+        {
+          "attachment": false,
+          "exact": false,
+          "hit": true
+        },
+        {
+          "attachment": true,
+          "exact": true,
+          "hit": true
+        }
+      ],
+      "attempts": [
+        {
+          "doc": true,
+          "chunk": false,
+          "page": true,
+          "found": true
+        }
+      ],
+      "retry_hint": true,
+      "final_images": 1,
+      "image_counts": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "image_in_memory_request": false,
+      "image_in_journal_events": false,
+      "answer_verified": true,
+      "usage": {
+        "input": 19116,
+        "cached": 17784,
+        "output": 272,
+        "calls": 4,
+        "fresh": 1332
+      }
+    }
+  ]
+}

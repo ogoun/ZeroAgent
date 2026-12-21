@@ -1,0 +1,198 @@
+{
+  "date": "2026-12-19",
+  "method": "UTC seconds from midnight. Creation and last-write timestamps on local run logs, rounded to seconds. Elapsed from first start to last write for the listed groups. Groups ran in parallel. Span includes gaps between jobs. Does not include installation, interactive diagnostics or authoring. Differences in cases, cache states, CPU and IO contention are uncontrolled.",
+  "windows": [
+    {
+      "tag": 86,
+      "stages": {
+        "release": {
+          "count": 1,
+          "sum_s": 105,
+          "start_s": 27582,
+          "end_s": 27687,
+          "span_s": 105
+        },
+        "rust": {
+          "count": 6,
+          "sum_s": 520,
+          "start_s": 27414,
+          "end_s": 28115,
+          "span_s": 701
+        },
+        "chromium": {
+          "count": 5,
+          "sum_s": 543,
+          "start_s": 27752,
+          "end_s": 28307,
+          "span_s": 555
+        },
+        "memory": {
+          "count": 15,
+          "sum_s": 464,
+          "start_s": 27755,
+          "end_s": 28233,
+          "span_s": 478
+        },
+        "qwen": {
+          "count": 10,
+          "sum_s": 220,
+          "start_s": 27759,
+          "end_s": 28074,
+          "span_s": 315
+        }
+      },
+      "from_s": 27414,
+      "to_s": 28307,
+      "span_s": 893,
+      "build": "B5EF5853"
+    },
+    {
+      "tag": 87,
+      "stages": {
+        "release": {
+          "count": 1,
+          "sum_s": 94,
+          "start_s": 28445,
+          "end_s": 28539,
+          "span_s": 94
+        },
+        "rust": {
+          "count": 5,
+          "sum_s": 534,
+          "start_s": 28447,
+          "end_s": 28986,
+          "span_s": 539
+        },
+        "chromium": {
+          "count": 5,
+          "sum_s": 563,
+          "start_s": 28555,
+          "end_s": 29123,
+          "span_s": 568
+        },
+        "memory": {
+          "count": 15,
+          "sum_s": 478,
+          "start_s": 28552,
+          "end_s": 29047,
+          "span_s": 495
+        },
+        "qwen": {
+          "count": 10,
+          "sum_s": 351,
+          "start_s": 28565,
+          "end_s": 29053,
+          "span_s": 488
+        }
+      },
+      "from_s": 28445,
+      "to_s": 29123,
+      "span_s": 678,
+      "build": "CEF8F68D"
+    },
+    {
+      "tag": 88,
+      "stages": {
+        "release": {
+          "count": 1,
+          "sum_s": 94,
+          "start_s": 29179,
+          "end_s": 29273,
+          "span_s": 94
+        },
+        "rust": {
+          "count": 6,
+          "sum_s": 519,
+          "start_s": 29157,
+          "end_s": 29711,
+          "span_s": 554
+        },
+        "chromium": {
+          "count": 5,
+          "sum_s": 558,
+          "start_s": 29309,
+          "end_s": 29981,
+          "span_s": 672
+        },
+        "memory": {
+          "count": 15,
+          "sum_s": 457,
+          "start_s": 29286,
+          "end_s": 29865,
+          "span_s": 579
+        },
+        "qwen": {
+          "count": 12,
+          "sum_s": 263,
+          "start_s": 29298,
+          "end_s": 29679,
+          "span_s": 381
+        }
+      },
+      "from_s": 29157,
+      "to_s": 29981,
+      "span_s": 824,
+      "build": "AB98A339"
+    },
+    {
+      "tag": 89,
+      "stages": {
+        "release": {
+          "count": 1,
+          "sum_s": 72,
+          "start_s": 30030,
+          "end_s": 30102,
+          "span_s": 72
+        },
+        "rust": {
+          "count": 6,
+          "sum_s": 427,
+          "start_s": 30033,
+          "end_s": 30465,
+          "span_s": 432
+        },
+        "chromium": {
+          "count": 5,
+          "sum_s": 555,
+          "start_s": 30128,
+          "end_s": 30688,
+          "span_s": 560
+        },
+        "memory": {
+          "count": 15,
+          "sum_s": 486,
+          "start_s": 30114,
+          "end_s": 30610,
+          "span_s": 496
+        },
+        "qwen": {
+          "count": 12,
+          "sum_s": 250,
+          "start_s": 30117,
+          "end_s": 30380,
+          "span_s": 263
+        }
+      },
+      "from_s": 30030,
+      "to_s": 30688,
+      "span_s": 658,
+      "build": "84883AAC"
+    }
+  ],
+  "total_elapsed_s": 3053,
+  "median_elapsed_s": 751,
+  "focused_window": {
+    "build": "7865E09F",
+    "scope": "Article queue revision only. Rust libraries, bus, journal, workspace Clippy, debug and release Chromium and release build. Excludes installation and bridge checks. Smaller coverage than windows 86-89. Do not infer a speedup factor.",
+    "utc_start": "09:46:12",
+    "utc_end": "09:48:29",
+    "span_s": 137,
+    "checks": [
+      {"name":"rust","start":"09:46:12","end":"09:46:31","passed":199},
+      {"name":"clippy","start":"09:46:38","end":"09:46:46"},
+      {"name":"chromium_debug","start":"09:46:40","end":"09:46:49","passed":2},
+      {"name":"release","start":"09:47:03","end":"09:48:20"},
+      {"name":"chromium_release","start":"09:48:21","end":"09:48:29","passed":2}
+    ]
+  }
+}

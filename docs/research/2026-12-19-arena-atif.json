@@ -1,0 +1,96 @@
+{
+  "date": "2026-12-19",
+  "suite": "windows-read-v2",
+  "scope": "Two fixed suites, 7 tasks x 3 seeds x 2 binaries or arms each. Two independent full replays per suite in new directories. CPU only. Original recordings retained.",
+  "method": "Compare each request to the tape after relocating the work directory. Check all ATIF fields except run UUIDs, clock and completion sequence within a simultaneous read batch. Validate read pairs by ID and require unique receipt numbers after starts and before the next step. Track schedule differences separately.",
+  "verified": 168,
+  "passed": 168,
+  "agent_data": "Original CC27B26C vs itself, then AB98A339 against CC27B26C",
+  "replays": [
+    {
+      "adapter": "bc47515ca8fa0ac3a7dc355c9396ea75b69692d0c661bf4475efd70245cb5315",
+      "day": "2026-12-19",
+      "key": "173898fffe41bcb74cf1795cc0b8732c837cdd5efca8fb2952f90c03eb6a0fc1",
+      "live_inference_requests": 0,
+      "pairs": "2f9b2edd3650f0918783373a58ef0bf3129832fcf3acb2da00bfcfb9944589f3",
+      "parallel_order_changes": [
+        "0007-base"
+      ],
+      "passed": 42,
+      "projected": {
+        "dates": 0,
+        "environments": 128,
+        "grants": 18
+      },
+      "recorded_day": "2026-12-19",
+      "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+      "trace_sha256": "4fba1592e06875a35aa51fa00f61226a1a80e844a07e389bd7d304c034b0a28d",
+      "verified": 42
+    },
+    {
+      "adapter": "bc47515ca8fa0ac3a7dc355c9396ea75b69692d0c661bf4475efd70245cb5315",
+      "day": "2026-12-19",
+      "key": "d61a5c3c5f6f0385e669cb07e98489a83a5b84f1d155d5e876ba1c98332fbf27",
+      "live_inference_requests": 0,
+      "pairs": "7da09186e31a5abdb90dc2397465ac08dc8156fd2b9b2a102893cd949b971e1d",
+      "parallel_order_changes": [],
+      "passed": 42,
+      "projected": {
+        "dates": 0,
+        "environments": 128,
+        "grants": 18
+      },
+      "recorded_day": "2026-12-19",
+      "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+      "trace_sha256": "5487d84e9d0d4eb6cc6d1aa2fa07e255c33c67b05798ce1045ac140b6c972eb0",
+      "verified": 42
+    },
+    {
+      "adapter": "bc47515ca8fa0ac3a7dc355c9396ea75b69692d0c661bf4475efd70245cb5315",
+      "day": "2026-12-19",
+      "key": "173898fffe41bcb74cf1795cc0b8732c837cdd5efca8fb2952f90c03eb6a0fc1",
+      "live_inference_requests": 0,
+      "pairs": "2f9b2edd3650f0918783373a58ef0bf3129832fcf3acb2da00bfcfb9944589f3",
+      "parallel_order_changes": [
+        "0007-candidate"
+      ],
+      "passed": 42,
+      "projected": {
+        "dates": 0,
+        "environments": 128,
+        "grants": 18
+      },
+      "recorded_day": "2026-12-19",
+      "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+      "trace_sha256": "4fba1592e06875a35aa51fa00f61226a1a80e844a07e389bd7d304c034b0a28d",
+      "verified": 42
+    },
+    {
+      "adapter": "bc47515ca8fa0ac3a7dc355c9396ea75b69692d0c661bf4475efd70245cb5315",
+      "day": "2026-12-19",
+      "key": "d61a5c3c5f6f0385e669cb07e98489a83a5b84f1d155d5e876ba1c98332fbf27",
+      "live_inference_requests": 0,
+      "pairs": "7da09186e31a5abdb90dc2397465ac08dc8156fd2b9b2a102893cd949b971e1d",
+      "parallel_order_changes": [],
+      "passed": 42,
+      "projected": {
+        "dates": 0,
+        "environments": 128,
+        "grants": 18
+      },
+      "recorded_day": "2026-12-19",
+      "scores": "5d3bb68a580003ea90a88beb6c959d72432dd83d80ec4c4ac12ab7eacf77b63c",
+      "trace_sha256": "5487d84e9d0d4eb6cc6d1aa2fa07e255c33c67b05798ce1045ac140b6c972eb0",
+      "verified": 42
+    }
+  ],
+  "release_tests": {
+    "windows_journal": 25,
+    "linux_journal": {
+      "passed": 25,
+      "seconds": 50.98
+    },
+    "linux_bfg": "b16796901ee1740a3d30f34ca63c1a9d5b4dfa647d757f6e49e5a880988d16d8",
+    "linux_journal_binary": "4a310c013f4c3a2ea1c864a4e8d57b040bca45a5b27e65d8d9e9e5af1631c808"
+  }
+}

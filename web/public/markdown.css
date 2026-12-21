@@ -1,0 +1,25 @@
+.feed .md{white-space:normal;line-height:1.6}
+.md button.source,.md a[href]{color:var(--accent);text-decoration:underline;text-underline-offset:.18em}
+.md button.source{display:inline;padding:0;min-height:0;background:none;font:inherit;white-space:normal;text-align:left;overflow-wrap:anywhere}
+.md :is(h1,h2,h3,h4,h5,h6){line-height:1.28;margin:1.2em 0 .45em;letter-spacing:-.02em}
+.md h1{font-size:1.5em}
+.md h2{font-size:1.3em}
+.md h3{font-size:1.14em;text-transform:none;color:inherit;margin-inline:0}
+.md strong{display:inline;color:inherit;font-size:inherit;margin:0}
+.md :is(p,ol,ul,blockquote,table,pre){margin:.72em 0}
+.md :is(ul,ol){padding-left:1.6em}
+.md li+li{margin-top:.25em}
+.md input[type=checkbox]{width:auto;margin:0 .4em 0 0;accent-color:var(--accent)}
+.md .task-list-item{list-style:none}
+.md blockquote,.md .callout{border-left:3px solid var(--accent);padding:.25em 1em;color:var(--muted)}
+.md :is(code,pre){font: .92em/1.6 Consolas,monospace;background:var(--side);border:1px solid var(--line);border-radius:5px}
+.md code{padding:.06em .28em}
+.md pre{padding:.85em 1em;border-radius:10px}
+.md pre code{padding:0;border:0;background:none;font:inherit;white-space:pre}
+.md pre,.md table{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+.md table{display:block;width:fit-content;border-collapse:collapse;font-size:.95em}
+.md th,.md td{border:1px solid var(--line);padding:.4em .8em;min-width:5em;text-align:left;overflow-wrap:normal}
+.md th{background:var(--side)}
+.md hr{border:0;border-top:1px solid var(--line);margin:1.25em 0}
+.md :first-child{margin-top:0}
+.md :last-child{margin-bottom:0}

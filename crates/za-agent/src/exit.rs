@@ -51,6 +51,7 @@ pub fn exit_for_model_error(e: &ModelError, last_wait: Option<&WaitState>) -> Lo
             _ => pause_reason::INTERNAL,
         },
         ContextOverflow => pause_reason::CONTEXT,
+        PrivacyBlocked => pause_reason::PRIVACY,
         // `Cancelled` сюда попадает только не по команде цикла: обрыв по сигналу
         // приходит квитанцией `interrupted:*`, а не ошибкой модели.
         Internal | RepeatedAfterParseError | Cancelled => pause_reason::INTERNAL,

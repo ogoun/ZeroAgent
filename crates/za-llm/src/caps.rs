@@ -54,11 +54,14 @@ pub enum TextFormat {
 }
 
 /// Способ мышления модели (не поле MDL-002): заполняет зонд (задача 9), читают
-/// коннекторы Anthropic, Responses и Chat Completions OpenAI (только `sampling`). У
+/// коннекторы llama.cpp, Anthropic, Responses и Chat Completions OpenAI (только `sampling`). У
 /// Anthropic — из Models API (`capabilities`), у OpenAI (Responses и Chat) — по имени
-/// модели (API возможностей не сообщает), у прочих — `Default` (не читается).
+/// модели (API возможностей не сообщает), у llama.cpp — по шаблону из /props.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ThinkingSupport {
+    /// Явный список уровней шаблона llama.cpp. None сохраняет поведение старых серверов.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub llama_efforts: Option<Vec<String>>,
     /// Адаптивное мышление (`{"type":"adaptive"}`).
     pub adaptive: bool,
     /// Поддерживается уровень усилия: `output_config.effort` у Anthropic,
@@ -183,10 +186,18 @@ pub enum BackendKind {
     Anthropic,
     #[serde(rename = "openai_responses")]
     OpenAiResponses,
+    #[serde(rename = "codex_subscription")]
+    CodexSubscription,
     #[serde(rename = "openai_chat")]
     OpenAiChat,
     #[serde(rename = "openai_compatible")]
     OpenAiCompatible,
+    #[serde(rename = "strata")]
+    Strata,
+    #[serde(rename = "maya")]
+    Maya,
+    #[serde(rename = "ollama")]
+    Ollama,
 }
 
 /// Пул эндпоинта (RES-001).
@@ -201,22 +212,28 @@ pub enum PoolKind {
 pub fn default_caps(kind: BackendKind) -> ProviderCapabilities {
     use BackendKind as B;
     let wire = match kind {
+        B::Strata | B::Maya | B::Ollama => Wire::ChatCompletions,
         B::Anthropic => Wire::AnthropicMessages,
-        B::OpenAiResponses => Wire::Responses,
+        B::OpenAiResponses | B::CodexSubscription => Wire::Responses,
         B::LlamaCpp | B::Vllm | B::OpenRouter | B::OpenAiChat | B::OpenAiCompatible => {
             Wire::ChatCompletions
         }
     };
     let reasoning_field = match kind {
-        B::LlamaCpp | B::OpenAiCompatible => ReasoningField::ReasoningContent,
+        B::LlamaCpp | B::OpenAiCompatible | B::Strata | B::Maya | B::Ollama => {
+            ReasoningField::ReasoningContent
+        }
         B::Vllm | B::OpenRouter => ReasoningField::Reasoning,
         B::Anthropic => ReasoningField::ThinkingBlocks,
-        B::OpenAiResponses => ReasoningField::ResponsesItems,
+        B::OpenAiResponses | B::CodexSubscription => ReasoningField::ResponsesItems,
         B::OpenAiChat => ReasoningField::None,
     };
     // Возврат рассуждения обязателен там, где провайдер отдаёт непрозрачные данные
     // для повтора: подпись thinking, encrypted_content, reasoning_details.
-    let reasoning_roundtrip = matches!(kind, B::Anthropic | B::OpenAiResponses | B::OpenRouter);
+    let reasoning_roundtrip = matches!(
+        kind,
+        B::Anthropic | B::OpenAiResponses | B::CodexSubscription | B::OpenRouter
+    );
     // Параллельные вызовы до зонда. llama-server принимает `parallel_tool_calls`, а
     // без поля берёт `chat_template_caps.supports_parallel_tool_calls` шаблона
     // (`server-common.cpp`, master 2026-11): шаблон может их не уметь, поэтому до
@@ -225,31 +242,51 @@ pub fn default_caps(kind: BackendKind) -> ProviderCapabilities {
     // вызовов определяет парсер модели — `true` совпадает с поведением сервера.
     // Облака умеют параллельные вызовы. О произвольном совместимом сервере ничего не
     // известно — консервативно.
-    let parallel_tools = !matches!(kind, B::LlamaCpp | B::OpenAiCompatible);
-    let tool_choice_required = !matches!(kind, B::OpenAiCompatible);
+    let compatible = matches!(kind, B::OpenAiCompatible | B::Strata | B::Maya | B::Ollama);
+    let parallel_tools = !compatible && kind != B::LlamaCpp;
+    let tool_choice_required = !compatible;
+    // У подписки схемы инструментов могут содержать необязательные аргументы.
     let strict_schema = matches!(kind, B::OpenAiResponses | B::OpenAiChat);
     let prefill = matches!(kind, B::LlamaCpp);
     let cached_tokens_field = match kind {
         B::LlamaCpp => CachedTokensField::LlamaTimings,
-        B::Vllm | B::OpenRouter | B::OpenAiChat | B::OpenAiCompatible => {
-            CachedTokensField::PromptTokensDetails
-        }
+        B::Vllm
+        | B::OpenRouter
+        | B::OpenAiChat
+        | B::OpenAiCompatible
+        | B::Strata
+        | B::Maya
+        | B::Ollama => CachedTokensField::PromptTokensDetails,
         B::Anthropic => CachedTokensField::AnthropicCacheRead,
-        B::OpenAiResponses => CachedTokensField::ResponsesInputDetails,
+        B::OpenAiResponses | B::CodexSubscription => CachedTokensField::ResponsesInputDetails,
     };
     let token_count_source = match kind {
         B::LlamaCpp => TokenCountSource::LlamaTokenize,
         B::Anthropic => TokenCountSource::AnthropicCountTokens,
         // Коннектор Chat Completions просит `stream_options.include_usage` у всех, в том
         // числе у совместимого сервера: источник один — `Usage` (с оценкой до ответа).
-        B::Vllm | B::OpenRouter | B::OpenAiResponses | B::OpenAiChat | B::OpenAiCompatible => {
-            TokenCountSource::Usage
-        }
+        B::Vllm
+        | B::OpenRouter
+        | B::OpenAiResponses
+        | B::CodexSubscription
+        | B::OpenAiChat
+        | B::OpenAiCompatible
+        | B::Strata
+        | B::Maya
+        | B::Ollama => TokenCountSource::Usage,
     };
     let tool_id_format = match kind {
         B::Anthropic => ToolIdFormat::Prefixed("toolu_".into()),
-        B::OpenAiResponses | B::OpenAiChat => ToolIdFormat::Prefixed("call_".into()),
-        B::LlamaCpp | B::Vllm | B::OpenRouter | B::OpenAiCompatible => ToolIdFormat::Any,
+        B::OpenAiResponses | B::CodexSubscription | B::OpenAiChat => {
+            ToolIdFormat::Prefixed("call_".into())
+        }
+        B::LlamaCpp
+        | B::Vllm
+        | B::OpenRouter
+        | B::OpenAiCompatible
+        | B::Strata
+        | B::Maya
+        | B::Ollama => ToolIdFormat::Any,
     };
     ProviderCapabilities {
         wire,

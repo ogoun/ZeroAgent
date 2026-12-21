@@ -37,6 +37,21 @@ pub enum EventKind {
     ModelDelta,
     /// Состояние ожидания модели: очередь, ресурс, генерация.
     AgentHeartbeat,
+    PlanUpdated,
+    /// Автозапись шага обновила ревизию задачи связанного плана.
+    PlanSynced,
+    ProgressReported,
+    BusSent,
+    BusAccepted,
+    WorkChanged,
+    WorkPlanned,
+    WorkMeasured,
+    /// Full direct-worker plan after an applied user correction or cancellation.
+    SwarmRevised,
+    TeamPlanned,
+    TeamMeasured,
+    ReviewPlanned,
+    ReviewMeasured,
     /// Ввод пользователя в run (actor `user`).
     TurnInput,
     /// Итог хода модели.
@@ -45,6 +60,8 @@ pub enum EventKind {
     ControlRequested,
     /// Управляющая команда применена.
     ControlApplied,
+    /// Квитанция команды управления с её текущим состоянием.
+    ControlAck,
     /// Превышен бюджет run.
     BudgetExceeded,
     /// Память недоступна (уровень L0): один раз за run, на шаге 0 (N-16).
@@ -78,10 +95,10 @@ pub enum EventKind {
     /// В тексте ввода замаскированы секреты (R1-M, Important 2 ревью задачи 1): `source`
     /// (`input_source`), `masked` — число замен; значений в событии нет.
     InputMasked,
-    /// Подключение к памяти (R1-M D153): `level`, `version`, `features`.
+    /// Подключение к памяти (R1-M D153): `level`, числовая `version`, известные `features`.
     MemoryConnected,
     /// Обращение `/recall` (D153, MEM-125): `event`, `state`, `tokens`, `rules_tokens`,
-    /// `omitted`, `ms`, `warnings`, `hooks_off` — расход памяти без текста.
+    /// `omitted_count`, `ms`, `warnings_count`, `hooks_off_count` — расход памяти без текста.
     MemoryRecall,
     /// Вызов инструмента чтения памяти (D153): `tool`, `tokens`, `warnings`, `ms`.
     MemoryTool,
@@ -119,10 +136,24 @@ impl EventKind {
             Self::InterruptResolved => "interrupt.resolved",
             Self::ModelDelta => "model.delta",
             Self::AgentHeartbeat => "agent.heartbeat",
+            Self::PlanUpdated => "plan.updated",
+            Self::PlanSynced => "plan.synced",
+            Self::ProgressReported => "progress.reported",
+            Self::BusSent => "bus.sent",
+            Self::BusAccepted => "bus.accepted",
+            Self::WorkChanged => "work.changed",
+            Self::WorkPlanned => "work.planned",
+            Self::WorkMeasured => "work.measured",
+            Self::SwarmRevised => "swarm.revised",
+            Self::TeamPlanned => "team.planned",
+            Self::TeamMeasured => "team.measured",
+            Self::ReviewPlanned => "review.planned",
+            Self::ReviewMeasured => "review.measured",
             Self::TurnInput => "turn.input",
             Self::TurnFinished => "turn.finished",
             Self::ControlRequested => "control.requested",
             Self::ControlApplied => "control.applied",
+            Self::ControlAck => "control.ack",
             Self::BudgetExceeded => "budget.exceeded",
             Self::MemoryUnavailable => "memory.unavailable",
             Self::ContextAlert => "context.alert",
@@ -167,10 +198,24 @@ impl EventKind {
             "interrupt.resolved" => Self::InterruptResolved,
             "model.delta" => Self::ModelDelta,
             "agent.heartbeat" => Self::AgentHeartbeat,
+            "plan.updated" => Self::PlanUpdated,
+            "plan.synced" => Self::PlanSynced,
+            "progress.reported" => Self::ProgressReported,
+            "bus.sent" => Self::BusSent,
+            "bus.accepted" => Self::BusAccepted,
+            "work.changed" => Self::WorkChanged,
+            "work.planned" => Self::WorkPlanned,
+            "work.measured" => Self::WorkMeasured,
+            "swarm.revised" => Self::SwarmRevised,
+            "team.planned" => Self::TeamPlanned,
+            "team.measured" => Self::TeamMeasured,
+            "review.planned" => Self::ReviewPlanned,
+            "review.measured" => Self::ReviewMeasured,
             "turn.input" => Self::TurnInput,
             "turn.finished" => Self::TurnFinished,
             "control.requested" => Self::ControlRequested,
             "control.applied" => Self::ControlApplied,
+            "control.ack" => Self::ControlAck,
             "budget.exceeded" => Self::BudgetExceeded,
             "memory.unavailable" => Self::MemoryUnavailable,
             "context.alert" => Self::ContextAlert,
@@ -279,10 +324,24 @@ mod tests {
         for k in [
             ModelDelta,
             AgentHeartbeat,
+            PlanUpdated,
+            PlanSynced,
+            ProgressReported,
+            BusSent,
+            BusAccepted,
+            WorkChanged,
+            WorkPlanned,
+            WorkMeasured,
+            SwarmRevised,
+            TeamPlanned,
+            TeamMeasured,
+            ReviewPlanned,
+            ReviewMeasured,
             TurnInput,
             TurnFinished,
             ControlRequested,
             ControlApplied,
+            ControlAck,
             BudgetExceeded,
             MemoryUnavailable,
             ContextAlert,

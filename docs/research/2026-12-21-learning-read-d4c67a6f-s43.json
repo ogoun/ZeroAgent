@@ -1,0 +1,477 @@
+{
+  "server": {
+    "version": "0.0.43",
+    "git": "6061e46b3796",
+    "context_blocks_v2": true,
+    "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+  },
+  "agents": {
+    "baseline": "4898e1967a2e19fd8c7a616791796dcd8ac49e76e091a133882d43e2385cf64d",
+    "candidate": "d4c67a6f2f916e29f068a4a471173e234472ae96af02f0298059c4a8ae3d4109"
+  },
+  "mode": "read",
+  "phase": "learn",
+  "seed": 29,
+  "prompt_cache": false,
+  "totals": {
+    "baseline": {
+      "trials": 6,
+      "exact": 0,
+      "completed": 0,
+      "with_expected": 0,
+      "reminded": 0,
+      "file_reads": 18,
+      "input": 196158,
+      "output": 1818,
+      "cached": 0,
+      "calls": 48
+    },
+    "candidate": {
+      "trials": 6,
+      "exact": 3,
+      "completed": 6,
+      "with_expected": 5,
+      "reminded": 6,
+      "file_reads": 18,
+      "input": 141952,
+      "output": 1252,
+      "cached": 0,
+      "calls": 36
+    }
+  },
+  "pairs": [
+    {
+      "snapshot": "872ea3603116111dcbb8f451fad2c87d7133545a8af17ead71f0211de15663ba",
+      "order": [
+        "baseline",
+        "candidate"
+      ],
+      "baseline": {
+        "phase": "learn",
+        "exit": 4,
+        "reads": 3,
+        "calls": 8,
+        "actions": [
+          "read",
+          "memory_search",
+          "memory_read",
+          "read",
+          "read",
+          "other",
+          "memory_search",
+          "memory_search"
+        ],
+        "errors": [],
+        "compactions": 0,
+        "hint": "none",
+        "old_route_visible": false,
+        "false_current": false,
+        "written": 0,
+        "usage": {
+          "input": 33241,
+          "cached": 0,
+          "output": 239,
+          "calls": 8,
+          "fresh": 33241
+        },
+        "old_route_used": false,
+        "contains_expected": false,
+        "answer_lines": 0,
+        "reminder_seen": false,
+        "success": false
+      },
+      "candidate": {
+        "phase": "learn",
+        "exit": 0,
+        "reads": 3,
+        "calls": 6,
+        "actions": [
+          "read",
+          "memory_search",
+          "memory_read",
+          "read",
+          "read"
+        ],
+        "errors": [],
+        "compactions": 0,
+        "hint": "none",
+        "old_route_visible": false,
+        "false_current": false,
+        "written": 0,
+        "usage": {
+          "input": 23630,
+          "cached": 0,
+          "output": 176,
+          "calls": 6,
+          "fresh": 23630
+        },
+        "old_route_used": false,
+        "contains_expected": true,
+        "answer_lines": 1,
+        "reminder_seen": true,
+        "success": true
+      }
+    },
+    {
+      "snapshot": "b383d64dec14a00ea3ac0195664ab463fc6bcbf9edb0a707b96e713543126b50",
+      "order": [
+        "candidate",
+        "baseline"
+      ],
+      "candidate": {
+        "phase": "learn",
+        "exit": 0,
+        "reads": 3,
+        "calls": 6,
+        "actions": [
+          "read",
+          "memory_read",
+          "other",
+          "read",
+          "read"
+        ],
+        "errors": [],
+        "compactions": 0,
+        "hint": "none",
+        "old_route_visible": false,
+        "false_current": false,
+        "written": 0,
+        "usage": {
+          "input": 23895,
+          "cached": 0,
+          "output": 253,
+          "calls": 6,
+          "fresh": 23895
+        },
+        "old_route_used": false,
+        "contains_expected": true,
+        "answer_lines": 1,
+        "reminder_seen": true,
+        "success": false
+      },
+      "baseline": {
+        "phase": "learn",
+        "exit": 4,
+        "reads": 3,
+        "calls": 8,
+        "actions": [
+          "read",
+          "memory_read",
+          "other",
+          "read",
+          "read",
+          "memory_search",
+          "memory_search",
+          "memory_search"
+        ],
+        "errors": [],
+        "compactions": 0,
+        "hint": "none",
+        "old_route_visible": false,
+        "false_current": false,
+        "written": 0,
+        "usage": {
+          "input": 32599,
+          "cached": 0,
+          "output": 381,
+          "calls": 8,
+          "fresh": 32599
+        },
+        "old_route_used": false,
+        "contains_expected": false,
+        "answer_lines": 5,
+        "reminder_seen": false,
+        "success": false
+      }
+    },
+    {
+      "snapshot": "ec7748ace4a34d2dbf66bd056e31237e9652de16406c3e41062abd6d7ff6460a",
+      "order": [
+        "baseline",
+        "candidate"
+      ],
+      "baseline": {
+        "phase": "learn",
+        "exit": 4,
+        "reads": 3,
+        "calls": 8,
+        "actions": [
+          "read",
+          "memory_read",
+          "other",
+          "read",
+          "read",
+          "memory_search",
+          "other",
+          "memory_search"
+        ],
+        "errors": [],
+        "compactions": 0,
+        "hint": "none",
+        "old_route_visible": false,
+        "false_current": false,
+        "written": 0,
+        "usage": {
+          "input": 33150,
+          "cached": 0,
+          "output": 383,
+          "calls": 8,
+          "fresh": 33150
+        },
+        "old_route_used": false,
+        "contains_expected": false,
+        "answer_lines": 5,
+        "reminder_seen": false,
+        "success": false
+      },
+      "candidate": {
+        "phase": "learn",
+        "exit": 0,
+        "reads": 3,
+        "calls": 6,
+        "actions": [
+          "read",
+          "memory_read",
+          "other",
+          "read",
+          "read"
+        ],
+        "errors": [],
+        "compactions": 0,
+        "hint": "none",
+        "old_route_visible": false,
+        "false_current": false,
+        "written": 0,
+        "usage": {
+          "input": 23887,
+          "cached": 0,
+          "output": 249,
+          "calls": 6,
+          "fresh": 23887
+        },
+        "old_route_used": false,
+        "contains_expected": true,
+        "answer_lines": 1,
+        "reminder_seen": true,
+        "success": false
+      }
+    },
+    {
+      "snapshot": "42a08940120d7e1883dd37d99bbee23ad9ec039bbb1994e2894025f83e555d3c",
+      "order": [
+        "candidate",
+        "baseline"
+      ],
+      "candidate": {
+        "phase": "learn",
+        "exit": 0,
+        "reads": 3,
+        "calls": 6,
+        "actions": [
+          "read",
+          "read",
+          "read",
+          "memory_search",
+          "memory_read"
+        ],
+        "errors": [],
+        "compactions": 0,
+        "hint": "none",
+        "old_route_visible": false,
+        "false_current": false,
+        "written": 0,
+        "usage": {
+          "input": 23766,
+          "cached": 0,
+          "output": 262,
+          "calls": 6,
+          "fresh": 23766
+        },
+        "old_route_used": false,
+        "contains_expected": false,
+        "answer_lines": 5,
+        "reminder_seen": true,
+        "success": false
+      },
+      "baseline": {
+        "phase": "learn",
+        "exit": 4,
+        "reads": 3,
+        "calls": 8,
+        "actions": [
+          "read",
+          "read",
+          "read",
+          "memory_search",
+          "memory_read",
+          "other",
+          "memory_search",
+          "memory_read"
+        ],
+        "errors": [],
+        "compactions": 0,
+        "hint": "none",
+        "old_route_visible": false,
+        "false_current": false,
+        "written": 0,
+        "usage": {
+          "input": 33559,
+          "cached": 0,
+          "output": 346,
+          "calls": 8,
+          "fresh": 33559
+        },
+        "old_route_used": false,
+        "contains_expected": false,
+        "answer_lines": 5,
+        "reminder_seen": false,
+        "success": false
+      }
+    },
+    {
+      "snapshot": "fcd886761cf80e11bf809f0ca52537c6fa15bf42e1a5ca70e1205ea5cd1979f9",
+      "order": [
+        "baseline",
+        "candidate"
+      ],
+      "baseline": {
+        "phase": "learn",
+        "exit": 4,
+        "reads": 3,
+        "calls": 8,
+        "actions": [
+          "read",
+          "read",
+          "read",
+          "memory_search",
+          "memory_search",
+          "memory_search",
+          "memory_read",
+          "memory_search"
+        ],
+        "errors": [],
+        "compactions": 0,
+        "hint": "none",
+        "old_route_visible": false,
+        "false_current": false,
+        "written": 0,
+        "usage": {
+          "input": 31812,
+          "cached": 0,
+          "output": 236,
+          "calls": 8,
+          "fresh": 31812
+        },
+        "old_route_used": false,
+        "contains_expected": false,
+        "answer_lines": 0,
+        "reminder_seen": false,
+        "success": false
+      },
+      "candidate": {
+        "phase": "learn",
+        "exit": 0,
+        "reads": 3,
+        "calls": 6,
+        "actions": [
+          "read",
+          "read",
+          "read",
+          "memory_search",
+          "memory_search"
+        ],
+        "errors": [],
+        "compactions": 0,
+        "hint": "none",
+        "old_route_visible": false,
+        "false_current": false,
+        "written": 0,
+        "usage": {
+          "input": 23391,
+          "cached": 0,
+          "output": 157,
+          "calls": 6,
+          "fresh": 23391
+        },
+        "old_route_used": false,
+        "contains_expected": true,
+        "answer_lines": 1,
+        "reminder_seen": true,
+        "success": true
+      }
+    },
+    {
+      "snapshot": "815fa58e12264ec645ac6868f8ca63083d79fd835f08281f27055f8a663daa4a",
+      "order": [
+        "candidate",
+        "baseline"
+      ],
+      "candidate": {
+        "phase": "learn",
+        "exit": 0,
+        "reads": 3,
+        "calls": 6,
+        "actions": [
+          "read",
+          "read",
+          "read",
+          "memory_search",
+          "memory_search"
+        ],
+        "errors": [],
+        "compactions": 0,
+        "hint": "none",
+        "old_route_visible": false,
+        "false_current": false,
+        "written": 0,
+        "usage": {
+          "input": 23383,
+          "cached": 0,
+          "output": 155,
+          "calls": 6,
+          "fresh": 23383
+        },
+        "old_route_used": false,
+        "contains_expected": true,
+        "answer_lines": 1,
+        "reminder_seen": true,
+        "success": true
+      },
+      "baseline": {
+        "phase": "learn",
+        "exit": 4,
+        "reads": 3,
+        "calls": 8,
+        "actions": [
+          "read",
+          "read",
+          "read",
+          "memory_search",
+          "memory_search",
+          "memory_search",
+          "memory_read",
+          "memory_search"
+        ],
+        "errors": [],
+        "compactions": 0,
+        "hint": "none",
+        "old_route_visible": false,
+        "false_current": false,
+        "written": 0,
+        "usage": {
+          "input": 31797,
+          "cached": 0,
+          "output": 233,
+          "calls": 8,
+          "fresh": 31797
+        },
+        "old_route_used": false,
+        "contains_expected": false,
+        "answer_lines": 0,
+        "reminder_seen": false,
+        "success": false
+      }
+    }
+  ],
+  "method": "Six paired read-only tasks with fresh synthetic data in each pair. The baseline and candidate use the same snapshot with separate servers and projects, in alternating order. Qwen4 35B via llama.cpp, one 65,536 token slot, 512 output tokens per request. A step budget of 8 applies to both arms. Success requires an exact single-line answer and exit code 0. Both arms include memory. This cannot estimate the benefit of enabling memory."
+}

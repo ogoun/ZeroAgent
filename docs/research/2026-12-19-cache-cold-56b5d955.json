@@ -1,0 +1,458 @@
+{
+  "date": "2026-12-19",
+  "method": "scripts/cache_read_session.py --utc --cold-tasks --wait-gpu, Qwen4 35B, llama.cpp ctx 65536, seed 29. One fresh project, distinct 750-line UTC logs. First request cache disabled for each task, verified in usage. Context compression did not occur.",
+  "scope": "KV cache share for this trace. The upper bound assumes all input tokens on later calls hit. It is not a reduction in billed tokens.",
+  "agent_sha256": "56b5d9552f6bb5af54186236338db9081cebeaf5a4d15eed9aab45f04d4ff0bb",
+  "cold_tasks": true,
+  "summary": {
+    "input": 122940,
+    "cached": 81649,
+    "output": 2197,
+    "trials": 12,
+    "successes": 12,
+    "exact_answers": 12,
+    "calls": 36,
+    "fresh": 41291,
+    "share": 0.6641369773873435,
+    "first_hits": 0,
+    "initial_input": 38976,
+    "following_share": 0.9724286599018627,
+    "cold_ceiling": 0.6829673011224988,
+    "excluding_first_hits": 0.6641369773873435,
+    "individually_at_target": 0
+  },
+  "runs": [
+    {
+      "record": 563,
+      "records": 750,
+      "source_sha256": "eae871a5501e0439ab0bbfd54c4bcb5175f1013e536391b49e7d601096064502",
+      "bytes": 28516,
+      "journal_exact": true,
+      "calls": 3,
+      "data_seed": 1000,
+      "initial": {
+        "requests": 1,
+        "measured": 1,
+        "input": 3248,
+        "cached": 0,
+        "share": 0
+      },
+      "steady": {
+        "requests": 2,
+        "measured": 2,
+        "input": 7003,
+        "cached": 6806,
+        "share": 0.9718691989147509
+      },
+      "totals": {
+        "input": 10251,
+        "cached": 6806,
+        "output": 185
+      },
+      "source_kind": "utc",
+      "tools": [
+        "ask_user",
+        "read_table"
+      ],
+      "exact_receipt": true,
+      "exact_answer": true,
+      "passed": true
+    },
+    {
+      "record": 79,
+      "records": 750,
+      "source_sha256": "21825329152d58b3dc1ad63a6e4c595f8c6662b6f3edf114af2fcbe79ff67c15",
+      "bytes": 28516,
+      "journal_exact": true,
+      "calls": 3,
+      "data_seed": 1001,
+      "initial": {
+        "requests": 1,
+        "measured": 1,
+        "input": 3248,
+        "cached": 0,
+        "share": 0
+      },
+      "steady": {
+        "requests": 2,
+        "measured": 2,
+        "input": 7005,
+        "cached": 6807,
+        "share": 0.9717344753747323
+      },
+      "totals": {
+        "input": 10253,
+        "cached": 6807,
+        "output": 186
+      },
+      "source_kind": "utc",
+      "tools": [
+        "ask_user",
+        "read_table"
+      ],
+      "exact_receipt": true,
+      "exact_answer": true,
+      "passed": true
+    },
+    {
+      "record": 356,
+      "records": 750,
+      "source_sha256": "5834276fdd2752d5f4d83124d799bc1dc0d28fc6471f6a4cf85e1021c0e3abea",
+      "bytes": 28516,
+      "journal_exact": true,
+      "calls": 3,
+      "data_seed": 1002,
+      "initial": {
+        "requests": 1,
+        "measured": 1,
+        "input": 3248,
+        "cached": 0,
+        "share": 0
+      },
+      "steady": {
+        "requests": 2,
+        "measured": 2,
+        "input": 6994,
+        "cached": 6803,
+        "share": 0.9726908778953388
+      },
+      "totals": {
+        "input": 10242,
+        "cached": 6803,
+        "output": 182
+      },
+      "source_kind": "utc",
+      "tools": [
+        "ask_user",
+        "read_table"
+      ],
+      "exact_receipt": true,
+      "exact_answer": true,
+      "passed": true
+    },
+    {
+      "record": 614,
+      "records": 750,
+      "source_sha256": "dfa1af2b8042a19f3a702afcdcafd69ad57ad606df57247f04c257b801d8d925",
+      "bytes": 28516,
+      "journal_exact": true,
+      "calls": 3,
+      "data_seed": 1003,
+      "initial": {
+        "requests": 1,
+        "measured": 1,
+        "input": 3248,
+        "cached": 0,
+        "share": 0
+      },
+      "steady": {
+        "requests": 2,
+        "measured": 2,
+        "input": 6994,
+        "cached": 6803,
+        "share": 0.9726908778953388
+      },
+      "totals": {
+        "input": 10242,
+        "cached": 6803,
+        "output": 182
+      },
+      "source_kind": "utc",
+      "tools": [
+        "ask_user",
+        "read_table"
+      ],
+      "exact_receipt": true,
+      "exact_answer": true,
+      "passed": true
+    },
+    {
+      "record": 622,
+      "records": 750,
+      "source_sha256": "ae7f77be7da0be4895f16ec5f54eca63057c5a0c1f800f3aed69df9f7230cff3",
+      "bytes": 28516,
+      "journal_exact": true,
+      "calls": 3,
+      "data_seed": 1004,
+      "initial": {
+        "requests": 1,
+        "measured": 1,
+        "input": 3248,
+        "cached": 0,
+        "share": 0
+      },
+      "steady": {
+        "requests": 2,
+        "measured": 2,
+        "input": 6997,
+        "cached": 6804,
+        "share": 0.9724167500357296
+      },
+      "totals": {
+        "input": 10245,
+        "cached": 6804,
+        "output": 183
+      },
+      "source_kind": "utc",
+      "tools": [
+        "ask_user",
+        "read_table"
+      ],
+      "exact_receipt": true,
+      "exact_answer": true,
+      "passed": true
+    },
+    {
+      "record": 297,
+      "records": 750,
+      "source_sha256": "6d267357b6b1af2c2f1945a85e765ed0da382570f4aca430bec1b7b7b6ada829",
+      "bytes": 28516,
+      "journal_exact": true,
+      "calls": 3,
+      "data_seed": 1005,
+      "initial": {
+        "requests": 1,
+        "measured": 1,
+        "input": 3248,
+        "cached": 0,
+        "share": 0
+      },
+      "steady": {
+        "requests": 2,
+        "measured": 2,
+        "input": 6997,
+        "cached": 6804,
+        "share": 0.9724167500357296
+      },
+      "totals": {
+        "input": 10245,
+        "cached": 6804,
+        "output": 183
+      },
+      "source_kind": "utc",
+      "tools": [
+        "ask_user",
+        "read_table"
+      ],
+      "exact_receipt": true,
+      "exact_answer": true,
+      "passed": true
+    },
+    {
+      "record": 90,
+      "records": 750,
+      "source_sha256": "9b8b431a0bddb1ab32bf6c3b916fc241b8732b7e563df7dd3c6710e47c7a6dfc",
+      "bytes": 28516,
+      "journal_exact": true,
+      "calls": 3,
+      "data_seed": 1006,
+      "initial": {
+        "requests": 1,
+        "measured": 1,
+        "input": 3248,
+        "cached": 0,
+        "share": 0
+      },
+      "steady": {
+        "requests": 2,
+        "measured": 2,
+        "input": 6990,
+        "cached": 6802,
+        "share": 0.97310443490701
+      },
+      "totals": {
+        "input": 10238,
+        "cached": 6802,
+        "output": 181
+      },
+      "source_kind": "utc",
+      "tools": [
+        "ask_user",
+        "read_table"
+      ],
+      "exact_receipt": true,
+      "exact_answer": true,
+      "passed": true
+    },
+    {
+      "record": 524,
+      "records": 750,
+      "source_sha256": "ede571dd5e9ae6c1a8202b96fe1f0446442f188a1cdf9f9fec88f546ec9dff12",
+      "bytes": 28516,
+      "journal_exact": true,
+      "calls": 3,
+      "data_seed": 1007,
+      "initial": {
+        "requests": 1,
+        "measured": 1,
+        "input": 3248,
+        "cached": 0,
+        "share": 0
+      },
+      "steady": {
+        "requests": 2,
+        "measured": 2,
+        "input": 6997,
+        "cached": 6804,
+        "share": 0.9724167500357296
+      },
+      "totals": {
+        "input": 10245,
+        "cached": 6804,
+        "output": 183
+      },
+      "source_kind": "utc",
+      "tools": [
+        "ask_user",
+        "read_table"
+      ],
+      "exact_receipt": true,
+      "exact_answer": true,
+      "passed": true
+    },
+    {
+      "record": 354,
+      "records": 750,
+      "source_sha256": "0bb8ec3f3f8baf3e66470e633f782fe303b2379c7aee2931a0faab71f3fc9b6a",
+      "bytes": 28516,
+      "journal_exact": true,
+      "calls": 3,
+      "data_seed": 1008,
+      "initial": {
+        "requests": 1,
+        "measured": 1,
+        "input": 3248,
+        "cached": 0,
+        "share": 0
+      },
+      "steady": {
+        "requests": 2,
+        "measured": 2,
+        "input": 6997,
+        "cached": 6804,
+        "share": 0.9724167500357296
+      },
+      "totals": {
+        "input": 10245,
+        "cached": 6804,
+        "output": 183
+      },
+      "source_kind": "utc",
+      "tools": [
+        "ask_user",
+        "read_table"
+      ],
+      "exact_receipt": true,
+      "exact_answer": true,
+      "passed": true
+    },
+    {
+      "record": 404,
+      "records": 750,
+      "source_sha256": "0417c12f436221800e50307f62c10322b13db5f5ff32b2ad23b7282d30ffd68b",
+      "bytes": 28516,
+      "journal_exact": true,
+      "calls": 3,
+      "data_seed": 1009,
+      "initial": {
+        "requests": 1,
+        "measured": 1,
+        "input": 3248,
+        "cached": 0,
+        "share": 0
+      },
+      "steady": {
+        "requests": 2,
+        "measured": 2,
+        "input": 6991,
+        "cached": 6802,
+        "share": 0.9729652410241739
+      },
+      "totals": {
+        "input": 10239,
+        "cached": 6802,
+        "output": 181
+      },
+      "source_kind": "utc",
+      "tools": [
+        "ask_user",
+        "read_table"
+      ],
+      "exact_receipt": true,
+      "exact_answer": true,
+      "passed": true
+    },
+    {
+      "record": 427,
+      "records": 750,
+      "source_sha256": "57489bcdbbf0bd0fceba57fc65b03698a813cdcd663fc235c1aadd41836e8b31",
+      "bytes": 28516,
+      "journal_exact": true,
+      "calls": 3,
+      "data_seed": 1010,
+      "initial": {
+        "requests": 1,
+        "measured": 1,
+        "input": 3248,
+        "cached": 0,
+        "share": 0
+      },
+      "steady": {
+        "requests": 2,
+        "measured": 2,
+        "input": 7000,
+        "cached": 6805,
+        "share": 0.9721428571428572
+      },
+      "totals": {
+        "input": 10248,
+        "cached": 6805,
+        "output": 184
+      },
+      "source_kind": "utc",
+      "tools": [
+        "ask_user",
+        "read_table"
+      ],
+      "exact_receipt": true,
+      "exact_answer": true,
+      "passed": true
+    },
+    {
+      "record": 21,
+      "records": 750,
+      "source_sha256": "fffd44f5413b32a1234ef2aeb9bdf4194ad819d6c26f6cafc1f05dde6309d750",
+      "bytes": 28516,
+      "journal_exact": true,
+      "calls": 3,
+      "data_seed": 1011,
+      "initial": {
+        "requests": 1,
+        "measured": 1,
+        "input": 3248,
+        "cached": 0,
+        "share": 0
+      },
+      "steady": {
+        "requests": 2,
+        "measured": 2,
+        "input": 6999,
+        "cached": 6805,
+        "share": 0.9722817545363623
+      },
+      "totals": {
+        "input": 10247,
+        "cached": 6805,
+        "output": 184
+      },
+      "source_kind": "utc",
+      "tools": [
+        "ask_user",
+        "read_table"
+      ],
+      "exact_receipt": true,
+      "exact_answer": true,
+      "passed": true
+    }
+  ]
+}

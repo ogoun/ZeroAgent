@@ -48,6 +48,110 @@ pub struct StatusChange {
 }
 
 impl ProjectStore {
+    /// Пауза и финал сохраняют снимок до ответа сети. Снимаем только
+    /// подтверждённую пачку, не меняя позицию повтора и остальное состояние.
+    pub async fn acknowledge_files(&self, run: RunId, expected: Value) -> Result<(), StoreError> {
+        self.write(move |c| {
+            c.execute(
+                "UPDATE snapshots SET state=json_remove(state,'$.memory.unsent_hashes')
+                 WHERE run_id=?1 AND seq=(SELECT max(seq) FROM snapshots WHERE run_id=?1)
+                 AND json_extract(state,'$.memory.unsent_hashes')=?2",
+                params![id_sql(run), canonical_json(&expected)],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Только последняя сессия с правками. Более поздняя правка в проекте
+    /// исключает досылку исторического состояния из старых снимков.
+    pub async fn pending_files(
+        &self,
+        except: RunId,
+        scope: String,
+    ) -> Result<Option<(RunId, Value)>, StoreError> {
+        self.read(move |c| {
+            let row = c
+                .query_row(
+                    "SELECT s.run_id,json_extract(s.state,'$.memory.unsent_hashes')
+                 FROM snapshots s JOIN runs r ON r.id=s.run_id
+                 WHERE r.parent_id IS NULL AND r.role=?1 AND r.id!=?2
+                 AND s.seq=(SELECT max(seq) FROM snapshots WHERE run_id=r.id)
+                 AND json_extract(s.state,'$.trusted')=1
+                 AND json_extract(s.state,'$.memory.recall_scope')=?3
+                 AND json_array_length(s.state,'$.memory.touched')>0
+                 ORDER BY s.seq DESC LIMIT 1",
+                    params![name_of(RunRole::Top)?, id_sql(except), scope],
+                    |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Option<String>>(1)?)),
+                )
+                .optional()?;
+            let Some((id, Some(hashes))) = row else {
+                return Ok(None);
+            };
+            let hashes: Value =
+                serde_json::from_str(&hashes).map_err(|_| corrupt("unsent_hashes"))?;
+            Ok(Some((RunId(uuid(&id)?), json!({"unsent_hashes":hashes}))))
+        })
+        .await
+    }
+
+    /// Последний запуск той же области, у которого отсутствует снимок остановки.
+    /// Журнал проекта удерживает исключительную блокировку на время проверки.
+    pub async fn memory_gap(
+        &self,
+        except: RunId,
+        scope: String,
+    ) -> Result<Option<(RunId, Timestamp, bool)>, StoreError> {
+        self.read(move|c|{
+            let row=c.query_row(
+                "SELECT r.id,e.ts,r.status FROM runs r
+                 JOIN events e ON e.seq=(SELECT max(seq) FROM events WHERE run_id=r.id)
+                 WHERE r.parent_id IS NULL AND r.role=?1 AND r.id!=?2
+                 AND r.status IN ('running','paused','blocked','blocked_on_budget','done','cancelled','partial')
+                 AND NOT EXISTS (SELECT 1 FROM events WHERE run_id=r.id AND kind='memory.session_ended')
+                 AND NOT (e.kind='memory.snapshot_sent' AND json_extract(e.payload,'$.sent')=1
+                          AND json_extract(e.payload,'$.trigger') IN ('catch_up','stop','session_end'))
+                 AND (SELECT json_extract(state,'$.memory.recall_scope') FROM snapshots
+                      WHERE run_id=r.id ORDER BY seq DESC LIMIT 1)=?3
+                 ORDER BY r.created_at DESC,r.id DESC LIMIT 1",
+                params![name_of(RunRole::Top)?,id_sql(except),scope],
+                |r|Ok((r.get::<_,Vec<u8>>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))
+            ).optional()?;
+            row.map(|(bytes,ts,status)|Ok((RunId(uuid(&bytes)?),ts.parse().map_err(|_|corrupt("ts"))?,
+                matches!(status.as_str(),"done"|"cancelled"|"partial")))).transpose()
+        }).await
+    }
+
+    /// Недавние паузы верхнего агента в этом проекте. Выбор остаётся за человеком.
+    pub async fn paused_runs(&self) -> Result<Vec<RunId>, StoreError> {
+        self.recent_top_runs(RunStatus::Paused, RunStatus::BlockedOnBudget)
+            .await
+    }
+
+    /// Завершённые запуски для явного продолжения разговора в этом проекте.
+    pub async fn completed_runs(&self) -> Result<Vec<RunId>, StoreError> {
+        self.recent_top_runs(RunStatus::Done, RunStatus::Done).await
+    }
+
+    async fn recent_top_runs(
+        &self,
+        first: RunStatus,
+        second: RunStatus,
+    ) -> Result<Vec<RunId>, StoreError> {
+        self.read(move |c| {
+            let mut query = c.prepare(
+                "SELECT id FROM runs WHERE parent_id IS NULL AND role = ?1 \
+                 AND status IN (?2, ?3) ORDER BY updated_at DESC, id DESC LIMIT 10",
+            )?;
+            let ids = query.query_map(
+                params![name_of(RunRole::Top)?, name_of(first)?, name_of(second)?,],
+                |row| row.get::<_, Vec<u8>>(0),
+            )?;
+            ids.map(|id| uuid(&id?).map(RunId)).collect()
+        })
+        .await
+    }
+
     /// Создаёт run в статусе `Queued` с `generation` 0 и пишет событие `run.created`.
     /// `root_id` наследуется от родителя; неизвестный родитель даёт
     /// [`StoreError::UnknownRun`], повторный `id` — ошибку SQLite.
@@ -166,40 +270,79 @@ impl ProjectStore {
         expected_generation: u64,
         reason: Option<&str>,
     ) -> Result<StatusChange, StoreError> {
+        self.transition(id, to, expected_generation, reason, false)
+            .await
+    }
+
+    /// Явная команда пользователя. До этой точки проверка снимка и решений
+    /// уже завершена. Нельзя сохранить продолжение отдельно от смены статуса.
+    pub async fn resume_top(&self, id: RunId, generation: u64) -> Result<StatusChange, StoreError> {
+        self.transition(id, RunStatus::Running, generation, None, true)
+            .await
+    }
+
+    async fn transition(
+        &self,
+        id: RunId,
+        to: RunStatus,
+        expected_generation: u64,
+        reason: Option<&str>,
+        explicit_resume: bool,
+    ) -> Result<StatusChange, StoreError> {
         let dir = self.dir();
         let reason = reason.map(str::to_owned);
-        self.write(move |c| {
-            let (from, current) = current_status(c, id)?;
-            if current != expected_generation {
-                return Err(StoreError::StaleGeneration { current });
-            }
-            if !from.can_transition(to) {
-                return Err(StoreError::InvalidTransition { from, to });
-            }
-            let next = current
-                .checked_add(1)
-                .ok_or_else(|| corrupt("generation переполнена"))?;
-            let n = c.execute(
-                "UPDATE runs SET status = ?1, generation = ?2, updated_at = ?3 \
+        self.submit(
+            move |c| {
+                let (from, current) = current_status(c, id)?;
+                if current != expected_generation {
+                    return Err(StoreError::StaleGeneration { current });
+                }
+                if !from.can_transition(to) {
+                    return Err(StoreError::InvalidTransition { from, to });
+                }
+                let next = current
+                    .checked_add(1)
+                    .ok_or_else(|| corrupt("generation переполнена"))?;
+                if explicit_resume {
+                    crate::control::resume_top(c, &dir, id, from, current)?;
+                }
+                let n = c.execute(
+                    "UPDATE runs SET status = ?1, generation = ?2, updated_at = ?3 \
                  WHERE id = ?4 AND generation = ?5",
-                params![
-                    name_of(to)?,
-                    generation_sql(next)?,
-                    Timestamp::now().to_string(),
-                    id_sql(id),
-                    generation_sql(current)?,
-                ],
-            )?;
-            if n != 1 {
-                return Err(corrupt("строка run изменилась внутри транзакции"));
-            }
-            let payload = run_status_payload(from, to, next, reason.as_deref());
-            events::insert(c, &dir, &runtime_event(id, EventKind::RunStatus, payload))?;
-            Ok(StatusChange {
-                from,
-                generation: next,
-            })
-        })
+                    params![
+                        name_of(to)?,
+                        generation_sql(next)?,
+                        Timestamp::now().to_string(),
+                        id_sql(id),
+                        generation_sql(current)?,
+                    ],
+                )?;
+                if n != 1 {
+                    return Err(corrupt("строка run изменилась внутри транзакции"));
+                }
+                let payload = run_status_payload(from, to, next, reason.as_deref());
+                if to.is_terminal() || matches!(to, RunStatus::Paused | RunStatus::BlockedOnBudget)
+                {
+                    crate::progress::team::measure(c, &dir, id, to)?;
+                }
+                if to == RunStatus::Cancelling {
+                    crate::bus::withdraw_pending(c, &dir, id)?;
+                }
+                if !explicit_resume {
+                    crate::control::settle(c, &dir, id, from, to, current)?;
+                }
+                events::insert(c, &dir, &runtime_event(id, EventKind::RunStatus, payload))?;
+                Ok(StatusChange {
+                    from,
+                    generation: next,
+                })
+            },
+            if explicit_resume {
+                crate::writer::Commit::Durable
+            } else {
+                crate::writer::Commit::Default
+            },
+        )
         .await
     }
 
@@ -266,7 +409,7 @@ pub(crate) fn ensure_run(c: &Connection, id: RunId) -> Result<(), StoreError> {
 }
 
 /// Текущие статус и `generation` run в транзакции писателя.
-fn current_status(c: &Connection, id: RunId) -> Result<(RunStatus, u64), StoreError> {
+pub(crate) fn current_status(c: &Connection, id: RunId) -> Result<(RunStatus, u64), StoreError> {
     let (status, generation) = c
         .query_row(
             "SELECT status, generation FROM runs WHERE id = ?1",
@@ -308,7 +451,7 @@ pub(crate) fn id_sql(id: RunId) -> Vec<u8> {
     id.0.as_bytes().to_vec()
 }
 
-fn generation_from(v: i64) -> Result<u64, StoreError> {
+pub(crate) fn generation_from(v: i64) -> Result<u64, StoreError> {
     u64::try_from(v).map_err(|_| corrupt("отрицательная generation"))
 }
 

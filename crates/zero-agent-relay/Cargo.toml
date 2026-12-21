@@ -1,0 +1,31 @@
+[package]
+name = "zero-agent-relay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+axum = { workspace = true, features = ["ws"] }
+clap.workspace = true
+getrandom.workspace = true
+hyper = { workspace = true, features = ["server","http1"] }
+hyper-util = { workspace = true, features = ["tokio","service"] }
+rustls = { workspace = true, features = ["ring"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread","macros","net","sync","time","fs","io-util"] }
+tokio-rustls.workspace = true
+toml.workspace = true
+
+za-peer = { path = "../za-peer" }
+
+[dev-dependencies]
+futures-util = { workspace = true, features = ["sink"] }
+rcgen.workspace = true
+tokio-tungstenite.workspace = true

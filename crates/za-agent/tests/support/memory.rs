@@ -58,7 +58,7 @@ pub struct ScriptedMemory {
     prompt: Mutex<VecDeque<RecallReply>>,
     tool_error: Mutex<VecDeque<Recall>>,
     retry: Mutex<VecDeque<RecallReply>>,
-    after: Mutex<VecDeque<Recall>>,
+    after: Mutex<VecDeque<RecallReply>>,
     calls: Mutex<Vec<MemCall>>,
 }
 
@@ -91,8 +91,8 @@ impl ScriptedMemory {
         self.retry.lock().unwrap().push_back(r.into());
     }
 
-    pub fn push_after(&self, r: Recall) {
-        self.after.lock().unwrap().push_back(r);
+    pub fn push_after(&self, r: impl Into<RecallReply>) {
+        self.after.lock().unwrap().push_back(r.into());
     }
 
     /// Вызовы по порядку.
@@ -140,10 +140,19 @@ impl MemoryPort for ScriptedMemory {
 
     fn after_compaction(
         &self,
-        _run: RunId,
+        run: RunId,
         budget_tokens: u32,
         ideas: Option<IdeasSignal>,
     ) -> BoxFuture<'_, Recall> {
+        Box::pin(async move { self.recovery_reply(run, budget_tokens, ideas).await.recall })
+    }
+
+    fn recovery_reply(
+        &self,
+        _run: RunId,
+        budget_tokens: u32,
+        ideas: Option<IdeasSignal>,
+    ) -> BoxFuture<'_, RecallReply> {
         self.log(MemCall::After {
             budget: budget_tokens,
             ideas,
@@ -202,13 +211,18 @@ impl MemoryPort for ScriptedMemory {
         Box::pin(async { NoteOutcome::default() })
     }
 
-    fn files_changed(&self, _run: RunId, paths: Vec<String>) -> BoxFuture<'_, ()> {
-        self.log(MemCall::Files { paths });
-        Box::pin(async {})
+    fn files_changed(&self, _run: RunId, paths: Vec<(String, String)>) -> BoxFuture<'_, bool> {
+        self.log(MemCall::Files {
+            paths: paths.into_iter().map(|p| p.0).collect(),
+        });
+        Box::pin(async { true })
     }
 
-    fn end_session(&self, _run: RunId, ended: bool) -> BoxFuture<'_, ()> {
+    fn end_session(&self, _run: RunId, ended: bool) -> BoxFuture<'_, bool> {
         self.log(MemCall::End { ended });
-        Box::pin(async {})
+        Box::pin(async { true })
+    }
+    fn can_write(&self) -> bool {
+        true
     }
 }

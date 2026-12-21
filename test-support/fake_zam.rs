@@ -161,6 +161,7 @@ pub const HOOK_KINDS: &[&str] = &[
     "file_context",
     "session_journal",
     "recovery",
+    "code_map",
 ];
 
 /// Инструменты MCP ZAM (§13.1).

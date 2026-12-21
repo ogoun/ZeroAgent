@@ -1,12 +1,15 @@
 //! Память в бинарнике — минимальная форма задачи 5 R1-M: клиент, обнаружение, привязка
 //! проекта к решению (D135) и ключи моделей из Vault памяти с ожиданием (D143, D160).
-//! Порт памяти run, инструменты, outbox и команды `memory` — задача 12.
+//! Явная диагностика `memory shadow` читает порт отдельно от цикла run.
 //!
 //! - **Привязка** ([`read_binding`], [`project_binding`]) — только у доверенного проекта:
 //!   `agent_solution_id` из `.zeroaimemory/solution.toml` и `area` из `.zeroaimemory/area.toml`,
 //!   оба файла — в наборе доверия ([`crate::trust::TRUSTED_FILES`]) и читаются через
 //!   [`read_trusted`] со сверкой хэша. Журнал проекта открывается только на проверку доверия
 //!   и закрывается до ожидания Vault: блокировка журнала закрыла бы проект для других команд.
+//!   `ask`, `models probe` и `secret list` открывают его только для чтения, без миграции
+//!   схемы ([`JournalAccess::ReadOnly`], M14 ревью задачи 5); журнал занят или не читается —
+//!   Vault решения не смотрится со своей причиной ([`SolutionVault::Unchecked`], M1).
 //! - **Ключи, нужные команде** ([`KeyPlan`]) — `key_ref` эндпоинта, который выберет
 //!   `Gateway::select` по порядку D24 (флаг модели, роль, `models.default`). У поставщика
 //!   поиска `[web.search]` своего `key_ref` нет (SearXNG без ключа, D122): ему раскрывать нечего.
@@ -22,6 +25,26 @@
 //!   тестов R1-A…R1-C2 (D143, D128).
 //! - **Маска** (D160): значение токена памяти — известное значение маски процесса с
 //!   начала команды ([`process_mask`]); каждое раскрытие пополняет её до возврата значения.
+//!   Значение короче 8 символов маска не узнает — строка stderr с именем и областью ключа
+//!   ([`reveal_notes`], M7 ревью задачи 5).
+
+pub(crate) mod checks;
+pub mod feedback;
+mod recall;
+pub(crate) mod registry;
+mod setup;
+pub(crate) mod sync;
+pub use setup::{init, status};
+pub(crate) use setup::{link_existing, solution_item, ui_status};
+pub use sync::publish::{upload_document, upload_report};
+pub use sync::{check_refs, sync_code, verify_refs};
+mod step;
+pub use recall::{MemoryMode, OutboxAction, outbox, run_recall};
+pub(crate) use recall::{queue_reader, queue_stats, queue_warning, report_delivery};
+#[cfg(feature = "test-hooks")]
+pub mod trial;
+
+pub use step::send_step;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -31,6 +54,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use za_core::memory::{ContextShadow, MemoryPort};
 use za_llm::EndpointId;
 use za_llm::config::ModelsConfig;
 use za_memory::config::check_attrib;
@@ -38,23 +62,32 @@ use za_memory::{
     Clock, Discovery, KeyState, Revealed, RunBinding, SolutionVault, Token, VaultClient, VaultKeys,
     ZamClient, discover, process_mask,
 };
-use za_protocol::{RunRole, audit_action};
-use za_secrets::{MaskCell, SecretStore};
-use za_store::AuditNew;
+use za_protocol::{RunId, RunRole, audit_action};
+use za_secrets::{MIN_SECRET_LEN, MaskCell, SecretStore};
+use za_store::{AuditNew, StoreError};
 
 use crate::config::{AgentConfig, memory_token_from_env};
-use crate::journal::open_retrying;
-use crate::run::{JOURNAL_FILE, RunError, canonical_project};
+use crate::journal::{open_read_only_async, open_retrying_async};
+use crate::run::{AUDIT_ACTOR_RUNTIME, JOURNAL_FILE, RunError, canonical_project};
 use crate::trust::{TrustSet, read_trusted, trust_check};
 
 /// Файл привязки проекта к решению (формат `zam init`: `agent_solution_id = "<GUID>"`, `name`).
 pub const SOLUTION_FILE: &str = ".zeroaimemory/solution.toml";
+
+fn connection_error(cli: &'static str) -> RunError {
+    RunError::Recall(if crate::ui::dialog::connected() {
+        "в меню ZeroAIMemory нажмите «Подключить» и проверьте адрес и токен"
+    } else {
+        cli
+    })
+}
 /// Файл области проекта (`area = "…"`, до 128 печатных символов; ZAM его не читает, MEM-012).
 pub const AREA_FILE: &str = ".zeroaimemory/area.toml";
 /// Паузы ожидания Vault, с: дальше — последняя, без предела (D143).
 pub const WAIT_DELAYS: [u64; 5] = [2, 4, 8, 16, 30];
-/// Актор записей аудита раскрытия.
-const AUDIT_ACTOR: &str = "runtime";
+/// Причина пропуска Vault решения, когда журнал проекта держит другой процесс (M1 ревью
+/// задачи 5): доверие не проверено.
+pub const JOURNAL_BUSY: &str = "журнал проекта занят другим процессом (доверие не проверено)";
 
 /// Почему памяти у команды нет.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +101,17 @@ pub enum NoMemory {
 }
 
 impl NoMemory {
+    pub(crate) fn display_reason(&self) -> String {
+        if crate::ui::dialog::russian() {
+            return self.reason();
+        }
+        match self {
+            Self::NotConfigured => "memory is not configured ([memory] url)".into(),
+            Self::Disabled => "memory disabled ([memory] enabled = false)".into(),
+            Self::Client(e) => format!("could not initialize the memory client: {e}"),
+        }
+    }
+
     /// Причина для человека (`ключ <k> недоступен: <причина>`).
     pub fn reason(&self) -> String {
         match self {
@@ -140,15 +184,13 @@ pub fn read_binding(project: &Path, trusted: Option<&TrustSet>, project_id: &str
         let table: toml::Table = match toml::from_str(&text) {
             Ok(t) => t,
             Err(_) => {
-                eprintln!("zero-agent: {rel}: файл не разобран (TOML): привязка не действует");
+                eprintln!("bfg: {rel}: файл не разобран (TOML): привязка не действует");
                 return None;
             }
         };
         let v = table.get(key).and_then(toml::Value::as_str).and_then(check);
         if v.is_none() {
-            eprintln!(
-                "zero-agent: {rel}: поле {key} отсутствует или недопустимо: привязка не действует"
-            );
+            eprintln!("bfg: {rel}: поле {key} отсутствует или недопустимо: привязка не действует");
         }
         v
     };
@@ -174,10 +216,42 @@ pub struct ProjectBinding {
     pub trusted: bool,
 }
 
+impl ProjectBinding {
+    /// Vault решения для поиска ключей (D135).
+    pub fn vault(&self) -> SolutionVault {
+        SolutionVault::of(&self.binding)
+    }
+}
+
+/// Как журнал проекта открывается на проверку доверия.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JournalAccess {
+    /// Обычное открытие (с миграцией схемы) — `run`: журнал ему всё равно нужен.
+    ReadWrite,
+    /// Только чтение, без миграции и без записи — `ask`, `models probe`, `secret list`
+    /// (M14 ревью задачи 5): команда без run схему чужого журнала не меняет.
+    ReadOnly,
+}
+
 /// Привязка проекта `project` (канонический путь): доверие (D83) по журналу проекта, затем
 /// [`read_binding`]. Журнала нет — проект не доверен, журнал не создаётся. Журнал
-/// закрывается до возврата (D160): ожидание Vault его не держит.
-pub async fn project_binding(home: &Path, project: &Path) -> Result<ProjectBinding, RunError> {
+/// закрывается до возврата (D160): ожидание Vault его не держит. Открытие — `access`, с
+/// повтором на `Locked` без сна потока рантайма.
+pub async fn project_binding(
+    home: &Path,
+    project: &Path,
+    access: JournalAccess,
+) -> Result<ProjectBinding, RunError> {
+    let (bound, _) = checked_binding(home, project, access, None).await?;
+    Ok(bound)
+}
+
+async fn checked_binding(
+    home: &Path,
+    project: &Path,
+    access: JournalAccess,
+    run: Option<RunId>,
+) -> Result<(ProjectBinding, Option<TrustSet>), RunError> {
     let project_id = crate::home::project_id(project).map_err(|source| RunError::Io {
         what: "каталог проекта",
         path: project.to_path_buf(),
@@ -189,7 +263,15 @@ pub async fn project_binding(home: &Path, project: &Path) -> Result<ProjectBindi
         source,
     })?;
     let set = if dir.join(JOURNAL_FILE).is_file() {
-        let store = open_retrying(&dir)?;
+        let store = match access {
+            JournalAccess::ReadWrite => open_retrying_async(&dir).await?,
+            JournalAccess::ReadOnly => open_read_only_async(&dir).await?,
+        };
+        if let Some(run) = run
+            && store.get_run(run).await?.is_none()
+        {
+            return Err(StoreError::UnknownRun(run).into());
+        }
         let check = trust_check(&store, project).await?;
         drop(store);
         check.trusted.then_some(check.set)
@@ -198,14 +280,155 @@ pub async fn project_binding(home: &Path, project: &Path) -> Result<ProjectBindi
     };
     let trusted = set.is_some();
     let p = project.to_path_buf();
-    let binding = tokio::task::spawn_blocking(move || read_binding(&p, set.as_ref(), &project_id))
-        .await
-        .map_err(|e| RunError::Io {
-            what: "привязка проекта к памяти",
-            path: project.to_path_buf(),
-            source: std::io::Error::other(e.to_string()),
-        })?;
-    Ok(ProjectBinding { binding, trusted })
+    let (binding, set) =
+        tokio::task::spawn_blocking(move || (read_binding(&p, set.as_ref(), &project_id), set))
+            .await
+            .map_err(|e| RunError::Io {
+                what: "привязка проекта к памяти",
+                path: project.to_path_buf(),
+                source: std::io::Error::other(e.to_string()),
+            })?;
+    Ok((ProjectBinding { binding, trusted }, set))
+}
+
+pub(crate) enum UiAccess {
+    Writable,
+    ReadOnly,
+    Blocked(&'static str),
+}
+
+/// Recheck trust and binding after confirmation. Never render a server-supplied error.
+pub(crate) async fn project_access_for_ui(
+    home: &Path,
+    project: &Path,
+) -> Result<UiAccess, RunError> {
+    use UiAccess::{Blocked, ReadOnly, Writable};
+    use za_memory::SolutionState;
+    let (bound, set) = checked_binding(home, project, JournalAccess::ReadOnly, None).await?;
+    let Some(set) = set else {
+        return Ok(Blocked(
+            "Для доступа к памяти подтвердите доверие к проекту.",
+        ));
+    };
+    match project_access(project, &set)? {
+        ProjectAccess::Enabled => {}
+        ProjectAccess::Disabled => {
+            return Ok(Blocked(
+                "Память запрещена в .zero-agent/config.toml этого проекта.",
+            ));
+        }
+        ProjectAccess::Unbound => {
+            return Ok(Blocked(
+                "Не удалось проверить настройки памяти проекта. Проверьте доверие.",
+            ));
+        }
+    }
+    let client = setup::client(home)?;
+    let state =
+        za_memory::discovery::check_solution(&client, bound.binding.solution.as_deref()).await;
+    Ok(match state {
+        SolutionState::Bound { access, .. } if access == "rw" => Writable,
+        SolutionState::Bound { .. } => ReadOnly,
+        SolutionState::NotBound => {
+            Blocked("Выберите или создайте решение в «Настройки → Решение проекта».")
+        }
+        SolutionState::Forbidden(_) | SolutionState::NotFound => {
+            Blocked("Нет доступа к решению. Откройте «Состояние памяти» в настройках.")
+        }
+        SolutionState::Unchecked(_) => {
+            Blocked("Не удалось проверить права. Откройте «Состояние памяти» в настройках.")
+        }
+    })
+}
+
+pub(crate) enum ProjectAccess {
+    Enabled,
+    Disabled,
+    Unbound,
+}
+
+pub(crate) fn project_access(project: &Path, set: &TrustSet) -> Result<ProjectAccess, RunError> {
+    let rel = crate::config::PROJECT_CONFIG;
+    if set.files.contains_key(rel) {
+        let Some(src) = read_trusted(project, set, rel).map_err(|source| RunError::Io {
+            what: "проектная конфигурация",
+            path: project.join(rel),
+            source,
+        })?
+        else {
+            return Ok(ProjectAccess::Unbound);
+        };
+        let cfg =
+            crate::config::parse_project_config(&src).map_err(crate::models::CommandError::from)?;
+        if cfg.memory_enabled == Some(false) {
+            return Ok(ProjectAccess::Disabled);
+        }
+    }
+    Ok(ProjectAccess::Enabled)
+}
+
+/// Проверка существующего run. Сначала журнал и доверие, затем сеть, без ключей моделей.
+pub async fn context_shadow(
+    home: &Path,
+    project: &Path,
+    run: RunId,
+    budget_bytes: u32,
+) -> Result<ContextShadow, RunError> {
+    let project = canonical_project(project)?;
+    let (bound, set) = checked_binding(home, &project, JournalAccess::ReadOnly, Some(run)).await?;
+    let Some(set) = set else {
+        return Ok(ContextShadow::Unbound);
+    };
+    if !bound
+        .binding
+        .solution
+        .as_deref()
+        .is_some_and(za_memory::scope::is_guid)
+    {
+        return Ok(ContextShadow::Unbound);
+    }
+    // В отличие от доступа к ключам моделей, чтение контекста может запретить проект.
+    // Если файл исчез или его хэш изменился после проверки доверия, не идём в сеть.
+    match project_access(&project, &set)? {
+        ProjectAccess::Unbound => return Ok(ContextShadow::Unbound),
+        ProjectAccess::Disabled => return Ok(ContextShadow::Disabled),
+        ProjectAccess::Enabled => {}
+    }
+    // Удаление старых результатов и компакция меняют эпоху независимо от ревизии памяти.
+    let dir = crate::run::existing_journal(home, &project)?;
+    let store = open_read_only_async(&dir).await?;
+    let Some((_, raw)) = store.latest_snapshot(run).await? else {
+        return Ok(ContextShadow::Unbound);
+    };
+    drop(store);
+    let Ok(snap) = serde_json::from_value::<za_agent::Snapshot>(raw) else {
+        return Ok(ContextShadow::Unbound);
+    };
+    if snap.v != za_agent::SNAPSHOT_V
+        || snap.setup.project_id != bound.binding.project_id
+        || snap.setup.project_dir != project
+    {
+        return Ok(ContextShadow::Unbound);
+    }
+    let cfg = crate::config::load_config(home).map_err(crate::models::CommandError::from)?;
+    let token = memory_token_from_env();
+    let masker = Arc::new(process_mask(token.as_ref()));
+    let solution = bound.vault();
+    let mem = memory_runtime(&cfg, bound.binding, solution, token, &masker).await;
+    let rt = match mem {
+        Memory::Off(NoMemory::Client(_)) => return Ok(ContextShadow::Unavailable),
+        Memory::Off(_) => return Ok(ContextShadow::Disabled),
+        Memory::On(rt) => rt,
+    };
+    let port = za_memory::ZamMemory::new(za_memory::ZamParts {
+        client: rt.client,
+        discovery: rt.discovery,
+        binding: rt.binding,
+        masker,
+        store: None,
+        clock: Arc::new(za_memory::TokioClock),
+    });
+    Ok(port.context_shadow_at(run, budget_bytes, snap.epoch).await)
 }
 
 /// Привязка без проекта или когда журнал не читается: не доверен, без решения.
@@ -214,11 +437,12 @@ fn untrusted(project_id: &str) -> RunBinding {
 }
 
 /// Память команды по `[memory]` (D134): клиент с токеном, обнаружение (`/api/v1/health`),
-/// привязка и ключи Vault с маской процесса `mask`. Нет раздела, память выключена, клиент
-/// не собран — [`Memory::Off`] с причиной.
+/// привязка, ключи Vault (Vault решения — `solution`) с маской процесса `mask`. Нет раздела,
+/// память выключена, клиент не собран — [`Memory::Off`] с причиной.
 pub async fn memory_runtime(
     cfg: &AgentConfig,
     binding: RunBinding,
+    solution: SolutionVault,
     token: Option<Token>,
     mask: &Arc<MaskCell>,
 ) -> Memory {
@@ -231,14 +455,14 @@ pub async fn memory_runtime(
     let client = match ZamClient::new(mc, token) {
         Ok(c) => Arc::new(c),
         Err(e) => {
-            eprintln!("zero-agent: {e}: клиент памяти не собран, работа без памяти (L0)");
+            eprintln!("bfg: {e}: клиент памяти не собран, работа без памяти (L0)");
             return Memory::Off(NoMemory::Client(e.reason()));
         }
     };
     let discovery = discover(&client).await;
     let keys = Arc::new(VaultKeys::new(
         VaultClient::new(Arc::clone(&client)),
-        SolutionVault::of(&binding),
+        solution,
         Arc::clone(mask),
     ));
     Memory::On(Box::new(MemoryRuntime {
@@ -250,8 +474,10 @@ pub async fn memory_runtime(
 }
 
 /// Память команды без своего проекта (`ask`, `models probe`, `secret list`): проект —
-/// `project` или текущий каталог, привязка — если он доверен; журнал не читается — без
-/// решения (`warn`). Маска процесса — с токеном памяти.
+/// `project` или текущий каталог, привязка — если он доверен. Журнал проекта — только для
+/// чтения (M14); занят или не читается — без решения, Vault решения не смотрится с причиной
+/// ([`JOURNAL_BUSY`] или «журнал проекта не прочитан», M1), а не «не доверен». Маска
+/// процесса — с токеном памяти.
 pub async fn command_memory(
     home: &Path,
     cfg: &AgentConfig,
@@ -259,43 +485,65 @@ pub async fn command_memory(
 ) -> (Memory, Arc<MaskCell>) {
     let token = memory_token_from_env();
     let cell = Arc::new(process_mask(token.as_ref()));
-    let binding = if cfg.memory.as_ref().is_some_and(|m| m.enabled) {
+    let (binding, solution) = if cfg.memory.as_ref().is_some_and(|m| m.enabled) {
         let dir = match project {
             Some(p) => Some(p.to_path_buf()),
             None => std::env::current_dir().ok(),
         };
         match dir.as_deref().map(canonical_project) {
-            Some(Ok(p)) => match project_binding(home, &p).await {
-                Ok(b) => b.binding,
+            Some(Ok(p)) => match project_binding(home, &p, JournalAccess::ReadOnly).await {
+                Ok(b) => {
+                    let vault = b.vault();
+                    (b.binding, vault)
+                }
                 Err(e) => {
                     tracing::warn!(error = %e, "привязка проекта к памяти не прочитана");
-                    untrusted("")
+                    (
+                        untrusted(""),
+                        SolutionVault::Unchecked(unchecked_reason(&e)),
+                    )
                 }
             },
-            _ => untrusted(""),
+            _ => (untrusted(""), SolutionVault::Untrusted),
         }
     } else {
-        untrusted("")
+        (untrusted(""), SolutionVault::Untrusted)
     };
-    let mem = memory_runtime(cfg, binding, token, &cell).await;
+    let mem = memory_runtime(cfg, binding, solution, token, &cell).await;
     (mem, cell)
+}
+
+/// Почему доверие проекта не проверено (M1 ревью задачи 5): журнал держит другой процесс —
+/// [`JOURNAL_BUSY`]; прочее — «журнал проекта не прочитан (<ошибка>)».
+pub fn unchecked_reason(e: &RunError) -> String {
+    match e {
+        RunError::Store(StoreError::Locked) => JOURNAL_BUSY.to_owned(),
+        e => format!("журнал проекта не прочитан ({e}): доверие не проверено"),
+    }
 }
 
 /// Ключи, нужные команде (D143): `key_ref` по порядку D24, без повторов.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeyPlan {
     pub names: Vec<String>,
+    pub subscription: Option<EndpointId>,
 }
 
 impl KeyPlan {
-    /// Ключ эндпоинта `id`; без `key_ref` или неизвестный эндпоинт — пусто.
+    /// Ключи выбранного эндпоинта и его посредника. У неизвестного — пусто.
     pub fn for_endpoint(models: Option<&ModelsConfig>, id: &EndpointId) -> Self {
-        let names = models
-            .and_then(|m| m.endpoint(id))
-            .and_then(|e| e.key_ref.clone())
+        let endpoint = models.and_then(|m| m.endpoint(id));
+        let names = endpoint
             .into_iter()
+            .flat_map(|ep| ep.key_refs().map(str::to_owned))
             .collect();
-        Self { names }
+        let subscription = endpoint
+            .filter(|ep| ep.backend == za_llm::caps::BackendKind::CodexSubscription)
+            .map(|ep| ep.id.clone());
+        Self {
+            names,
+            subscription,
+        }
     }
 
     /// Ключ эндпоинта, который выберет `Gateway::select` (D24): `choice`, затем эндпоинт
@@ -468,6 +716,11 @@ async fn attempt(
         return (ring, BTreeMap::new());
     }
     let (revealed, states) = rt.keys.reveal(&plan.names, session).await;
+    for r in revealed.iter().filter(|r| !r.cached) {
+        for line in reveal_notes(r) {
+            eprintln!("{line}");
+        }
+    }
     ring.revealed = revealed;
     let mut waiting = BTreeMap::new();
     for (k, st) in states {
@@ -531,7 +784,7 @@ pub async fn wait_for_keys(
         for (k, reason) in &waiting {
             if shown.get(k) != Some(reason) {
                 eprintln!(
-                    "zero-agent: ключ {k} ждёт Vault памяти: {reason}; повтор через {secs} с (Ctrl+C — отмена)"
+                    "bfg: ключ {k} ждёт Vault памяти: {reason}; повтор через {secs} с (Ctrl+C — отмена)"
                 );
                 shown.insert(k.clone(), reason.clone());
             }
@@ -544,6 +797,27 @@ pub async fn wait_for_keys(
     }
 }
 
+/// Строки stderr о новом раскрытии (имя и область, без значения):
+/// - Vault решения не смотрелся не по правилу D135 (недоступен, журнал занят) — ключ взят из
+///   личного Vault (I1, M1 ревью задачи 5);
+/// - значение короче [`MIN_SECRET_LEN`] символов — маска его не узнает (M7).
+pub fn reveal_notes(r: &Revealed) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(skip) = r.solution_skipped.as_ref().filter(|s| !s.is_expected()) {
+        out.push(format!(
+            "bfg: ключ {}: {skip}; ключ взят из личного Vault",
+            r.name
+        ));
+    }
+    if r.short {
+        out.push(format!(
+            "bfg: ключ {} ({}): значение короче {MIN_SECRET_LEN} символов — маска его не узнает",
+            r.name, r.scope
+        ));
+    }
+    out
+}
+
 /// Payload события `secret.revealed {name, scope, item, cached}` (D143, D153): без значения.
 pub fn revealed_event(r: &Revealed) -> Value {
     json!({"name": r.name, "scope": r.scope, "item": r.item, "cached": r.cached})
@@ -552,7 +826,7 @@ pub fn revealed_event(r: &Revealed) -> Value {
 /// Запись аудита проекта `secret.revealed {name, scope, item, session}` (D143): без значения.
 pub fn revealed_audit(r: &Revealed, session: Option<&str>) -> AuditNew {
     AuditNew {
-        actor: AUDIT_ACTOR.to_owned(),
+        actor: AUDIT_ACTOR_RUNTIME.to_owned(),
         action: audit_action::SECRET_REVEALED.to_owned(),
         target: r.name.clone(),
         payload: json!({"name": r.name, "scope": r.scope, "item": r.item, "session": session}),
@@ -623,6 +897,30 @@ mod tests {
         toml::from_str(toml_text).unwrap()
     }
 
+    #[test]
+    fn key_plan_includes_only_selected_proxy() {
+        let m = models(
+            r#"
+            default = "local"
+            [roles]
+            top = "cloud"
+            [[endpoints]]
+            id = "local"
+            backend = "llama_cpp"
+            [[endpoints]]
+            id = "cloud"
+            backend = "openai_responses"
+            model = "m"
+            key_ref = "provider"
+            zam_proxy = { port = 1234, key_ref = "broker" }
+        "#,
+        );
+        m.validate().unwrap();
+        let keys = |role| KeyPlan::for_selection(Some(&m), None, role).names;
+        assert_eq!(keys(Some(RunRole::Top)), ["provider", "broker"]);
+        assert!(keys(None).is_empty());
+    }
+
     /// D24: ключ эндпоинта, который выберет `Gateway::select` — флаг, роль, `models.default`;
     /// без `key_ref` — пусто.
     #[test]
@@ -647,6 +945,52 @@ mod tests {
         assert!(names(KeyPlan::for_selection(Some(&m), None, None)).is_empty());
         assert!(names(KeyPlan::for_endpoint(Some(&m), &id("nope"))).is_empty());
         assert!(names(KeyPlan::for_selection(None, None, None)).is_empty());
+    }
+
+    /// Строки stderr раскрытия (I1, M1, M7 ревью задачи 5): имя и область, без значения;
+    /// пропуск Vault решения по правилу D135 строки не даёт.
+    #[test]
+    fn reveal_notes_name_key_without_value() {
+        use za_memory::SolutionSkip;
+        let r = |skip: Option<SolutionSkip>, short: bool| Revealed {
+            name: "demo-key".into(),
+            scope: "knowledge".into(),
+            item: "01M8SYNTHVAULT000000000001".into(),
+            cached: false,
+            solution_skipped: skip,
+            short,
+        };
+        assert!(reveal_notes(&r(None, false)).is_empty());
+        assert!(reveal_notes(&r(Some(SolutionSkip::Untrusted), false)).is_empty());
+        assert!(reveal_notes(&r(Some(SolutionSkip::Unbound), false)).is_empty());
+        assert_eq!(
+            reveal_notes(&r(
+                Some(SolutionSkip::Unavailable("fake 404".into())),
+                false
+            )),
+            ["bfg: ключ demo-key: Vault решения недоступен: fake 404; ключ взят из личного Vault"]
+        );
+        assert_eq!(
+            reveal_notes(&r(
+                Some(SolutionSkip::Unchecked(JOURNAL_BUSY.into())),
+                false
+            )),
+            [format!(
+                "bfg: ключ demo-key: Vault решения не читается: {JOURNAL_BUSY}; ключ взят из личного Vault"
+            )]
+        );
+        assert_eq!(
+            reveal_notes(&r(None, true)),
+            ["bfg: ключ demo-key (knowledge): значение короче 8 символов — маска его не узнает"]
+        );
+    }
+
+    /// M1: журнал занят — своя причина; прочая ошибка журнала — «не прочитан».
+    #[test]
+    fn unchecked_reason_names_busy_journal() {
+        assert_eq!(unchecked_reason(&StoreError::Locked.into()), JOURNAL_BUSY);
+        let other = unchecked_reason(&StoreError::Corrupt("x".into()).into());
+        assert!(other.starts_with("журнал проекта не прочитан ("), "{other}");
     }
 
     /// Причины «нет ключа» без раскрытия: памяти нет, ключ не из плана команды.

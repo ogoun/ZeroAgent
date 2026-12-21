@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "11ac180d57ce299e544cf28fadec84aafa4241d9f296d1e202c909dde7fbdd72",
+  "probe": "Chromium 3 workers. 141 passed, 1 failed, 6 skipped. The audit test mistakenly expected a denied command to run. Corrected assertion confirmed refusal, no command, and two turns in isolation on the same binary. Two study tests passed separately on 250 sources and 5 pages. Two probe tests passed with existing llama.cpp. S3 live passed in 8 calls, 34215 input, 33312 cached, 1025 output, 2 changes and 3 checks.",
+  "controls": [
+    {
+      "command": "pause",
+      "large": false,
+      "dispatch": 15.976,
+      "requestVisible": 62.444,
+      "applied": 67.193,
+      "streamClosed": 64.099,
+      "reads": 6,
+      "slowestRead": 0.098,
+      "slowestWait": 16.017,
+      "durableSamples": [
+        {
+          "commitUs": 46137,
+          "prepareUs": 471,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": false,
+      "dispatch": 5.077,
+      "requestVisible": 69.433,
+      "applied": 73.98,
+      "streamClosed": 70.778,
+      "reads": 6,
+      "slowestRead": 0.134,
+      "slowestWait": 16.907,
+      "durableSamples": [
+        {
+          "commitUs": 64344,
+          "prepareUs": 424,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "pause",
+      "large": true,
+      "dispatch": 15.719,
+      "requestVisible": 167.333,
+      "applied": 198.573,
+      "streamClosed": 165.421,
+      "reads": 13,
+      "slowestRead": 20.892,
+      "slowestWait": 16.072,
+      "durableSamples": [
+        {
+          "commitUs": 148109,
+          "prepareUs": 601,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": true,
+      "dispatch": 4.932,
+      "requestVisible": 59.05,
+      "applied": 64.301,
+      "streamClosed": 59.981,
+      "reads": 6,
+      "slowestRead": 0.134,
+      "slowestWait": 18.078,
+      "durableSamples": [
+        {
+          "commitUs": 53263,
+          "prepareUs": 617,
+          "durable": true
+        }
+      ]
+    }
+  ],
+  "units": "Command measurements are milliseconds from click. Applied means committed status and matching acknowledgement. Durable samples in microseconds. The large case inserts one million events."
+}

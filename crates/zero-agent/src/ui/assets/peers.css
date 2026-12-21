@@ -1,0 +1,17 @@
+.peers{width:min(780px,95vw);max-height:90dvh;padding:0 20px 20px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);overflow-wrap:anywhere}
+.peers::backdrop{background:#10242070}
+.peers header{padding:0;justify-content:space-between;color:var(--warning)}
+.peers header strong{min-width:0}
+.peers header button{flex:none}
+.peers div{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.peers input,.peers select{flex:1 1 175px}
+.peers section>select{margin:0 6px 6px 0;max-width:100%}
+.peers select,.peers button{background:var(--side)}
+.peers p{color:var(--muted);margin:10px 0;font-size:14px}
+.peers ol,.peers pre{padding:12px;max-height:26dvh;overflow:auto;background:var(--side);border-radius:8px;font:13px/1.65 Consolas,monospace;white-space:pre-wrap;list-style:none}
+.peers :is(ol,pre):empty{display:none}
+.peers li+li{border-top:1px solid var(--line)}
+.peers .console{margin-top:8px;padding:12px;border-radius:10px;background:#102420;color:#ddf6ee}
+.peers .console :is(pre,input,label){font:14px/1.6 Consolas,monospace;background:transparent;color:inherit;padding:0}
+.peers .console input{padding:6px;border-color:#567770}
+.peers .console label{color:#74dbbc;display:block;margin-bottom:6px}

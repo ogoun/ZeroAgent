@@ -40,6 +40,8 @@ use za_core::{
     ToolSchema, ToolSpec,
 };
 use za_jail::{CAPTURE_LIMIT, CommandSpec, Exit, Output, Runner, RunnerError};
+mod migrations;
+mod sqlx;
 use za_protocol::{EffectClass, RunRole, Tier, taint_origin};
 
 use crate::AgentHome;
@@ -82,9 +84,8 @@ const PS_SUFFIX: &str = "$global:ZaLastOk = $?\n}; \
     if ($LASTEXITCODE) { exit $LASTEXITCODE } elseif (-not $global:ZaLastOk) { exit 1 }";
 
 // Тексты для модели (D23, D94): английский, только ASCII-пунктуация.
-const DESCRIPTION: &str = "Run a shell command in the project directory. \
-    PowerShell on Windows, bash elsewhere; see shell in <env>. \
-    A non-zero exit code is reported in the result, it is not a tool error.";
+const DESCRIPTION: &str =
+    "PowerShell on Windows, bash elsewhere; see shell in <env>. Returns exit code even on failure.";
 const STDOUT_HEADER: &str = "--- stdout ---";
 const BACKGROUND_KILLED: &str = "[background processes killed]";
 const EMPTY_CMD: &str = "cmd is empty";
@@ -456,7 +457,7 @@ pub fn bash_tool(runner: Arc<dyn Runner>, shell: Shell, home: AgentHome) -> Arc<
             "type": "object",
             "properties": {
                 "cmd": { "type": "string", "description": "Command to run" },
-                "cwd": { "type": "string", "description": "Working directory, relative to the project root (default: the root)" },
+                "cwd": { "type": "string", "description": "Project-relative directory (default .)" },
                 "timeout": {
                     "type": "integer",
                     "minimum": 1,
@@ -664,6 +665,14 @@ fn finish(
 }
 
 impl Tool for BashTool {
+    fn prepare_migration(
+        &self,
+        roots: Arc<za_core::paths::Roots>,
+        args: &Value,
+    ) -> BoxFuture<'static, Option<za_core::Migration>> {
+        sqlx::plan(roots, args, self.home.clone(), self.runner.clone())
+    }
+
     fn spec(&self) -> &ToolSpec {
         &self.spec
     }
@@ -688,6 +697,9 @@ impl Tool for BashTool {
             };
             if req.cmd.trim().is_empty() {
                 return ToolOutput::error(invalid_args_text(EMPTY_CMD));
+            }
+            if segs.iter().any(migrations::applies) {
+                return ToolOutput::error("Migration requires a verified preview.");
             }
             let (len, max) = shell.length(&req.cmd);
             if len > max {
@@ -734,12 +746,19 @@ impl Tool for BashTool {
             };
             // Разбор CLIXML и сжатие вывода до 32 МиБ — вне потоков tokio (m6 ревью).
             let dialect = shell.dialect;
+            let command_ok = o.exit == Exit::Code(0);
+            let nonzero_exit = match o.exit {
+                Exit::Code(code) => std::num::NonZeroI32::new(code),
+                Exit::Signal(_) | Exit::Timeout => None,
+            };
             let post = tokio::task::spawn_blocking(move || finish(&o, dialect, &segs, secs)).await;
             match post {
                 Ok((content, digest, is_error)) => ToolOutput {
                     content,
                     is_error,
-                    taint,
+                    command_ok: Some(command_ok),
+                    nonzero_exit,
+                    taint: taint.map(String::into_boxed_str),
                     digest,
                     ..ToolOutput::default()
                 },
@@ -771,6 +790,9 @@ impl Tool for BashTool {
             _ => outside_lex(root, w),
         };
         let mut irreversible: Vec<&'static str> = Vec::new();
+        if segs.iter().any(migrations::applies) {
+            irreversible.push(za_protocol::irreversible::MIGRATION);
+        }
         for s in &segs {
             if let Some(l) = shell::irreversible(s, d, &outside)
                 && !irreversible.contains(&l)
@@ -778,13 +800,26 @@ impl Tool for BashTool {
                 irreversible.push(l);
             }
         }
-        let paths = path_args(&segs, d, cwd)
-            .into_iter()
-            .map(|arg| RawPath {
-                arg,
-                access: Access::Read,
-            })
-            .collect();
+        let paths = if let Some(db) = sqlx::database(cmd, cwd) {
+            vec![
+                RawPath {
+                    arg: db.into(),
+                    access: Access::Write,
+                },
+                RawPath {
+                    arg: "migrations".into(),
+                    access: Access::Read,
+                },
+            ]
+        } else {
+            path_args(&segs, d, cwd)
+                .into_iter()
+                .map(|arg| RawPath {
+                    arg,
+                    access: Access::Read,
+                })
+                .collect()
+        };
         let network = segs.iter().any(|s| shell::is_network(s, d));
         if suspicious {
             if !irreversible.contains(&shell::label::UNPARSED) {

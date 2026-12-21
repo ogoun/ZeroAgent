@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-20",
+  "agent_sha256": "26ffd8406c848af8859cfb03ac6ac5fc6f58e079120be9cdefccf98b8cc553f3",
+  "model": "Existing local llama.cpp, one slot",
+  "method": "Playwright on Windows. The UI case in web/agenda.spec.js uses temporary jobs in a disposable profile with synthetic deadlines. The first approval is declined, the second is stale after moving the deadline, then one run is approved. The two CLI cases in web/schedule.spec.js watch a real file and start a one-shot job. Each query only reads history and charges after exit.",
+  "columns": [
+    "job",
+    "outcome",
+    "tokens",
+    "actual_minus_scheduled_seconds"
+  ],
+  "views": {
+    "schedule-watched": [
+      [
+        1,
+        "done",
+        4414,
+        0
+      ]
+    ],
+    "schedule-one": [
+      [
+        1,
+        "done",
+        2140,
+        0
+      ]
+    ],
+    "agenda-only": [
+      [
+        1,
+        "done",
+        2140,
+        7
+      ]
+    ]
+  }
+}

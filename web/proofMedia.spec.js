@@ -1,0 +1,88 @@
+import {test,expect} from '@playwright/test';
+import {withLocalModel} from './test-model.js';
+import {media} from './test-media.js';
+import {copyFileSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+
+test('proofs show only the exact recorded image and video on demand',async({page},info)=>{
+  let turns=0;
+  const previews=[];
+  page.on('request',req=>{
+    if(req.url().endsWith('/api/workspace')&&req.postDataJSON().action==='proof')previews.push(req.postDataJSON());
+  });
+  const call=(name,args)=>({index:0,id:'output'+turns,type:'function',function:{name,arguments:JSON.stringify(args)}});
+  await withLocalModel(page,info,(_,response)=>{
+    turns++;
+    if(turns===1)return call('plan_update',{items:[{step:'Verify',status:'completed'}]});
+    if(turns===2)return call('bash',{cmd:'node save.cjs'});
+    response.writeHead(200,{'Content-Type':'text/event-stream'});
+    for(const [delta,finish_reason] of [[{role:'assistant',content:'REPORT FINISHED'},null],[{},'stop']])
+      response.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+    response.end('data: [DONE]\n\n');
+  },async({cwd,ready})=>{
+    const seed=join(cwd,'seed');
+    mkdirSync(seed);
+    await media(page,seed);
+    writeFileSync(join(cwd,'save.cjs'),"const fs=require('node:fs');for(const n of ['обложка.png','ролик.webm'])fs.copyFileSync('seed/'+n,n);fs.writeFileSync('other.svg','<svg/>');");
+    const draft=page.getByLabel('Задача',{exact:true});
+    await draft.fill('/goal --artifacts ["обложка.png","ролик.webm","other.svg"] --protect ["save.cjs"] --plan ["Verify"] node save.cjs :: Produce a report');
+    await draft.press('Enter');
+    await expect(page.locator('.feed')).toContainText('REPORT FINISHED');
+    await ready();
+    await page.reload();await ready();
+    await page.setViewportSize({width:390,height:844});
+    await draft.fill('Черновик');
+    await expect(page.locator('article.delta .md p')).toHaveText('REPORT FINISHED');
+    const before=await page.locator('.feed').innerText();
+    await page.getByLabel('Меню',{exact:true}).click();
+    const response=page.waitForResponse(r=>r.url().endsWith('/api/settings')&&r.request().postDataJSON().evidence);
+    await page.locator('nav button[title="/evidence"]').click();
+    const raw=await (await response).text();
+    for(const privateName of ['обложка.png','ролик.webm','other.svg',cwd])expect(raw).not.toContain(privateName);
+    const d=page.getByRole('dialog',{name:'План и проверки'});
+    const img=d.getByRole('button',{name:'Изображение №1',exact:true});
+    const video=d.getByRole('button',{name:'Видео №2',exact:true});
+    await expect(img).toBeVisible();
+    await expect(d.locator('.claim')).toContainText('файлов 3');
+    await expect(video).toBeVisible();
+    await expect(d.getByRole('button',{name:/№3/})).toHaveCount(0);
+    expect(previews.length).toBe(0);
+    await img.click();
+    await expect.poll(()=>d.locator('img').evaluate(n=>n.naturalWidth)).toBe(160);
+    expect(previews).toHaveLength(1);
+    expect(previews[0].path).toBeUndefined();
+    await page.screenshot({path:info.outputPath('proofMedia390.png')});
+    await video.click();
+    await expect(d.locator('img')).toHaveCount(0);
+    await expect.poll(()=>d.locator('video').evaluate(n=>n.videoWidth)).toBe(160);
+    await expect(d.locator('video')).toHaveJSProperty('paused',true);
+    expect(await d.evaluate(n=>n.scrollWidth<=n.clientWidth)).toBe(true);
+    const changed=join(cwd,'обложка.png');
+    const altered=readFileSync(changed);
+    altered[altered.length-1]^=1;
+    writeFileSync(changed,altered);
+    await img.click();
+    await expect(d).toContainText('Файл изменился или недоступен');
+    await expect(d.locator('img,video')).toHaveCount(0);
+    const post=p=>page.evaluate(async payload=>{
+      const r=await fetch('/api/workspace',{method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify(payload)});
+      return [r.status,r.headers.get('Content-Type')];
+    },p);
+    const [image]=previews;
+    expect((await post({...image,path:'seed/обложка.png'}))[0]).toBe(400);
+    expect((await post({...image,id:0}))[0]).toBe(409);
+    expect((await post({...image,reference:image.reference+'x'}))[1]||'').not.toMatch(/image|video/);
+    copyFileSync(join(seed,'обложка.png'),changed);
+    await img.click();
+    await expect(d.locator('img')).toBeVisible();
+    writeFileSync(join(cwd,'AGENTS.md'),'changed');
+    await video.click();
+    await expect(d).toContainText('Файл изменился или недоступен');
+    await expect(d.locator('img,video')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(d).toHaveCount(0);
+    await expect(draft).toHaveValue('Черновик');
+    expect(await page.locator('.feed').innerText()).toBe(before);
+    expect(turns).toBe(3);
+  },{script:true});
+});

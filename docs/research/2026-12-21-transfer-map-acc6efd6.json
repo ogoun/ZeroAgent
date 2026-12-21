@@ -1,0 +1,191 @@
+{
+  "date": "2026-12-21",
+  "system": "Windows x64, headless Chromium, isolated temporary owner",
+  "method": "dialogue_ui.py --phone --transfer-map --create --verify-access --transfer-project --review-report. Submit a deliberately edited report in Russian with the UI after the scripted migration. Block invisible controls, missing confirmation, stale UI, changed solution and server. Replay the same title and body. Read the stored text from the owner session and check the link. Inspect a fresh English tab with the original answer. In a temporary main Git worktree initialize an untracked Python file with a random symbol. Decline the map update, verify that the sync state file is absent, confirm it from the restored dialog and verify the function on the server before sending the unedited migration draft. Check that the Python file remains byte-identical.",
+  "limitations": "Scripted model. No user project or owner secrets. Simulated phone. The observer signals changed hashes. Project files are unchanged.",
+  "runs": [
+    {
+      "transfer_project": true,
+      "draft_sha256": "9796933273a0908caf0ca7dc0aa30f94e20a30abe74b401d792ca3325e90359d",
+      "provider": "scripted",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 2,
+      "receipts": 3,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "note",
+        "insight",
+        "insight"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 14700,
+        "cached": 0,
+        "output": 7,
+        "calls": 7,
+        "fresh": 14700
+      },
+      "search_before_write": true,
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        },
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "observed_searches": [
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        }
+      ],
+      "observed_progress": [],
+      "blocked": false,
+      "loop_blocks": 0,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "memory_search",
+        "read",
+        "memory_write",
+        "memory_log",
+        "read",
+        "memory_log"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "code_map": {
+        "confirmed": true,
+        "decline_checked": true,
+        "symbol_on_server": true,
+        "source_unchanged": true
+      },
+      "report": {
+        "reviewed": true,
+        "blocked": 5,
+        "retry_same_id": true,
+        "owner_verified": true,
+        "english_review": true
+      },
+      "agent_sha256": "acc6efd68d14f10e8d94ecd59664a5a7084704d366ff183f6912ae4662ae2fa7",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "9796933273a0908caf0ca7dc0aa30f94e20a30abe74b401d792ca3325e90359d",
+      "provider": "scripted",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 2,
+      "receipts": 3,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "note",
+        "insight",
+        "insight"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 14700,
+        "cached": 0,
+        "output": 7,
+        "calls": 7,
+        "fresh": 14700
+      },
+      "search_before_write": true,
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        },
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "observed_searches": [
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        }
+      ],
+      "observed_progress": [],
+      "blocked": false,
+      "loop_blocks": 0,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "memory_search",
+        "read",
+        "memory_write",
+        "memory_log",
+        "read",
+        "memory_log"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "code_map": {
+        "confirmed": true,
+        "decline_checked": true,
+        "symbol_on_server": true,
+        "source_unchanged": true
+      },
+      "report": {
+        "reviewed": true,
+        "blocked": 5,
+        "retry_same_id": true,
+        "owner_verified": true,
+        "english_review": true
+      },
+      "agent_sha256": "acc6efd68d14f10e8d94ecd59664a5a7084704d366ff183f6912ae4662ae2fa7",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    }
+  ],
+  "client": "zam 0.0.43"
+}

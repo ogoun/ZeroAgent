@@ -1,0 +1,19 @@
+{
+  "date": "2026-12-20",
+  "os": "Windows",
+  "previous": "0c7399632d201eaf4dbe1574acb4e3f9331e148336de545d2323c3bc6540c399",
+  "candidate": "968263d58b15b09f1c261e5836d89680a96b355f9b273a3287f68fc6ec10dba1",
+  "version": "0.0.1",
+  "journal_schema": 5,
+  "tests": 17,
+  "passed": 17,
+  "method": "scripts/test_release_bundle.py on disposable installations with BFG_TEST_PRIOR_AGENT and BFG_TEST_RELEASE_DIR. Local HTTPS fixture and disposable OpenSSH identities. Both builds had the same executable version, different hashes.",
+  "checked": [
+    "Local TLS fixture: reject untrusted cert, redirect, oversized content and changed bytes",
+    "Check signature and platform",
+    "Verify CLI update, snapshot and restore into a fresh profile",
+    "Deliberately sign version 99.99.99 with binary 0.0.1, observe executable rollback",
+    "Refuse silent overwrite after another writer"
+  ],
+  "limitations": "No public endpoint, permanent signing key, live relay switch or power loss test."
+}

@@ -49,6 +49,8 @@
 mod files;
 mod git;
 mod home;
+mod preview;
+pub use preview::CommitSummary;
 mod secret;
 mod write;
 
@@ -87,6 +89,14 @@ pub struct Restored {
     pub secret_untouched: Vec<String>,
 }
 
+/// One verified file copied before a local save. This does not imply the
+/// subsequent write succeeded. Consumers must filter names before display.
+pub struct EditorSnapshot {
+    pub id: String,
+    pub at: u64,
+    pub path: String,
+}
+
 /// Предел чекпоинта «до» и вызовов git при восстановлении (команда пользователя).
 const RESTORE_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -103,9 +113,7 @@ pub enum RestoreError {
     #[error("чекпоинт перед восстановлением не сделан ({0}); восстановление не выполнено")]
     NoBackup(String),
     /// Чекпоинт git в недоверенном проекте (I2, D83).
-    #[error(
-        "проект не доверен: чекпоинты git недоступны (zero-agent trust); доступны копии файлов"
-    )]
+    #[error("проект не доверен: чекпоинты git недоступны (bfg trust); доступны копии файлов")]
     Untrusted,
 }
 
@@ -385,7 +393,7 @@ impl GitCheckpointer {
         let req = req.clone();
         let stem2 = stem.to_owned();
         let scan = self.scan.clone();
-        let copy = move || files::copy(&home, &roots()?, &req, &stem2, strict, &scan);
+        let copy = move || files::copy(&home, &roots()?, &req, &stem2, strict, &scan, None);
         match blocking(copy).await {
             Ok(secret_skipped) => Checkpoint {
                 secret_skipped,
@@ -401,6 +409,69 @@ impl GitCheckpointer {
                 skipped(id, reason)
             }
         }
+    }
+
+    /// Require one exact before-image. Never invoke Git or fall back to a
+    /// missing, oversized or secret-skipped file for a manual save.
+    pub async fn editor_snapshot(
+        &self,
+        req: CheckpointRequest,
+        expected: Vec<u8>,
+    ) -> io::Result<String> {
+        let _one = self.lock.lock().await;
+        if req.paths.len() != 1 || req.kind != ToolKind::Edit {
+            return Err(io::Error::other("expected one edit"));
+        }
+        let (id, stem) = names(&req);
+        let home = self.home.clone();
+        let roots = self.roots_fn(&req.project_dir);
+        let scan = self.scan.clone();
+        blocking(move || files::copy(&home, &roots()?, &req, &stem, true, &scan, Some(&expected)))
+            .await?;
+        Ok(id)
+    }
+
+    /// Read one previous version for a trusted local comparison. Callers must
+    /// verify the current visible file. Only a journalled path or a manual
+    /// single-file snapshot authorizes reading an old copy.
+    pub async fn snapshot_text(
+        &self,
+        project: &Path,
+        id: &str,
+        path: &str,
+        logged: bool,
+    ) -> Option<String> {
+        const LIMIT: usize = 64 * 1024;
+        if !self.scan.has_filter()
+            || project != self.run_roots.project
+            || path.contains(['\\', ':'])
+            || path.chars().any(char::is_control)
+            || path
+                .split('/')
+                .any(|p| p.is_empty() || p.starts_with('.') || secret_name(p))
+            || secret_name(path)
+        {
+            return None;
+        }
+        let _one = self.lock.lock().await;
+        let cp = self.find(project, id, true).await.ok()?;
+        let bytes = match cp.commit {
+            Some(commit) if logged => {
+                let (mut git, repo) = self.read_session(project, true).await?;
+                git.preview_blob(&repo, &commit, path, LIMIT).await?
+            }
+            Some(_) => return None,
+            None => {
+                let (home, id, path) = (self.home.clone(), id.to_owned(), path.to_owned());
+                blocking(move || Ok(files::preview_copy(&home, &id, &path, logged, LIMIT)))
+                    .await
+                    .ok()??
+            }
+        };
+        if self.scan.matches(&bytes) {
+            return None;
+        }
+        String::from_utf8(bytes).ok()
     }
 
     fn session(&self, program: PathBuf, timeout: Duration) -> git::Session {
@@ -438,14 +509,24 @@ impl GitCheckpointer {
         project: &Path,
         trusted: bool,
     ) -> Result<Vec<Checkpoint>, RestoreError> {
+        Ok(self.list_with_editor(project, trusted).await?.0)
+    }
+
+    /// List checkpoints and local editor metadata in the same manifest scan.
+    pub async fn list_with_editor(
+        &self,
+        project: &Path,
+        trusted: bool,
+    ) -> Result<(Vec<Checkpoint>, Vec<EditorSnapshot>), RestoreError> {
         let mut out = Vec::new();
         if let Some((mut s, repo)) = self.read_session(project, trusted).await {
             out.extend(s.refs(&repo, None).await?.into_iter().map(|r| r.cp));
         }
         let home = self.home.clone();
-        out.extend(blocking(move || files::list(&home)).await?);
+        let (files, edits) = blocking(move || files::list(&home)).await?;
+        out.extend(files);
         out.sort_by_key(|c| sort_key(&c.id));
-        Ok(out)
+        Ok((out, edits))
     }
 
     /// Чекпоинт по id `<run>/<step>-<seq>`; неверный, чужой или (без доверия) git —
@@ -483,6 +564,68 @@ impl GitCheckpointer {
 }
 
 impl Checkpointer for GitCheckpointer {
+    fn check_worker_edit(
+        &self,
+        request: CheckpointRequest,
+        args: serde_json::Value,
+        basis: String,
+    ) -> BoxFuture<'static, Result<String, &'static str>> {
+        let cp = self.clone();
+        Box::pin(async move {
+            let _one = cp.lock.lock().await;
+            if !request.trusted
+                || request.kind != ToolKind::Edit
+                || request.project_dir != cp.run_roots.project
+            {
+                return Err("denied: invalid worker scope");
+            }
+            let Some(program) = cp.git.clone() else {
+                return Err("worker needs Git");
+            };
+            let repo = cp.repo(&request.project_dir).await?;
+            cp.session(program, cp.create_timeout)
+                .check_candidate(repo, request, args, basis)
+                .await
+        })
+    }
+
+    fn tracking_divergence(
+        &self,
+        trusted: bool,
+        remote: String,
+        source: String,
+        branch: String,
+    ) -> BoxFuture<'static, Option<za_core::GitDivergence>> {
+        let cp = self.clone();
+        Box::pin(async move {
+            if !trusted {
+                return None;
+            }
+            tokio::time::timeout(
+                Duration::from_secs(8),
+                preview::divergence(&cp, &remote, &source, &branch),
+            )
+            .await
+            .ok()?
+        })
+    }
+
+    fn preview_git(
+        &self,
+        trusted: bool,
+        operation: za_core::GitOperation,
+    ) -> BoxFuture<'static, Option<za_core::GitImpact>> {
+        let cp = self.clone();
+        Box::pin(async move {
+            if !trusted {
+                return None;
+            }
+            tokio::time::timeout(Duration::from_secs(8), preview::inspect(&cp, operation))
+                .await
+                .ok()?
+        })
+    }
+
     fn create(&self, req: CheckpointRequest) -> BoxFuture<'static, Checkpoint> {
         Box::pin(self.clone().create_inner(req))
     }

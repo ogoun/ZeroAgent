@@ -315,6 +315,222 @@ fn fresh_snapshot() -> ResourceSnapshot {
     }
 }
 
+fn vram_snapshot(free: u64) -> ResourceSnapshot {
+    let mut snap = fresh_snapshot();
+    snap.gpu = GpuStatus::Available(vec![za_res::GpuSample {
+        index: 0,
+        name: "test".into(),
+        uuid: "test".into(),
+        util_percent: None,
+        temp_c: None,
+        mem_total_mib: 24576,
+        mem_free_mib: Some(free),
+        mem_used_mib: Some(24576 - free),
+    }]);
+    snap
+}
+
+fn vram_admission(free: u64) -> (watch::Sender<ResourceSnapshot>, Admission) {
+    let (tx, rx) = watch::channel(vram_snapshot(free));
+    (
+        tx,
+        Admission::new(
+            rx,
+            ResourcesConfig::default(),
+            std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")),
+        ),
+    )
+}
+
+#[tokio::test]
+async fn vram_pressure_leaves_stream_intact_and_holds_new_http_calls() {
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let srv = llama_server(
+        vec![props("probe/llama_props.json")],
+        vec![
+            Reply::Gated(Arc::clone(&gate), Box::new(llama_text())),
+            llama_text(),
+            llama_text(),
+        ],
+    )
+    .await;
+    let (tx, admission) = vram_admission(4096);
+    let g = started(
+        llama_cfg(&srv.base_url, json!({})),
+        secrets(&[]),
+        Some(admission),
+        store("vram-pressure"),
+        opts_long_first_byte(),
+    )
+    .await
+    .unwrap();
+    let call = |p| {
+        let mut c = call_on("local", RunId::new(), "проверка");
+        c.meta.priority = p;
+        g.stream(c)
+    };
+    let first = call(Priority::Top).await.unwrap();
+    assert!(eventually(|| srv.requests(CHAT).len() == 1).await);
+    tx.send(vram_snapshot(0)).unwrap();
+    let worker = call(Priority::Worker).await.unwrap();
+    let user = call(Priority::Interactive).await.unwrap();
+    let blocked = |n| {
+        let view = g.view();
+        let group = &view.queue.groups[0];
+        group.waiting.len() == n
+            && group
+                .waiting
+                .iter()
+                .all(|w| matches!(&w.state, WaitState::WaitingResource{kind} if kind=="vram"))
+    };
+    assert!(eventually(|| blocked(2)).await);
+    assert_eq!(g.view().queue.groups[0].active, 1);
+    assert_eq!(srv.requests(CHAT).len(), 1);
+    gate.notify_one();
+    let events = drain(first).await;
+    assert!(
+        matches!(events.last(), Some(Ok(StreamEvent::Finished { .. }))),
+        "{events:?}"
+    );
+    assert!(eventually(|| g.view().queue.groups[0].active == 0 && blocked(2)).await);
+    assert_eq!(srv.requests(CHAT).len(), 1);
+    tx.send(vram_snapshot(176)).unwrap();
+    let events = drain(user).await;
+    assert!(
+        matches!(events.last(), Some(Ok(StreamEvent::Finished { .. }))),
+        "{events:?}"
+    );
+    assert!(blocked(1));
+    assert_eq!(srv.requests(CHAT).len(), 2);
+    tx.send(vram_snapshot(2048)).unwrap();
+    let events = drain(worker).await;
+    assert!(
+        matches!(events.last(), Some(Ok(StreamEvent::Finished { .. }))),
+        "{events:?}"
+    );
+    assert_eq!(srv.requests(CHAT).len(), 3);
+    assert!(eventually(|| g.view().queue.groups[0].active == 0 && blocked(0)).await);
+}
+
+#[tokio::test]
+async fn overflow_generation_uses_the_group_and_skips_when_exhausted() {
+    for free in [0, 4096] {
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let srv=FakeServer::start(vec![
+            ("GET /v1/models",vec![Reply::Json(200,json!({"data":[{"id":"local-model"}]}))]),
+            (CHAT,vec![Reply::Gated(Arc::clone(&gate), Box::new(Reply::Json(400,
+                json!({"error":{"message":"This model's maximum context length is 16384 tokens. However, you requested 500001 tokens.","type":"invalid_request_error"}}))))]),
+        ]).await;
+        let cfg = models(json!({"default":"local","endpoints":[{
+            "id":"local","backend":"openai_compatible","base_url":srv.url("/v1")
+        }]}));
+        let (_tx, admission) = vram_admission(free);
+        let g = Gateway::start(
+            cfg,
+            secrets(&[]),
+            Some(admission),
+            store(&format!("overflow-{free}")),
+            opts(),
+        )
+        .await
+        .unwrap();
+        if free > 0 {
+            assert!(eventually(|| srv.requests(CHAT).len() == 1).await);
+            assert_eq!(g.view().queue.groups[0].active, 1);
+            let body = srv.requests(CHAT)[0].json();
+            assert_eq!(body["max_tokens"], 1);
+            assert_eq!(body["model"], "local-model");
+            assert_eq!(
+                body["messages"][0]["content"].as_str().unwrap().len(),
+                za_llm::profile::OVERFLOW_PROBE_CHARS
+            );
+            gate.notify_one();
+        }
+        assert!(g.wait_probed(patience()).await);
+        let EndpointState::Ready(profile) = g.initial_probe(&id("local")).await else {
+            panic!("не готов")
+        };
+        assert_eq!(srv.requests("GET /v1/models").len(), 1);
+        let v = view_of(&g, "local");
+        assert_eq!(v.state, "ready");
+        if free == 0 {
+            assert!(srv.requests(CHAT).is_empty());
+            assert_eq!(
+                v.context_tokens,
+                Some(za_llm::profile::CONSERVATIVE_CONTEXT)
+            );
+        } else {
+            assert_eq!(v.context_tokens, Some(16384));
+            assert_eq!(
+                profile.caps().context_source,
+                za_llm::caps::ContextSource::OverflowProbe
+            );
+        }
+        let group = &g.view().queue.groups[0];
+        assert_eq!(group.active, 0);
+        assert!(group.waiting.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn vision_follows_the_live_probe_and_rejects_images_before_http() {
+    fn response(flag: serde_json::Value) -> Reply {
+        let mut value = fixture_json("probe/llama_props.json");
+        value["modalities"] = json!({"vision":flag});
+        Reply::Json(200, value)
+    }
+    let srv = llama_server(
+        vec![
+            response(json!(true)),
+            response(json!(false)),
+            response(json!("false")),
+            response(json!(true)),
+        ],
+        vec![llama_text(), llama_text()],
+    )
+    .await;
+    let g = start(
+        llama_cfg(&srv.base_url, json!({})),
+        "vision_reprobe",
+        opts(),
+    )
+    .await;
+    let local = id("local");
+    assert_eq!(g.vision(&local), Some(true));
+    let image = za_llm::vision::Image::from_url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=").unwrap();
+    let picture = || {
+        let mut call = call_on("local", RunId::new(), "Describe");
+        call.request.images.insert(0, vec![image.clone()]);
+        call
+    };
+    let pending = picture();
+    g.probe(&local).await;
+    assert_eq!(g.vision(&local), Some(false));
+    let err = g
+        .stream(pending)
+        .await
+        .unwrap()
+        .collect()
+        .await
+        .unwrap_err();
+    assert_eq!(err.class, ErrorClass::BadRequest);
+    assert!(err.message.contains("--mmproj"));
+    assert!(srv.requests(CHAT).is_empty());
+    g.stream(call_on("local", RunId::new(), "Text only"))
+        .await
+        .unwrap()
+        .collect()
+        .await
+        .unwrap();
+    g.probe(&local).await;
+    assert_eq!(g.vision(&local), None);
+    g.probe(&local).await;
+    assert_eq!(g.vision(&local), Some(true));
+    g.stream(picture()).await.unwrap().collect().await.unwrap();
+    assert_eq!(srv.requests(CHAT).len(), 2);
+    assert_eq!(srv.requests(PROPS).len(), 4);
+}
+
 #[tokio::test]
 async fn stream_goes_through_queue() {
     let srv = llama_server(vec![props("probe/llama_props.json")], vec![llama_text()]).await;
@@ -514,6 +730,34 @@ async fn start_cloud(base: &str, name: &str, o: GatewayOptions) -> Gateway {
     )
     .await
     .unwrap()
+}
+
+#[tokio::test]
+async fn privacy_stops_before_cloud_request_without_affecting_the_next_call() {
+    let srv = openrouter_server(vec![Reply::Json(429, json!({"error":{"message":"slow"}}))]).await;
+    let g = start_cloud(&srv.base_url, "privacy", opts_no_retry()).await;
+    let mail = ["person", "example.invalid"].join("@");
+    for text in [&mail[..], "телефон +7 (000) 000-00-00"] {
+        let err = g
+            .stream(call_on("cloud", RunId::new(), text))
+            .await
+            .unwrap()
+            .collect()
+            .await
+            .unwrap_err();
+        assert_eq!(err.class, ErrorClass::PrivacyBlocked);
+        assert!(!err.message.contains(text));
+        assert!(srv.requests("POST /chat/completions").is_empty());
+    }
+    let err = g
+        .stream(call_on("cloud", RunId::new(), "Сколько минут в часе?"))
+        .await
+        .unwrap()
+        .collect()
+        .await
+        .unwrap_err();
+    assert_eq!(err.class, ErrorClass::RateLimited);
+    assert_eq!(srv.requests("POST /chat/completions").len(), 1);
 }
 
 #[tokio::test]
@@ -995,6 +1239,166 @@ async fn selection_order() {
     assert!(matches!(r, Err(ConfigError::CloudDefault(_))));
 }
 
+#[tokio::test]
+async fn three_named_profiles_use_selected_models_and_never_probe_with_a_prompt() {
+    let list = json!({"data":[{"id":"other"},{"id":"a"},{"id":"b"},{"id":"c"}]});
+    let srv = FakeServer::start(vec![
+        ("GET /v1/models", vec![Reply::Json(200, list)]),
+        (CHAT, vec![llama_text()]),
+    ])
+    .await;
+    let profile = |name, model| {
+        json!({"id":name,"backend":name,"model":model,
+        "base_url":format!("{}/v1",srv.base_url)})
+    };
+    let cfg = models(json!({"default":"ollama","endpoints":[
+        profile("ollama","a"),profile("strata","b"),profile("maya","c"),{"id":"missing","backend":"maya","model":"d","base_url":format!("{}/v1",srv.base_url)}
+    ]}));
+    let g = start(cfg, "named_profiles", opts_no_retry()).await;
+    assert_eq!(srv.requests("GET /v1/models").len(), 4);
+    assert!(srv.requests(CHAT).is_empty());
+    assert!(
+        g.stream(call_on("missing", RunId::new(), "hi"))
+            .await
+            .is_err()
+    );
+    for ep in ["maya", "ollama", "strata"] {
+        g.stream(call_on(ep, RunId::new(), "hi"))
+            .await
+            .unwrap()
+            .collect()
+            .await
+            .unwrap();
+    }
+    let models: Vec<_> = srv
+        .requests(CHAT)
+        .iter()
+        .map(|r| r.json()["model"].clone())
+        .collect();
+    assert_eq!(models, vec![json!("c"), json!("a"), json!("b")]);
+}
+
+#[tokio::test]
+async fn zam_routes_both_probes_and_streams_and_masks_two_keys() {
+    let key = "ab".repeat(16);
+    let api = ["provider", "credential"].join("-");
+    let route =
+        |method: &str, tail: &str| -> &'static str { format!("{method} /k/{key}/{tail}").leak() };
+    let anthropic = route("POST", "claude/v1/messages");
+    let codex = route("POST", "codex/v1/responses");
+    let kimi = route("POST", "kimi/api.kimi.com/coding/v1/chat/completions");
+    let kimi_probe = route("GET", "kimi/api.kimi.com/coding/v1/models");
+    let srv = FakeServer::start(vec![
+        (
+            route("GET", "claude/v1/models/claude-opus-5-5"),
+            vec![props("probe/anthropic_model.json")],
+        ),
+        (
+            route("GET", "codex/v1/models/gpt-5.5"),
+            vec![Reply::Json(200, json!({"id":"gpt-5.5"}))],
+        ),
+        (
+            kimi_probe,
+            vec![Reply::Json(200, json!({"data":[{"id":"kimi"}]}))],
+        ),
+        (anthropic, vec![Reply::sse(vec![anthropic_sse()])]),
+        (
+            codex,
+            vec![Reply::sse(sse_events(&fixture("responses/text.sse")))],
+        ),
+        (
+            kimi,
+            vec![
+                llama_text(),
+                Reply::Json(400, json!({"error":{"message":format!("bad {api} {key}")}})),
+            ],
+        ),
+    ])
+    .await;
+    let port = srv
+        .base_url
+        .rsplit(':')
+        .next()
+        .unwrap()
+        .parse::<u16>()
+        .unwrap();
+    let z = json!({"port":port,"key_ref":"proxy"});
+    let cfg = models(json!({"endpoints":[
+        {"id":"claude","backend":"anthropic","model":"claude-opus-5-5","key_ref":"api","zam_proxy":z},
+        {"id":"codex","backend":"openai_responses","model":"gpt-5.5","key_ref":"api","zam_proxy":z},
+        {"id":"kimi","backend":"openai_compatible","model":"kimi","base_url":"https://api.kimi.com/coding/v1","key_ref":"api","zam_proxy":z}
+    ]}));
+    let g = started(
+        cfg.clone(),
+        secrets(&[("api", &api), ("proxy", &key)]),
+        None,
+        store("zam"),
+        opts_no_retry(),
+    )
+    .await
+    .unwrap();
+    for ep in ["claude", "codex", "kimi"] {
+        g.stream(call_on(ep, RunId::new(), "hi"))
+            .await
+            .unwrap()
+            .collect()
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        srv.requests(anthropic)[0].header("x-api-key"),
+        Some(api.as_str())
+    );
+    let auth = format!("Bearer {api}");
+    for route in [codex, kimi, kimi_probe] {
+        assert_eq!(
+            srv.requests(route)[0].header("authorization"),
+            Some(auth.as_str())
+        );
+    }
+    let error = g
+        .stream(call_on("kimi", RunId::new(), "hi"))
+        .await
+        .unwrap()
+        .collect()
+        .await
+        .unwrap_err();
+    let rendered = format!("{error:?}");
+    assert!(!rendered.contains(&api) && !rendered.contains(&key));
+
+    let disabled = started(
+        cfg,
+        secrets(&[("api", &api)]),
+        None,
+        store("zam_no_key"),
+        opts_no_retry(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        disabled
+            .stream(call_on("kimi", RunId::new(), "hi"))
+            .await
+            .is_err()
+    );
+    assert_eq!(srv.requests(kimi_probe).len(), 1);
+}
+
+#[test]
+fn zam_rejects_bad_routes_and_shared_key_refs() {
+    for (url, port, key) in [
+        ("https://example.org/v1", 1234, "proxy"),
+        ("https://api.openai.com/v1", 0, "proxy"),
+        ("https://api.openai.com/v1", 1234, "api"),
+    ] {
+        let cfg = models(
+            json!({"endpoints":[{"id":"a","backend":"openai_chat","model":"m","base_url":url,
+            "key_ref":"api","zam_proxy":{"key_ref":key,"port":port}}]}),
+        );
+        assert!(matches!(cfg.validate(), Err(ConfigError::BadZamProxy(_))));
+    }
+}
+
 /// SSE Anthropic: вход 1000, выход 2000 токенов, без кэша.
 fn anthropic_sse() -> Vec<u8> {
     let events = [
@@ -1128,8 +1532,22 @@ async fn context_tokens_from_profile() {
     assert_eq!(g.context_tokens(&id("local")), Some(32768));
     assert!(g.capabilities(&id("local")).is_some());
     assert_eq!(g.context_tokens(&id("nope")), None);
+    assert!(!g.omit_disabled_tools(&id("local")));
+    assert!(!g.omit_disabled_tools(&id("nope")));
     let v = view_of(&g, "local");
     assert_eq!((v.context_tokens, v.slots), (Some(32768), Some(4)));
+}
+
+#[tokio::test]
+async fn disabled_catalog_requires_explicit_llama_off() {
+    let srv = llama_server(vec![props("probe/llama_props.json")], vec![llama_text()]).await;
+    let g = start(
+        llama_cfg(&srv.base_url, json!({"reasoning":"off"})),
+        "disabled_catalog",
+        opts(),
+    )
+    .await;
+    assert!(g.omit_disabled_tools(&id("local")));
 }
 
 /// R1-B2 D41: точный счёт токенов у llama.cpp — `POST /tokenize`; у прочих бэкендов —

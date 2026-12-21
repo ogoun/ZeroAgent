@@ -128,6 +128,149 @@ fn aaa_reactions_in_order() {
 }
 
 #[test]
+fn successful_edit_is_not_reapproved_after_resume() {
+    for name in ["edit", "multi_edit"] {
+        let mut d = DetectorState::default();
+        let edit = |id, new| {
+            call(
+                id,
+                name,
+                json!({"path":"x","old":"a","new":new}),
+                EffectClass::NonIdempotent,
+            )
+        };
+        turn(
+            &mut d,
+            1,
+            &[edit("a", "b")],
+            &[fact("a", ToolKind::Edit, "ok")],
+        );
+        let saved = serde_json::to_value(&d).unwrap();
+        for n in 2..=4 {
+            let mut resumed: DetectorState =
+                serde_json::from_value(serde_json::to_value(&d).unwrap()).unwrap();
+            let verdicts = resumed.on_calls(n, &[edit("b", "b")]);
+            assert!(matches!(&verdicts[0], Reaction::Reject(_)));
+            assert_eq!(verdicts.len(), if n == 4 { 2 } else { 1 });
+            resumed.on_results(n, &[failed("b", ToolKind::Edit, "blocked")], false);
+            d = resumed;
+        }
+        assert_eq!(
+            d.on_calls(5, &[edit("c", "b")]),
+            [Reaction::Block("repeat")]
+        );
+        let mut d: DetectorState = serde_json::from_value(saved).unwrap();
+        assert_eq!(d.on_calls(1, &[edit("a", "b")]), [Reaction::None]);
+        assert_eq!(d.on_calls(2, &[edit("d", "c")]), [Reaction::None]);
+        assert_eq!(
+            d.on_calls(2, &[exec("e", "x"), edit("f", "b")]),
+            [Reaction::None, Reaction::None]
+        );
+        d.on_user_input();
+        assert_eq!(d.on_calls(2, &[edit("g", "b")]), [Reaction::None]);
+    }
+}
+
+#[test]
+fn edit_retry_after_failure_or_read_is_allowed() {
+    let edit = |id| {
+        call(
+            id,
+            "edit",
+            json!({"path":"x","old":"a","new":"b"}),
+            EffectClass::NonIdempotent,
+        )
+    };
+    let mut d = DetectorState::default();
+    turn(
+        &mut d,
+        1,
+        &[edit("a")],
+        &[failed("a", ToolKind::Edit, "err")],
+    );
+    assert_eq!(
+        turn(&mut d, 2, &[edit("b")], &[fact("b", ToolKind::Edit, "ok")]).0,
+        [Reaction::None]
+    );
+    let (blocked, _) = turn(
+        &mut d,
+        3,
+        &[edit("c")],
+        &[failed("c", ToolKind::Edit, "blocked")],
+    );
+    assert!(matches!(&blocked[0], Reaction::Reject(_)));
+    turn(
+        &mut d,
+        4,
+        &[read("d", "x")],
+        &[fact("d", ToolKind::Read, "file")],
+    );
+    assert_eq!(d.on_calls(5, &[edit("e")]), [Reaction::None]);
+}
+
+#[test]
+fn repeated_external_actions_are_not_replayed_or_reapproved_forever() {
+    let mcp = |path| {
+        call(
+            "x",
+            "mcp_send",
+            json!({"path": path}),
+            EffectClass::NonIdempotent,
+        )
+    };
+    let mut d = DetectorState::default();
+    for t in 1..=2 {
+        assert_eq!(d.on_calls(t, &[mcp("a")]), [Reaction::None]);
+        d = serde_json::from_value(serde_json::to_value(&d).unwrap()).unwrap();
+        d.on_results(t, &[fact("x", ToolKind::Exec, "ok")], false);
+    }
+    let saved = serde_json::to_value(&d).unwrap();
+    let mut resumed: DetectorState = serde_json::from_value(saved.clone()).unwrap();
+    assert!(
+        matches!(resumed.on_calls(3, &[mcp("a")]).as_slice(), [Reaction::Reject(msg)] if msg.contains("MCP"))
+    );
+    resumed.on_results(3, &[failed("x", ToolKind::Exec, "blocked")], false);
+    assert_eq!(
+        resumed.on_calls(4, &[mcp("a")]),
+        [Reaction::Block("repeat")]
+    );
+    for (t, calls) in [
+        (2, vec![mcp("a")]),
+        (3, vec![mcp("b")]),
+        (4, vec![mcp("a")]),
+        (3, vec![mcp("a"), read("y", "a")]),
+    ] {
+        let mut branch: DetectorState = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(
+            branch.on_calls(t, &calls),
+            vec![Reaction::None; calls.len()]
+        );
+    }
+    d.on_user_input();
+    assert_eq!(d.on_calls(3, &[mcp("a")]), [Reaction::None]);
+}
+
+#[test]
+fn external_pages_and_retries_with_new_results_are_allowed() {
+    let mut d = DetectorState::default();
+    for (i, (result, error)) in [
+        ("a", false),
+        ("b", false),
+        ("b", true),
+        ("b", false),
+        ("b", false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let t = i as u32 + 1;
+        let next = call("x", "mcp_next", json!({}), EffectClass::NonIdempotent);
+        assert_eq!(d.on_calls(t, &[next]), [Reaction::None]);
+        d.on_results(t, &[("x".into(), ToolKind::Exec, error, h(result))], false);
+    }
+}
+
+#[test]
 fn mutation_resets_repeat_counter() {
     let mut d = DetectorState::default();
     let (r, _) = turn(
@@ -488,6 +631,7 @@ struct Probe {
 fn reply(name: &str, args: &Value) -> ToolOutput {
     let (content, is_error) = match name {
         "read" => (format!("content of {}", args["p"]), false),
+        "memory_search" => ("existing fact".into(), args["query"] == "error"),
         "peek" => ("same".to_owned(), false),
         "fail" => (format!("no such file {}", args["p"]), true),
         _ => (format!("edited {}", args["p"]), false),
@@ -587,12 +731,13 @@ fn fx(name: &str) -> Fx {
     .unwrap();
     for (name, kind, class) in [
         ("peek", ToolKind::Read, EffectClass::ReadOnly),
+        ("memory_search", ToolKind::Read, EffectClass::ReadOnly),
         ("fail", ToolKind::Read, EffectClass::ReadOnly),
         ("edit", ToolKind::Edit, EffectClass::Idempotent),
     ] {
         reg.register(Arc::new(Probe {
             spec: spec_of(name, kind, class),
-            count: None,
+            count: (name == "memory_search").then(|| Arc::clone(&count)),
         }))
         .unwrap();
     }
@@ -779,6 +924,41 @@ async fn reused_result_not_executed() {
         detected(&f).await,
         vec![("repeat".to_owned(), "reuse".to_owned(), 2)]
     );
+}
+
+#[tokio::test]
+async fn reused_search_reminds_once_only_for_a_single_successful_result() {
+    for (name, query, mixed, expected) in [
+        ("reuse_search", "topic", false, 1),
+        ("reuse_search_failed", "error", false, 0),
+        ("reuse_search_mixed", "topic", true, 0),
+    ] {
+        let f = fx(name);
+        let search = |id| (id, "memory_search", json!({"query":query}));
+        f.model.push(calls_turn(&[search("s1")]));
+        let mut batch = vec![search("s2")];
+        if mixed {
+            batch.push(("extra", "peek", json!({})));
+        }
+        f.model.push(calls_turn(&batch));
+        f.model.push(answer("done"));
+        assert_eq!(start(&f, &f.deps).await.unwrap(), done("done"));
+        assert_eq!(f.count.load(Ordering::SeqCst), 1);
+        let conv = history(&f).await;
+        let (first, failed) = result_of(&conv, "s1");
+        assert_eq!(failed, query == "error");
+        assert_eq!(
+            result_of(&conv, "s2"),
+            (format!("{REPEAT_MARK}\n{first}"), failed)
+        );
+        let reminders = conv
+            .messages()
+            .iter()
+            .flat_map(|m| &m.parts)
+            .filter(|p| matches!(p, Part::Text(t) if t.contains("This memory search already ran.")))
+            .count();
+        assert_eq!(reminders, expected);
+    }
 }
 
 #[tokio::test]

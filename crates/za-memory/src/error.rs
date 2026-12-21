@@ -353,7 +353,7 @@ pub(crate) fn truncate(s: &str, max: usize) -> String {
 }
 
 /// Последняя строка `~N tok` ответа MCP снимается.
-fn strip_tokens_line(text: &str) -> &str {
+pub(crate) fn strip_tokens_line(text: &str) -> &str {
     let t = text.trim_end();
     match t.rsplit_once('\n') {
         Some((head, last)) if is_tokens_line(last) => head.trim_end(),

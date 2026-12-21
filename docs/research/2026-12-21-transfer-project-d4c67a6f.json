@@ -1,0 +1,253 @@
+{
+  "date": "2026-12-21",
+  "platform": "Windows x64 CPU releases, Chromium mobile emulation 360x740",
+  "scope": "Each case starts with two existing files in an isolated project, independent random identifiers and a separate decoy solution. The browser sends the unedited bfg draft. After bfg exits, the observer reports changed digests without editing the files. A successful outcome can include failed tool attempts. The scripted model checks transport, the live Qwen4 35B cases demonstrate behavior on this fixture only.",
+  "cases": [
+    {
+      "transfer_project": true,
+      "draft_sha256": "950acc856420a2cb8f2df9a9653928f8998bff2f1709ce262bfcf1287896ea2b",
+      "provider": "scripted",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 2,
+      "receipts": 3,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "note",
+        "insight",
+        "insight"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 14700,
+        "cached": 0,
+        "output": 7,
+        "calls": 7,
+        "fresh": 14700
+      },
+      "search_before_write": true,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "memory_search",
+        "read",
+        "memory_write",
+        "memory_log",
+        "read",
+        "memory_log"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "agent_sha256": "d4c67a6f2f916e29f068a4a471173e234472ae96af02f0298059c4a8ae3d4109",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "950acc856420a2cb8f2df9a9653928f8998bff2f1709ce262bfcf1287896ea2b",
+      "provider": "scripted",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 2,
+      "receipts": 3,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "note",
+        "insight",
+        "insight"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 14700,
+        "cached": 0,
+        "output": 7,
+        "calls": 7,
+        "fresh": 14700
+      },
+      "search_before_write": true,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "memory_search",
+        "read",
+        "memory_write",
+        "memory_log",
+        "read",
+        "memory_log"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "agent_sha256": "d4c67a6f2f916e29f068a4a471173e234472ae96af02f0298059c4a8ae3d4109",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "950acc856420a2cb8f2df9a9653928f8998bff2f1709ce262bfcf1287896ea2b",
+      "provider": "llama.cpp",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 2,
+      "receipts": 4,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "note",
+        "insight",
+        "insight",
+        "changelog"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 76925,
+        "cached": 73430,
+        "output": 2297,
+        "calls": 13,
+        "fresh": 3495
+      },
+      "search_before_write": true,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "other",
+        "memory_tree",
+        "memory_search",
+        "glob",
+        "read",
+        "read",
+        "read",
+        "memory_search",
+        "memory_write",
+        "memory_log",
+        "memory_log",
+        "memory_log",
+        "memory_search",
+        "memory_search",
+        "memory_tree",
+        "memory_search",
+        "memory_log",
+        "memory_log",
+        "report_progress"
+      ],
+      "failed_tools": [
+        "memory_log",
+        "memory_log"
+      ],
+      "done": true,
+      "strict_pass": true,
+      "max_tokens": 1536,
+      "temperature": 0,
+      "seed": 29,
+      "thinking": false,
+      "agent_sha256": "d4c67a6f2f916e29f068a4a471173e234472ae96af02f0298059c4a8ae3d4109",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "950acc856420a2cb8f2df9a9653928f8998bff2f1709ce262bfcf1287896ea2b",
+      "provider": "llama.cpp",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 2,
+      "receipts": 4,
+      "note_writes": 2,
+      "protected_notes": 2,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "note",
+        "note",
+        "insight",
+        "insight"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 69814,
+        "cached": 62403,
+        "output": 2034,
+        "calls": 12,
+        "fresh": 7411
+      },
+      "search_before_write": true,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "other",
+        "memory_tree",
+        "memory_search",
+        "glob",
+        "read",
+        "read",
+        "read",
+        "memory_code",
+        "memory_write",
+        "memory_write",
+        "memory_log",
+        "memory_log",
+        "report_progress",
+        "memory_log",
+        "memory_search",
+        "memory_search",
+        "memory_search",
+        "memory_search",
+        "memory_tree",
+        "report_progress"
+      ],
+      "failed_tools": [
+        "memory_log"
+      ],
+      "done": true,
+      "strict_pass": true,
+      "max_tokens": 1536,
+      "temperature": 0,
+      "seed": 29,
+      "thinking": false,
+      "agent_sha256": "d4c67a6f2f916e29f068a4a471173e234472ae96af02f0298059c4a8ae3d4109",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    }
+  ]
+}

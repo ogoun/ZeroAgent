@@ -104,6 +104,7 @@ async fn llama_profile_from_props() {
     assert_eq!(p.facts.endpoint, EndpointId("local".into()));
     // `chat_template_caps.supports_parallel_tool_calls` из `/props`.
     assert!(p.profile.caps.parallel_tools);
+    assert_eq!(p.profile.thinking.llama_efforts, Some(vec![]));
     assert_eq!(p.profile.max_output_tokens, None);
     assert_eq!(srv.requests("GET /props").len(), 1);
 }
@@ -187,6 +188,7 @@ async fn anthropic_models_api_capabilities() {
     assert_eq!(
         p.profile.thinking,
         ThinkingSupport {
+            llama_efforts: None,
             adaptive: true,
             effort: true,
             budget: false,
@@ -235,7 +237,7 @@ async fn openrouter_supported_parameters() {
 }
 
 #[tokio::test]
-async fn overflow_probe_reads_limit_from_error() {
+async fn standalone_probe_never_generates_without_a_queue() {
     let srv = FakeServer::start(vec![
         (
             "GET /v1/models",
@@ -252,15 +254,42 @@ async fn overflow_probe_reads_limit_from_error() {
     .await;
     let e = ep(json!({"id": "c", "backend": "openai_compatible", "base_url": srv.url("/v1")}));
     let p = ready(probe_endpoint(&e, &http(), &MapSecrets::default()).await);
-    assert_eq!(p.facts.context_tokens, 16384);
-    assert_eq!(p.caps().context_source, ContextSource::OverflowProbe);
-    let reqs = srv.requests("POST /v1/chat/completions");
-    assert_eq!(reqs.len(), 1);
-    let body = reqs[0].json();
-    assert_eq!(body["max_tokens"], 1);
-    assert_eq!(body["model"], "local-model");
-    let content = body["messages"][0]["content"].as_str().unwrap();
-    assert_eq!(content.len(), za_llm::profile::OVERFLOW_PROBE_CHARS);
+    assert_eq!(p.caps().context_source, ContextSource::Conservative);
+    assert!(srv.requests("POST /v1/chat/completions").is_empty());
+}
+
+#[tokio::test]
+async fn named_local_catalog_pins_model_and_never_uses_overflow_probe() {
+    for backend in ["ollama", "maya", "strata"] {
+        let list = json!({"data":[{"id":"other","context_window":4096},{"id":"selected","max_model_len":32768}]});
+        let srv = FakeServer::start(vec![(
+            "GET /v1/models",
+            vec![
+                Reply::Json(200, list.clone()),
+                Reply::Json(200, list),
+                Reply::Json(200, json!({"data":[{"id":"selected"}]})),
+            ],
+        )])
+        .await;
+        let mut cfg = ModelsConfig::default();
+        let mut e = ep(json!({"id":"local","backend":backend,"base_url":srv.url("/v1")}));
+        cfg.endpoints.push(e.clone());
+        assert!(matches!(cfg.validate(), Err(ConfigError::MissingModel(_))));
+        e.model = Some("selected".into());
+        cfg.endpoints[0] = e.clone();
+        cfg.validate().unwrap();
+        let p = ready(probe_endpoint(&e, &http(), &MapSecrets::default()).await);
+        assert_eq!(p.facts.context_tokens, 32768);
+        e.model = Some("missing".into());
+        assert!(matches!(
+            probe_endpoint(&e, &http(), &MapSecrets::default()).await,
+            EndpointState::Inactive { .. }
+        ));
+        e.model = Some("selected".into());
+        let p = ready(probe_endpoint(&e, &http(), &MapSecrets::default()).await);
+        assert_eq!(p.facts.context_tokens, CONSERVATIVE_CONTEXT);
+        assert_eq!(srv.total_requests(), 3);
+    }
 }
 
 #[tokio::test]
@@ -517,6 +546,83 @@ async fn profile_file_never_contains_key() {
     let st = probe_endpoint(&e, &http(), &secrets).await;
     assert!(matches!(st, EndpointState::Unreachable { .. }), "{st:?}");
     assert!(!format!("{st:?}").contains(KEY), "{st:?}");
+}
+
+fn subscription_endpoint() -> Value {
+    json!({"id":"astra", "backend":"codex_subscription","model":"gpt-6.3-astra"})
+}
+
+#[test]
+fn subscription_route_and_credentials_cannot_be_overridden() {
+    let e = ep(subscription_endpoint());
+    assert_eq!(e.pool(), PoolKind::Cloud);
+    assert_eq!(e.effective_base_url(), za_llm::config::CODEX_BASE);
+    assert_eq!(e.key_refs().count(), 0);
+    for (name, value) in [
+        ("base_url", json!("http://127.0.0.1:8000")),
+        ("key_ref", json!("alternative")),
+        ("zam_proxy", json!({"key_ref":"alternative","port":8000})),
+        ("pool", json!("local")),
+        ("model", json!("")),
+    ] {
+        let mut endpoint = subscription_endpoint();
+        endpoint[name] = value;
+        let cfg: ModelsConfig = serde_json::from_value(json!({"endpoints":[endpoint]})).unwrap();
+        assert!(cfg.validate().is_err(), "{name}");
+    }
+}
+
+struct Dedicated(za_llm::http::CodexSession);
+impl SecretSource for Dedicated {
+    fn get(&self, _: &str) -> Option<Secret> {
+        panic!("no Vault lookup for a subscription")
+    }
+    fn subscription(&self, id: &EndpointId) -> Option<za_llm::http::CodexSession> {
+        (id.0 == "astra").then(|| self.0.clone())
+    }
+}
+
+#[tokio::test]
+async fn subscription_is_bound_to_the_selected_endpoint_and_private_proxy() {
+    let key = "bd".repeat(16);
+    let token = ["session", "test", "value"].join(".");
+    let account = ["account", "value"].join("-");
+    let route: &'static str =
+        Box::leak(format!("GET /k/{key}/codex/backend-api/codex/models").into_boxed_str());
+    let srv=FakeServer::start_with_bearer(vec![(route,vec![
+        Reply::Json(200,json!({"models":[{"slug":"other"},{"slug":"gpt-6.3-astra","context_window":272000}]})),
+        Reply::Json(200,json!({"models":[{"slug":"other"}]})),
+        Reply::Json(401,json!({"error":format!("{key} {token} {account}")})),
+    ])],&token).await;
+    let source = Dedicated(za_llm::http::CodexSession {
+        port: srv.base_url.rsplit_once(':').unwrap().1.parse().unwrap(),
+        key: Secret::new(key.clone()),
+        access: Secret::new(token.clone()),
+        account: Secret::new(account.clone()),
+    });
+    let mut e = ep(subscription_endpoint());
+    let p = ready(probe_endpoint(&e, &http(), &source).await);
+    assert_eq!(p.facts.context_tokens, 272000);
+    let received = srv.requests(route);
+    assert_eq!(
+        received[0].header("chatgpt-account-id"),
+        Some(account.as_str())
+    );
+    assert!(received[0].path_and_query.contains("?client_version="));
+    for _ in 0..2 {
+        let st = probe_endpoint(&e, &http(), &source).await;
+        assert!(matches!(st, EndpointState::Inactive { .. }));
+        for value in [&key, &token, &account] {
+            assert!(!format!("{st:?}").contains(value));
+        }
+    }
+    e.id = EndpointId("other".into());
+    assert!(matches!(
+        probe_endpoint(&e, &http(), &source).await,
+        EndpointState::Inactive { .. }
+    ));
+    assert_eq!(srv.total_requests(), 3);
+    assert_eq!(srv.unauthorized(), 0);
 }
 
 #[test]

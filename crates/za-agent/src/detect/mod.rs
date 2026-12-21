@@ -36,6 +36,8 @@ pub const REPEAT_MARK: &str =
     "[repeated call: identical to an earlier call; previous result shown, not executed again]";
 /// Результат третьего и четвёртого одинакового вызова (D54).
 pub const REPEAT_REJECT: &str = "blocked: identical call made 2 times already; change approach";
+/// A successful search was served from the repeat detector's cache.
+pub(crate) const SEARCH_REUSE: &str = "This memory search already ran. Use its result. If the checks are complete, answer now and mention any gaps. Otherwise check only a missing fact. Do not repeat this query.";
 /// Nudge четвёртого одинакового вызова (D54).
 pub const REPEAT_NUDGE: &str = "You are repeating the same call. It was blocked twice: change the tool or its arguments, or finish with what you have.";
 /// Nudge цикла ABAB и дрейфа ABCABC (D55); после него драйвер рецитирует задачу.

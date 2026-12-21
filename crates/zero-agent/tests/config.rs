@@ -53,30 +53,52 @@ fn resources_section_alone_keeps_llama_url_fallback() {
 }
 
 #[test]
+fn readme_configuration_matches_in_both_languages() {
+    fn examples(doc: &str) -> Vec<toml::Value> {
+        doc.replace("\r\n", "\n")
+            .split("```toml\n")
+            .skip(1)
+            .map(|block| {
+                let (body, _) = block.split_once("```").expect("unclosed TOML example");
+                // The human-readable reason is quoted in the grant prompt.
+                let body = body.replace("reason = \"наборы данных\"", "reason = \"datasets\"");
+                toml::from_str(&body).expect("invalid TOML example")
+            })
+            .collect()
+    }
+    let en = examples(include_str!("../../../README.md"));
+    let mut ru = examples(include_str!("../../../README.ru.md"));
+    assert!(!en.is_empty());
+    for value in en {
+        let index = ru
+            .iter()
+            .position(|other| other == &value)
+            .unwrap_or_else(|| panic!("missing Russian example for {value:?}"));
+        ru.swap_remove(index);
+    }
+    assert!(ru.is_empty(), "missing English examples for {ru:?}");
+}
+
+#[test]
 fn readme_models_example_is_valid() {
     // Пример раздела «Модели» в README проходит разбор и проверку (финальное ревью I2:
     // пример с бюджетом без `price` не действовал).
-    let readme = include_str!("../../../README.md");
-    let start = readme
-        .find(
-            "```toml
-[models]",
-        )
-        .expect("пример [models] в README");
-    let body = &readme[start
-        + "```toml
-"
-        .len()..];
-    let end = body.find("```").expect("конец примера");
-    let cfg = zero_agent::config::parse_config(&body[..end]).unwrap();
-    zero_agent::config::validate(&cfg).unwrap();
-    assert!(
-        cfg.models
-            .unwrap()
-            .endpoints
-            .iter()
-            .any(|e| e.daily_budget_usd.is_some())
-    );
+    let readme = include_str!("../../../README.md").replace("\r\n", "\n");
+    let mut budget = false;
+    let mut local = false;
+    for block in readme.split("```toml\n").skip(1) {
+        let (body, _) = block.split_once("```").expect("конец примера");
+        if !body.starts_with("[models]\n") {
+            continue;
+        }
+        let cfg = zero_agent::config::parse_config(body).unwrap();
+        zero_agent::config::validate(&cfg).unwrap();
+        let endpoints = cfg.models.unwrap().endpoints;
+        budget |= endpoints.iter().any(|e| e.daily_budget_usd.is_some());
+        local |= endpoints.len() == 1 && endpoints[0].id.0 == "local";
+    }
+    assert!(local, "отдельный пример локальной модели");
+    assert!(budget, "пример с бюджетом и ценой");
 }
 
 #[test]
@@ -107,7 +129,7 @@ fn budgets_section_parsed() {
 #[test]
 fn readme_budgets_example_is_valid() {
     // Пример раздела `[budgets.run]` в README проходит разбор.
-    let readme = include_str!("../../../README.md");
+    let readme = include_str!("../../../README.md").replace("\r\n", "\n");
     let start = readme
         .find("```toml\n[budgets.run]")
         .expect("пример [budgets.run] в README");
@@ -121,7 +143,7 @@ fn readme_budgets_example_is_valid() {
 #[test]
 fn readme_context_example_is_valid() {
     // Пример раздела `[context]` в README проходит разбор и проверку диапазонов.
-    let readme = include_str!("../../../README.md");
+    let readme = include_str!("../../../README.md").replace("\r\n", "\n");
     let start = readme
         .find("```toml\n[context]")
         .expect("пример [context] в README");
@@ -137,8 +159,12 @@ fn readme_context_example_is_valid() {
 /// проверяется без него.
 #[test]
 fn readme_web_and_skills_examples_are_valid() {
-    let readme = include_str!("../../../README.md");
-    for head in ["```toml\n[web]", "```toml\n[skills]"] {
+    let readme = include_str!("../../../README.md").replace("\r\n", "\n");
+    for head in [
+        "```toml\n[web]",
+        "```toml\n[web.search]",
+        "```toml\n[skills]",
+    ] {
         let start = readme
             .find(head)
             .unwrap_or_else(|| panic!("пример {head} в README"));
@@ -151,15 +177,9 @@ fn readme_web_and_skills_examples_are_valid() {
         let cfg = zero_agent::config::parse_config(&text).unwrap();
         zero_agent::config::validate(&cfg).unwrap();
         if head.ends_with("[web]") {
-            assert!(cfg.web.search.is_some());
-            // Пример повторяет значения по умолчанию, кроме адреса поставщика.
-            assert_eq!(
-                cfg.web,
-                zero_agent::config::WebSettings {
-                    search: cfg.web.search.clone(),
-                    ..Default::default()
-                }
-            );
+            assert_eq!(cfg.web, zero_agent::config::WebSettings::default());
+        } else if head.ends_with("[web.search]") {
+            assert_eq!(cfg.web.search.unwrap().provider, "searxng");
         } else {
             assert_eq!(cfg.skills.max_entries, 1000);
             assert_eq!(cfg.skills.dirs.len(), 1);
@@ -459,7 +479,7 @@ fn project_memory_only_enabled_false() {
 /// Пример `[memory]` в README проходит разбор и проверку.
 #[test]
 fn readme_memory_example_is_valid() {
-    let readme = include_str!("../../../README.md");
+    let readme = include_str!("../../../README.md").replace("\r\n", "\n");
     let head = "```toml\n[memory]";
     let start = readme.find(head).expect("пример [memory] в README");
     let body = &readme[start + "```toml\n".len()..];
@@ -486,7 +506,10 @@ fn web_and_skills_sections_parse() {
             max_bytes: 5_242_880,
             requests_per_minute: 60,
             ports: vec![80, 443, 8080, 8443],
-            search: None,
+            search: Some(zero_agent::config::SearchSettings {
+                provider: "duckduckgo".into(),
+                url: za_web::duckduckgo_url(),
+            }),
         }
     );
     assert_eq!(
@@ -646,10 +669,21 @@ async fn project_cannot_set_search_url() {
         gw.search_endpoint().map(url::Url::as_str),
         Some("http://127.0.0.1:8888/")
     );
-    // Без глобального `[web.search] url` поиска нет, что бы ни писал проект.
+    // У DuckDuckGo нет исключения D126, что бы ни писал проект.
     let none = zero_agent::config::parse_config("").unwrap();
     let gw = za_web::WebGateway::new(zero_agent::web::web_config(&none.web)).unwrap();
     assert_eq!(gw.search_endpoint(), None);
+    assert_eq!(none.web.search.as_ref().unwrap().provider, "duckduckgo");
+    assert_eq!(
+        zero_agent::config::parse_config("[web.search]\nprovider='duckduckgo'")
+            .unwrap()
+            .web,
+        none.web
+    );
+    for name in ["duckduckgo", "off"] {
+        let text = format!("[web.search]\nprovider='{name}'\nurl='http://127.0.0.1:8888'");
+        assert!(zero_agent::config::parse_config(&text).is_err());
+    }
     // Проект только выключает веб.
     let off = zero_agent::config::parse_project_config("[web]\nenabled = false\n").unwrap();
     assert_eq!(
@@ -791,7 +825,7 @@ fn grant_flag_reaches_run() {
     assert_eq!(o.code(), Some(3), "{o:?}");
     // D96: исполненный вызов вне проекта — строка в stderr; результат дошёл до модели.
     assert!(
-        o.stderr.contains("zero-agent: вне проекта: read read ") && o.stderr.contains("info.txt"),
+        o.stderr.contains("bfg: вне проекта: read read ") && o.stderr.contains("info.txt"),
         "{o:?}"
     );
     let second = serde_json::to_string(&srv.bodies()[1]["messages"]).unwrap();

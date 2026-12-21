@@ -1,14 +1,15 @@
 //! Подключение к серверу памяти (R1-M D134): `[memory]` глобальной конфигурации и токен.
 //!
-//! - **Адрес** — только `[memory] url` из `ZA_HOME/config.toml`: `http` или `https` с хостом,
+//! - **Адрес** — `[memory] url` из `ZA_HOME/config.toml` или настройка текущего веб-интерфейса.
+//!   Допустимы `http` и `https` с хостом,
 //!   без учётных данных, строки запроса и фрагмента; путь допустим (`server.base_path` ZAM).
 //!   Проектная конфигурация адрес не задаёт (её разбирает бинарник).
 //! - **Машина** — `[memory] machine` или имя хоста (`COMPUTERNAME`, `HOSTNAME`, на Unix ещё
 //!   `/etc/hostname`): до 128 печатных символов UTF-8, как принимает сервер
 //!   (`crates/zam-server/src/attrib.rs` e391440) — та же проверка [`check_attrib`], что у
 //!   всех заголовков атрибуции.
-//! - **Токен** — переменная окружения [`TOKEN_ENV`]; бинарник читает её один раз и передаёт
-//!   [`Token`] параметром. Других источников нет: ни файла, ни `~/.zeroaimemory/config.toml`.
+//! - **Токен** — переменная окружения [`TOKEN_ENV`] или отдельный профиль веб-интерфейса.
+//!   Бинарник передаёт [`Token`] параметром. Профиль ограничивает его адресом сервера.
 //!   `Debug` токена — `zam_…` без хвоста.
 
 use std::fmt;
@@ -57,18 +58,30 @@ impl MemoryConfig {
 
 /// Токен памяти агента. Значение не печатается: `Debug` — `Token(zam_…)`.
 #[derive(Clone, PartialEq, Eq)]
-pub struct Token(String);
+pub struct Token(String, Option<String>);
 
 impl Token {
     pub fn new(value: String) -> Self {
-        Self(value)
+        Self(value, None)
     }
 
     /// Значение переменной [`TOKEN_ENV`]: пробелы по краям снимаются, пусто — `None`.
     pub fn from_env_value(value: Option<String>) -> Option<Self> {
         let v = value?;
         let v = v.trim();
-        (!v.is_empty()).then(|| Self(v.to_owned()))
+        (!v.is_empty()).then(|| Self::new(v.to_owned()))
+    }
+
+    /// Привязка выданного в UI токена к одному серверу с учётом базового пути.
+    pub fn for_server(self, url: &str) -> Result<Self, ConfigError> {
+        Ok(Self(
+            self.0,
+            Some(base_url(url)?.as_str().trim_end_matches('/').to_owned()),
+        ))
+    }
+
+    pub(crate) fn matches_server(&self, base: &str) -> bool {
+        self.1.as_deref().is_none_or(|expected| expected == base)
     }
 
     /// Значение — только транспорту (заголовок `Authorization`) и маске.

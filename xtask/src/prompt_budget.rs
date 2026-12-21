@@ -15,7 +15,7 @@
 //! `za_agent::budget_cases()` с теми же текстами, что входят в хэш промптов. Случаи
 //! `top/standard/tools@{16k,32k}` и `top/standard/catalog@{16k,32k,64k}` (R1-C2 D117, D169) —
 //! описания инструментов run с тиром standard по частям: встроенные, нативные, `web_fetch`,
-//! `web_search` и `activate_skill` без каталога (предел 1700) и сам каталог 14 скиллов
+//! `web_search` и `activate_skill` без каталога (предел 1700) и сам каталог скиллов
 //! поставки (предел — колонка окна) ([`standard_cases`]); инструменты веба только строятся,
 //! к сети команда не идёт.
 
@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use std::sync::Arc;
 
-use za_agent::{budget_cases, small_prefix_cases, standard_tools_cases};
+use za_agent::{budget_cases, memory_tool_cases, standard_tools_cases};
 use za_core::BoxFuture;
 use za_core::extract::{ExtractError, Extractor, HtmlRequest, Markdown, PdfRequest, PdfText};
 use za_tools::{AgentHome, NativeDeps, ReadTracker, Shell, native_capability};
@@ -306,9 +306,25 @@ pub fn all_cases() -> Result<Vec<za_agent::BudgetCase>, String> {
         // Описание `read` от извлекателя не зависит (D113).
         extractor: None,
     };
-    let native = native_capability(&deps).tools;
+    struct Schema(za_core::ToolSpec);
+    impl za_core::Tool for Schema {
+        fn spec(&self) -> &za_core::ToolSpec {
+            &self.0
+        }
+        fn call(
+            &self,
+            _: serde_json::Value,
+            _: za_core::ToolCx,
+        ) -> za_core::BoxFuture<'static, za_core::ToolOutput> {
+            unreachable!("prompt-budget only reads schemas")
+        }
+    }
+    let mut native = native_capability(&deps).tools;
+    for spec in za_memory::tools::planning_specs() {
+        native.push(Arc::new(Schema(spec)));
+    }
     let mut cases = budget_cases();
-    cases.extend(small_prefix_cases(&native));
+    cases.extend(memory_tool_cases(&native, za_memory::tools::schemas));
     cases.extend(
         standard_cases(&native)
             .map_err(|e| format!("случаи top/standard/tools не собраны: {e}"))?,
@@ -323,6 +339,16 @@ fn parse_args(args: &[String]) -> Result<Option<String>, String> {
         [flag, url] if flag == "--llama" => Ok(Some(url.clone())),
         _ => Err(format!("неизвестные аргументы: {}", args.join(" "))),
     }
+}
+
+/// Для двух вариантов системной инструкции small рантайм отдельно
+/// резервирует место по длине в байтах. Токенизаторы могут дать меньше.
+fn runtime_overflow(case: &za_agent::BudgetCase) -> Option<u32> {
+    if !matches!(case.name.as_str(), "top/small/core" | "top/small/project") {
+        return None;
+    }
+    let tokens = za_agent::approx_tokens(&case.text);
+    (tokens > case.limit).then_some(tokens)
 }
 
 /// Точка входа команды `prompt-budget`: таблица `случай | cl100k | o200k | qwen≈ |
@@ -362,7 +388,11 @@ pub fn run(args: &[String]) -> ExitCode {
             }
         }
         let exact = c.exact.map_or_else(|| "-".to_string(), |n| n.to_string());
-        let bad = over_limit(&c, case.limit);
+        let overflow = runtime_overflow(case);
+        if let Some(n) = overflow {
+            eprintln!("{}: approx_tokens = {n}, лимит {}", case.name, case.limit);
+        }
+        let bad = overflow.is_some() || over_limit(&c, case.limit);
         println!(
             "{:<width$} | {:>6} | {:>6} | {:>6} | {:>6} | {:>5}{}",
             case.name,
@@ -403,10 +433,38 @@ mod tests {
     }
 
     #[test]
-    fn appendix_core_is_near_measured() {
-        // Замер приложения A: Top core 699 cl100k.
-        let n = count(role_core(RunRole::Top)).cl100k;
-        assert!(n.abs_diff(699) <= 15, "top core: {n} cl100k");
+    fn appendix_core_matches_measured() {
+        let ru = include_str!("../../docs/specs/2026-11-06-zero-agent-tz/appendix-a-prompts.md");
+        let en = include_str!("../../docs/en/specs/2026-11-06-zero-agent-tz/appendix-a-prompts.md");
+        for (label, limit, text) in [
+            ("Top core", 800_usize, role_core(RunRole::Top)),
+            (
+                "Top project",
+                400,
+                za_agent::prompt_files()
+                    .iter()
+                    .find(|(name, _)| *name == "top_project.txt")
+                    .unwrap()
+                    .1,
+            ),
+        ] {
+            let measured = count(text);
+            let row = format!(
+                "| {label} | {} | ≈ {} |",
+                measured.cl100k, measured.qwen_est
+            );
+            let remaining = limit
+                .checked_sub(measured.qwen_est)
+                .expect("prompt exceeds limit");
+            let prefix = format!("| {label} |");
+            for (language, appendix) in [("en", en), ("ru", ru)] {
+                let mut rows = appendix.lines().filter(|line| line.starts_with(&prefix));
+                let line = rows.next().expect("missing prompt measurement");
+                assert!(rows.next().is_none(), "{language}: duplicate {label}");
+                assert!(line.starts_with(&row), "{language}: expected {row}");
+                assert!(line.ends_with(&format!(" | ≈ {remaining} |")), "{line}");
+            }
+        }
     }
 
     #[test]
@@ -433,8 +491,24 @@ mod tests {
     }
 
     #[test]
+    fn small_instructions_also_fit_the_runtime_estimate() {
+        for (name, limit) in [("top/small/core", 800), ("top/small/project", 400)] {
+            let mut case = za_agent::BudgetCase {
+                name: name.into(),
+                text: "a".repeat(limit as usize * 4),
+                limit,
+            };
+            assert_eq!(runtime_overflow(&case), None);
+            case.text.push('a');
+            assert!(!over_limit(&count(&case.text), limit));
+            assert_eq!(runtime_overflow(&case), Some(limit + 1));
+        }
+    }
+
+    #[test]
     fn all_cases_within_limits() {
         for case in all_cases().unwrap() {
+            assert_eq!(runtime_overflow(&case), None, "{}", case.name);
             let c = count(&case.text);
             assert!(
                 !over_limit(&c, case.limit),
@@ -452,7 +526,7 @@ mod tests {
         let cases = all_cases().unwrap();
         let tools = cases.iter().find(|c| c.name == "top/small/tools").unwrap();
         assert_eq!(tools.limit, 550);
-        for name in ["read", "search", "edit", "bash"] {
+        for name in ["read", "search", "edit", "bash", "plan_update"] {
             assert!(
                 tools.text.contains(&format!("\"name\":\"{name}\"")),
                 "{name}: {}",
@@ -472,7 +546,23 @@ mod tests {
                 .find(|c| c.name == format!("top/small/prefix/{m}"))
                 .unwrap();
             assert_eq!(c.limit, 1800, "{m}");
-            assert!(c.text.ends_with(&tools.text), "{m}");
+            assert!(c.text.contains("\"name\":\"memory\""), "{m}");
+            assert!(c.text.contains("\"name\":\"read\""), "{m}");
+            assert!(!c.text.contains("\"name\":\"memory_log\""), "{m}");
+        }
+        for (window, limit, n) in [
+            ("small/memory@8k", 100, 1),
+            ("small/memory@16k", 150, 1),
+            ("standard/memory@32k", 300, 8),
+            ("full/memory@64k", 500, 8),
+        ] {
+            let c = cases
+                .iter()
+                .find(|c| c.name == format!("top/{window}"))
+                .unwrap();
+            let schemas: Vec<serde_json::Value> = serde_json::from_str(&c.text).unwrap();
+            assert_eq!(schemas.len(), n);
+            assert_eq!(c.limit, limit);
         }
         for c in &cases {
             let n = count(&c.text);
@@ -485,7 +575,7 @@ mod tests {
         }
     }
 
-    /// R1-C2 D120: у каждого из 14 скиллов поставки — случай `skills/<name>` с пределом 700
+    /// R1-C2 D120: у каждого скилла поставки — случай `skills/<name>` с пределом 700
     /// и тем же текстом, что в хэше промптов (`za_agent::runtime_texts`). Что тексты в пределе,
     /// проверяет общий `all_cases_within_limits` (m6 ревью задачи 12).
     #[test]
@@ -502,7 +592,7 @@ mod tests {
             .filter(|c| c.name.starts_with("skills/"))
             .map(|c| (c.name.as_str(), c.text.as_str()))
             .collect();
-        assert_eq!(skills.len(), 14);
+        assert_eq!(skills.len(), za_skills::PACK.len());
         assert_eq!(skills, hashed);
         for c in cases.iter().filter(|c| c.name.starts_with("skills/")) {
             assert_eq!(c.limit, 700, "{}", c.name);
@@ -512,7 +602,7 @@ mod tests {
     /// R1-C2 D117, D169 (preflight 3.7, 5.10; Ruling m1 ревью задачи 14 — части отдельно):
     /// `top/standard/tools@{16k,32k}` — настоящий набор run с тиром standard без каталога
     /// (нативные, встроенные, веб и `activate_skill`), предел 1700; `top/standard/catalog@
-    /// {16k,32k,64k}` — каталог 14 скиллов поставки в ограждении, предел — колонка каталога
+    /// {16k,32k,64k}` — каталог скиллов поставки в ограждении, предел — колонка каталога
     /// окна (300, 600, 1500).
     #[test]
     fn prompt_budget_has_standard_cases() {

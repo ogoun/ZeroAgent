@@ -13,7 +13,7 @@ use za_protocol::{Priority, RunId};
 
 use crate::caps::ProviderCapabilities;
 use crate::error::{ErrorClass, ModelError};
-use crate::types::{ChatRequest, EndpointId, ModelResponse, StreamEvent};
+use crate::types::{ChatRequest, EndpointId, ModelResponse, ReasoningMode, StreamEvent};
 
 /// Будущее с владением на время `'a`, без зависимости от `futures`.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -45,8 +45,26 @@ pub trait ModelPort: Send + Sync {
     fn stream(&self, call: ModelCall) -> BoxFuture<'_, Result<ModelStream, ModelError>>;
     /// Возможности эндпоинта; `None` — эндпоинт неизвестен.
     fn capabilities(&self, endpoint: &EndpointId) -> Option<ProviderCapabilities>;
+    /// Explicit image capability of the current server. None means unreported.
+    fn vision(&self, _endpoint: &EndpointId) -> Option<bool> {
+        None
+    }
     /// Размер контекста модели эндпоинта в токенах (D43, для компакции).
     fn context_tokens(&self, endpoint: &EndpointId) -> Option<u32>;
+    /// Явная настройка модели для расчёта резерва до первого запроса.
+    /// При отсутствии настройки агент выбирает режим по размеру контекста.
+    fn endpoint_reasoning(&self, _endpoint: &EndpointId) -> Option<ReasoningMode> {
+        None
+    }
+    /// Можно ли опустить схемы, если инструменты запрещены с начала диалога.
+    fn omit_disabled_tools(&self, _endpoint: &EndpointId) -> bool {
+        false
+    }
+    /// Последний ответ группы оставляет не более одного запроса либо
+    /// не больше оценки следующего хода. Отсутствие заголовков не сигнал.
+    fn quota_low(&self, _endpoint: &EndpointId, _next_tokens: u64) -> bool {
+        false
+    }
     /// Цикл сообщает, что вызов инструмента из ответа на `call` не разобран
     /// (D43, MDL-018): идентичный повтор запроса будет отвергнут.
     fn record_parse_error(&self, run: RunId, call: &ModelCall);

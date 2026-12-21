@@ -1,25 +1,31 @@
 //! Записи Vault памяти по имени `key_ref` (R1-M D143, D144; решение владельца 1; MEM-110…112).
 //!
-//! - **Поиск** ([`VaultClient::find`]): имя записи — `key_ref` из `config.toml`. Сначала Vault
-//!   решения проекта (`GET /api/v1/spaces/{guid}/vault`, только у доверенного проекта с
-//!   решением, D135), затем личный (`GET /api/v1/spaces/knowledge/vault`). В каждом —
-//!   точное сравнение `title` с учётом регистра, затем единственное совпадение без учёта
-//!   регистра; несколько совпадений — [`VaultError::Ambiguous`] без догадки. Совпадение в
-//!   Vault решения закрывает личный: запись решения важнее.
+//! - **Поиск** ([`VaultClient::find`], [`VaultClient::locate`]): имя записи — `key_ref` из
+//!   `config.toml`. Сначала Vault решения проекта (`GET /api/v1/spaces/{guid}/vault`, только у
+//!   доверенного проекта с решением, D135), затем личный (`GET /api/v1/spaces/knowledge/vault`).
+//!   В каждом — точное сравнение `title` с учётом регистра, затем единственное совпадение без
+//!   учёта регистра; несколько совпадений — [`VaultError::Ambiguous`] без догадки. Ключ в Vault
+//!   решения закрывает личный: запись решения важнее.
+//! - **Vault решения недоступен** (403 `/problems/solution-access`, 404 — решение удалено или
+//!   неизвестно): поиск идёт в личный Vault, причина пропуска — в [`Located`] и в тексте «нет
+//!   ключа» ([`SolutionSkip::Unavailable`], I1 ревью задачи 5). Обрыв связи и временные ошибки
+//!   списка решения — по-прежнему ошибка с ожиданием.
 //! - **Окружение** — записи `host` и `environment` (адреса, назначение, ограничения, без
-//!   паролей) — ключом не считаются: совпадение с ними — [`VaultError::NotAKey`] без
-//!   раскрытия.
+//!   паролей) — ключом не считаются и в сравнении имён не участвуют: запись окружения в Vault
+//!   решения не закрывает ключ в личном. [`VaultError::NotAKey`] — только если ключа с этим
+//!   именем нет нигде, а запись окружения с ним есть.
 //! - **Список** — только метаданные: значений в нём нет, аудита у сервера нет. `?name=` не
 //!   шлётся (сервер молча отдаёт все записи, CR-24), `?q=` тоже (FTS режет имена по словам,
 //!   а список мал). Открытый список (`locked: false`) кэшируется на процесс; список
 //!   заблокированного Vault — нет: следующая попытка ожидания должна увидеть разблокировку.
-//! - **Раскрытие** ([`VaultClient::reveal`]) — `GET /api/v1/vault/{id}?reveal=1`; у `run` и
+//! - **Раскрытие** (`VaultClient::reveal`) — `GET /api/v1/vault/{id}?reveal=1`; у `run` и
 //!   resume — с `X-Zam-Session` этого run (аудит ZAM `vault.reveal {item, session, machine}`),
 //!   у `ask` и `models probe` — без сессии. Заблокированный Vault — 503 `/problems/vault-locked`
-//!   ([`VaultError::Locked`]).
+//!   ([`VaultError::Locked`]). Раскрытие видно только внутри крейта: значение наружу отдаёт
+//!   [`crate::keys::VaultKeys`], и только после маски процесса (D160, M5 ревью задачи 5).
 //!
-//! Значения не попадают в `Debug`, логи и тексты ошибок: [`VaultClient::reveal`] отдаёт строку
-//! вызывающему ([`crate::keys::VaultKeys`]), ошибки — без тела ответа со значением.
+//! Значения не попадают в `Debug`, логи и тексты ошибок: ошибки — без тела ответа со
+//! значением.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -32,12 +38,10 @@ use crate::transport::{Ctx, VAULT_LIMIT, ZamClient};
 
 /// Пространство личного Vault в пути (`/api/v1/spaces/knowledge/vault`).
 pub const KNOWLEDGE: &str = "knowledge";
+/// Область Vault решения в журнале и аудите (`secret.revealed {scope}`).
+pub const SCOPE_SOLUTION: &str = "solution";
 /// Типы записей окружения (`data.type`, `VAULT_ENV_TYPES` ZAM): ключом не считаются.
 pub const ENV_TYPES: [&str; 2] = ["host", "environment"];
-/// Причина пропуска Vault решения: проект не доверен (D135).
-pub const SKIP_UNTRUSTED: &str = "project not trusted";
-/// Причина пропуска Vault решения: доверенный проект не привязан к решению.
-pub const SKIP_NO_SOLUTION: &str = "project has no memory solution";
 
 /// Область записи Vault.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,10 +53,10 @@ pub enum VaultScope {
 }
 
 impl VaultScope {
-    /// Имя области в журнале и аудите: `solution` или `knowledge`.
+    /// Имя области в журнале и аудите: [`SCOPE_SOLUTION`] или [`KNOWLEDGE`].
     pub fn as_str(&self) -> &'static str {
         match self {
-            Self::Solution(_) => "solution",
+            Self::Solution(_) => SCOPE_SOLUTION,
             Self::Knowledge => KNOWLEDGE,
         }
     }
@@ -71,10 +75,13 @@ impl VaultScope {
 pub enum SolutionVault {
     /// Доверенный проект с решением: GUID.
     Bound(String),
-    /// Доверенный проект без решения (`zero-agent memory init` не делался).
+    /// Доверенный проект без решения (`bfg memory init` не делался).
     Unbound,
     /// Проект не доверен: Vault решения не читается.
     Untrusted,
+    /// Доверие проекта не проверено (журнал проекта занят другим процессом или не
+    /// читается): Vault решения не читается; причина для человека (M1 ревью задачи 5).
+    Unchecked(String),
 }
 
 impl SolutionVault {
@@ -88,12 +95,50 @@ impl SolutionVault {
         }
     }
 
-    /// Почему Vault решения не смотрелся; `None` — смотрелся.
-    fn skipped(&self) -> Option<&'static str> {
+    /// Почему Vault решения не смотрится; `None` — смотрится.
+    fn skipped(&self) -> Option<SolutionSkip> {
         match self {
             Self::Bound(_) => None,
-            Self::Unbound => Some(SKIP_NO_SOLUTION),
-            Self::Untrusted => Some(SKIP_UNTRUSTED),
+            Self::Unbound => Some(SolutionSkip::Unbound),
+            Self::Untrusted => Some(SolutionSkip::Untrusted),
+            Self::Unchecked(why) => Some(SolutionSkip::Unchecked(why.clone())),
+        }
+    }
+}
+
+/// Почему поиск не смотрел Vault решения: ключ искался только в личном Vault.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SolutionSkip {
+    /// Проект не доверен (D135).
+    Untrusted,
+    /// Доверенный проект не привязан к решению.
+    Unbound,
+    /// Доверие проекта не проверено ([`SolutionVault::Unchecked`]): причина.
+    Unchecked(String),
+    /// Список Vault решения не получен: 403 (`/problems/solution-access`) или 404 (решение
+    /// удалено или неизвестно); причина сервера (I1 ревью задачи 5).
+    Unavailable(String),
+}
+
+impl SolutionSkip {
+    /// Пропуск по правилу D135 (недоверенный проект, проект без решения), а не из-за сбоя:
+    /// о нём не нужно отдельно сообщать, когда ключ нашёлся в личном Vault.
+    pub fn is_expected(&self) -> bool {
+        matches!(self, Self::Untrusted | Self::Unbound)
+    }
+}
+
+impl fmt::Display for SolutionSkip {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Untrusted => {
+                f.write_str("Vault решения не читается: проект не доверен (bfg trust)")
+            }
+            Self::Unbound => f.write_str(
+                "Vault решения не читается: проект не привязан к решению (bfg memory init)",
+            ),
+            Self::Unchecked(why) => write!(f, "Vault решения не читается: {why}"),
+            Self::Unavailable(detail) => write!(f, "Vault решения недоступен: {detail}"),
         }
     }
 }
@@ -116,21 +161,34 @@ impl VaultItem {
     }
 }
 
+/// Найденный ключ: запись, блокировка её Vault и почему Vault решения не смотрелся.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Located {
+    pub item: VaultItem,
+    /// `Some(reason)` — Vault записи заблокирован (`locked: true` её списка): ключ ждёт без
+    /// запроса раскрытия.
+    pub locked: Option<String>,
+    /// Ключ из личного Vault, а Vault решения не смотрелся: почему. `None` — смотрелся (или
+    /// ключ из него).
+    pub solution_skipped: Option<SolutionSkip>,
+}
+
 /// Ошибка поиска или раскрытия. Тексты — для человека, без значений.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VaultError {
     /// Vault заблокирован (`locked: true` списка или 503 `vault-locked`): причина сервера.
     Locked(String),
-    /// 403: нет доступа к Vault решения (`solution-access`) или к записи.
+    /// 403 у записи или личного Vault (403 списка Vault решения — пропуск решения,
+    /// [`SolutionSkip::Unavailable`]).
     Forbidden,
-    /// Записи с таким именем нет; `solution_skipped` — почему Vault решения не смотрелся
-    /// ([`SKIP_UNTRUSTED`], [`SKIP_NO_SOLUTION`]).
+    /// Ключа с таким именем нет; `solution_skipped` — почему Vault решения не смотрелся.
     NotFound {
-        solution_skipped: Option<&'static str>,
+        solution_skipped: Option<SolutionSkip>,
     },
-    /// Несколько записей без учёта регистра: их имена.
+    /// Несколько ключей без учёта регистра: их имена.
     Ambiguous(Vec<String>),
-    /// Запись окружения (`host`, `environment`) или запись без значения.
+    /// Ключа с таким именем нет, а запись окружения (`host`, `environment`) с ним есть; или
+    /// раскрытая запись без значения.
     NotAKey,
     /// Сервер не ответил или ответил ошибкой.
     Unavailable(ZamError),
@@ -164,20 +222,13 @@ impl fmt::Display for VaultError {
         match self {
             Self::Locked(reason) if reason.trim().is_empty() => f.write_str("Vault заблокирован"),
             Self::Locked(reason) => write!(f, "Vault заблокирован ({reason})"),
-            Self::Forbidden => f.write_str("нет доступа к Vault решения"),
-            Self::NotFound { solution_skipped } => {
-                f.write_str("не найден в Vault памяти (Vault решения, затем личный)")?;
-                match *solution_skipped {
-                    Some(SKIP_UNTRUSTED) => f.write_str(
-                        "; Vault решения не читается: проект не доверен (zero-agent trust)",
-                    ),
-                    Some(SKIP_NO_SOLUTION) => f.write_str(
-                        "; Vault решения не читается: проект не привязан к решению (zero-agent memory init)",
-                    ),
-                    Some(other) => write!(f, "; Vault решения не читается: {other}"),
-                    None => Ok(()),
-                }
-            }
+            Self::Forbidden => f.write_str("нет доступа к записи Vault"),
+            Self::NotFound {
+                solution_skipped: None,
+            } => f.write_str("не найден в Vault памяти (Vault решения, затем личный)"),
+            Self::NotFound {
+                solution_skipped: Some(skip),
+            } => write!(f, "{skip}; в личном Vault ключа нет"),
             Self::Ambiguous(titles) => write!(
                 f,
                 "в Vault несколько записей без учёта регистра ({}): назовите key_ref точно",
@@ -235,7 +286,8 @@ fn protocol(title: &str) -> VaultError {
 }
 
 /// Ошибка сервера как ошибка Vault: 503 `vault-locked` — `Locked` (причина — `detail`), 403 —
-/// `Forbidden`, 404 — `NotFound`, прочее — `Unavailable`.
+/// `Forbidden`, 404 — `NotFound`, прочее — `Unavailable`. 403 и 404 списка Vault решения сюда
+/// не доходят: это пропуск решения ([`solution_unavailable`]).
 fn vault_error(e: ZamError) -> VaultError {
     match e.kind {
         ErrorKind::VaultLocked => VaultError::Locked(if e.detail.is_empty() {
@@ -251,6 +303,29 @@ fn vault_error(e: ZamError) -> VaultError {
     }
 }
 
+/// 403 или 404 списка Vault решения — пропуск решения с причиной сервера (I1 ревью задачи 5):
+/// доступа к решению нет (`solution-access`: запрос ждёт, отклонён, отозван) или решения нет.
+/// Прочие ошибки — `None`: связь и временные сбои ждут, как у личного Vault.
+fn solution_unavailable(e: &ZamError) -> Option<SolutionSkip> {
+    if !matches!(e.kind, ErrorKind::Forbidden | ErrorKind::NotFound) {
+        return None;
+    }
+    let reason = if e.detail.trim().is_empty() {
+        e.to_string()
+    } else {
+        e.detail.clone()
+    };
+    Some(SolutionSkip::Unavailable(reason))
+}
+
+/// В списке есть запись окружения с именем `name` (точно или без учёта регистра).
+fn environment_named(items: &[VaultItem], name: &str) -> bool {
+    let lower = name.to_lowercase();
+    items
+        .iter()
+        .any(|i| i.is_environment() && (i.title == name || i.title.to_lowercase() == lower))
+}
+
 impl VaultClient {
     pub fn new(client: Arc<ZamClient>) -> Self {
         Self {
@@ -263,23 +338,29 @@ impl VaultClient {
         self.lists.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Список области `scope`: из кэша или с сервера (открытый — в кэш).
-    async fn listing(&self, scope: &VaultScope) -> Result<Listing, VaultError> {
+    /// Список области `scope`: из кэша или с сервера (открытый — в кэш). Ошибка — как пришла:
+    /// 403 и 404 списка Vault решения вызывающий считает пропуском решения.
+    async fn listing(&self, scope: &VaultScope) -> Result<Listing, ZamError> {
         let space = scope.space();
         if let Some(l) = self.lists().get(space) {
             return Ok(l.clone());
         }
         if !segment_ok(space) {
-            return Err(protocol("solution id is not a valid path segment"));
+            return Err(ZamError::new(
+                ErrorKind::Protocol,
+                "solution id is not a valid path segment",
+            ));
         }
         let path = format!("/api/v1/spaces/{space}/vault");
         let v = self
             .client
             .get_json(&path, &Ctx::default(), VAULT_LIMIT)
-            .await
-            .map_err(vault_error)?;
+            .await?;
         let Some(raw) = v.get("items").and_then(Value::as_array) else {
-            return Err(protocol("Vault list without items"));
+            return Err(ZamError::new(
+                ErrorKind::Protocol,
+                "Vault list without items",
+            ));
         };
         let items = raw
             .iter()
@@ -301,7 +382,7 @@ impl VaultClient {
         Ok(l)
     }
 
-    /// Запись по имени `name` (D143): Vault решения (если `solution` — `Bound`), затем личный.
+    /// Ключ по имени `name` (D143): Vault решения (если `solution` — `Bound`), затем личный.
     /// Список заблокированного Vault ищется так же (метаданные открыты), блокировка мешает
     /// только раскрытию.
     pub async fn find(
@@ -309,39 +390,70 @@ impl VaultClient {
         name: &str,
         solution: &SolutionVault,
     ) -> Result<VaultItem, VaultError> {
-        self.locate(name, solution).await.map(|(item, _)| item)
+        self.locate(name, solution).await.map(|l| l.item)
     }
 
-    /// Как [`VaultClient::find`], и причина блокировки Vault записи (`locked: true` её
-    /// списка): ключ заблокированного Vault ждёт без запроса раскрытия.
+    /// Как [`VaultClient::find`], а также блокировка Vault записи (`locked: true` её списка:
+    /// ключ заблокированного Vault ждёт без запроса раскрытия) и почему Vault решения не
+    /// смотрелся.
+    ///
+    /// Записи окружения в сравнении имён не участвуют (D143): `host` с именем ключа в Vault
+    /// решения не закрывает ключ в личном. Несколько ключей без учёта регистра в одной
+    /// области — [`VaultError::Ambiguous`] без догадки. 403 и 404 списка Vault решения — поиск
+    /// в личном с причиной [`SolutionSkip::Unavailable`] (I1 ревью задачи 5).
     pub async fn locate(
         &self,
         name: &str,
         solution: &SolutionVault,
-    ) -> Result<(VaultItem, Option<String>), VaultError> {
-        let mut scopes = Vec::with_capacity(2);
+    ) -> Result<Located, VaultError> {
+        let mut skipped = solution.skipped();
+        let mut environment = false;
         if let SolutionVault::Bound(g) = solution {
-            scopes.push(VaultScope::Solution(g.clone()));
-        }
-        scopes.push(VaultScope::Knowledge);
-        for scope in scopes {
-            let l = self.listing(&scope).await?;
-            if let Some(item) = pick(&l.items, name)? {
-                if item.is_environment() {
-                    return Err(VaultError::NotAKey);
+            match self.listing(&VaultScope::Solution(g.clone())).await {
+                Ok(l) => {
+                    if let Some(item) = pick(&l.items, name)? {
+                        return Ok(Located {
+                            item,
+                            locked: l.locked,
+                            solution_skipped: None,
+                        });
+                    }
+                    environment |= environment_named(&l.items, name);
                 }
-                return Ok((item, l.locked));
+                Err(e) => match solution_unavailable(&e) {
+                    Some(skip) => {
+                        tracing::warn!(error = %e, "Vault решения недоступен: ключ ищется в личном");
+                        skipped = Some(skip);
+                    }
+                    None => return Err(vault_error(e)),
+                },
             }
         }
+        let l = self
+            .listing(&VaultScope::Knowledge)
+            .await
+            .map_err(vault_error)?;
+        if let Some(item) = pick(&l.items, name)? {
+            return Ok(Located {
+                item,
+                locked: l.locked,
+                solution_skipped: skipped,
+            });
+        }
+        if environment || environment_named(&l.items, name) {
+            return Err(VaultError::NotAKey);
+        }
         Err(VaultError::NotFound {
-            solution_skipped: solution.skipped(),
+            solution_skipped: skipped,
         })
     }
 
     /// Значение записи (`?reveal=1`); `session` — `X-Zam-Session` run (`None` у `ask` и
     /// `models probe`). Запись окружения — [`VaultError::NotAKey`] без запроса; ответ без
-    /// строки `secret` — тоже `NotAKey`.
-    pub async fn reveal(
+    /// строки `secret` — тоже `NotAKey`. Только внутри крейта (M5 ревью задачи 5): значение
+    /// наружу отдаёт [`crate::keys::VaultKeys`] — после того, как оно попало в маску процесса
+    /// (D160).
+    pub(crate) async fn reveal(
         &self,
         item: &VaultItem,
         session: Option<&str>,
@@ -368,18 +480,37 @@ impl VaultClient {
         }
     }
 
+    /// Раскрытие мимо маски процесса — только тесты (признак `test-hooks`, D128): обычная и
+    /// release-сборка его не содержат.
+    #[cfg(feature = "test-hooks")]
+    #[doc(hidden)]
+    pub async fn reveal_unmasked(
+        &self,
+        item: &VaultItem,
+        session: Option<&str>,
+    ) -> Result<String, VaultError> {
+        self.reveal(item, session).await
+    }
+
     /// Записи окружения (`host`, `environment`) Vault решения (если `Bound`) и личного — для
-    /// `secret list` (D144); без раскрытия.
+    /// `secret list` (D144); без раскрытия. Vault решения недоступен (403, 404) — только
+    /// личный.
     pub async fn environment(
         &self,
         solution: &SolutionVault,
     ) -> Result<Vec<VaultItem>, VaultError> {
         let mut out = Vec::new();
         if let SolutionVault::Bound(g) = solution {
-            let l = self.listing(&VaultScope::Solution(g.clone())).await?;
-            out.extend(l.items.into_iter().filter(VaultItem::is_environment));
+            match self.listing(&VaultScope::Solution(g.clone())).await {
+                Ok(l) => out.extend(l.items.into_iter().filter(VaultItem::is_environment)),
+                Err(e) if solution_unavailable(&e).is_some() => {}
+                Err(e) => return Err(vault_error(e)),
+            }
         }
-        let l = self.listing(&VaultScope::Knowledge).await?;
+        let l = self
+            .listing(&VaultScope::Knowledge)
+            .await
+            .map_err(vault_error)?;
         out.extend(l.items.into_iter().filter(VaultItem::is_environment));
         Ok(out)
     }
@@ -402,10 +533,12 @@ fn item_of(v: &Value, scope: &VaultScope) -> Option<VaultItem> {
     })
 }
 
-/// Совпадение имени в списке: точное (с учётом регистра), затем единственное без учёта
-/// регистра; несколько — `Ambiguous` с именами.
+/// Ключ с именем `name` в списке: точное совпадение (с учётом регистра), затем единственное
+/// без учёта регистра; несколько — `Ambiguous` с именами. Записи окружения не сравниваются:
+/// они не ключи (D143).
 fn pick(items: &[VaultItem], name: &str) -> Result<Option<VaultItem>, VaultError> {
-    let exact: Vec<&VaultItem> = items.iter().filter(|i| i.title == name).collect();
+    let keys: Vec<&VaultItem> = items.iter().filter(|i| !i.is_environment()).collect();
+    let exact: Vec<&VaultItem> = keys.iter().copied().filter(|i| i.title == name).collect();
     match exact.as_slice() {
         [one] => return Ok(Some((*one).clone())),
         [] => {}
@@ -416,8 +549,8 @@ fn pick(items: &[VaultItem], name: &str) -> Result<Option<VaultItem>, VaultError
         }
     }
     let lower = name.to_lowercase();
-    let folded: Vec<&VaultItem> = items
-        .iter()
+    let folded: Vec<&VaultItem> = keys
+        .into_iter()
         .filter(|i| i.title.to_lowercase() == lower)
         .collect();
     match folded.as_slice() {

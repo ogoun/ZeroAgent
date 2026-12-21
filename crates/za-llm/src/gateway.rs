@@ -89,7 +89,7 @@ use crate::config::{
 use crate::error::{ErrorClass, ModelError};
 use crate::http::{HttpTransport, ProviderLimits, Secret, SecretSource, Timeouts};
 use crate::port::{AbortOnDrop, BoxFuture, ModelCall, ModelPort, ModelStream};
-use crate::probe::{probe_endpoint, probe_transport};
+use crate::probe::{probe_transport, probe_with_queue};
 use crate::profile::{EndpointFacts, EndpointState, ProbedEndpoint, ProfileStore};
 use crate::queue::{
     DEFAULT_CLOUD_PARALLEL, GroupId, GroupLimits, ModelQueue, Permit as PlacePermit, QueueError,
@@ -301,6 +301,7 @@ struct Inner {
     profiles: ProfileStore,
     opts: GatewayOptions,
     queue: ModelQueue,
+    quotas: Mutex<BTreeMap<GroupId, Quota>>,
     parse_guard: Mutex<ParseGuard>,
     calls: Mutex<HashMap<RunId, HashMap<u64, CallHandle>>>,
     next_call: AtomicU64,
@@ -343,6 +344,7 @@ impl Gateway {
             profiles,
             opts,
             queue,
+            quotas: Mutex::new(BTreeMap::new()),
             parse_guard: Mutex::new(ParseGuard::new()),
             calls: Mutex::new(HashMap::new()),
             next_call: AtomicU64::new(0),
@@ -403,12 +405,26 @@ impl Gateway {
     /// (если идёт другой, этот — сразу после него); итог — состояние после зонда.
     /// Неизвестный id — `Inactive`.
     pub async fn probe(&self, id: &EndpointId) -> EndpointState {
+        self.probe_result(id, true).await
+    }
+
+    /// Результат зонда, запущенного при создании шлюза. В отличие от
+    /// ручного повторного зонда, не отправляет вторую пробу переполнения.
+    pub async fn initial_probe(&self, id: &EndpointId) -> EndpointState {
+        self.probe_result(id, false).await
+    }
+
+    async fn probe_result(&self, id: &EndpointId, fresh: bool) -> EndpointState {
         let Some(ep) = self.inner.endpoints.get(id) else {
             return EndpointState::Inactive {
                 reason: format!("эндпоинт {id} не описан в models.endpoints"),
             };
         };
-        let target = self.inner.request_probe(id, true);
+        let target = if fresh {
+            self.inner.request_probe(id, true)
+        } else {
+            1
+        };
         wait_probe(ep, target).await;
         lock(&ep.live).state.clone()
     }
@@ -457,6 +473,28 @@ impl Gateway {
         self.inner.endpoints.values().map(Endpoint::view).collect()
     }
 
+    /// Предварительная оценка для читателей. Умолчание очереди не доказывает
+    /// наличие параллельных слотов. Сам допуск остаётся за обычной очередью.
+    pub fn review_capacity(&self, id: &EndpointId) -> Option<u32> {
+        let ep = self.inner.endpoints.get(id)?;
+        let view = ep.view();
+        if view.pool != PoolKind::Local || view.state != "ready" {
+            return None;
+        }
+        let ceiling = view.slots.or(ep.cfg.max_parallel)?;
+        let group = self
+            .inner
+            .queue
+            .snapshot()
+            .groups
+            .into_iter()
+            .find(|g| g.id == ep.group)?;
+        if group.cooldown_ms.is_some() || !group.waiting.is_empty() {
+            return Some(0);
+        }
+        Some(ceiling.min(group.max_parallel).saturating_sub(group.active))
+    }
+
     /// Ресурсы, очередь, эндпоинты и предупреждения (UI-046).
     pub fn view(&self) -> ResourcesView {
         ResourcesView {
@@ -489,6 +527,11 @@ impl ModelPort for Gateway {
         )
     }
 
+    fn vision(&self, endpoint: &EndpointId) -> Option<bool> {
+        let ep = self.inner.endpoints.get(endpoint)?;
+        lock(&ep.live).ready()?.facts.vision
+    }
+
     /// Контекст из фактов эндпоинта (D43); у неготового — последний известный или
     /// `context_tokens` конфигурации.
     fn context_tokens(&self, endpoint: &EndpointId) -> Option<u32> {
@@ -497,6 +540,24 @@ impl ModelPort for Gateway {
         live.known()
             .map(|p| p.facts.context_tokens)
             .or(ep.cfg.context_tokens)
+    }
+
+    fn endpoint_reasoning(&self, endpoint: &EndpointId) -> Option<ReasoningMode> {
+        self.inner.endpoints.get(endpoint)?.cfg.reasoning.clone()
+    }
+
+    fn omit_disabled_tools(&self, endpoint: &EndpointId) -> bool {
+        self.inner.endpoints.get(endpoint).is_some_and(|ep| {
+            ep.cfg.backend == BackendKind::LlamaCpp && ep.cfg.reasoning == Some(ReasoningMode::Off)
+        })
+    }
+
+    fn quota_low(&self, endpoint: &EndpointId, next_tokens: u64) -> bool {
+        self.inner.endpoints.get(endpoint).is_some_and(|ep| {
+            lock(&self.inner.quotas)
+                .get(&ep.group)
+                .is_some_and(|q| q.low(Instant::now(), next_tokens))
+        })
     }
 
     /// Ошибка разбора вызова инструмента в цикле (D43): идентичный запрос в этом run
@@ -557,11 +618,15 @@ impl Endpoint {
             PoolKind::Local => opts.timeouts_local,
             PoolKind::Cloud => opts.timeouts_cloud,
         };
-        let http = if ep.host_is_local() {
+        let http = if ep.host_is_local()
+            || ep.zam_proxy.is_some()
+            || ep.backend == BackendKind::CodexSubscription
+        {
             HttpTransport::local(t)
         } else {
             HttpTransport::cloud(t)
-        };
+        }
+        .for_endpoint(ep);
         Self {
             cfg: ep.clone(),
             group: GroupId(ep.group_key()),
@@ -890,7 +955,8 @@ impl Inner {
     /// Один зонд с общим пределом.
     async fn run_probe(&self, ep: &Endpoint) -> EndpointState {
         let limit = self.opts.probe_deadline;
-        let probe = probe_endpoint(&ep.cfg, &ep.probe_http, &*self.secrets);
+        let queue = self.admission.as_ref().map(|_| (&self.queue, &ep.group));
+        let probe = probe_with_queue(&ep.cfg, &ep.probe_http, &*self.secrets, queue);
         match tokio::time::timeout(limit, probe).await {
             Ok(s) => s,
             Err(_) => EndpointState::Unreachable {
@@ -1255,7 +1321,7 @@ impl Inner {
                 tracing::warn!(endpoint = %ep.cfg.id,
                     "llama-server отклонил ключ на /slots (401/403): работа без сохранения KV-кэша; проверьте key_ref эндпоинта и --api-key сервера");
             } else {
-                tracing::warn!(endpoint = %ep.cfg.id,
+                tracing::warn!(target: "za_llm::gateway::slot_cache", endpoint = %ep.cfg.id,
                     "llama-server не сохраняет слоты (нет --slot-save-path): работа без сохранения KV-кэша");
             }
         }
@@ -1301,6 +1367,7 @@ impl Inner {
 fn same_server(old: &EndpointFacts, new: &EndpointFacts) -> bool {
     old.bundle_key == new.bundle_key
         && old.slots == new.slots
+        && old.vision == new.vision
         && old.runtime_context == new.runtime_context
 }
 
@@ -1457,6 +1524,21 @@ impl CallTask {
                 }
             }
         };
+        // A re-probe can disable images after preflight. Check the same snapshot
+        // used for this request, before reserving a slot or building its body.
+        if probed.facts.vision == Some(false)
+            && self
+                .call
+                .request
+                .images
+                .values()
+                .any(|images| !images.is_empty())
+        {
+            return Err(Failure::unsent(ModelError::new(
+                ErrorClass::BadRequest,
+                "llama.cpp reports vision=false. Select a vision model with a matching --mmproj.",
+            )));
+        }
         let secret = self.inner.secret(ep).map_err(Failure::unsent)?;
         let (lease, slot) = match slots {
             Some(manager) => {
@@ -1502,10 +1584,16 @@ impl CallTask {
             endpoint: ep.cfg.id.clone(),
             verdict: verdict.clone(),
         };
-        let (queue, group, http, rt) = (&self.inner.queue, &ep.group, &ep.http, &self.inner.rt);
+        let transport = ep
+            .http
+            .routed(&ep.cfg, &*self.inner.secrets)
+            .map_err(Failure::unsent)?;
+        let (queue, group, http, rt) = (&self.inner.queue, &ep.group, &transport, &self.inner.rt);
         let (conn, req, hook) = (&connector, &req, &hook);
+        let quotas = &self.inner.quotas;
         let open = move |_attempt: u32| async move {
             let opened = conn.open(http, req, &ctx).await?;
+            lock(quotas).insert(group.clone(), Quota::new(opened.limits, Instant::now()));
             if let Some(until) = exhausted_until(&opened.limits) {
                 tracing::debug!(group = %group, "лимит провайдера исчерпан: cooldown группы");
                 queue.cooldown(group, until);
@@ -1715,6 +1803,53 @@ fn apply_cost(u: &mut Usage, price: Option<&Price>) {
     }
 }
 
+/// Сохраняются только счётчики группы, до следующего ответа или сброса.
+/// Если сброс неизвестен, старый сигнал живёт не дольше минуты.
+struct Quota {
+    limits: ProviderLimits,
+    until: Instant,
+}
+
+impl Quota {
+    fn new(limits: ProviderLimits, now: Instant) -> Self {
+        let ttl = limits.reset_after.unwrap_or(Duration::from_secs(60));
+        Self {
+            limits,
+            until: now.checked_add(ttl).unwrap_or(now),
+        }
+    }
+
+    fn low(&self, now: Instant, next_tokens: u64) -> bool {
+        now < self.until
+            && (self.limits.remaining_requests.is_some_and(|n| n <= 1)
+                || self
+                    .limits
+                    .remaining_tokens
+                    .is_some_and(|n| n <= next_tokens))
+    }
+}
+
+#[test]
+fn quota_needs_a_recent_counter_and_includes_the_last_usable_turn() {
+    let now = Instant::now();
+    let quota = |requests, tokens, reset| {
+        Quota::new(
+            ProviderLimits {
+                remaining_requests: requests,
+                remaining_tokens: tokens,
+                reset_after: reset,
+            },
+            now,
+        )
+    };
+    assert!(!quota(None, None, None).low(now, 3000));
+    assert!(!quota(Some(2), Some(3001), None).low(now, 3000));
+    assert!(quota(Some(2), Some(3000), None).low(now, 3000));
+    assert!(quota(Some(1), None, None).low(now, 0));
+    assert!(!quota(Some(1), None, None).low(now + Duration::from_secs(60), 0));
+    assert!(!quota(Some(0), None, Some(Duration::ZERO)).low(now, 3000));
+}
+
 /// Лимит провайдера исчерпан в успешном ответе: момент сброса (MDL-016, RES-004).
 fn exhausted_until(l: &ProviderLimits) -> Option<Instant> {
     let exhausted = l.remaining_requests == Some(0) || l.remaining_tokens == Some(0);
@@ -1798,15 +1933,20 @@ fn connector(cfg: &EndpointConfig, p: &ProbedEndpoint) -> Connector {
         BackendKind::Vllm => chat(ChatDialect::Vllm),
         BackendKind::OpenRouter => chat(ChatDialect::OpenRouter),
         BackendKind::OpenAiChat => chat(ChatDialect::OpenAi),
-        BackendKind::OpenAiCompatible => chat(ChatDialect::Generic),
+        BackendKind::OpenAiCompatible
+        | BackendKind::Strata
+        | BackendKind::Maya
+        | BackendKind::Ollama => chat(ChatDialect::Generic),
         BackendKind::Anthropic => Connector::Anthropic(AnthropicWire {
             base_url: base_url.clone(),
             model: model.clone(),
         }),
-        BackendKind::OpenAiResponses => Connector::Responses(ResponsesWire {
-            base_url: base_url.clone(),
-            model: model.clone(),
-        }),
+        BackendKind::OpenAiResponses | BackendKind::CodexSubscription => {
+            Connector::Responses(ResponsesWire {
+                base_url: base_url.clone(),
+                model: model.clone(),
+            })
+        }
     }
 }
 

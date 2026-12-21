@@ -109,6 +109,7 @@ fn reply_value_carries_ideas_signal() {
     let r = RecallReply {
         recall: Recall::Hits("x".into()),
         ideas: Some(IdeasSignal::Review),
+        task_revs: Default::default(),
     };
     let v = r.to_value();
     assert_eq!(v, json!({"text": "x", "state": "hits", "ideas": "review"}));
@@ -116,6 +117,7 @@ fn reply_value_carries_ideas_signal() {
     let p = RecallReply {
         recall: Recall::Empty,
         ideas: Some(IdeasSignal::Propose),
+        task_revs: Default::default(),
     };
     assert_eq!(p.to_value()["ideas"], "propose");
     assert_eq!(RecallReply::from_value(&p.to_value()), p);
@@ -186,13 +188,13 @@ async fn no_memory_defaults() {
             cmd: "cargo test".into(),
             failed: true,
         }],
-        claimed: Vec::new(),
-        next_step: None,
+        task_step: None,
         taken_at: None,
     };
     assert_eq!(m.session_note(run, note).await, NoteOutcome::default());
     assert!(!NoteOutcome::default().sent);
-    m.files_changed(run, vec!["src/a.rs".into()]).await;
+    m.files_changed(run, vec![("src/a.rs".into(), "a".repeat(64))])
+        .await;
     m.end_session(run, true).await;
     // Порт вызывается из `tokio::spawn`: future — `Send + 'static` при `Arc` порта.
     let shared: std::sync::Arc<dyn MemoryPort> = std::sync::Arc::new(NoMemory);

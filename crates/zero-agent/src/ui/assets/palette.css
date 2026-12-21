@@ -1,0 +1,7 @@
+.palette{color:var(--ink);background:var(--paper);width:min(500px,92vw);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:12px}
+.palette::backdrop{background:#071d1870}
+.palette>div,.palette section button{display:flex;align-items:center;gap:12px}
+.palette section{margin-top:10px;overflow:auto;max-height:53dvh}
+.palette section button{width:100%;text-align:left}
+.palette section button.selected{background:var(--tint);color:var(--accent)}
+.palette code{margin-left:auto;color:var(--muted);font-size:12px;overflow-wrap:anywhere}

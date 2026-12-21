@@ -1,0 +1,28 @@
+{
+  "date": "2026-12-20",
+  "agent_sha256": "8c86162d98a11589fcf4100b67d6994e7125671ffbabc8d172128ae9a099c0f9",
+  "profile": "Windows, Chromium 390 px, existing local Qwen4 through llama.cpp. One slot. Isolated local HTML release, edits and checks. No external deployment.",
+  "S9": {
+    "changes": 2,
+    "acks": 6,
+    "calls": 6,
+    "input": 23228,
+    "cached": 22672,
+    "output": 563,
+    "kept": "1dd17190a2f261044d8e04d099db4ebe2754ff402e5c2b8b759498176ddd343a",
+    "new": "a253ff09c5a8678e1fd1962b2c329245e139e45f9cc6ced4e5d7ad42c4108fc0",
+    "oldExists": false
+  },
+  "S3": {
+    "changes": 2,
+    "acks": 0,
+    "calls": 6,
+    "input": 26271,
+    "cached": 25209,
+    "output": 1197,
+    "spec": "7090d5dcb97edb893104523f6dfcbf05984661ad33b35cdfbbe161fdeb9cfb90",
+    "page": "0f8dd35257d798ffa83ee6a034b0e9aae646d4cb2acc0706421e87049b7244f6",
+    "checks": 3,
+    "release": "dist/index.html"
+  }
+}

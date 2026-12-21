@@ -21,6 +21,18 @@ use za_protocol::RunRole;
 use crate::caps::{BackendKind, PoolKind};
 use crate::types::{EndpointId, ReasoningMode, Usage};
 
+pub const CODEX_BASE: &str = "https://chatgpt.com/backend-api/codex";
+/// Версия протокола каталога, с которой проверена совместимость коннектора.
+pub(crate) const CODEX_MODELS: &str = "/models?client_version=0.177.3";
+
+/// Локальный посредник. Оба секрета запрашиваются через SecretSource.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ZamProxy {
+    pub port: u16,
+    pub key_ref: String,
+}
+
 /// Эндпоинт модели.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,6 +44,7 @@ pub struct EndpointConfig {
     pub model: Option<String>,
     /// Имя ключа в [`crate::SecretSource`]; литерал ключа не принимается (D4).
     pub key_ref: Option<String>,
+    pub zam_proxy: Option<ZamProxy>,
     /// Переопределение пула (D25).
     pub pool: Option<PoolKind>,
     pub max_parallel: Option<u32>,
@@ -93,12 +106,22 @@ pub enum ConfigError {
     CloudDefault(EndpointId),
     #[error("models.endpoints[{0}].model: для этого бэкенда модель обязательна")]
     MissingModel(EndpointId),
-    #[error("models.endpoints[{0}].base_url: для vllm и openai_compatible адрес обязателен")]
+    #[error(
+        "models.endpoints[{0}].base_url: для vllm, openai_compatible, strata и maya адрес обязателен"
+    )]
     MissingBaseUrl(EndpointId),
     #[error(
         "models.endpoints[{0}].base_url: нужен адрес http(s) с хостом, без учётных данных и параметров запроса"
     )]
     BadBaseUrl(EndpointId),
+    #[error(
+        "models.endpoints[{0}].zam_proxy: нужны поддерживаемый облачный API, порт и отдельные ссылки на ключи API и посредника"
+    )]
+    BadZamProxy(EndpointId),
+    #[error(
+        "models.endpoints[{0}]: codex_subscription управляет адресом, авторизацией и посредником самостоятельно"
+    )]
+    BadSubscription(EndpointId),
     #[error(
         "models.endpoints[{0}].pool: anthropic, openai_responses, openai_chat и openrouter всегда облачные (D25)"
     )]
@@ -184,10 +207,11 @@ impl ModelsConfig {
     /// Разные `key_ref` с одним именем переменной окружения — ошибка (финальное ревью M4).
     fn validate_key_env(&self) -> Result<(), ConfigError> {
         let mut seen: BTreeMap<String, (&str, &EndpointId)> = BTreeMap::new();
-        for ep in &self.endpoints {
-            let Some(k) = ep.key_ref.as_deref() else {
-                continue;
-            };
+        for (ep, k) in self
+            .endpoints
+            .iter()
+            .flat_map(|ep| ep.key_refs().map(move |k| (ep, k)))
+        {
             match seen.get(&secret_env_name(k)) {
                 Some((other, first)) if *other != k => {
                     return Err(ConfigError::KeyRefEnvCollision {
@@ -279,15 +303,44 @@ fn parse_role(name: &str) -> Option<RunRole> {
 }
 
 impl EndpointConfig {
-    fn validate(&self) -> Result<(), ConfigError> {
+    pub fn key_refs(&self) -> impl Iterator<Item = &str> {
+        self.key_ref
+            .as_deref()
+            .into_iter()
+            .chain(self.zam_proxy.as_ref().map(|z| z.key_ref.as_str()))
+    }
+
+    /// Явные маршруты ZAM. Адрес подменяется только при отправке HTTP.
+    /// Подписки и сессии CLI остаются у штатных клиентов.
+    pub(crate) fn zam_path(&self) -> Option<&'static str> {
         use BackendKind as B;
+        match (self.backend, self.effective_base_url().as_str()) {
+            (B::Anthropic, "https://api.anthropic.com/v1") => Some("claude/v1"),
+            (B::OpenAiResponses | B::OpenAiChat, "https://api.openai.com/v1") => Some("codex/v1"),
+            (B::OpenAiCompatible, "https://api.kimi.com/coding/v1") => {
+                Some("kimi/api.kimi.com/coding/v1")
+            }
+            (B::OpenAiCompatible, "https://api.kimi.ai/coding/v1") => {
+                Some("kimi/api.kimi.ai/coding/v1")
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), ConfigError> {
+        use BackendKind as B;
+        if self.backend == B::CodexSubscription
+            && (self.key_ref.is_some() || self.base_url.is_some() || self.zam_proxy.is_some())
+        {
+            return Err(ConfigError::BadSubscription(self.id.clone()));
+        }
         if let Some(k) = &self.key_ref
             && !valid_key_ref(k)
         {
             return Err(ConfigError::BadKeyRef(self.id.0.clone()));
         }
         match (&self.base_url, self.backend) {
-            (None, B::Vllm | B::OpenAiCompatible) => {
+            (None, B::Vllm | B::OpenAiCompatible | B::Strata | B::Maya) => {
                 return Err(ConfigError::MissingBaseUrl(self.id.clone()));
             }
             // Учётные данные и параметры запроса в адресе (`user:sk-…@`, `?key=…`) попали
@@ -300,10 +353,27 @@ impl EndpointConfig {
         if self.pool == Some(PoolKind::Local) && is_cloud_backend(self.backend) {
             return Err(ConfigError::CloudPool(self.id.clone()));
         }
+        if let Some(z) = &self.zam_proxy
+            && (z.port == 0
+                || !valid_key_ref(&z.key_ref)
+                || self.key_ref.as_ref().is_none_or(|k| k == &z.key_ref)
+                || self.pool() != PoolKind::Cloud
+                || self.zam_path().is_none()
+                || self.model.as_ref().is_none_or(|m| m.trim().is_empty()))
+        {
+            return Err(ConfigError::BadZamProxy(self.id.clone()));
+        }
         self.validate_ranges()?;
         let model_required = matches!(
             self.backend,
-            B::OpenRouter | B::Anthropic | B::OpenAiResponses | B::OpenAiChat
+            B::OpenRouter
+                | B::Anthropic
+                | B::OpenAiResponses
+                | B::CodexSubscription
+                | B::OpenAiChat
+                | B::Strata
+                | B::Maya
+                | B::Ollama
         );
         if model_required && self.model.as_deref().is_none_or(|m| m.trim().is_empty()) {
             return Err(ConfigError::MissingModel(self.id.clone()));
@@ -342,7 +412,7 @@ impl EndpointConfig {
     }
 
     /// Адрес без завершающего `/`: `base_url` или умолчание бэкенда (D37). У `vllm` и
-    /// `openai_compatible` умолчания нет — без `base_url` пустая строка (после
+    /// `openai_compatible`, Strata и Maya умолчания нет — без `base_url` пустая строка (после
     /// [`ModelsConfig::validate`] так не бывает).
     pub fn effective_base_url(&self) -> String {
         if let Some(u) = &self.base_url {
@@ -351,9 +421,14 @@ impl EndpointConfig {
         match self.backend {
             BackendKind::Anthropic => "https://api.anthropic.com/v1",
             BackendKind::OpenAiResponses | BackendKind::OpenAiChat => "https://api.openai.com/v1",
+            BackendKind::CodexSubscription => CODEX_BASE,
             BackendKind::OpenRouter => "https://openrouter.ai/api/v1",
             BackendKind::LlamaCpp => "http://127.0.0.1:8080",
-            BackendKind::Vllm | BackendKind::OpenAiCompatible => "",
+            BackendKind::Ollama => "http://127.0.0.1:11434/v1",
+            BackendKind::Vllm
+            | BackendKind::OpenAiCompatible
+            | BackendKind::Strata
+            | BackendKind::Maya => "",
         }
         .to_owned()
     }
@@ -487,6 +562,8 @@ const SHOWN_FIELDS: &[&str] = &[
     "base_url",
     "model",
     "key_ref",
+    "zam_proxy",
+    "port",
     "pool",
     "max_parallel",
     "context_tokens",
@@ -654,6 +731,7 @@ fn is_cloud_backend(b: BackendKind) -> bool {
         b,
         BackendKind::Anthropic
             | BackendKind::OpenAiResponses
+            | BackendKind::CodexSubscription
             | BackendKind::OpenAiChat
             | BackendKind::OpenRouter
     )

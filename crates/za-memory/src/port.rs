@@ -36,9 +36,9 @@
 //!   проба `/api/v1/health` не чаще раза в 30 с при следующем обращении (D136), время —
 //!   [`Clock`] (D165). Ошибка со статусом уровень не меняет. Уровень, флаги и проба — в
 //!   [`Link`], общей с шлюзом записи (задача 6): [`ZamMemory::link`].
-//! - **Отчёты** `memory.recall` (D153) копятся в порту ([`ZamMemory::drain_reports`]): журнал
-//!   run пишет владелец порта.
-//! - Запись (`session_note`, `files_changed`, `end_session`) — умолчания порта до задачи 9.
+//! - **Отчёты** `memory.recall` (D153) копятся в порту ([`ZamMemory::drain_reports`]).
+//!   С подключённым журналом порт сразу фиксирует числовую сводку без текста.
+//! - Снимок, хеши правок и завершение сессии подключаются только в полном режиме.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -46,7 +46,7 @@ use std::time::Instant;
 
 use tokio::sync::watch;
 use za_core::BoxFuture;
-use za_core::memory::{IdeasSignal, MemoryLevel, MemoryPort, Recall, RecallReply};
+use za_core::memory::{ContextShadow, IdeasSignal, MemoryLevel, MemoryPort, Recall, RecallReply};
 use za_protocol::RunId;
 use za_secrets::MaskCell;
 use za_store::ProjectStore;
@@ -63,6 +63,9 @@ use crate::recall::{
 };
 use crate::session::{RunBinding, WARN_SESSION_NOT_REGISTERED, register, session_id};
 use crate::transport::{Ctx, Method, ZamClient};
+
+mod impact;
+mod worker;
 
 /// Сколько отчётов `memory.recall` порт держит до [`ZamMemory::drain_reports`]; старые
 /// вытесняются.
@@ -87,13 +90,36 @@ pub struct ZamParts {
 struct State {
     /// Сессии run, регистрация которых закончена: успехом или отказом без повтора (D139).
     registered: BTreeSet<String>,
+    guarded_session: Option<String>,
+    /// Совпадение имени до POST или ошибка проверки запрещают и PATCH.
+    refused_workers: BTreeSet<String>,
+    access: Option<(String, bool)>,
+    review: bool,
     /// Повтор регистрации сессии — не раньше (`Retry-After` временной ошибки).
     register_after: BTreeMap<String, Instant>,
     /// Ссылки, показанные в текущей эпохе контекста (D140).
     shown: BTreeSet<String>,
+    triggers: Option<crate::triggers::Index>,
+    impact: impact::Index,
+    /// Ошибка отправки хешей запрещает чтение индекса до успешной синхронизации.
+    files_unsent: BTreeSet<String>,
+    hooks_known: bool,
     /// Выключенные типы подсказок по последнему `session_start`.
     hooks_off: Vec<String>,
     reports: VecDeque<RecallReport>,
+}
+
+impl State {
+    fn disabled(&self, hook: &str) -> bool {
+        self.hooks_off.iter().any(|key| key == hook)
+    }
+
+    fn automatic_impact(&self) -> bool {
+        self.hooks_known
+            && !self.disabled("pre_tool")
+            && !self.disabled("file_context")
+            && !self.disabled("code_map")
+    }
 }
 
 /// Итог регистрации сессии для запроса `/recall`.
@@ -107,22 +133,123 @@ enum Registration {
 /// Порт памяти ZeroAIMemory.
 pub struct ZamMemory {
     parts: ZamParts,
+    recall_journal: Option<ProjectStore>,
     link: Arc<Link>,
     state: Mutex<State>,
 }
 
 impl ZamMemory {
+    /// Явный режим CLI. До первой подсказки сверяем доступ и метаданные.
+    /// POST меняет существующую сессию, поэтому при resume допустимо только чтение.
+    pub async fn bind_recall(&self, run: RunId, resume: bool) -> bool {
+        use crate::session::{AGENT_TYPE_TOP, SESSION_LIMIT, SESSIONS_PATH, matches_binding};
+        let b = &self.parts.binding;
+        let client = &self.parts.client;
+        let Some(solution) = b.solution.as_deref().filter(|s| crate::scope::is_guid(s)) else {
+            return false;
+        };
+        if !b.writable || !client.has_token() || !self.available().await {
+            return false;
+        }
+        let path = format!("/api/v1/solutions/{solution}");
+        let Ok(access) = client.get_json(&path, &Ctx::default(), SESSION_LIMIT).await else {
+            return false;
+        };
+        let Some(level) = crate::discovery::solution_access(&access, solution) else {
+            return false;
+        };
+        let sid = session_id(&b.project_id, run);
+        let path = format!("{SESSIONS_PATH}/{sid}");
+        // Без X-Zam-Session: сам запрос проверки не должен зарегистрировать сессию.
+        let cx = Ctx {
+            session: None,
+            solution: Some(solution),
+            area: b.area.as_deref(),
+        };
+        if !resume
+            && (!matches!(client.get_json(&path, &cx, SESSION_LIMIT).await,
+                Err(e) if e.kind == ErrorKind::NotFound)
+                || register(client, &sid, b, &cx).await.is_err())
+        {
+            return false;
+        }
+        let Ok(session) = client.get_json(&path, &cx, SESSION_LIMIT).await else {
+            return false;
+        };
+        if !matches_binding(&session, &sid, b) || session["agent_type"] != AGENT_TYPE_TOP {
+            return false;
+        }
+        let mut st = self.state();
+        st.guarded_session = Some(sid.clone());
+        st.access = access["id"]
+            .as_str()
+            .or_else(|| access["space_id"].as_str())
+            .map(|id| (id.to_owned(), level == "rw"));
+        st.registered.insert(sid);
+        true
+    }
+
+    /// Синтетический опыт. Выдача сама по себе не подтверждает доставку.
+    #[cfg(feature = "test-hooks")]
+    pub async fn context_trial(
+        &self,
+        run: RunId,
+        budget: u32,
+        revision: u64,
+        epoch: u32,
+    ) -> Result<crate::ContextTrial<'_>, crate::TrialError> {
+        crate::context::trial::prepare(
+            &self.link,
+            &self.parts.binding,
+            run,
+            budget,
+            revision,
+            epoch,
+        )
+        .await
+    }
+
     pub fn new(p: ZamParts) -> Self {
-        let link = Arc::new(Link::new(p.client.clone(), &p.discovery, p.clock.clone()));
+        Self::build(p, false)
+    }
+
+    /// Отдельный приёмник статистики. Наличие parts.store включает ряд
+    /// инструментов, поэтому в режиме подсказок подменять его нельзя.
+    pub fn with_recall_journal(mut self, store: ProjectStore) -> Self {
+        self.recall_journal = Some(store);
+        self
+    }
+
+    /// Доступ к серверным данным не подтверждён. Только локальные записи
+    /// через проверку аргументов, маскирование и очередь текущего проекта.
+    pub fn into_deferred(self) -> Self {
+        Self::build(self.parts, true)
+    }
+
+    fn build(p: ZamParts, deferred: bool) -> Self {
+        let mut link = Link::new(p.client.clone(), &p.discovery, p.clock.clone());
+        if deferred {
+            link.defer();
+        }
+        let link = Arc::new(link);
         let state = State {
             registered: BTreeSet::new(),
+            guarded_session: None,
+            refused_workers: BTreeSet::new(),
+            access: None,
+            review: false,
             register_after: BTreeMap::new(),
             shown: BTreeSet::new(),
+            triggers: None,
+            impact: impact::Index::default(),
+            files_unsent: BTreeSet::new(),
+            hooks_known: false,
             hooks_off: Vec::new(),
             reports: VecDeque::new(),
         };
         Self {
             parts: p,
+            recall_journal: None,
             link,
             state: Mutex::new(state),
         }
@@ -131,6 +258,245 @@ impl ZamMemory {
     /// Подписка на уровень памяти: смену видит бинарник (D137).
     pub fn level_watch(&self) -> watch::Receiver<Level> {
         self.link.subscribe()
+    }
+
+    /// Индексы на границе доверенного full-запуска. У resume отсутствует
+    /// session_start, поэтому заново сверяем настройки без отметки показа.
+    pub async fn load_triggers(&self, run: RunId, saved: Option<&serde_json::Value>) {
+        let b = &self.parts.binding;
+        let Some(solution) = b.solution.as_deref().filter(|s| crate::scope::is_guid(s)) else {
+            return;
+        };
+        let sid = session_id(&b.project_id, run);
+        if self.state().guarded_session.as_ref() != Some(&sid) {
+            return;
+        }
+        if let Some(snapshot) = saved {
+            let Some(seen) = snapshot
+                .pointer("/memory/trigger_shown")
+                .and_then(|v| v.as_array())
+            else {
+                return;
+            };
+            let Ok(off) = crate::discovery::check_hooks(&self.parts.client).await else {
+                return;
+            };
+            let mut st = self.state();
+            st.hooks_off = off;
+            st.hooks_known = true;
+            st.shown
+                .extend(seen.iter().filter_map(|v| v.as_str().map(str::to_owned)));
+        }
+        let cx = Ctx {
+            session: Some(&sid),
+            solution: Some(solution),
+            area: b.area.as_deref(),
+        };
+        let path = format!("/api/v1/triggers?solution={solution}");
+        let rows = self
+            .parts
+            .client
+            .get_json(&path, &cx, std::time::Duration::from_secs(1))
+            .await;
+        let mut index = rows
+            .as_ref()
+            .map(crate::triggers::Index::from_response)
+            .unwrap_or_default();
+        index.mask_titles(&self.parts.masker.current());
+        self.state().triggers = Some(index);
+        if let Some(snapshot) = saved {
+            self.sync_snapshot_files(run, &snapshot["memory"]).await;
+            self.refresh_file_refs(run).await;
+        }
+    }
+
+    /// Используем только хеши из проверенного снимка этого проекта.
+    /// Пути из памяти и журнала никогда не открываются повторно.
+    pub async fn sync_snapshot_files(&self, run: RunId, memory: &serde_json::Value) {
+        let Some(hashes) = memory["unsent_hashes"]
+            .as_object()
+            .filter(|v| !v.is_empty())
+        else {
+            return;
+        };
+        let paths: Vec<_> = hashes
+            .iter()
+            .take(256)
+            .filter_map(|(p, hash)| Some((p.clone(), hash.as_str()?.to_owned())))
+            .collect();
+        if paths.len() != hashes.len() {
+            self.state().files_unsent.insert(run.to_string());
+            return;
+        }
+        self.files_changed(run, paths).await;
+    }
+
+    async fn refresh_file_refs(&self, run: RunId) {
+        let b = &self.parts.binding;
+        let Some(solution) = b.solution.as_deref().filter(|s| crate::scope::is_guid(s)) else {
+            return;
+        };
+        let sid = session_id(&b.project_id, run);
+        {
+            let mut st = self.state();
+            let Some(index) = &mut st.triggers else {
+                return;
+            };
+            index.clear_files();
+            if !st.files_unsent.is_empty()
+                || !st.hooks_known
+                || st.guarded_session.as_ref() != Some(&sid)
+                || st
+                    .hooks_off
+                    .iter()
+                    .any(|k| matches!(k.as_str(), "pre_tool" | "file_context"))
+            {
+                return;
+            }
+        }
+        if self.current() == Level::L0 {
+            return;
+        }
+        let cx = Ctx {
+            session: Some(&sid),
+            solution: Some(solution),
+            area: b.area.as_deref(),
+        };
+        let path = format!("/api/v1/file-refs?solution={solution}");
+        let Ok(rows) = self
+            .parts
+            .client
+            .get_json(&path, &cx, std::time::Duration::from_secs(1))
+            .await
+        else {
+            return;
+        };
+        let mut st = self.state();
+        if st.files_unsent.is_empty()
+            && let Some(index) = &mut st.triggers
+        {
+            index.replace_files(&rows);
+            index.mask_titles(&self.parts.masker.current());
+        }
+    }
+
+    pub async fn previous_session(&self, run: RunId) -> bool {
+        let b = &self.parts.binding;
+        let sid = session_id(&b.project_id, run);
+        let cx = Ctx {
+            session: None,
+            solution: b.solution.as_deref(),
+            area: b.area.as_deref(),
+        };
+        self.parts
+            .client
+            .get_json(
+                &format!("{}/{sid}", crate::session::SESSIONS_PATH),
+                &cx,
+                crate::session::SESSION_LIMIT,
+            )
+            .await
+            .is_ok_and(|v| {
+                crate::session::matches_binding(&v, &sid, b)
+                    && v["agent_type"] == crate::session::AGENT_TYPE_TOP
+                    && v["ended_at"].is_null()
+            })
+    }
+
+    pub async fn verify_write_access(&self) -> bool {
+        let b = &self.parts.binding;
+        let Some(id) = b.solution.as_deref().filter(|s| crate::scope::is_guid(s)) else {
+            return false;
+        };
+        b.writable
+            && self.available().await
+            && self
+                .parts
+                .client
+                .get_json(
+                    &format!("/api/v1/solutions/{id}"),
+                    &Ctx::default(),
+                    crate::session::SESSION_LIMIT,
+                )
+                .await
+                .is_ok_and(|v| crate::discovery::solution_access(&v, id) == Some("rw"))
+    }
+
+    /// Только временный сбой обнаружения, до любых запросов с токеном.
+    pub fn unreachable_at_start(&self) -> bool {
+        self.parts.discovery.level == Level::L0
+            && matches!(
+                self.parts.discovery.error,
+                Some(
+                    ErrorKind::Offline
+                        | ErrorKind::Interrupted
+                        | ErrorKind::Timeout
+                        | ErrorKind::Server
+                        | ErrorKind::Busy
+                        | ErrorKind::RequestTimeout
+                )
+            )
+    }
+
+    pub(crate) fn parts(&self) -> &ZamParts {
+        &self.parts
+    }
+    pub(crate) fn review_enabled(&self) -> bool {
+        self.state().review
+    }
+    pub fn access(&self) -> Option<(String, bool)> {
+        self.state().access.clone()
+    }
+
+    // Even the "manual" snapshot is emitted by budget and quota checks.
+    // Explicit memory_update_entry writes take a separate path.
+    pub(crate) fn note_permissions(&self) -> (bool, bool) {
+        let st = self.state();
+        (
+            st.hooks_known && !st.disabled("session_journal"),
+            st.hooks_known && !st.disabled("checkpoint"),
+        )
+    }
+
+    // Catch-up and background indexing may start before the first digest.
+    // Never overwrite settings learned from a concurrent session_start.
+    pub(crate) async fn ensure_hooks(&self) -> bool {
+        if self.state().hooks_known {
+            return true;
+        }
+        let Ok(off) = crate::discovery::check_hooks(&self.parts.client).await else {
+            return self.state().hooks_known;
+        };
+        let mut st = self.state();
+        if !st.hooks_known {
+            st.hooks_off = off;
+            st.hooks_known = true;
+        }
+        true
+    }
+
+    /// Автоматическая отправка карты требует также локального согласия в bfg.
+    pub async fn automatic_code_map(&self) -> bool {
+        self.ensure_hooks().await && !self.state().disabled("code_map")
+    }
+
+    pub(crate) fn was_shown(&self, reference: &str) -> bool {
+        self.state().shown.contains(reference)
+    }
+
+    /// После проверки прав на сервере можно только сузить их для этого запуска.
+    pub fn restrict_to_read(&self) {
+        if let Some((_, write)) = &mut self.state().access {
+            *write = false;
+        }
+    }
+
+    pub fn solution_guid(&self) -> Option<&str> {
+        self.parts
+            .binding
+            .solution
+            .as_deref()
+            .filter(|s| crate::scope::is_guid(s))
     }
 
     /// Связь с сервером (уровень, флаги, проба): её же берёт шлюз записи (задача 6), чтобы
@@ -245,11 +611,79 @@ impl ZamMemory {
         }
     }
 
+    async fn journal_event(
+        &self,
+        run: RunId,
+        kind: za_protocol::EventKind,
+        payload: serde_json::Value,
+    ) {
+        let Some(store) = &self.recall_journal else {
+            return;
+        };
+        let event = za_protocol::NewEvent {
+            run_id: run,
+            parent_seq: None,
+            actor: za_protocol::Actor::Runtime,
+            kind,
+            payload,
+            tainted: false,
+        };
+        if store.append(event).await.is_err() {
+            tracing::warn!(%run, "не удалось сохранить статистику памяти");
+        }
+    }
+
+    // Вне доверенной границы находятся и строки health. Берём известные
+    // признаки и числовую часть версии, без суффикса и адреса сервера.
+    async fn report_connection(&self, run: RunId) {
+        let discovery = &self.parts.discovery;
+        let Some(info) = discovery.info.as_ref() else {
+            return;
+        };
+        let base = info.version.split(['-', '+']).next().unwrap_or_default();
+        let version = (base.split('.').count() == 3
+            && base
+                .split('.')
+                .all(|n| !n.is_empty() && n.len() <= 5 && n.bytes().all(|b| b.is_ascii_digit())))
+        .then_some(base);
+        let features = [
+            crate::discovery::FEATURE_M6,
+            FEATURE_RECALL_TIMEOUT,
+            crate::ideas::FEATURE_IDEA_REVIEW,
+            crate::gateway::FEATURE_IDEMPOTENT_NODES,
+        ]
+        .into_iter()
+        .filter(|f| info.has(f))
+        .collect::<Vec<_>>();
+        self.journal_event(
+            run,
+            za_protocol::EventKind::MemoryConnected,
+            serde_json::json!({
+                "level": discovery.level.as_str(), "version": version, "features": features,
+                "session_hash":crate::session::web_session(self.parts.client.base(),
+                    &self.parts.binding.project_id,run).map(|(_,hash)| hash)
+            }),
+        )
+        .await;
+    }
+
     /// Отчёт `memory.recall` с выключенными типами подсказок и предупреждением клиента.
-    fn report(&self, mut r: RecallReport, warning: Option<String>) {
-        let mut st = self.state();
-        r.hooks_off = st.hooks_off.clone();
+    async fn report(&self, run: RunId, mut r: RecallReport, warning: Option<String>) {
+        r.hooks_off = self.state().hooks_off.clone();
         r.warnings.extend(warning);
+        // Произвольный текст сервера (в том числе warnings) не переносим
+        // в журнал. Повтор по квитанции не вызывает порт второй раз.
+        self.journal_event(
+            run,
+            za_protocol::EventKind::MemoryRecall,
+            serde_json::json!({
+                "event":r.event,"state":r.state,"tokens":r.tokens,"ms":r.ms,
+                "rules_tokens":r.rules_tokens,"warnings_count":r.warnings.len(),
+                "omitted_count":r.omitted.len(),"hooks_off_count":r.hooks_off.len()
+            }),
+        )
+        .await;
+        let mut st = self.state();
         if st.reports.len() >= REPORTS_MAX {
             st.reports.pop_front();
         }
@@ -283,7 +717,10 @@ impl ZamMemory {
             Registration::Stop(r) => return r.into(),
         };
         let features = self.link.features();
-        let body = ask.body(&sid, b, budget, features.contains(FEATURE_RECALL_TIMEOUT));
+        let mut body = ask.body(&sid, b, budget, features.contains(FEATURE_RECALL_TIMEOUT));
+        if ask.event == crate::recall::RECOVERY_EVENT && self.state().disabled("code_map") {
+            body["code_map"] = serde_json::json!(false);
+        }
         let started = self.parts.clock.now();
         let res = self
             .parts
@@ -298,38 +735,61 @@ impl ZamMemory {
                 ask.limit(),
             )
             .await;
-        let ms = u64::try_from(
-            self.parts
-                .clock
-                .now()
-                .saturating_duration_since(started)
-                .as_millis(),
-        )
-        .unwrap_or(u64::MAX);
+        let elapsed_ms = || {
+            u64::try_from(
+                self.parts
+                    .clock
+                    .now()
+                    .saturating_duration_since(started)
+                    .as_millis(),
+            )
+            .unwrap_or(u64::MAX)
+        };
         self.note_outcome(res.as_ref().err());
+        let answer = res.as_ref().ok().and_then(|(_, v)| Answer::parse(v));
+        if let Some(off) = answer.as_ref().and_then(|a| a.hooks_off.as_ref()) {
+            let mut st = self.state();
+            st.hooks_off.clone_from(off);
+            st.hooks_known = true;
+        }
+        let history = matches!(ask.event, "session_start" | "recovery");
+        if history {
+            self.refresh_file_refs(run).await;
+        }
         let v = match res {
             Ok((_, v)) => v,
             Err(e) => {
                 let recall = self.failed(ask.event, &e);
-                self.report(RecallReport::new(ask.event, recall.state(), ms), warning);
+                self.report(
+                    run,
+                    RecallReport::new(ask.event, recall.state(), elapsed_ms()),
+                    warning,
+                )
+                .await;
                 return recall.into();
             }
         };
-        let Some(answer) = Answer::parse(&v) else {
+        let Some(mut answer) = answer else {
             tracing::warn!(event = ask.event, "память: ответ /recall без text");
             self.report(
-                RecallReport::new(ask.event, Recall::Unavailable.state(), ms),
+                run,
+                RecallReport::new(ask.event, Recall::Unavailable.state(), elapsed_ms()),
                 warning,
-            );
+            )
+            .await;
             return Recall::Unavailable.into();
         };
         let mode = fit_mode(&features, &answer, ideas);
-        let fitted = {
+        self.state().review = mode == IdeasMode::Review;
+        let mut fitted = {
             let mut st = self.state();
-            if let Some(off) = &answer.hooks_off {
-                st.hooks_off = off.clone();
+            if let Some(index) = &st.triggers {
+                let old = crate::fit::approx_tokens(&answer.text);
+                index.guard_recall(&mut answer.text);
+                let extra = crate::fit::approx_tokens(&answer.text).saturating_sub(old);
+                answer.tokens = answer.tokens.map(|n| n.saturating_add(extra));
             }
-            let f = fit_with(
+            let mut f = fit_with(
                 &answer.text,
                 budget,
                 answer.tokens,
@@ -338,15 +798,63 @@ impl ZamMemory {
                 &st.shown,
             );
             st.shown.extend(f.refs.iter().cloned());
+            if matches!(ask.event, "prompt" | "post_tool")
+                && st.hooks_known
+                && !st.hooks_off.iter().any(|k| k == ask.event)
+                && let Some(index) = &st.triggers
+            {
+                let used = f.tokens.max(crate::fit::approx_tokens(&f.text));
+                let remaining =
+                    budget.saturating_sub(used.saturating_add(u32::from(!f.text.is_empty())));
+                let lines = index.supplement(&body, &st.shown, remaining);
+                if !lines.is_empty() {
+                    if !f.text.is_empty() {
+                        f.text.push('\n');
+                    }
+                    f.text.push_str(&lines);
+                    f.tokens = crate::fit::approx_tokens(&f.text);
+                    for id in crate::fit::refs_in(&lines) {
+                        if st.shown.insert(id.to_owned()) {
+                            f.refs.push(id.to_owned());
+                        }
+                    }
+                }
+            }
             f
         };
+        let guarded = self.state().guarded_session.as_ref() == Some(&sid);
+        let mut task_revs =
+            if guarded && matches!(ask.event, "session_start" | "prompt" | "recovery") {
+                crate::task_versions::capture(&self.parts, &v, &fitted.refs).await
+            } else {
+                BTreeMap::new()
+            };
+        if guarded
+            && ask.resume
+            && let Some((space, _)) = self.access()
+        {
+            crate::task_versions::complete_step(
+                &self.parts,
+                &cx,
+                &space,
+                &mut task_revs,
+                &mut fitted,
+                &answer,
+                budget,
+            )
+            .await;
+        }
         let recall = outcome(&fitted, answer.timed_out());
         self.report(
-            RecallReport::new(ask.event, recall.state(), ms).with_answer(&fitted, &answer),
+            run,
+            RecallReport::new(ask.event, recall.state(), elapsed_ms())
+                .with_answer(&fitted, &answer),
             warning,
-        );
+        )
+        .await;
         RecallReply {
             recall,
+            task_revs,
             ideas: (!answer.review_refs.is_empty()).then_some(IdeasSignal::Review),
         }
     }
@@ -363,7 +871,115 @@ fn fit_mode(features: &BTreeSet<String>, answer: &Answer, ideas: Option<IdeasSig
     ideas_mode(features, visible.map(IdeasSignal::as_str))
 }
 
+impl ZamMemory {
+    async fn initial_snapshot(
+        &self,
+        run: RunId,
+        budget: u32,
+        ideas: Option<IdeasSignal>,
+        resume: bool,
+    ) -> RecallReply {
+        self.state().shown.clear();
+        self.report_connection(run).await;
+        let mut ask = Ask::digest(DIGEST_TIMEOUT_MS);
+        ask.resume = resume;
+        self.ask(run, ask, budget, ideas).await
+    }
+
+    /// Сверка до воспроизведения ответов и выполнения действий.
+    pub async fn tasks_unchanged(&self, versions: &BTreeMap<String, u64>) -> Option<bool> {
+        crate::task_versions::unchanged(&self.parts, versions).await
+    }
+}
+
 impl MemoryPort for ZamMemory {
+    fn work_versions<'a>(
+        &'a self,
+        versions: &'a BTreeMap<String, u64>,
+    ) -> BoxFuture<'a, Option<bool>> {
+        Box::pin(self.tasks_unchanged(versions))
+    }
+
+    fn reminders<'a>(&'a self, run: RunId, task: &'a str, budget: u32) -> BoxFuture<'a, Recall> {
+        Box::pin(worker::reminders(self, run, task, budget))
+    }
+
+    fn work_links<'a>(
+        &'a self,
+        paths: &'a [String; 2],
+        hashes: &'a [String; 2],
+    ) -> BoxFuture<'a, Option<[bool; 2]>> {
+        Box::pin(impact::links(self, paths, hashes))
+    }
+
+    fn worker_brief<'a>(
+        &'a self,
+        parent: RunId,
+        worker: RunId,
+        task: &'a str,
+        budget: u32,
+    ) -> BoxFuture<'a, Recall> {
+        Box::pin(worker::brief(self, parent, worker, task, budget))
+    }
+
+    fn end_worker(&self, parent: RunId, worker: RunId) -> BoxFuture<'_, ()> {
+        Box::pin(worker::end(self, parent, worker))
+    }
+
+    fn before_tools<'a>(
+        &'a self,
+        project: &'a std::path::Path,
+        calls: &'a [(&'a str, &'a str)],
+        shown: &'a BTreeSet<String>,
+        budget: u32,
+    ) -> BoxFuture<'a, Recall> {
+        Box::pin(impact::before(self, project, calls, shown, budget))
+    }
+
+    fn read_checks(
+        &self,
+        run: RunId,
+        project: &std::path::Path,
+        calls: &[(&str, &str)],
+    ) -> Vec<za_core::memory::ReadCheck> {
+        if self.current() == Level::L0 {
+            return Vec::new();
+        }
+        let st = self.state();
+        if !st.hooks_known
+            || !st.files_unsent.is_empty()
+            || st.guarded_session.as_ref() != Some(&session_id(&self.parts.binding.project_id, run))
+            || st
+                .hooks_off
+                .iter()
+                .any(|k| matches!(k.as_str(), "pre_tool" | "file_context"))
+        {
+            return Vec::new();
+        }
+        st.triggers.as_ref().map_or_else(Vec::new, |index| {
+            index.read_checks(run, project, calls, &st.shown)
+        })
+    }
+
+    fn context_shadow(&self, run: RunId, budget_bytes: u32) -> BoxFuture<'_, ContextShadow> {
+        self.context_shadow_at(run, budget_bytes, 0)
+    }
+
+    fn context_shadow_at(
+        &self,
+        run: RunId,
+        budget_bytes: u32,
+        epoch: u32,
+    ) -> BoxFuture<'_, ContextShadow> {
+        Box::pin(crate::context::shadow(
+            &self.link,
+            &self.parts.binding,
+            run,
+            budget_bytes,
+            epoch,
+        ))
+    }
+
     fn level(&self) -> MemoryLevel {
         match self.current() {
             Level::L0 => MemoryLevel::L0,
@@ -372,21 +988,71 @@ impl MemoryPort for ZamMemory {
         }
     }
 
+    fn can_write(&self) -> bool {
+        self.access().is_some_and(|(_, rw)| rw)
+    }
+
+    fn session_note(
+        &self,
+        run: RunId,
+        note: za_core::memory::SessionNote,
+    ) -> BoxFuture<'_, za_core::memory::NoteOutcome> {
+        Box::pin(crate::snapshot::send(self, run, note))
+    }
+
+    fn files_changed(&self, run: RunId, paths: Vec<(String, String)>) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            if paths.is_empty() {
+                return true;
+            }
+            let expected: serde_json::Value = paths
+                .iter()
+                .cloned()
+                .map(|(p, h)| (p, serde_json::Value::String(h)))
+                .collect();
+            let sent = crate::snapshot::changed(self, run, paths).await;
+            if sent
+                && let Some(store) = &self.parts.store
+                && let Err(e) = store.acknowledge_files(run, expected).await
+            {
+                tracing::warn!(%run, error = %e, "не сохранено подтверждение хешей");
+            }
+            let mut st = self.state();
+            if sent {
+                st.files_unsent.remove(&run.to_string());
+            } else {
+                st.files_unsent.insert(run.to_string());
+                if let Some(index) = &mut st.triggers {
+                    index.clear_files();
+                }
+            }
+            sent
+        })
+    }
+
+    fn end_session(&self, run: RunId, ended: bool) -> BoxFuture<'_, bool> {
+        Box::pin(crate::snapshot::end(self, run, ended))
+    }
+
     fn snapshot(
         &self,
         run: RunId,
         budget_tokens: u32,
         ideas: Option<IdeasSignal>,
     ) -> BoxFuture<'_, RecallReply> {
-        Box::pin(async move {
-            // Первое сообщение run — новый контекст: показанное другим run не в счёт.
-            self.state().shown.clear();
-            self.ask(run, Ask::digest(DIGEST_TIMEOUT_MS), budget_tokens, ideas)
-                .await
-        })
+        Box::pin(self.initial_snapshot(run, budget_tokens, ideas, false))
     }
 
-    /// Снимок сессии перед компакцией — задача 9; здесь ничего.
+    fn resume_snapshot(
+        &self,
+        run: RunId,
+        budget_tokens: u32,
+        ideas: Option<IdeasSignal>,
+    ) -> BoxFuture<'_, RecallReply> {
+        Box::pin(self.initial_snapshot(run, budget_tokens, ideas, true))
+    }
+
+    /// Драйвер уже отправил pre_compact через session_note. Ключ старого эффекта сохраняется.
     fn before_compaction<'a>(&'a self, _run: RunId, _next_step: &'a str) -> BoxFuture<'a, ()> {
         Box::pin(async {})
     }
@@ -397,12 +1063,30 @@ impl MemoryPort for ZamMemory {
         budget_tokens: u32,
         ideas: Option<IdeasSignal>,
     ) -> BoxFuture<'_, Recall> {
+        Box::pin(async move { self.recovery_reply(run, budget_tokens, ideas).await.recall })
+    }
+
+    fn recovery_reply(
+        &self,
+        run: RunId,
+        budget_tokens: u32,
+        ideas: Option<IdeasSignal>,
+    ) -> BoxFuture<'_, RecallReply> {
         Box::pin(async move {
             // Новая эпоха: показанное до компакции уже вне контекста.
             self.state().shown.clear();
-            self.ask(run, Ask::recovery(), budget_tokens, ideas)
-                .await
-                .recall
+            if self.state().disabled("recovery") {
+                self.report(
+                    run,
+                    RecallReport::new("recovery", Recall::Empty.state(), 0),
+                    None,
+                )
+                .await;
+                self.refresh_file_refs(run).await;
+                Recall::Empty.into()
+            } else {
+                self.ask(run, Ask::recovery(), budget_tokens, ideas).await
+            }
         })
     }
 

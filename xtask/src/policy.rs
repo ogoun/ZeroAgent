@@ -43,6 +43,7 @@ const FORBIDDEN_SYSTEM_PACKAGES: &[&str] = &["openssl-sys", "native-tls", "libdb
 const CORE_FORBIDDEN_DEPS: &[&str] = &[
     "za-server",
     "za-peer",
+    "za-operator",
     "za-browser",
     // `za-agent` — общим правилом нижних слоёв ниже.
     "za-res",
@@ -66,6 +67,11 @@ const AGENT_ALLOWED_ZA_DEPS: &[&str] = &[
 ];
 /// Крейты, подключающие `za-llm` только без функций: без HTTP и `Gateway`.
 const PURE_LLM_USERS: &[&str] = &["za-core", "za-agent"];
+/// Функция `za-llm` с источником ключей из окружения `ZA_SECRET_*` (`EnvSecrets`): только тесты
+/// и CI (R1-M D143, решение владельца 1; M6 ревью задачи 5).
+const ENV_SECRETS_FEATURE: &str = "env-secrets";
+/// Бинарник, в обычной (и release) сборке которого функции [`ENV_SECRETS_FEATURE`] нет.
+const PRODUCT_BINARY: &str = "zero-agent";
 /// Крейты `za-*`, от которых может зависеть `za-res`: протокол (D1) и запуск
 /// `nvidia-smi` через `za-jail` (R1-C1 D73).
 const RES_ALLOWED_ZA_DEPS: &[&str] = &["za-protocol", "za-jail"];
@@ -538,6 +544,20 @@ pub fn check_resolved_llm_features(pkg: &str, features: &[String]) -> Option<Vio
             "{pkg}: в сборке `-p {pkg}` у za-llm включены функции {features:?} (допустим только пустой набор)"
         ))
     })
+}
+
+/// Нарушение, если в обычной сборке `-p zero-agent` (без признаков, как release) у `za-llm`
+/// включена [`ENV_SECRETS_FEATURE`]: продукт не читает ключи из `ZA_SECRET_*` (D143). Включить
+/// её могут только `zero-agent/test-hooks` и dev-зависимости (M6 ревью задачи 5).
+pub fn check_env_secrets_absent(features: &[String]) -> Option<Violation> {
+    features
+        .iter()
+        .any(|f| f == ENV_SECRETS_FEATURE)
+        .then(|| {
+            Violation(format!(
+                "{PRODUCT_BINARY}: в обычной сборке у za-llm включена функция `{ENV_SECRETS_FEATURE}` (ключи из ZA_SECRET_*): она — только для test-hooks и dev-зависимостей (D143)"
+            ))
+        })
 }
 
 /// Нарушение, если в сборке workspace у `reqwest` есть функция из
@@ -1018,6 +1038,10 @@ fn collect(root: &Path) -> Result<Vec<Violation>, String> {
         let features = resolved_llm_features(root, pkg)?;
         out.extend(check_resolved_llm_features(pkg, &features));
     }
+    out.extend(check_env_secrets_absent(&resolved_llm_features(
+        root,
+        PRODUCT_BINARY,
+    )?));
     out.extend(check_reqwest_features(&resolved_reqwest_features(root)?));
 
     let limit = read_limit(root, "core-size-limit.txt")?;
@@ -1232,6 +1256,18 @@ version = \"0.0.1\"
         let m: Metadata = serde_json::from_str(json).unwrap();
         assert_eq!(m.packages[0].dependencies[0].features, vec!["gateway"]);
         assert_eq!(check_direction(&m).len(), 1);
+    }
+    /// M6 ревью задачи 5: `env-secrets` в обычной сборке бинарника — нарушение.
+    #[test]
+    fn env_secrets_only_outside_product_build() {
+        let product = "zero-agent v0.0.1 (/p/zero-agent)|\n\
+            za-llm v0.0.1 (/p/za-llm)|default,gateway,http\n";
+        let f = parse_tree_features(product, "za-llm").unwrap();
+        assert_eq!(check_env_secrets_absent(&f), None);
+        let leaked = "za-llm v0.0.1 (/p/za-llm)|default,env-secrets,gateway,http\n";
+        let f = parse_tree_features(leaked, "za-llm").unwrap();
+        let v = check_env_secrets_absent(&f).expect("нарушение");
+        assert!(v.0.contains("env-secrets"), "{}", v.0);
     }
     #[test]
     fn resolved_llm_features_are_parsed_from_tree() {

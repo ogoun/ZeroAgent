@@ -494,6 +494,7 @@ async fn tokens_counted_from_usage() {
 fn spent_from_totals_sums_input_and_output() {
     let t = za_store::UsageTotals {
         calls: 2,
+        metered: 2,
         input: 50,
         cached: 30,
         output: 20,

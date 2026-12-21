@@ -1,0 +1,694 @@
+{
+  "date": "2026-12-21",
+  "platform": "Windows x64, SQLite 3.54.1",
+  "protocol": "cargo run --locked --offline -p za-store --example resume_lookup. Compare the paused run list and next snapshot on the same closed journal with a regular writer and with open_read_only. Ten pairs per condition, order alternates. Timed from first open to second close. All calls assert the same data. The mixed sample runs alongside cargo test --locked --offline -p za-store --test bus -- --test-threads=4 (30 passed).",
+  "limitations": "Small synthetic journal. Lookup times exclude live model, UI, recovery, migration and the final writable connection. This experiment informed the design, before the specialized resume path was implemented. It cannot certify NFR-03. Summary times in ms, individual measurements in microseconds.",
+  "conditions": {
+    "quiet": {
+      "summary": {
+        "modes": [
+          {
+            "reader": false,
+            "median": 12.4995,
+            "max": 13.937,
+            "open": 2.6355,
+            "close": 0.9235
+          },
+          {
+            "reader": true,
+            "median": 2.806,
+            "max": 2.843,
+            "open": 1.0925,
+            "close": 0.6735
+          }
+        ],
+        "readerFaster": 10
+      },
+      "samples": [
+        {
+          "phases": [
+            {
+              "close_us": 478,
+              "open_us": 1921,
+              "read_us": 6033
+            },
+            {
+              "close_us": 520,
+              "open_us": 1370,
+              "read_us": 3588
+            }
+          ],
+          "read_only": false,
+          "total_us": 13937
+        },
+        {
+          "phases": [
+            {
+              "close_us": 328,
+              "open_us": 533,
+              "read_us": 584
+            },
+            {
+              "close_us": 349,
+              "open_us": 521,
+              "read_us": 409
+            }
+          ],
+          "read_only": true,
+          "total_us": 2736
+        },
+        {
+          "phases": [
+            {
+              "close_us": 334,
+              "open_us": 518,
+              "read_us": 589
+            },
+            {
+              "close_us": 327,
+              "open_us": 581,
+              "read_us": 394
+            }
+          ],
+          "read_only": true,
+          "total_us": 2754
+        },
+        {
+          "phases": [
+            {
+              "close_us": 492,
+              "open_us": 1331,
+              "read_us": 5531
+            },
+            {
+              "close_us": 466,
+              "open_us": 1294,
+              "read_us": 3491
+            }
+          ],
+          "read_only": false,
+          "total_us": 12621
+        },
+        {
+          "phases": [
+            {
+              "close_us": 506,
+              "open_us": 1344,
+              "read_us": 5351
+            },
+            {
+              "close_us": 342,
+              "open_us": 1422,
+              "read_us": 3508
+            }
+          ],
+          "read_only": false,
+          "total_us": 12493
+        },
+        {
+          "phases": [
+            {
+              "close_us": 331,
+              "open_us": 526,
+              "read_us": 577
+            },
+            {
+              "close_us": 339,
+              "open_us": 681,
+              "read_us": 363
+            }
+          ],
+          "read_only": true,
+          "total_us": 2830
+        },
+        {
+          "phases": [
+            {
+              "close_us": 326,
+              "open_us": 532,
+              "read_us": 596
+            },
+            {
+              "close_us": 326,
+              "open_us": 571,
+              "read_us": 480
+            }
+          ],
+          "read_only": true,
+          "total_us": 2843
+        },
+        {
+          "phases": [
+            {
+              "close_us": 478,
+              "open_us": 1353,
+              "read_us": 5036
+            },
+            {
+              "close_us": 302,
+              "open_us": 1304,
+              "read_us": 4021
+            }
+          ],
+          "read_only": false,
+          "total_us": 12506
+        },
+        {
+          "phases": [
+            {
+              "close_us": 563,
+              "open_us": 1255,
+              "read_us": 5277
+            },
+            {
+              "close_us": 326,
+              "open_us": 1301,
+              "read_us": 3721
+            }
+          ],
+          "read_only": false,
+          "total_us": 12456
+        },
+        {
+          "phases": [
+            {
+              "close_us": 339,
+              "open_us": 460,
+              "read_us": 665
+            },
+            {
+              "close_us": 338,
+              "open_us": 564,
+              "read_us": 384
+            }
+          ],
+          "read_only": true,
+          "total_us": 2762
+        },
+        {
+          "phases": [
+            {
+              "close_us": 341,
+              "open_us": 534,
+              "read_us": 603
+            },
+            {
+              "close_us": 350,
+              "open_us": 507,
+              "read_us": 487
+            }
+          ],
+          "read_only": true,
+          "total_us": 2833
+        },
+        {
+          "phases": [
+            {
+              "close_us": 493,
+              "open_us": 1380,
+              "read_us": 5423
+            },
+            {
+              "close_us": 467,
+              "open_us": 1266,
+              "read_us": 3528
+            }
+          ],
+          "read_only": false,
+          "total_us": 12569
+        },
+        {
+          "phases": [
+            {
+              "close_us": 466,
+              "open_us": 1481,
+              "read_us": 5083
+            },
+            {
+              "close_us": 350,
+              "open_us": 1221,
+              "read_us": 3655
+            }
+          ],
+          "read_only": false,
+          "total_us": 12267
+        },
+        {
+          "phases": [
+            {
+              "close_us": 331,
+              "open_us": 479,
+              "read_us": 585
+            },
+            {
+              "close_us": 330,
+              "open_us": 662,
+              "read_us": 440
+            }
+          ],
+          "read_only": true,
+          "total_us": 2839
+        },
+        {
+          "phases": [
+            {
+              "close_us": 345,
+              "open_us": 527,
+              "read_us": 593
+            },
+            {
+              "close_us": 319,
+              "open_us": 525,
+              "read_us": 377
+            }
+          ],
+          "read_only": true,
+          "total_us": 2697
+        },
+        {
+          "phases": [
+            {
+              "close_us": 431,
+              "open_us": 1306,
+              "read_us": 5150
+            },
+            {
+              "close_us": 350,
+              "open_us": 1255,
+              "read_us": 3440
+            }
+          ],
+          "read_only": false,
+          "total_us": 11944
+        },
+        {
+          "phases": [
+            {
+              "close_us": 536,
+              "open_us": 1197,
+              "read_us": 5243
+            },
+            {
+              "close_us": 486,
+              "open_us": 1199,
+              "read_us": 3558
+            }
+          ],
+          "read_only": false,
+          "total_us": 12231
+        },
+        {
+          "phases": [
+            {
+              "close_us": 342,
+              "open_us": 551,
+              "read_us": 619
+            },
+            {
+              "close_us": 342,
+              "open_us": 535,
+              "read_us": 396
+            }
+          ],
+          "read_only": true,
+          "total_us": 2797
+        },
+        {
+          "phases": [
+            {
+              "close_us": 344,
+              "open_us": 542,
+              "read_us": 638
+            },
+            {
+              "close_us": 339,
+              "open_us": 562,
+              "read_us": 379
+            }
+          ],
+          "read_only": true,
+          "total_us": 2815
+        },
+        {
+          "phases": [
+            {
+              "close_us": 476,
+              "open_us": 1358,
+              "read_us": 5076
+            },
+            {
+              "close_us": 596,
+              "open_us": 1243,
+              "read_us": 4664
+            }
+          ],
+          "read_only": false,
+          "total_us": 13424
+        }
+      ]
+    },
+    "mixed": {
+      "summary": {
+        "modes": [
+          {
+            "reader": false,
+            "median": 21.0815,
+            "max": 39.4,
+            "open": 3.5715,
+            "close": 2.026
+          },
+          {
+            "reader": true,
+            "median": 4.491,
+            "max": 30.227,
+            "open": 1.6455,
+            "close": 1.027
+          }
+        ],
+        "readerFaster": 9
+      },
+      "samples": [
+        {
+          "phases": [
+            {
+              "close_us": 1063,
+              "open_us": 2768,
+              "read_us": 6717
+            },
+            {
+              "close_us": 753,
+              "open_us": 2201,
+              "read_us": 6537
+            }
+          ],
+          "read_only": false,
+          "total_us": 20082
+        },
+        {
+          "phases": [
+            {
+              "close_us": 382,
+              "open_us": 578,
+              "read_us": 654
+            },
+            {
+              "close_us": 441,
+              "open_us": 799,
+              "read_us": 499
+            }
+          ],
+          "read_only": true,
+          "total_us": 3378
+        },
+        {
+          "phases": [
+            {
+              "close_us": 693,
+              "open_us": 903,
+              "read_us": 1358
+            },
+            {
+              "close_us": 426,
+              "open_us": 1254,
+              "read_us": 561
+            }
+          ],
+          "read_only": true,
+          "total_us": 5226
+        },
+        {
+          "phases": [
+            {
+              "close_us": 1524,
+              "open_us": 1635,
+              "read_us": 6461
+            },
+            {
+              "close_us": 495,
+              "open_us": 1727,
+              "read_us": 4706
+            }
+          ],
+          "read_only": false,
+          "total_us": 16563
+        },
+        {
+          "phases": [
+            {
+              "close_us": 1041,
+              "open_us": 1484,
+              "read_us": 7656
+            },
+            {
+              "close_us": 757,
+              "open_us": 1456,
+              "read_us": 8665
+            }
+          ],
+          "read_only": false,
+          "total_us": 21083
+        },
+        {
+          "phases": [
+            {
+              "close_us": 404,
+              "open_us": 661,
+              "read_us": 721
+            },
+            {
+              "close_us": 460,
+              "open_us": 865,
+              "read_us": 629
+            }
+          ],
+          "read_only": true,
+          "total_us": 3760
+        },
+        {
+          "phases": [
+            {
+              "close_us": 475,
+              "open_us": 1061,
+              "read_us": 1002
+            },
+            {
+              "close_us": 439,
+              "open_us": 1330,
+              "read_us": 471
+            }
+          ],
+          "read_only": true,
+          "total_us": 4794
+        },
+        {
+          "phases": [
+            {
+              "close_us": 1099,
+              "open_us": 1993,
+              "read_us": 7819
+            },
+            {
+              "close_us": 934,
+              "open_us": 2137,
+              "read_us": 8529
+            }
+          ],
+          "read_only": false,
+          "total_us": 22530
+        },
+        {
+          "phases": [
+            {
+              "close_us": 1659,
+              "open_us": 1709,
+              "read_us": 8526
+            },
+            {
+              "close_us": 1874,
+              "open_us": 1486,
+              "read_us": 6226
+            }
+          ],
+          "read_only": false,
+          "total_us": 21507
+        },
+        {
+          "phases": [
+            {
+              "close_us": 502,
+              "open_us": 884,
+              "read_us": 1198
+            },
+            {
+              "close_us": 524,
+              "open_us": 962,
+              "read_us": 610
+            }
+          ],
+          "read_only": true,
+          "total_us": 4703
+        },
+        {
+          "phases": [
+            {
+              "close_us": 479,
+              "open_us": 718,
+              "read_us": 800
+            },
+            {
+              "close_us": 495,
+              "open_us": 789,
+              "read_us": 491
+            }
+          ],
+          "read_only": true,
+          "total_us": 3786
+        },
+        {
+          "phases": [
+            {
+              "close_us": 892,
+              "open_us": 2035,
+              "read_us": 9673
+            },
+            {
+              "close_us": 815,
+              "open_us": 1472,
+              "read_us": 6175
+            }
+          ],
+          "read_only": false,
+          "total_us": 21080
+        },
+        {
+          "phases": [
+            {
+              "close_us": 1206,
+              "open_us": 1539,
+              "read_us": 6300
+            },
+            {
+              "close_us": 1059,
+              "open_us": 2537,
+              "read_us": 4685
+            }
+          ],
+          "read_only": false,
+          "total_us": 17352
+        },
+        {
+          "phases": [
+            {
+              "close_us": 26527,
+              "open_us": 849,
+              "read_us": 857
+            },
+            {
+              "close_us": 530,
+              "open_us": 837,
+              "read_us": 602
+            }
+          ],
+          "read_only": true,
+          "total_us": 30227
+        },
+        {
+          "phases": [
+            {
+              "close_us": 456,
+              "open_us": 761,
+              "read_us": 839
+            },
+            {
+              "close_us": 572,
+              "open_us": 668,
+              "read_us": 459
+            }
+          ],
+          "read_only": true,
+          "total_us": 3791
+        },
+        {
+          "phases": [
+            {
+              "close_us": 1702,
+              "open_us": 2881,
+              "read_us": 8839
+            },
+            {
+              "close_us": 846,
+              "open_us": 2577,
+              "read_us": 9286
+            }
+          ],
+          "read_only": false,
+          "total_us": 26154
+        },
+        {
+          "phases": [
+            {
+              "close_us": 1070,
+              "open_us": 1683,
+              "read_us": 6360
+            },
+            {
+              "close_us": 21635,
+              "open_us": 1513,
+              "read_us": 7110
+            }
+          ],
+          "read_only": false,
+          "total_us": 39400
+        },
+        {
+          "phases": [
+            {
+              "close_us": 638,
+              "open_us": 834,
+              "read_us": 910
+            },
+            {
+              "close_us": 490,
+              "open_us": 771,
+              "read_us": 617
+            }
+          ],
+          "read_only": true,
+          "total_us": 4279
+        },
+        {
+          "phases": [
+            {
+              "close_us": 744,
+              "open_us": 849,
+              "read_us": 1232
+            },
+            {
+              "close_us": 500,
+              "open_us": 1213,
+              "read_us": 579
+            }
+          ],
+          "read_only": true,
+          "total_us": 5133
+        },
+        {
+          "phases": [
+            {
+              "close_us": 1281,
+              "open_us": 1629,
+              "read_us": 6708
+            },
+            {
+              "close_us": 678,
+              "open_us": 2007,
+              "read_us": 5488
+            }
+          ],
+          "read_only": false,
+          "total_us": 17811
+        }
+      ]
+    }
+  }
+}

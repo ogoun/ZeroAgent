@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-19",
+  "agent_sha256": "3e1f09779cd714a3ffea1c1f3aa8befe58c4d23f3409c0c3e7efeeb3de7efb74",
+  "model": "Qwen4-35B-A3B",
+  "backend": "llama.cpp",
+  "viewport": [
+    390,
+    844
+  ],
+  "test": "web/workflows-live.spec.js",
+  "environment": "Windows, Chromium. User actions through bfg ui, independent read-only journal and workspace assertions. Local release into dist. No external publication. Token counts are sums of recorded model.usage, without estimates for interrupted work.",
+  "S9": {
+    "changes": 2,
+    "acks": 6,
+    "calls": 6,
+    "input": 22728,
+    "cached": 22172,
+    "output": 401,
+    "kept": "1dd17190a2f261044d8e04d099db4ebe2754ff402e5c2b8b759498176ddd343a",
+    "new": "a253ff09c5a8678e1fd1962b2c329245e139e45f9cc6ced4e5d7ad42c4108fc0",
+    "oldExists": false
+  },
+  "S3": {
+    "changes": 2,
+    "acks": 0,
+    "calls": 6,
+    "input": 25388,
+    "cached": 24450,
+    "output": 1016,
+    "spec": "4f1d245a638418d67afd6684f9f1b348b2ae7ff26c10d0fa00eb60e89072bddb",
+    "page": "4d46e8ad5a3960326db32ccb5e3c7caae9bff81ad5674ab6e56d779ab296e917",
+    "checks": 3,
+    "release": "dist/index.html"
+  }
+}

@@ -28,6 +28,33 @@ use za_web::search::{SearchHit, SearchProvider, Searxng};
 use za_web::{FetchError, Fetched, WebConfig, WebGateway, web_fetch_tool, web_search_tool};
 
 const LONG: Duration = Duration::from_secs(20);
+
+#[tokio::test]
+async fn duckduckgo_subject_and_public_port_filter() {
+    let cfg = WebConfig {
+        ports: vec![80],
+        ..WebConfig::default()
+    };
+    let gw = Arc::new(WebGateway::new(cfg).unwrap());
+    let tool = za_web::duckduckgo_tool(gw, Arc::new(za_core::extract::Unavailable));
+    let args = json!({"query":"Rust & C++"});
+    let subjects = tool.subjects(&args);
+    assert!(subjects.network);
+    assert_eq!(subjects.hosts, ["lite.duckduckgo.com"]);
+    let out = search(&tool, args).await;
+    assert!(
+        out.is_error && out.content.contains("port 443"),
+        "{}",
+        out.content
+    );
+    assert_eq!(out.taint.as_deref(), Some("web"));
+    assert_eq!(out.requests.len(), 1);
+    assert_eq!(
+        out.requests[0].url,
+        "https://lite.duckduckgo.com/lite/?q=Rust+%26+C%2B%2B"
+    );
+    assert_eq!(out.requests[0].outcome, net_outcome::BLOCKED);
+}
 /// Отказ `get_provider` и резолвера поставщика (D126).
 const NOT_PROVIDER: &str = "not the configured search provider";
 

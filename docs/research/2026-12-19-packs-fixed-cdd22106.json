@@ -1,0 +1,528 @@
+{
+  "agent_sha256": "cdd2210632fe9f608bf936d59626fbc30b1cbc585ec314854a91883503b7ba1e",
+  "script_sha256": "5c668e2b70412737b5174fcc5159d7bb04ea0a9c4795b3eb7308a9c8f7cfb70e",
+  "model": "Qwen4-35B-A3B",
+  "context": 65536,
+  "tier": "small",
+  "seed": 29,
+  "temperature": 0,
+  "thinking": false,
+  "cache_prompt": false,
+  "max_tokens": 1024,
+  "summary": {
+    "docs-office": {
+      "pairs": 6,
+      "wins": 2,
+      "losses": 0,
+      "passes": false,
+      "off": {
+        "ok": 0,
+        "calls": 11,
+        "input": 18704,
+        "output": 410,
+        "cached": 0,
+        "tools": 6
+      },
+      "on": {
+        "ok": 2,
+        "calls": 10,
+        "input": 23257,
+        "output": 294,
+        "cached": 0,
+        "tools": 4
+      }
+    },
+    "mcp-adapt": {
+      "pairs": 6,
+      "wins": 2,
+      "losses": 0,
+      "passes": false,
+      "off": {
+        "ok": 0,
+        "calls": 9,
+        "input": 15321,
+        "output": 1524,
+        "cached": 0,
+        "tools": 2
+      },
+      "on": {
+        "ok": 2,
+        "calls": 6,
+        "input": 12258,
+        "output": 154,
+        "cached": 0,
+        "tools": 0
+      }
+    }
+  },
+  "pairs": [
+    {
+      "pack": "docs-office",
+      "case": 1,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "blocked_on_budget",
+        "exit": 4,
+        "activated": [
+          [
+            "docs-office",
+            "router"
+          ]
+        ],
+        "tools": 2,
+        "calls": 3,
+        "tree_sha256": "888860d513b9b90424699ebf034ebd9c1ca7bfe01be2a3ef78bf5f8f4ffe1afe",
+        "input": 5099,
+        "output": 99,
+        "cached": 0
+      },
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "888860d513b9b90424699ebf034ebd9c1ca7bfe01be2a3ef78bf5f8f4ffe1afe",
+        "input": 2292,
+        "output": 14,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "docs-office",
+      "case": 2,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "888860d513b9b90424699ebf034ebd9c1ca7bfe01be2a3ef78bf5f8f4ffe1afe",
+        "input": 2292,
+        "output": 15,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "888860d513b9b90424699ebf034ebd9c1ca7bfe01be2a3ef78bf5f8f4ffe1afe",
+        "input": 1651,
+        "output": 2,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "docs-office",
+      "case": 3,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "router"
+          ]
+        ],
+        "tools": 2,
+        "calls": 2,
+        "tree_sha256": "888860d513b9b90424699ebf034ebd9c1ca7bfe01be2a3ef78bf5f8f4ffe1afe",
+        "input": 3467,
+        "output": 116,
+        "cached": 0
+      },
+      "on": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "888860d513b9b90424699ebf034ebd9c1ca7bfe01be2a3ef78bf5f8f4ffe1afe",
+        "input": 2301,
+        "output": 51,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "docs-office",
+      "case": 4,
+      "first": "on",
+      "on": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "888860d513b9b90424699ebf034ebd9c1ca7bfe01be2a3ef78bf5f8f4ffe1afe",
+        "input": 2297,
+        "output": 22,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "blocked_on_budget",
+        "exit": 4,
+        "activated": [
+          [
+            "docs-office",
+            "router"
+          ]
+        ],
+        "tools": 2,
+        "calls": 3,
+        "tree_sha256": "888860d513b9b90424699ebf034ebd9c1ca7bfe01be2a3ef78bf5f8f4ffe1afe",
+        "input": 5183,
+        "output": 144,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "docs-office",
+      "case": 5,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "888860d513b9b90424699ebf034ebd9c1ca7bfe01be2a3ef78bf5f8f4ffe1afe",
+        "input": 1655,
+        "output": 2,
+        "cached": 0
+      },
+      "on": {
+        "ok": false,
+        "status": "blocked_on_budget",
+        "exit": 4,
+        "activated": [
+          [
+            "docs-office",
+            "user"
+          ]
+        ],
+        "tools": 2,
+        "calls": 3,
+        "tree_sha256": "888860d513b9b90424699ebf034ebd9c1ca7bfe01be2a3ef78bf5f8f4ffe1afe",
+        "input": 7041,
+        "output": 98,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "docs-office",
+      "case": 6,
+      "first": "on",
+      "on": {
+        "ok": false,
+        "status": "blocked_on_budget",
+        "exit": 4,
+        "activated": [
+          [
+            "docs-office",
+            "user"
+          ]
+        ],
+        "tools": 2,
+        "calls": 3,
+        "tree_sha256": "888860d513b9b90424699ebf034ebd9c1ca7bfe01be2a3ef78bf5f8f4ffe1afe",
+        "input": 7034,
+        "output": 94,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "docs-office",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "888860d513b9b90424699ebf034ebd9c1ca7bfe01be2a3ef78bf5f8f4ffe1afe",
+        "input": 1649,
+        "output": 47,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "mcp-adapt",
+      "case": 1,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "blocked_on_budget",
+        "exit": 4,
+        "activated": [
+          [
+            "mcp-adapt",
+            "router"
+          ]
+        ],
+        "tools": 1,
+        "calls": 3,
+        "tree_sha256": "c210f873304e8fb54cdd0e72d3ae9511b424a5ea32565a1e09afdf463bc09d0f",
+        "input": 5188,
+        "output": 92,
+        "cached": 0
+      },
+      "on": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "c210f873304e8fb54cdd0e72d3ae9511b424a5ea32565a1e09afdf463bc09d0f",
+        "input": 2045,
+        "output": 27,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "mcp-adapt",
+      "case": 2,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "c210f873304e8fb54cdd0e72d3ae9511b424a5ea32565a1e09afdf463bc09d0f",
+        "input": 2042,
+        "output": 24,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "router"
+          ]
+        ],
+        "tools": 1,
+        "calls": 2,
+        "tree_sha256": "c210f873304e8fb54cdd0e72d3ae9511b424a5ea32565a1e09afdf463bc09d0f",
+        "input": 3442,
+        "output": 159,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "mcp-adapt",
+      "case": 3,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "c210f873304e8fb54cdd0e72d3ae9511b424a5ea32565a1e09afdf463bc09d0f",
+        "input": 1667,
+        "output": 73,
+        "cached": 0
+      },
+      "on": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "c210f873304e8fb54cdd0e72d3ae9511b424a5ea32565a1e09afdf463bc09d0f",
+        "input": 2037,
+        "output": 19,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "mcp-adapt",
+      "case": 4,
+      "first": "on",
+      "on": {
+        "ok": true,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "c210f873304e8fb54cdd0e72d3ae9511b424a5ea32565a1e09afdf463bc09d0f",
+        "input": 2045,
+        "output": 26,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "c210f873304e8fb54cdd0e72d3ae9511b424a5ea32565a1e09afdf463bc09d0f",
+        "input": 1675,
+        "output": 861,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "mcp-adapt",
+      "case": 5,
+      "first": "off",
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "c210f873304e8fb54cdd0e72d3ae9511b424a5ea32565a1e09afdf463bc09d0f",
+        "input": 1673,
+        "output": 238,
+        "cached": 0
+      },
+      "on": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "c210f873304e8fb54cdd0e72d3ae9511b424a5ea32565a1e09afdf463bc09d0f",
+        "input": 2043,
+        "output": 30,
+        "cached": 0
+      }
+    },
+    {
+      "pack": "mcp-adapt",
+      "case": 6,
+      "first": "on",
+      "on": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "user"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "c210f873304e8fb54cdd0e72d3ae9511b424a5ea32565a1e09afdf463bc09d0f",
+        "input": 2046,
+        "output": 28,
+        "cached": 0
+      },
+      "off": {
+        "ok": false,
+        "status": "done",
+        "exit": 0,
+        "activated": [
+          [
+            "mcp-adapt",
+            "router"
+          ]
+        ],
+        "tools": 0,
+        "calls": 1,
+        "tree_sha256": "c210f873304e8fb54cdd0e72d3ae9511b424a5ea32565a1e09afdf463bc09d0f",
+        "input": 1676,
+        "output": 101,
+        "cached": 0
+      }
+    }
+  ]
+}

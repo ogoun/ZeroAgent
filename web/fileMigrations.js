@@ -1,0 +1,34 @@
+window.fileMigrations=({body,add,button,load,database,save,pick})=>{
+  const box=add(body,'div','','fx-card');
+  add(box,'h2','Проверить обновления базы');
+  add(box,'p','Для проектов с SQLite и SQLx. Проверка покажет, какие изменения из папки migrations уже применены к базе и какие ещё ожидают применения.');
+  add(box,'p','Проверяется локальная копия. Скрипты не запускаются, исходная база не меняется.','fx-notice');
+  const form=add(box,'form');
+  add(form,'label','Файл SQLite в проекте').htmlFor='fx-db';
+  const bar=add(form,'div','','fx-input');
+  const input=add(bar,'input');
+  input.id='fx-db';
+  input.placeholder='data/app.db';
+  input.value=database;
+  input.required=true;
+  input.autocomplete='off';
+  button(bar,'Обзор…','Выбрать файл базы',pick);
+  const submit=add(form,'button','Проверить','primary');
+  const answer=add(box,'div','','fx-result');
+  answer.setAttribute('role','status');
+  input.oninput=()=>{save(input.value);answer.replaceChildren()};
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(submit.disabled)return;
+    const path=input.value.trim().replaceAll('\\','/');
+    if(!path)return;
+    answer.textContent='Проверяю…';
+    submit.disabled=true;
+    input.readOnly=true;
+    const data=await load('migrations',path);
+    submit.disabled=input.readOnly=false;
+    if(!data)return;
+    answer.textContent=data.report||'Проверка недоступна.';
+    answer.classList.toggle('fx-error',!data.ok);
+  };
+};

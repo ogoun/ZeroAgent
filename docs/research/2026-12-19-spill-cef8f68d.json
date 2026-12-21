@@ -1,0 +1,348 @@
+{
+  "method": "Independent runs on Qwen4, same running llama.cpp, one 65536 slot. One read, same fixture per size, no prompt cache flush. Includes compaction. Exact means the two codes separated by a single space, without any other text. One trial per size. Input only, no comparison with Codex or a subscription.",
+  "totals": [
+    {
+      "rows": 30,
+      "baseline": {
+        "input": 8919,
+        "cached": 6360,
+        "fresh": 2559
+      },
+      "candidate": {
+        "input": 8885,
+        "cached": 6327,
+        "fresh": 2558
+      }
+    },
+    {
+      "rows": 365,
+      "baseline": {
+        "input": 68986,
+        "cached": 9252,
+        "fresh": 59734
+      },
+      "candidate": {
+        "input": 16191,
+        "cached": 6327,
+        "fresh": 9864
+      }
+    },
+    {
+      "rows": 490,
+      "baseline": {
+        "input": 87385,
+        "cached": 6168,
+        "fresh": 81217
+      },
+      "candidate": {
+        "input": 16190,
+        "cached": 6183,
+        "fresh": 10007
+      }
+    }
+  ],
+  "baseline": {
+    "agent_sha256": "b5ef5853637d4ff44deaac0f45c7ee68c488bf2ed73d1dc0246372726ef6526a",
+    "trials": [
+      {
+        "rows": 30,
+        "source_sha256": "8dff8ca86aaa358f1fc5345f7b3835da17898541d19a63392437cff7999321e4",
+        "raw_bytes": 2496,
+        "raw_tokens": 2413,
+        "visible_tokens": 2413,
+        "token_limit": 9830,
+        "spilled": false,
+        "preserved": true,
+        "exact_answer": false,
+        "cache_by_phase": {
+          "initial": {
+            "requests": 1,
+            "measured": 1,
+            "input": 3219,
+            "cached": 3084,
+            "share": 0.9580615097856477
+          },
+          "steady": {
+            "requests": 1,
+            "measured": 1,
+            "input": 5700,
+            "cached": 3276,
+            "share": 0.5747368421052632
+          },
+          "compact": {
+            "requests": 0,
+            "measured": 0,
+            "input": 0,
+            "cached": 0,
+            "share": null
+          },
+          "unmatched_usage": 0,
+          "peak_fresh": {
+            "turn": 2,
+            "initial": false,
+            "input": 5700,
+            "fresh": 2424,
+            "diff": {
+              "prefix_changed": false,
+              "previous_messages": 1,
+              "current_messages": 3,
+              "shared": 1
+            }
+          }
+        },
+        "passed": false,
+        "baseline": true
+      },
+      {
+        "rows": 365,
+        "source_sha256": "5a4bd4a6f219ca89457e45a41eabc1a997b349e2455b526c1f7a881025e4de5f",
+        "raw_bytes": 29966,
+        "raw_tokens": 29481,
+        "visible_tokens": 29481,
+        "token_limit": 9830,
+        "spilled": false,
+        "preserved": true,
+        "exact_answer": true,
+        "cache_by_phase": {
+          "initial": {
+            "requests": 2,
+            "measured": 2,
+            "input": 36168,
+            "cached": 6168,
+            "share": 0.1705374917053749
+          },
+          "steady": {
+            "requests": 0,
+            "measured": 0,
+            "input": 0,
+            "cached": 0,
+            "share": null
+          },
+          "compact": {
+            "requests": 1,
+            "measured": 1,
+            "input": 32818,
+            "cached": 3084,
+            "share": 0.09397281979401548
+          },
+          "unmatched_usage": 0,
+          "peak_fresh": {
+            "turn": 2,
+            "initial": true,
+            "input": 32950,
+            "fresh": 29866,
+            "diff": {
+              "prefix_changed": false,
+              "previous_messages": 1,
+              "current_messages": 4,
+              "shared": 0
+            }
+          }
+        },
+        "passed": false,
+        "baseline": true
+      },
+      {
+        "rows": 490,
+        "source_sha256": "abd6c4e2dd9462982a41ca605fe40a4230e6102379855a6ff78cd504ba4c4dd4",
+        "raw_bytes": 40216,
+        "raw_tokens": 39606,
+        "visible_tokens": 38688,
+        "token_limit": 9830,
+        "spilled": true,
+        "preserved": true,
+        "exact_answer": false,
+        "cache_by_phase": {
+          "initial": {
+            "requests": 2,
+            "measured": 2,
+            "input": 45360,
+            "cached": 6168,
+            "share": 0.13597883597883598
+          },
+          "steady": {
+            "requests": 0,
+            "measured": 0,
+            "input": 0,
+            "cached": 0,
+            "share": null
+          },
+          "compact": {
+            "requests": 1,
+            "measured": 1,
+            "input": 42025,
+            "cached": 0,
+            "share": 0
+          },
+          "unmatched_usage": 0,
+          "peak_fresh": {
+            "turn": 2,
+            "initial": true,
+            "input": 42142,
+            "fresh": 39058,
+            "diff": {
+              "prefix_changed": false,
+              "previous_messages": 1,
+              "current_messages": 4,
+              "shared": 0
+            }
+          }
+        },
+        "passed": false,
+        "baseline": true
+      }
+    ]
+  },
+  "candidate": {
+    "agent_sha256": "cef8f68d38f9e068709693b7c543474c3c1a35830e72bc3191d69188542adbb8",
+    "trials": [
+      {
+        "rows": 30,
+        "source_sha256": "8dff8ca86aaa358f1fc5345f7b3835da17898541d19a63392437cff7999321e4",
+        "raw_bytes": 2496,
+        "raw_tokens": 2413,
+        "visible_tokens": 2413,
+        "token_limit": 9830,
+        "spilled": false,
+        "preserved": true,
+        "exact_answer": true,
+        "cache_by_phase": {
+          "initial": {
+            "requests": 1,
+            "measured": 1,
+            "input": 3218,
+            "cached": 3084,
+            "share": 0.9583592293349906
+          },
+          "steady": {
+            "requests": 1,
+            "measured": 1,
+            "input": 5667,
+            "cached": 3243,
+            "share": 0.5722604552673373
+          },
+          "compact": {
+            "requests": 0,
+            "measured": 0,
+            "input": 0,
+            "cached": 0,
+            "share": null
+          },
+          "unmatched_usage": 0,
+          "peak_fresh": {
+            "turn": 2,
+            "initial": false,
+            "input": 5667,
+            "fresh": 2424,
+            "diff": {
+              "prefix_changed": false,
+              "previous_messages": 1,
+              "current_messages": 3,
+              "shared": 1
+            }
+          }
+        },
+        "passed": true,
+        "baseline": false
+      },
+      {
+        "rows": 365,
+        "source_sha256": "5a4bd4a6f219ca89457e45a41eabc1a997b349e2455b526c1f7a881025e4de5f",
+        "raw_bytes": 29966,
+        "raw_tokens": 29481,
+        "visible_tokens": 9719,
+        "token_limit": 9830,
+        "spilled": true,
+        "preserved": true,
+        "exact_answer": true,
+        "cache_by_phase": {
+          "initial": {
+            "requests": 1,
+            "measured": 1,
+            "input": 3218,
+            "cached": 3084,
+            "share": 0.9583592293349906
+          },
+          "steady": {
+            "requests": 1,
+            "measured": 1,
+            "input": 12973,
+            "cached": 3243,
+            "share": 0.24998072920681416
+          },
+          "compact": {
+            "requests": 0,
+            "measured": 0,
+            "input": 0,
+            "cached": 0,
+            "share": null
+          },
+          "unmatched_usage": 0,
+          "peak_fresh": {
+            "turn": 2,
+            "initial": false,
+            "input": 12973,
+            "fresh": 9730,
+            "diff": {
+              "prefix_changed": false,
+              "previous_messages": 1,
+              "current_messages": 3,
+              "shared": 1
+            }
+          }
+        },
+        "passed": true,
+        "baseline": false
+      },
+      {
+        "rows": 490,
+        "source_sha256": "abd6c4e2dd9462982a41ca605fe40a4230e6102379855a6ff78cd504ba4c4dd4",
+        "raw_bytes": 40216,
+        "raw_tokens": 39606,
+        "visible_tokens": 9718,
+        "token_limit": 9830,
+        "spilled": true,
+        "preserved": true,
+        "exact_answer": true,
+        "cache_by_phase": {
+          "initial": {
+            "requests": 1,
+            "measured": 1,
+            "input": 3218,
+            "cached": 2940,
+            "share": 0.9136109384711001
+          },
+          "steady": {
+            "requests": 1,
+            "measured": 1,
+            "input": 12972,
+            "cached": 3243,
+            "share": 0.25
+          },
+          "compact": {
+            "requests": 0,
+            "measured": 0,
+            "input": 0,
+            "cached": 0,
+            "share": null
+          },
+          "unmatched_usage": 0,
+          "peak_fresh": {
+            "turn": 2,
+            "initial": false,
+            "input": 12972,
+            "fresh": 9729,
+            "diff": {
+              "prefix_changed": false,
+              "previous_messages": 1,
+              "current_messages": 3,
+              "shared": 1
+            }
+          }
+        },
+        "passed": true,
+        "baseline": false
+      }
+    ]
+  }
+}

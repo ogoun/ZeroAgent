@@ -48,6 +48,8 @@ use super::{
 };
 use crate::AgentHome;
 
+mod worker;
+
 /// Предел вывода git со списками файлов и ссылок.
 const LIST_CAPTURE: usize = 64 << 20;
 /// Сколько байт содержимого мелких объектов читается одним `cat-file --batch`.
@@ -931,6 +933,57 @@ impl Session {
             }
         }
         Ok(res)
+    }
+
+    /// Fetch one ordinary blob by verified object id. No checkout or filters.
+    pub(super) async fn preview_blob(
+        &mut self,
+        repo: &Repo,
+        commit: &str,
+        path: &str,
+        limit: usize,
+    ) -> Option<Vec<u8>> {
+        let meta = self.message_of(repo, commit).await.ok()?;
+        if meta.skipped.iter().chain(&meta.secret).any(|p| p == path) {
+            return None;
+        }
+        let tree = self
+            .listing(
+                repo,
+                &[
+                    "--literal-pathspecs",
+                    "ls-tree",
+                    "-z",
+                    "-l",
+                    "--full-tree",
+                    commit,
+                    "--",
+                    path,
+                ],
+            )
+            .await
+            .ok()?;
+        let entries = parse_tree(&tree.stdout).ok()?;
+        let [entry] = entries.as_slice() else {
+            return None;
+        };
+        if entry.rel != path
+            || !is_oid(&entry.oid)
+            || entry.size > limit as u64
+            || !(entry.mode == MODE_FILE || entry.mode == MODE_EXEC)
+        {
+            return None;
+        }
+        let call = Call {
+            capture: Some(limit + 1),
+            ..Call::default()
+        };
+        let bytes = self
+            .run(repo, &["cat-file", "blob", &entry.oid], call, &[])
+            .await
+            .ok()?
+            .stdout;
+        (bytes.len() as u64 == entry.size).then_some(bytes)
     }
 
     /// Сведения сообщения чекпоинта `commit`: пропущенные сверх предела и секреты.

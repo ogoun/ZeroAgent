@@ -943,6 +943,49 @@ fn make_dir_with(dir: &Path, private: bool) -> io::Result<()> {
     }
 }
 
+/// Имя секретного файла (D103) — по последнему компоненту пути (`/` или `\`), без учёта
+/// регистра: `.env` и `.env.*` (кроме `.env.example`, `.env.sample`, `.env.template`,
+/// `.env.dist`), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*.kdbx`,
+/// `*.ppk` (ключ PuTTY, финальное ревью безопасности, Minor 2), закрытые ключи SSH без
+/// `.pub`, `.netrc`, `_netrc`, `.npmrc`, `.pypirc`, `.git-credentials`. `*.gpg` в списке нет
+/// осознанно: так называют и открытые связки ключей, и просто зашифрованные данные, а
+/// ложное срабатывание лишает файл чекпоинта; закрытый ключ PGP ловит фильтр содержимого.
+pub fn secret_name(rel: &str) -> bool {
+    let last = rel.rsplit(['/', '\\']).next().unwrap_or(rel);
+    let name = last.to_ascii_lowercase();
+    if name == ".env" {
+        return true;
+    }
+    if name.starts_with(".env.") {
+        return !matches!(
+            name.as_str(),
+            ".env.example" | ".env.sample" | ".env.template" | ".env.dist"
+        );
+    }
+    const EXT: [&str; 8] = [
+        ".pem",
+        ".key",
+        ".p12",
+        ".pfx",
+        ".jks",
+        ".keystore",
+        ".kdbx",
+        ".ppk",
+    ];
+    const EXACT: [&str; 9] = [
+        "id_rsa",
+        "id_dsa",
+        "id_ecdsa",
+        "id_ed25519",
+        ".netrc",
+        "_netrc",
+        ".npmrc",
+        ".pypirc",
+        ".git-credentials",
+    ];
+    EXT.iter().any(|e| name.ends_with(e)) || EXACT.contains(&name.as_str())
+}
+
 /// Путь — не символическая ссылка и не junction (на Windows junction — тоже ссылка у
 /// `symlink_metadata`); отсутствующий путь допустим.
 fn not_link(path: &Path) -> io::Result<()> {
@@ -1025,6 +1068,24 @@ pub fn read_dir_checked(r: &ResolvedPath) -> io::Result<Vec<std::ffi::OsString>>
         .collect())
 }
 
+/// Полный набор имён для предпросмотра. Пропущенная запись сделала бы
+/// результат недостоверным, поэтому и ошибка обхода, и превышение лимита — отказ.
+pub fn directory_snapshot(r: &ResolvedPath, limit: usize) -> io::Result<Vec<std::ffi::OsString>> {
+    let _drives = DriveScope::enter();
+    if !stat_checked(r)?.is_dir() {
+        return Err(io::Error::from(io::ErrorKind::NotADirectory));
+    }
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(&r.path)? {
+        if names.len() == limit {
+            return Err(io::Error::other("too many entries"));
+        }
+        names.push(entry?.file_name());
+    }
+    names.sort_unstable();
+    Ok(names)
+}
+
 /// Текст отказа открыть не обычный файл (FIFO, устройство, сокет, каталог).
 const NOT_REGULAR: &str = "not a regular file";
 /// Текст отказа писать в файл с несколькими жёсткими ссылками.
@@ -1053,6 +1114,16 @@ const HARD_LINKS: &str = "refusing to write a file with several hard links";
 /// открытием (открытие пойдёт по ней, Windows не даёт `openat`), подмена между сверкой и
 /// использованием процессом вне Job или группы — до SEC-100.
 pub fn open_checked(r: &ResolvedPath, write: bool) -> io::Result<File> {
+    open_inner(r, write, false)
+}
+
+/// Создать новый файл с проверкой открытого дескриптора. Никогда не открывает
+/// существующий файл для записи, даже если он появился после проверки пути.
+pub fn create_new_checked(r: &ResolvedPath) -> io::Result<File> {
+    open_inner(r, true, true)
+}
+
+fn open_inner(r: &ResolvedPath, write: bool, exclusive: bool) -> io::Result<File> {
     let _drives = DriveScope::enter();
     if std::fs::symlink_metadata(&r.path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(refuse_link(&r.path));
@@ -1083,9 +1154,9 @@ pub fn open_checked(r: &ResolvedPath, write: bool) -> io::Result<File> {
             other => other,
         }
     };
-    let (f, created) = match open(false) {
-        Ok(f) => (f, false),
-        Err(e) if write && e.kind() == io::ErrorKind::NotFound => (open(true)?, true),
+    let (f, created) = match open(exclusive) {
+        Ok(f) => (f, exclusive),
+        Err(e) if write && !exclusive && e.kind() == io::ErrorKind::NotFound => (open(true)?, true),
         Err(e) => return Err(e),
     };
     match verify_open(r, &f, write) {
@@ -1151,6 +1222,11 @@ fn verify_open(
         return Err(changed(None));
     }
     Ok(())
+}
+
+/// Проверяет уже открытый для чтения файл без создания или запроса права записи.
+pub fn single_link(file: &File) -> io::Result<bool> {
+    Ok(hard_links(file, &file.metadata()?)? == 1)
 }
 
 /// Число жёстких ссылок открытого файла.

@@ -711,11 +711,13 @@ async fn approved_call_still_hits_builtin_ban() {
             )
             .await;
         assert!(out.suspend.is_none());
-        assert_eq!(content(&out, 0), ("denied: memory client".into(), true));
+        assert!(out.memory_client_denied);
+        assert_eq!(content(&out, 0), ("denied: memory client (zam CLI). Use only listed memory tools. If absent, proceed from supplied context or ask for memory access. No server request was made.".into(), true));
         let out = b
             .batch(&reg, &env, 2, &[pc("r1", "read", json!({"path": s(&cfg)}))])
             .await;
         assert!(out.suspend.is_none());
+        assert!(!out.memory_client_denied);
         assert_eq!(content(&out, 0), ("denied: protected path".into(), true));
     }
     assert!(seen.lock().unwrap().is_empty(), "zam исполнен");
@@ -781,6 +783,10 @@ async fn request_grant_on_sealed_place_denied_without_asking() {
     std::fs::create_dir_all(user.join(".zeroaimemory")).unwrap();
     let mut env = b.env(RunMode::Auto);
     env.roots = Arc::new(b.d.roots.clone().with_home(&user).unwrap());
+    env.grants = Arc::new(vec![
+        grant_ro(&user.join(".zeroaimemory")),
+        grant_ro(&b.d.roots.za_home),
+    ]);
     let reg = registry(vec![]);
     let za_home = b.d.roots.za_home.clone();
     let mut paths = vec![
@@ -1201,6 +1207,114 @@ fn walk(d: &Path) -> Vec<PathBuf> {
         }
     }
     out
+}
+
+#[tokio::test]
+async fn request_grant_in_read_only_never_prompts_for_write_access() {
+    let b = bx("grant_read_only").await;
+    let env = b.env(RunMode::ReadOnly);
+    let reg = registry(vec![]);
+    let path = b.d.outside.join("file.txt");
+    for (i, mode) in ["rw", "ro"].into_iter().enumerate() {
+        let calls = [pc(
+            "g",
+            "request_grant",
+            json!({"path":s(&path),"mode":mode}),
+        )];
+        let result = b.batch(&reg, &env, i as u64 + 1, &calls).await;
+        if mode == "rw" {
+            assert!(result.suspend.is_none());
+            assert!(content(&result, 0).1);
+        } else {
+            assert_eq!(reasons(&result), ["grant"]);
+        }
+        assert!(result.grants.is_empty());
+    }
+    assert!(of_kind(&b.events().await, EventKind::GrantAdded).is_empty());
+}
+
+#[tokio::test]
+async fn request_grant_reuses_only_sufficient_existing_access() {
+    let b = bx("grant_existing").await;
+    let mut env = b.env(RunMode::Auto);
+    let file = b.d.outside.join("sample.txt");
+    let sibling = b.d.outside.join("sample.txt.bak");
+    let dir = b.d.outside.join("granted");
+    std::fs::create_dir(&dir).unwrap();
+    env.grants = Arc::new(vec![
+        grant_ro(&file),
+        Grant {
+            mode: GrantMode::Rw,
+            ..grant_ro(&dir)
+        },
+    ]);
+    let reg = registry(vec![]);
+    let nested = dir.join("child");
+    let link = dir.join("elsewhere");
+    let other = b.d.outside.join("unapproved");
+    std::fs::create_dir(&other).unwrap();
+    if make_dir_link(&link, &other) {
+        let calls = [pc(
+            "g",
+            "request_grant",
+            json!({"path": s(&link.join("child")), "mode":"ro"}),
+        )];
+        let result = b.batch(&reg, &env, 20, &calls).await;
+        assert_eq!(reasons(&result), ["grant"]);
+    }
+    for (i, (path, mode, ask)) in [
+        (&file, "ro", false),
+        (&file, "rw", true),
+        (&sibling, "ro", true),
+        (&nested, "ro", false),
+        (&nested, "rw", false),
+        (&b.d.outside, "ro", true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let calls = [pc(
+            "g",
+            "request_grant",
+            json!({"path": s(path), "mode":mode}),
+        )];
+        let result = b.batch(&reg, &env, i as u64 + 1, &calls).await;
+        assert_eq!(result.suspend.is_some(), ask, "{path:?} {mode}");
+        assert!(result.grants.is_empty());
+        if !ask {
+            let (text, error) = content(&result, 0);
+            assert!(!error && text.contains("already granted"), "{text}");
+        }
+    }
+    assert!(of_kind(&b.events().await, EventKind::GrantAdded).is_empty());
+}
+
+#[tokio::test]
+async fn request_grant_reuses_approval_within_a_replayed_batch() {
+    let b = bx("grant_batch").await;
+    let reg = registry(vec![]);
+    let env = b.env(RunMode::Auto);
+    let calls = [
+        pc(
+            "g1",
+            "request_grant",
+            json!({"path": s(&b.d.outside), "mode":"rw"}),
+        ),
+        pc(
+            "g2",
+            "request_grant",
+            json!({"path": s(&b.d.outside.join("file")), "mode":"ro"}),
+        ),
+    ];
+    let int = b.batch(&reg, &env, 1, &calls).await.suspend.unwrap();
+    b.approve(&int.id, json!({"approved":true})).await;
+    for _ in 0..2 {
+        let out = b.batch(&reg, &env, 1, &calls).await;
+        assert!(out.suspend.is_none());
+        assert_eq!(out.grants.len(), 1);
+        assert!(content(&out, 1).0.contains("already granted"));
+    }
+    assert_eq!(of_kind(&b.events().await, EventKind::GrantAdded).len(), 1);
 }
 
 #[tokio::test]
@@ -2051,7 +2165,7 @@ async fn only_external_link_calls_recorded_under_three_properties() {
 /// настоящего `bash`): третье свойство даёт только метка результата.
 fn labelled_bash() -> BashStub {
     BashStub::with(Arc::new(|cmd: &str, _cx: &ToolCx| ToolOutput {
-        taint: cmd.contains("label").then(|| "web".to_owned()),
+        taint: cmd.contains("label").then(|| "web".into()),
         ..ToolOutput::ok(format!("out of {cmd}"))
     }))
 }

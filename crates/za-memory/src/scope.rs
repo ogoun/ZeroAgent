@@ -300,11 +300,22 @@ impl ScopeGuard {
             let s = self.string_arg(v, "scope.solution", a)?;
             self.check_space(s, a)?;
         }
-        if present("all_solutions").and_then(Value::as_bool) == Some(true) {
-            return Err(self.outside("all_solutions", a));
-        }
-        if present("include_human").and_then(Value::as_bool) == Some(true) {
-            return Err(self.outside(HUMAN, a));
+        for field in [
+            "all_solutions",
+            "include_human",
+            "include_team",
+            "team_only",
+        ] {
+            if present(field).is_some_and(|v| v.as_bool() != Some(false)) {
+                return Err(self.outside(
+                    if field == "include_human" {
+                        HUMAN
+                    } else {
+                        field
+                    },
+                    a,
+                ));
+            }
         }
         if let Some(v) = present("spaces") {
             let Some(list) = v.as_array() else {

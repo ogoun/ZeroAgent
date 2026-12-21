@@ -1,5 +1,5 @@
 //! Извлекатель в отдельном процессе (R1-C2 D113, D127): `ProcessExtractor` запускает
-//! настоящий бинарник (`CARGO_BIN_EXE_zero-agent`, скрытая подкоманда `extract`) через
+//! настоящий бинарник (`CARGO_BIN_EXE_bfg`, скрытая подкоманда `extract`) через
 //! `za_jail::DirectRunner`. Разбор HTML и PDF, падение подпроцесса (крюк `--crash`),
 //! тайм-аут и бросок future (крюк `--hang`) убивают только подпроцесс.
 //!
@@ -60,7 +60,7 @@ fn dir(name: &str) -> PathBuf {
 }
 
 fn exe() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_zero-agent"))
+    PathBuf::from(env!("CARGO_BIN_EXE_bfg"))
 }
 
 fn extractor(tmp: &Path) -> ProcessExtractor {

@@ -269,6 +269,64 @@ fn sysmem_fallback_pauses_background_only() {
 }
 
 #[test]
+fn local_request_waits_for_first_gpu_poll_but_not_for_absent_hardware() {
+    let mut unpolled = snap();
+    unpolled.gpu_sampled_at = None;
+    unpolled.gpu_sampled_mono = None;
+    unpolled.gpu = GpuStatus::Unavailable {
+        reason: za_res::GPU_NOT_POLLED.into(),
+    };
+    let (tx, a) = setup(unpolled);
+    assert_eq!(
+        kind(a.check(Priority::Interactive, &gpu_need())),
+        Some(ResourceKind::Vram)
+    );
+    let mut unavailable = snap();
+    unavailable.gpu = GpuStatus::Unavailable {
+        reason: "no device".into(),
+    };
+    tx.send(unavailable).unwrap();
+    assert_eq!(a.check(Priority::Interactive, &gpu_need()), Verdict::Admit);
+}
+
+#[test]
+fn confirmed_exhaustion_holds_every_new_local_request_only() {
+    let (tx, a) = setup(with_vram_free(0));
+    for priority in [
+        Priority::Interactive,
+        Priority::Top,
+        Priority::Orchestrator,
+        Priority::Worker,
+        Priority::Job,
+        Priority::Arena,
+    ] {
+        assert_eq!(
+            kind(a.check(priority, &gpu_need())),
+            Some(ResourceKind::Vram),
+            "{priority:?}"
+        );
+    }
+    let mut remote = gpu_need();
+    remote.local_gpu = false;
+    assert_eq!(a.check(Priority::Interactive, &remote), Verdict::Admit);
+    tx.send(with_vram_free(1)).unwrap();
+    assert_eq!(a.check(Priority::Interactive, &gpu_need()), Verdict::Admit);
+    assert_eq!(
+        kind(a.check(Priority::Worker, &gpu_need())),
+        Some(ResourceKind::Vram)
+    );
+    let mut inferred = snap();
+    inferred.gpu = gpu(24576, Some(24576), None);
+    tx.send(inferred).unwrap();
+    assert_eq!(
+        kind(a.check(Priority::Top, &gpu_need())),
+        Some(ResourceKind::Vram)
+    );
+    tx.send(with_vram_free(2048)).unwrap();
+    assert_eq!(a.check(Priority::Worker, &gpu_need()), Verdict::Admit);
+}
+
+#[test]
 fn vram_exhausted_once_per_episode() {
     let mut full = snap();
     full.gpu = gpu(24576, Some(24400), Some(176));

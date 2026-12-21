@@ -1,0 +1,100 @@
+/* Mobile chat keeps the conversation and the reply box in the visible viewport. */
+@media(max-width:760px), (pointer:coarse) {
+  :root{
+    --safe-top:env(safe-area-inset-top,0px);
+    --bottom:env(safe-area-inset-bottom,0px);
+    --left:env(safe-area-inset-left,0px);
+    --right:env(safe-area-inset-right,0px);
+    --screen:var(--visual-h,100dvh)
+  }
+  body .shell{
+    height:var(--screen);position:relative;top:var(--visual-top,0px);
+    padding:var(--safe-top) var(--right) var(--bottom) var(--left);
+    container:chat / size
+  }
+  .shell .stream,aside nav,footer{overscroll-behavior:contain}
+  .shell footer{min-height:0;max-height:calc(var(--screen) - 64px - var(--safe-top) - var(--bottom));overflow:auto;padding:3px}
+  .shell .feed{padding:10px 0;font-size:16px}
+  .shell .feed summary{min-height:44px;padding-block:10px}
+  .shell .feed details{padding-block:0}
+  .shell .answer{max-height:min(65dvh,calc(var(--screen) - 128px))}
+  .shell .answer .request{min-height:64px}
+  .shell .answer .buttons button{flex-grow:1}
+  .shell :is(button,select),.palette button{min-height:44px;min-width:44px}
+  .shell .tools .submit{height:44px;width:44px}
+  .shell :is(input:not([type=checkbox]),textarea,select),dialog :is(input:not([type=checkbox]),textarea,select){font-size:16px}
+  dialog[open]:not(.zero-appearance){
+    inset:calc(var(--visual-top,0px) + var(--safe-top)) var(--right)
+      calc(100dvh - var(--screen) - var(--visual-top,0px) + var(--bottom)) var(--left);
+    max-height:calc(var(--screen) - 12px - var(--safe-top) - var(--bottom));
+    margin:auto;max-width:calc(100vw - var(--left) - var(--right) - 8px)
+  }
+  dialog.palette section{max-height:calc(var(--screen) - 105px - var(--safe-top) - var(--bottom))}
+}
+@media(max-width:760px), (pointer:coarse) and (max-width:1000px){
+  body .shell{display:block}
+  .shell .workspace{height:100%}
+  .shell aside{display:none}
+  .shell aside.open{
+    display:flex;position:fixed;inset:0 auto 0 0;width:min(295px,86vw);
+    gap:6px;padding:12px;z-index:3;box-shadow:var(--shadow)
+  }
+  .shell .toggle,.shell .veil{display:block}
+  .shell .veil{position:fixed;inset:0;background:#06181460!important;z-index:2;border-radius:0}
+  .workspace header{height:54px;padding:0 6px;gap:4px}
+  .workspace header button{padding:6px;font-size:14px}
+  .workspace .toggle,.workspace .shortcut{font-size:20px}
+  .path span,.info span,.shortcut kbd,.save span{display:none}
+  .workspace .path{flex:1}
+  .workspace .badge{font-size:12px;gap:5px;max-width:31%;white-space:normal;overflow-wrap:anywhere;line-height:1.15}
+  .shell :is(.welcome,footer,.feed){width:calc(100% - 22px)}
+  .shell .welcome{padding:6vh 5px 25px}
+  .welcome .starters{gap:7px;margin-top:18px}
+  .welcome .starters button{font-size:14px}
+  .shell .composer{padding:6px}
+  .shell .composer textarea{height:64px;padding:7px 9px;line-height:24px}
+  .shell .tools{gap:2px}
+  .shell .tools :is(button,select){padding-inline:4px}
+  .shell .tools :is(.attach,.save){flex:none;justify-content:center}
+  .shell .tools select{flex:1 1 36%;max-width:44%}
+  .shell .tools .model{flex:1 1 25%;max-width:none}
+  .shell .tools.steering label{flex:1 1 100%;min-height:40px}
+  .shell .info{margin:0 0 2px}
+  .shell .info button{width:100%;text-align:center;line-height:1.3}
+  .shell .controls{flex-wrap:wrap;gap:5px;margin-bottom:6px}
+  .shell .controls span{flex-basis:100%}
+  .shell .controls button{flex-grow:1;padding:6px}
+}
+@container chat (max-width:365px) {
+  .shell .tools:not(.steering){display:grid;grid-template-columns:repeat(4,1fr);gap:3px}
+  .shell .tools:not(.steering) :is(select,.model,button:first-child){grid-column:span 2;width:100%;max-width:none}
+  .shell .tools:not(.steering) .submit{justify-self:end}
+}
+@container chat (max-height:520px) {
+  .shell .welcome{padding-top:12px}
+  .shell .composer textarea{height:60px;padding-block:6px}
+  .shell footer:has(.answer) .info{display:none}
+  .shell aside.open{padding:5px 10px;gap:2px}
+  .shell .controls{flex-wrap:nowrap}
+  .shell .controls span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .shell .answer{padding:8px;gap:6px;max-height:none;overflow:visible}
+  .shell .answer .request{max-height:28cqh}
+  .shell .answer .buttons{gap:6px}
+  .shell .answer .buttons button{font-size:14px}
+}
+@container chat (max-height:300px){
+  .shell .workspace header{height:44px}
+  .shell .info{display:none}
+  .shell footer{max-height:calc(100cqh - 48px)}
+  .shell .composer textarea{height:42px}
+  .shell .answer .request{min-height:44px;max-height:54px}
+}
+@media(pointer:coarse){
+  .login input#pin{min-width:0;font-size:20px;letter-spacing:.18em}
+  .login section{min-width:0}
+  .login form button{min-height:44px}
+  .shell .composer textarea{field-sizing:content;min-height:44px;max-height:max(64px,25cqh)}
+  @supports(field-sizing:content){
+    .shell .composer textarea{height:auto}
+  }
+}

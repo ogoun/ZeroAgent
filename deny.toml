@@ -7,9 +7,11 @@ yanked = "deny"
 # RUSTSEC-2026-0192: `ttf-parser` не сопровождается (не уязвимость). Приходит только через
 # `lopdf 0.42` (`pdf-extract 0.12.1` требует `^0.42`, R1-C2 задача 10), где вызывается лишь при
 # создании документа со встроенным шрифтом (`lopdf::FontData::new`); разбор PDF в
-# `za-extract` (подпроцесс `zero-agent extract pdf`) этот путь не вызывает. Снять, когда
+# `za-extract` (подпроцесс `bfg extract pdf`) этот путь не вызывает. Снять, когда
 # `pdf-extract` перейдёт на `lopdf` ≥ 0.45 (там `skrifa` вместо `ttf-parser`).
 ignore = [
+    # syntect reads its own bundled syntax/theme dumps only. Drop when syntect migrates.
+    { id = "RUSTSEC-2025-0141", reason = "bincode 1.3.3 only via syntect 5.3 static embedded syntax and theme sets, no user-supplied dumps" },
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser only via lopdf FontData::new (PDF creation), not on the za-extract parsing path" },
 ]
 
@@ -27,6 +29,20 @@ allow = [
     # разрешительная лицензия без копилефта.
     "CDLA-Permissive-2.0",
 ]
+
+# Common Markdown engine. Match the exact transitive packages and versions.
+# Redistributed notices and source links are included in bfg at /licenses.txt.
+[[licenses.exceptions]]
+crate = "cssparser@=0.38.0"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "dtoa-short@=0.3.5"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "finl_unicode@=1.5.1"
+allow = ["Unicode-DFS-2016"]
 
 [bans]
 multiple-versions = "warn"

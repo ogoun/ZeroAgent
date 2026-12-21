@@ -1,0 +1,19 @@
+.palette.projects{width:min(660px,96vw);padding:clamp(12px,3vw,20px);overflow-wrap:anywhere}
+.projects header,.projects>div{justify-content:space-between;padding:0;border:0;height:auto}
+.projects h2{margin:0;font-size:21px}
+.projects header button{font-size:23px;line-height:1}
+.projects p,.projects small{color:var(--muted);font-size:14px}
+.projects>p{margin:5px 0}
+.projects section{overscroll-behavior:contain;scrollbar-width:thin}
+.projects article{display:flex;align-items:center;gap:6px;justify-content:space-between;border-top:1px solid var(--line);padding:10px 4px;margin:0}
+.projects article small{display:block;color:var(--accent)}
+.projects article strong{margin:0;color:var(--ink);font-size:16px}
+.projects time{display:block;margin-top:3px;font-size:13px;font-variant-numeric:tabular-nums}
+.projects article p{font-size:13px}
+.projects summary{font-size:13px;cursor:pointer;color:var(--muted);padding:4px 0}
+.projects article div+div{display:flex;gap:4px}
+.projects button{padding:9px;font-size:14px}
+.projects article button+button{background:var(--tint);color:var(--accent)}
+.projects>div:last-child{padding-top:6px;border-top:1px solid var(--line);flex-wrap:wrap;gap:0}
+.projects>div:last-child button:first-child{width:100%;background:var(--side);margin-bottom:3px}
+@media(max-width:520px){.projects article{display:block}.projects article button{justify-content:center}.projects article div+div{margin-top:5px}}

@@ -1,0 +1,8 @@
+.agent-tree{max-height:24dvh;overflow:auto;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:11px;padding:4px 12px;margin:0 0 10px;background:var(--side);font-size:13px;font-variant-numeric:tabular-nums}
+.agent-tree .child{padding-left:12px;border-left:2px solid var(--line)}
+.agent-tree textarea{border:1px solid var(--line);background:var(--paper)}
+.agent-tree .controls{display:flex;flex-wrap:wrap;gap:6px;padding:4px 0}
+.agent-tree summary{cursor:pointer;padding:7px 0}
+.agent-tree time{float:right;color:var(--muted)}
+.agent-tree .meter{color:var(--muted)}
+.agent-tree p{color:var(--muted);margin:2px 0 6px}

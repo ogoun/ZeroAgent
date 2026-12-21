@@ -9,10 +9,9 @@ mod fake_zam;
 use std::sync::Arc;
 
 use fake_zam::{FakeZam, WAIT, within};
-use za_memory::vault::{SKIP_NO_SOLUTION, SKIP_UNTRUSTED};
 use za_memory::{
-    ErrorKind, KeyState, MemoryConfig, SolutionVault, VaultClient, VaultError, VaultKeys,
-    VaultScope, ZamClient,
+    ErrorKind, KeyState, MemoryConfig, SolutionSkip, SolutionVault, VaultClient, VaultError,
+    VaultKeys, VaultScope, ZamClient,
 };
 use za_secrets::{MaskCell, SecretStore};
 
@@ -95,13 +94,12 @@ async fn untrusted_not_found_names_reason() {
     assert_eq!(
         e,
         VaultError::NotFound {
-            solution_skipped: Some(SKIP_UNTRUSTED)
+            solution_skipped: Some(SolutionSkip::Untrusted)
         }
     );
-    assert!(
-        e.to_string()
-            .contains("Vault решения не читается: проект не доверен (zero-agent trust)"),
-        "{e}"
+    assert_eq!(
+        e.to_string(),
+        "Vault решения не читается: проект не доверен (bfg trust); в личном Vault ключа нет"
     );
     // Vault решения недоверенного проекта не запрашивается вовсе.
     let routes: Vec<String> = fake.seen().iter().map(|s| s.route().to_owned()).collect();
@@ -113,11 +111,25 @@ async fn untrusted_not_found_names_reason() {
     assert_eq!(
         e,
         VaultError::NotFound {
-            solution_skipped: Some(SKIP_NO_SOLUTION)
+            solution_skipped: Some(SolutionSkip::Unbound)
         }
     );
-    assert!(e.to_string().contains("zero-agent memory init"), "{e}");
+    assert!(e.to_string().contains("bfg memory init"), "{e}");
     assert!(!e.is_waitable());
+    // Доверие не проверено (журнал проекта занят): своя причина, а не «не доверен» (M1).
+    let busy = SolutionVault::Unchecked("журнал проекта занят".to_owned());
+    let e = within(WAIT, "unchecked", v.find("demo-key", &busy))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "Vault решения не читается: журнал проекта занят; в личном Vault ключа нет"
+    );
+    let routes: Vec<String> = fake.seen().iter().map(|s| s.route().to_owned()).collect();
+    assert!(
+        routes.iter().all(|r| r == "/api/v1/spaces/knowledge/vault"),
+        "{routes:?}"
+    );
 }
 
 #[tokio::test]
@@ -155,19 +167,19 @@ async fn environment_records_are_not_keys() {
     assert!(fake.reveals().is_empty());
 }
 
+/// Раскрытие у заблокированного Vault — 503 `vault-locked` (раскрытие мимо маски — только
+/// `test-hooks`, M5 ревью задачи 5).
+#[cfg(feature = "test-hooks")]
 #[tokio::test]
-async fn locked_list_and_reveal() {
-    let mut fake = FakeZam::start().await;
+async fn reveal_of_locked_vault_is_locked() {
+    let fake = FakeZam::start().await;
     fake.add_vault("knowledge", "demo-key", "token", Some(&value("l")));
     fake.lock_vault("master key file is missing");
     let v = VaultClient::new(client(&fake));
-    // Метаданные открыты и при блокировке: запись находится.
-    let (item, locked) = within(WAIT, "locate", v.locate("demo-key", &bound()))
+    let item = within(WAIT, "find", v.find("demo-key", &bound()))
         .await
         .unwrap();
-    assert_eq!(locked.as_deref(), Some("master key file is missing"));
-    // Раскрытие — 503 `vault-locked`.
-    let e = within(WAIT, "reveal", v.reveal(&item, None))
+    let e = within(WAIT, "reveal", v.reveal_unmasked(&item, None))
         .await
         .unwrap_err();
     assert_eq!(
@@ -176,6 +188,20 @@ async fn locked_list_and_reveal() {
     );
     assert!(e.is_waitable());
     assert!(e.to_string().starts_with("Vault заблокирован"), "{e}");
+}
+
+#[tokio::test]
+async fn locked_list_and_reveal() {
+    let mut fake = FakeZam::start().await;
+    fake.add_vault("knowledge", "demo-key", "token", Some(&value("l")));
+    fake.lock_vault("master key file is missing");
+    let v = VaultClient::new(client(&fake));
+    // Метаданные открыты и при блокировке: запись находится.
+    let found = within(WAIT, "locate", v.locate("demo-key", &bound()))
+        .await
+        .unwrap();
+    assert_eq!(found.locked.as_deref(), Some("master key file is missing"));
+    assert_eq!(found.solution_skipped, None);
     // `VaultKeys` у заблокированного Vault ждёт без запроса раскрытия; список не
     // кэшируется — разблокировку видит следующая попытка.
     let keys = VaultKeys::new(
@@ -236,22 +262,162 @@ async fn name_query_param_never_sent() {
 async fn reveal_carries_session_header() {
     let fake = FakeZam::start().await;
     let id = fake.add_vault("knowledge", "demo-key", "token", Some(&value("h")));
-    let v = VaultClient::new(client(&fake));
-    let item = within(WAIT, "find", v.find("demo-key", &bound()))
-        .await
-        .unwrap();
+    let names = ["demo-key".to_owned()];
     let session = "za-0123456789abcdef-0192f1c4-7a1e-7c3b-9a55-2b1f6f0d9e77";
     // `run` — с сессией этого run.
-    let got = within(WAIT, "run", v.reveal(&item, Some(session)))
-        .await
-        .unwrap();
-    assert_eq!(got, value("h"));
-    // `ask` и `models probe` — без сессии.
-    within(WAIT, "ask", v.reveal(&item, None)).await.unwrap();
+    let run = VaultKeys::new(
+        VaultClient::new(client(&fake)),
+        bound(),
+        Arc::new(MaskCell::default()),
+    );
+    within(WAIT, "run", run.reveal(&names, Some(session))).await;
+    assert_eq!(run.get("demo-key"), Some(value("h")));
+    // `ask` и `models probe` — без сессии (свой процесс — свой кэш).
+    let ask = VaultKeys::new(
+        VaultClient::new(client(&fake)),
+        bound(),
+        Arc::new(MaskCell::default()),
+    );
+    within(WAIT, "ask", ask.reveal(&names, None)).await;
     assert_eq!(
         fake.reveals(),
         [(id.clone(), Some(session.to_owned())), (id, None)]
     );
+}
+
+/// I1 ревью задачи 5: 403 `solution-access` списка Vault решения — ключ ищется в личном,
+/// причина пропуска видна в раскрытии; ключа нет и там — правдивая причина.
+#[tokio::test]
+async fn solution_forbidden_falls_back_to_knowledge() {
+    let fake = FakeZam::start().await;
+    fake.forbid_solution(SOLUTION, "pending");
+    fake.add_vault(SOLUTION, "demo-key", "token", Some(&value("s")));
+    let id = fake.add_vault("knowledge", "demo-key", "token", Some(&value("k")));
+    let keys = VaultKeys::new(
+        VaultClient::new(client(&fake)),
+        bound(),
+        Arc::new(MaskCell::default()),
+    );
+    let (revealed, states) =
+        within(WAIT, "keys", keys.reveal(&["demo-key".to_owned()], None)).await;
+    assert_eq!(states["demo-key"], KeyState::Ready);
+    assert_eq!(keys.get("demo-key"), Some(value("k")));
+    assert_eq!(revealed.len(), 1);
+    assert_eq!(revealed[0].scope, "knowledge");
+    assert_eq!(revealed[0].item, id);
+    let Some(SolutionSkip::Unavailable(why)) = &revealed[0].solution_skipped else {
+        panic!("{revealed:?}");
+    };
+    assert!(why.contains("нет доступа к решению"), "{why}");
+    // Ключа нет и в личном: «Vault решения недоступен: …; в личном Vault ключа нет».
+    let v = VaultClient::new(client(&fake));
+    let e = within(WAIT, "missing", v.find("other-key", &bound()))
+        .await
+        .unwrap_err();
+    assert!(!e.is_waitable());
+    let text = e.to_string();
+    assert!(
+        text.starts_with("Vault решения недоступен: нет доступа к решению"),
+        "{text}"
+    );
+    assert!(text.ends_with("; в личном Vault ключа нет"), "{text}");
+}
+
+/// I1: 404 списка Vault решения (решение удалено или неизвестно) — ключ из личного; причина
+/// не говорит «не найден в решении».
+#[tokio::test]
+async fn solution_not_found_falls_back_to_knowledge() {
+    let fake = FakeZam::start().await;
+    let route = format!("/api/v1/spaces/{SOLUTION}/vault");
+    fake.fail(&route, 404, "about:blank", None);
+    fake.add_vault("knowledge", "demo-key", "token", Some(&value("k")));
+    let v = VaultClient::new(client(&fake));
+    let found = within(WAIT, "locate", v.locate("demo-key", &bound()))
+        .await
+        .unwrap();
+    assert_eq!(found.item.scope, VaultScope::Knowledge);
+    assert_eq!(
+        found.solution_skipped,
+        Some(SolutionSkip::Unavailable("fake 404".to_owned()))
+    );
+    let shown = found.solution_skipped.unwrap().to_string();
+    assert_eq!(shown, "Vault решения недоступен: fake 404");
+    assert!(!shown.contains("не найден"), "{shown}");
+    let e = within(WAIT, "missing", v.find("other-key", &bound()))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "Vault решения недоступен: fake 404; в личном Vault ключа нет"
+    );
+    // Временная ошибка списка решения — по-прежнему ожидание, а не пропуск.
+    let fake = FakeZam::start().await;
+    fake.fail(&route, 503, "about:blank", None);
+    fake.add_vault("knowledge", "demo-key", "token", Some(&value("k")));
+    let v = VaultClient::new(client(&fake));
+    let e = within(WAIT, "503", v.find("demo-key", &bound()))
+        .await
+        .unwrap_err();
+    assert!(e.is_waitable(), "{e:?}");
+}
+
+/// I1: запись окружения (`host`) с именем ключа в Vault решения не закрывает ключ в личном;
+/// `NotAKey` — только если ключа нет нигде.
+#[tokio::test]
+async fn host_in_solution_does_not_shadow_key() {
+    let fake = FakeZam::start().await;
+    fake.add_vault(SOLUTION, "demo-key", "host", None);
+    fake.add_vault(SOLUTION, "Other-Key", "environment", None);
+    let id = fake.add_vault("knowledge", "demo-key", "token", Some(&value("k")));
+    fake.add_vault("knowledge", "other-key", "token", Some(&value("o")));
+    let v = VaultClient::new(client(&fake));
+    let found = within(WAIT, "locate", v.locate("demo-key", &bound()))
+        .await
+        .unwrap();
+    assert_eq!(found.item.id, id);
+    assert_eq!(found.item.scope, VaultScope::Knowledge);
+    assert_eq!(found.solution_skipped, None);
+    // Без учёта регистра — тоже: окружение решения ключ не закрывает.
+    let found = within(WAIT, "case", v.locate("Other-Key", &bound()))
+        .await
+        .unwrap();
+    assert_eq!(found.item.scope, VaultScope::Knowledge);
+    assert_eq!(found.item.title, "other-key");
+    // Ключа нет нигде, запись окружения есть — `NotAKey`.
+    let fake = FakeZam::start().await;
+    fake.add_vault(SOLUTION, "demo-key", "host", None);
+    let v = VaultClient::new(client(&fake));
+    let e = within(WAIT, "host only", v.find("demo-key", &bound()))
+        .await
+        .unwrap_err();
+    assert_eq!(e, VaultError::NotAKey);
+}
+
+/// M7 ревью задачи 5: значение короче 8 символов маска не узнает — раскрытие помечено
+/// `short` (без значения и длины).
+#[tokio::test]
+async fn short_value_is_flagged() {
+    let fake = FakeZam::start().await;
+    let short = ["q7", "Zx9"].concat();
+    fake.add_vault("knowledge", "short-key", "token", Some(&short));
+    fake.add_vault("knowledge", "long-key", "token", Some(&value("l")));
+    let keys = VaultKeys::new(
+        VaultClient::new(client(&fake)),
+        bound(),
+        Arc::new(MaskCell::default()),
+    );
+    let (revealed, _) = within(
+        WAIT,
+        "keys",
+        keys.reveal(&["short-key".to_owned(), "long-key".to_owned()], None),
+    )
+    .await;
+    let flags: Vec<(&str, bool)> = revealed
+        .iter()
+        .map(|r| (r.name.as_str(), r.short))
+        .collect();
+    assert_eq!(flags, [("short-key", true), ("long-key", false)]);
+    assert!(!format!("{revealed:?}").contains(&short));
 }
 
 #[tokio::test]
@@ -320,14 +486,23 @@ async fn unavailable_waits_forbidden_does_not() {
         matches!(&states["k"], KeyState::Waiting(r) if r.contains("сервер памяти недоступен")),
         "{states:?}"
     );
-    // Vault решения закрыт (403 `solution-access`) — ошибка без ожидания.
+    // Vault решения закрыт (403 `solution-access`), в личном ключа нет — ошибка без ожидания
+    // с причиной пропуска (I1).
     let fake = FakeZam::start().await;
     fake.forbid_solution(SOLUTION, "pending");
     let v = VaultClient::new(client(&fake));
     let e = within(WAIT, "forbidden", v.find("k", &bound()))
         .await
         .unwrap_err();
-    assert_eq!(e, VaultError::Forbidden);
+    assert!(
+        matches!(
+            &e,
+            VaultError::NotFound {
+                solution_skipped: Some(SolutionSkip::Unavailable(_))
+            }
+        ),
+        "{e:?}"
+    );
     assert!(!e.is_waitable());
     // 503 `about:blank` списка — временная ошибка, ждать.
     let fake = FakeZam::start().await;

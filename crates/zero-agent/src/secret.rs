@@ -1,14 +1,16 @@
 //! Секреты бинарника (R1-C1 D90; R1-M D143, D144, D160): кэш [`StoreSecrets`] для `Gateway`
 //! и маскировки, маска значений JSON, фильтр секретов чекпоинтов (R1-C2 D103), команда
-//! `zero-agent secret list`.
+//! `bfg secret list`.
 //!
 //! Источник ключей — Vault памяти ZeroAIMemory (решение владельца 1): команда раскрывает
 //! только нужные ей ключи ([`crate::memory::wait_for_keys`]), [`StoreSecrets::for_command`]
-//! кладёт их в кэш, маска — снимок маски процесса после раскрытия (D160). Команды без
-//! раскрытия — [`StoreSecrets::unrevealed`] (`models`, `doctor`, `inspect`, `resources`) и
-//! [`StoreSecrets::patterns_only`] (`audit`, `journal export`, `checkpoints restore`: журнал
-//! маскировался при записи, D100, D144). `ZA_SECRET_*` читает только сборка с признаком
-//! `test-hooks` без `[memory]` (тесты R1-A…R1-C2); обычная и release-сборка — нет.
+//! кладёт их в кэш, маска — снимок маски процесса после раскрытия (D160), фильтр чекпоинтов
+//! знает все известные значения процесса, в том числе токен памяти (M8 ревью задачи 5).
+//! Команды без раскрытия — [`StoreSecrets::unrevealed`] (`models`, `doctor`, `inspect`,
+//! `resources`: маска с токеном памяти) и [`StoreSecrets::patterns_only`] (`audit`, `journal
+//! export`, `checkpoints restore`: журнал маскировался при записи, D100, D144). `ZA_SECRET_*`
+//! читает только сборка с признаком `test-hooks` без `[memory]` (тесты R1-A…R1-C2); обычная
+//! и release-сборка — нет.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -18,7 +20,7 @@ use std::process::ExitCode;
 use serde_json::Value;
 use za_llm::config::secret_env_name;
 use za_llm::{Secret, SecretSource};
-use za_memory::{SolutionVault, VaultScope};
+use za_memory::{SolutionVault, Token, VaultScope, process_mask};
 use za_secrets::{MIN_SECRET_LEN, MaskCell, SecretMasker, SecretStore, known_values};
 use za_tools::SecretFilter;
 
@@ -35,6 +37,7 @@ pub const VAULT_SOURCE: &str = "Vault памяти (решение, затем �
 /// Секреты команды: значения, причины «нет ключа», маска (D90, D143, D160).
 #[derive(Clone)]
 pub struct StoreSecrets {
+    subscription: Option<std::sync::Arc<crate::subscription::Connection>>,
     /// Вид источника: `vault`, `env` (тестовая сборка), `none` (памяти нет), `patterns`.
     kind: &'static str,
     /// Имя → значение; пустые значения не хранятся.
@@ -45,6 +48,9 @@ pub struct StoreSecrets {
     source: Option<KeySource>,
     /// Маска команды: снимок маски процесса после раскрытия (D160).
     masker: SecretMasker,
+    /// Известные значения маски процесса (токен памяти, раскрытые ключи) — для фильтра
+    /// чекпоинтов (D103, M8 ревью задачи 5).
+    process: Vec<(String, String)>,
 }
 
 impl Default for StoreSecrets {
@@ -67,11 +73,13 @@ impl StoreSecrets {
             })
             .collect();
         let mut s = Self {
+            subscription: None,
             kind: store.kind(),
             cache,
             missing: BTreeMap::new(),
             source: None,
             masker: SecretMasker::default(),
+            process: Vec::new(),
         };
         s.masker = SecretMasker::new(known_values(&s));
         s
@@ -93,6 +101,7 @@ impl StoreSecrets {
             KeySource::Off(_) => "none",
         };
         Self {
+            subscription: None,
             kind,
             cache: ring
                 .values()
@@ -103,25 +112,43 @@ impl StoreSecrets {
             missing: ring.missing().clone(),
             source: Some(ring.source.clone()),
             masker: (*cell.current()).clone(),
+            process: cell.known(),
         }
+    }
+
+    pub(crate) async fn for_model(
+        home: &Path,
+        id: Option<&za_llm::EndpointId>,
+        ring: &KeyRing,
+        cell: &MaskCell,
+    ) -> Result<Self, crate::models::CommandError> {
+        let subscription = match id {
+            Some(id) => Some(crate::subscription::connect(home, id, cell).await?),
+            None => None,
+        };
+        let mut credentials = Self::for_command(ring, cell);
+        credentials.subscription = subscription.map(std::sync::Arc::new);
+        Ok(credentials)
     }
 
     /// Команда без раскрытия ключей (`models`, `doctor`, `inspect`, `resources`, D143):
     /// эндпоинты с `key_ref` — `Inactive` с причиной; в тестовой сборке без `[memory]` —
-    /// `ZA_SECRET_*`.
-    pub fn unrevealed(cfg: &AgentConfig) -> Self {
-        Self::for_command(&KeyRing::unrevealed(cfg), &MaskCell::default())
+    /// `ZA_SECRET_*`. Маска знает значение токена памяти `token` (D160, M8 ревью задачи 5).
+    pub fn unrevealed(cfg: &AgentConfig, token: Option<&Token>) -> Self {
+        Self::for_command(&KeyRing::unrevealed(cfg), &process_mask(token))
     }
 
     /// Только шаблоны (D144): `audit`, `journal export` и `checkpoints restore` ключи не
     /// раскрывают — журнал маскировался при записи (D100), фильтр чекпоинтов — только PEM.
     pub fn patterns_only() -> Self {
         Self {
+            subscription: None,
             kind: "patterns",
             cache: BTreeMap::new(),
             missing: BTreeMap::new(),
             source: None,
             masker: SecretMasker::default(),
+            process: Vec::new(),
         }
     }
 
@@ -131,8 +158,10 @@ impl StoreSecrets {
     }
 
     /// Фильтр секретов чекпоинтов (D103): `true`, если в байтах файла есть известное
-    /// значение хранилища (`known_values`), блок PEM закрытого ключа или закрытого ключа
-    /// PGP ([`has_private_key_pem`]) либо файл — ключ PuTTY ([`is_putty_key`]). Широкие шаблоны
+    /// значение хранилища (`known_values`) или маски процесса (токен памяти, раскрытые ключи,
+    /// M8 ревью задачи 5; от [`MIN_SECRET_LEN`] символов), блок PEM закрытого ключа или
+    /// закрытого ключа PGP ([`has_private_key_pem`]) либо файл — ключ PuTTY ([`is_putty_key`]).
+    /// Широкие шаблоны
     /// [`SecretMasker`] не применяются: ложное срабатывание молча лишило бы файл
     /// чекпоинта и восстановления. Размер файла ограничивает `za-tools`
     /// (`SECRET_SCAN_MAX`).
@@ -143,6 +172,12 @@ impl StoreSecrets {
     pub fn checkpoint_filter(&self) -> SecretFilter {
         let mut values: Vec<Vec<u8>> = known_values(self)
             .into_iter()
+            .chain(
+                self.process
+                    .iter()
+                    .filter(|(_, v)| v.chars().count() >= MIN_SECRET_LEN)
+                    .cloned(),
+            )
             .map(|(_, v)| v.into_bytes())
             .collect();
         values.sort();
@@ -190,6 +225,10 @@ impl StoreSecrets {
 }
 
 impl SecretSource for StoreSecrets {
+    fn subscription(&self, id: &za_llm::EndpointId) -> Option<za_llm::http::CodexSession> {
+        self.subscription.as_ref()?.session(id)
+    }
+
     fn get(&self, key_ref: &str) -> Option<Secret> {
         self.lookup(key_ref).map(|v| Secret::new(v.clone()))
     }
@@ -378,7 +417,7 @@ pub fn source_text(kind: &str) -> String {
     }
 }
 
-/// `zero-agent secret list [--project P]` (D144): `key_ref` конфигурации — где найден в Vault
+/// `bfg secret list [--project P]` (D144): `key_ref` конфигурации — где найден в Vault
 /// (решения, затем личном), тип записи, «Vault заблокирован»; отдельной строкой — число
 /// записей окружения. Значения не раскрываются. Vault решения — у доверенного проекта
 /// `project` (по умолчанию — текущий каталог). Нет `[memory]` — ключей моделей нет; в
@@ -388,7 +427,7 @@ pub async fn cmd_secret_list(home: &Path, project: Option<&Path>) -> ExitCode {
     let cfg = match load_config(home) {
         Ok(cfg) => cfg,
         Err(e) => {
-            eprintln!("zero-agent: config.toml не прочитан, key_ref не показаны: {e}");
+            eprintln!("bfg: config.toml не прочитан, key_ref не показаны: {e}");
             AgentConfig::default()
         }
     };
@@ -398,7 +437,7 @@ pub async fn cmd_secret_list(home: &Path, project: Option<&Path>) -> ExitCode {
         .map(|m| {
             m.endpoints
                 .iter()
-                .filter_map(|e| e.key_ref.clone())
+                .flat_map(|e| e.key_refs().map(str::to_owned))
                 .collect()
         })
         .unwrap_or_default();
@@ -451,24 +490,35 @@ async fn vault_list(mem: &Memory, key_refs: &[String]) -> String {
     refs.dedup();
     for k in refs {
         let line = match vault.locate(k, solution).await {
-            Ok((item, locked)) => {
-                let place = match item.scope {
+            Ok(found) => {
+                let place = match found.item.scope {
                     VaultScope::Solution(_) => "в Vault решения",
                     VaultScope::Knowledge => "в личном Vault",
                 };
-                let lock = match locked {
+                let lock = match found.locked {
                     Some(r) if r.trim().is_empty() => "  (Vault заблокирован)".to_owned(),
                     Some(r) => format!("  (Vault заблокирован: {r})"),
                     None => String::new(),
                 };
-                format!("  {k:<20} {place}  {}{lock}\n", item.item_type)
+                // I1 ревью задачи 5: Vault решения недоступен — причина в строке ключа.
+                let skip = match found.solution_skipped.filter(|s| !s.is_expected()) {
+                    Some(s) => format!("  ({s})"),
+                    None => String::new(),
+                };
+                format!("  {k:<20} {place}  {}{lock}{skip}\n", found.item.item_type)
             }
             Err(e) => format!("  {k:<20} {e}\n"),
         };
         out.push_str(&line);
     }
-    if let SolutionVault::Untrusted = solution {
-        out.push_str("  Vault решения не читается: проект не доверен (zero-agent trust)\n");
+    match solution {
+        SolutionVault::Untrusted => {
+            out.push_str("  Vault решения не читается: проект не доверен (bfg trust)\n");
+        }
+        SolutionVault::Unchecked(why) => {
+            out.push_str(&format!("  Vault решения не читается: {why}\n"));
+        }
+        SolutionVault::Bound(_) | SolutionVault::Unbound => {}
     }
     match vault.environment(solution).await {
         Ok(env) => out.push_str(&format!(
@@ -796,6 +846,36 @@ mod tests {
         ] {
             assert!(!f.matches(text.as_bytes()), "{text:?}");
         }
+    }
+
+    /// M8 ревью задачи 5 R1-M: токен памяти — известное значение фильтра чекпоинтов и маски
+    /// команд без раскрытия (`models`, `doctor`, `inspect`, `resources`); без токена — как
+    /// прежде.
+    #[test]
+    fn memory_token_known_to_filter_and_unrevealed_mask() {
+        // Тело короче шаблона `zam_` (40 символов): узнать его может только известное значение.
+        let tok = ["zam", "_", "Qm3Np8Rt1Vw6Xy0Za4Bc"].concat();
+        let token = Token::new(tok.clone());
+        let cfg = AgentConfig::default();
+        let text = format!("token = {tok}\n");
+        let with = StoreSecrets::unrevealed(&cfg, Some(&token));
+        assert!(with.checkpoint_filter().matches(text.as_bytes()));
+        assert_eq!(
+            with.masker().mask(&text),
+            "token = [secret masked: zam_token]\n"
+        );
+        let without = StoreSecrets::unrevealed(&cfg, None);
+        assert!(!without.checkpoint_filter().matches(text.as_bytes()));
+        assert_eq!(without.masker().mask(&text), text.as_str());
+        assert_ne!(
+            with.checkpoint_filter().fingerprint(),
+            without.checkpoint_filter().fingerprint()
+        );
+        // Короткое значение маски процесса фильтр не ищет (как `known_values`).
+        let cell = MaskCell::new(vec![("k".into(), "abc".into())]);
+        let s = StoreSecrets::for_command(&KeyRing::unrevealed(&cfg), &cell);
+        assert!(!s.checkpoint_filter().matches(b"x abc y"));
+        assert!(!format!("{with:?}").contains(&tok[4..]));
     }
 
     /// Сомнение 2 ревью задачи 2: отпечаток фильтра зависит только от набора значений —

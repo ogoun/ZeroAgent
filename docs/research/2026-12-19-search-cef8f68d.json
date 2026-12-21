@@ -1,0 +1,66 @@
+{
+  "agent_sha256": "cef8f68d38f9e068709693b7c543474c3c1a35830e72bc3191d69188542adbb8",
+  "exit_code": 0,
+  "plain": true,
+  "explicit_skill": false,
+  "search_started": true,
+  "search_warning": false,
+  "pages_cited": 2,
+  "links_hidden": 0,
+  "verified_quotes": 2,
+  "total_quotes": 2,
+  "warning_lines": 0,
+  "independent_hosts": 2,
+  "search_http_ok": true,
+  "query_statuses": [
+    200
+  ],
+  "search_hits": true,
+  "outside_warnings": 0,
+  "model_requests": 3,
+  "network": [
+    {
+      "host": "lite.duckduckgo.com",
+      "status": 200,
+      "readable": false
+    },
+    {
+      "host": "lite.duckduckgo.com",
+      "status": 200,
+      "readable": false
+    },
+    {
+      "host": "tokio.rs",
+      "status": 404,
+      "readable": false
+    },
+    {
+      "host": "tokio.rs",
+      "status": 200,
+      "readable": true
+    },
+    {
+      "host": "docs.rs",
+      "status": 307,
+      "readable": false
+    },
+    {
+      "host": "docs.rs",
+      "status": 200,
+      "readable": false
+    },
+    {
+      "host": "docs.rs",
+      "status": 200,
+      "readable": true
+    }
+  ],
+  "two_pages_and_quotes": true,
+  "discover": true,
+  "fetched_from_hits": 2,
+  "cited_hit_hosts": 2,
+  "previous_attempt": {
+    "outcome": "150s timeout",
+    "shared_llama_slot": true
+  }
+}

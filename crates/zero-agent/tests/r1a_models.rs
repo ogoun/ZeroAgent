@@ -218,7 +218,7 @@ impl Env {
         let caches = self.home.with_extension("caches");
         let _ = std::fs::create_dir_all(caches.join("cargo"));
         let _ = std::fs::create_dir_all(caches.join("uv"));
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_zero-agent"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_bfg"));
         cmd.args(args)
             .env("CARGO_HOME", caches.join("cargo"))
             .env("UV_CACHE_DIR", caches.join("uv"))
@@ -381,6 +381,80 @@ fn doctor_reports_gpu_and_models_without_failing() {
     assert_eq!(o.status.code(), Some(0), "{o:?}");
     let out = stdout(&o);
     assert!(out.contains("gpu") && out.contains("cloud"), "{out}");
+}
+
+#[test]
+fn doctor_checks_local_port_without_keeping_it_or_accepting_connections() {
+    let e = env(
+        "doctor_port",
+        "[resources]\nnvidia_smi = \"no-such-gpu-tool\"",
+    );
+    let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let port = addr.port().to_string();
+    let args = ["doctor", "--json", "--port", &port];
+    let out = e.run(&args);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let data = json_out(&out);
+    assert_eq!(data["port"]["status"], "fail", "{data}");
+    assert!(data["port"]["detail"].as_str().unwrap().contains(&port));
+    assert_eq!(data["permissions"]["status"], "ok", "{data}");
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    drop(listener);
+    let out = e.run(&args);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(json_out(&out)["port"]["status"], "ok");
+    std::net::TcpListener::bind(addr).unwrap();
+    for args in [
+        &["doctor", "--journal", "--port", &port][..],
+        &["doctor", "--port", "65536"][..],
+    ] {
+        let out = e.run(args);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("--port"));
+    }
+}
+
+#[test]
+fn doctor_checks_profile_without_leaving_files_or_opening_a_journal() {
+    let e = env(
+        "doctor_perms",
+        "[resources]\nnvidia_smi = \"no-such-gpu-tool\"",
+    );
+    let projects = e.home.join("projects");
+    let out = e.run(&["doctor", "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let data = json_out(&out);
+    assert_eq!(data["port"]["status"], "ok");
+    assert_eq!(data["permissions"]["status"], "ok");
+    assert!(!projects.exists());
+    let journal = zero_agent::home::journal_dir(&e.home, std::path::Path::new(".")).unwrap();
+    std::fs::create_dir_all(&journal).unwrap();
+    let out = e.run(&["doctor"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(stdout(&out).contains("permissions"));
+    for folder in [&e.home, &projects, &journal] {
+        assert!(folder.read_dir().unwrap().all(|e| {
+            !e.unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".bfg-probe-")
+        }));
+    }
+    assert_eq!(journal.read_dir().unwrap().count(), 0);
+    std::fs::remove_dir(&journal).unwrap();
+    std::fs::write(&journal, "untouched").unwrap();
+    let out = e.run(&["doctor", "--json"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let data = json_out(&out);
+    assert_eq!(data["permissions"]["status"], "fail");
+    assert!(!data["permissions"].to_string().contains("doctor_perms"));
+    assert_eq!(std::fs::read_to_string(journal).unwrap(), "untouched");
 }
 
 #[test]
@@ -550,7 +624,7 @@ fn resources_probing_has_no_deadline_text() {
     let o = e.run(&["resources"]);
     assert_eq!(o.status.code(), Some(0), "{o:?}");
     let out = stdout(&o);
-    assert!(out.contains("probing: зонд идёт"), "{out}");
-    assert!(!out.contains("не завершён за"), "{out}");
+    assert!(out.contains("probing: in progress"), "{out}");
+    assert!(!out.contains("no result after"), "{out}");
     drop(silent);
 }

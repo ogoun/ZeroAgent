@@ -1,0 +1,90 @@
+{
+  "source": "ZeroAgent",
+  "license": "MIT",
+  "license_sha256": "99c8059dcf99bdffb60191ce2d8beecae6273d3804740550621d7e31ef77a871",
+  "files": {
+    "requirements.txt": "1a7a0a19125f15b020fdb9524323d8dac7e2344e16f301190694dd7b42fc1b29",
+    "scripts/artifact.py": "cb7b006fa8d538f39642109c8c20c86b3ccb0d4a3bba8195385d6b68fa4ff66b",
+    "scripts/ocr.ps1": "1bf317b34c30879ee5b49e5752ad972e20290e43c7d1918d66529b744854a0f0",
+    "scripts/office.py": "dff49f87a347c4a1bc7f1bb6b0495edea946ce0c0261a4ad6d77e12a4b0a3739",
+    "scripts/speech.ps1": "096ddde096ad3c43ec1d090525659f7735edf5c9feb0f5488ccd0db1c523d993",
+    "SKILL.md": "862c6148484ebd4e0bfe8e0c6e4b88aafc319bde28ae1bef888ca752a71b0021"
+  },
+  "dependencies": {
+    "defusedxml": {
+      "version": "0.7.1",
+      "license": "PSFL",
+      "notices": {
+        "LICENSE": "b80ce9da8c42a1f91079627fbbe2bf27210ae108a0ffe5f077d5b08e076c24c8"
+      }
+    },
+    "lxml": {
+      "version": "6.1.0",
+      "license": "BSD-3-Clause",
+      "notices": {
+        "licenses/LICENSE.txt": "8fc2b568133516e46845d2147917adeee1648e70ae9ab5ed6c5417afef4ce855",
+        "licenses/LICENSES.txt": "41d49dd406aa0e1548a6d5f21a30d6bf638b3cd96eb7289dd348d83ed2e40392"
+      }
+    },
+    "pillow": {
+      "version": "13.0.0",
+      "license": "MIT-CMU",
+      "notices": {
+        "licenses/LICENSE": "6644596ba12c005c174b7a03d86c2ffe5f3fa7ecdf37d9aa8f71f3516e57c7a2"
+      }
+    },
+    "pypdfium2": {
+      "version": "5.13.0",
+      "license": "BSD-3-Clause, Apache-2.0, dependency licenses",
+      "notices": {
+        "licenses/data/windows_x64/BUILD_LICENSES/abseil.txt": "c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747",
+        "licenses/data/windows_x64/BUILD_LICENSES/agg23.txt": "c110d3ea2ad77467ce0dcff7d3337e6c8be8049a5103f4b9bd5fd911a77972e5",
+        "licenses/data/windows_x64/BUILD_LICENSES/fast_float.txt": "e562f3f974ced7e69dd1db77b820b36bcf8f30377f1aa105723fba449c53c4e6",
+        "licenses/data/windows_x64/BUILD_LICENSES/freetype.txt": "f4b133e25df1f86ad3ffea453aa0e613f0474f34778dbbb3e437e7b2724937d8",
+        "licenses/data/windows_x64/BUILD_LICENSES/icu.txt": "e55522d81edc687a341a4411e0776e54ca654e90147f354a90458aaced4116af",
+        "licenses/data/windows_x64/BUILD_LICENSES/lcms.txt": "7312b68c5b25e9bf2b828706fb4e29588f22705112f411fd42e1f7d84c3d139a",
+        "licenses/data/windows_x64/BUILD_LICENSES/libjpeg_turbo.ijg": "75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6",
+        "licenses/data/windows_x64/BUILD_LICENSES/libjpeg_turbo.md": "96f5b328adbb78eeaaec6980d73fd558cb1e4d62560ed615646bc3cf5e532430",
+        "licenses/data/windows_x64/BUILD_LICENSES/libopenjpeg.txt": "c5ab0890a737c2dfa7ba675036554f6d17741d98629b0c2a145354d00617e6b2",
+        "licenses/data/windows_x64/BUILD_LICENSES/libpng.txt": "bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526",
+        "licenses/data/windows_x64/BUILD_LICENSES/libtiff.txt": "92b72ba97e6c2749c2a94bc0ef646b47080217f1e772a482b33cf5a5f98a6506",
+        "licenses/data/windows_x64/BUILD_LICENSES/llvm-libc.txt": "ebcd9bbf783a73d05c53ba4d586b8d5813dcdf3bbec50265860ccc885e606f47",
+        "licenses/data/windows_x64/BUILD_LICENSES/pdfium-binaries.txt": "ba26c1263131696b86c10496b5066b918a20b7161822a80c274d0080105f6c93",
+        "licenses/data/windows_x64/BUILD_LICENSES/pdfium.txt": "961eacd9633fff6d051db7208b755e9210e30efac7adec3e6a6d52798f0ccf0e",
+        "licenses/data/windows_x64/BUILD_LICENSES/simdutf.txt": "fc8dbc04e03ad4efc08a647ffe7f995b811a95bc04c0e85a56d5277c6593fa5f",
+        "licenses/data/windows_x64/BUILD_LICENSES/zlib.txt": "33fd641c9f3b0e0be64bc78fea9e94807674cdd70c48477599226cb8956565fe",
+        "licenses/LICENSES/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "licenses/LICENSES/BSD-3-Clause.txt": "a6d11f0694c0137e9b02924b9d33a159f6c72f220fa4655bb2e1ea3654377d39",
+        "licenses/LICENSES/CC-BY-4.0.txt": "419896aea50c15d6e40c5b4baf4bd346f78223b9a354c7357ad00262afdc08ec"
+      }
+    },
+    "python-docx": {
+      "version": "1.2.0",
+      "license": "MIT",
+      "notices": {
+        "licenses/LICENSE": "7652f271e46d0d533e9dc463f3b5fcbdcacf4d6a9c8d6b554d15efd0f37f6132"
+      }
+    },
+    "python-pptx": {
+      "version": "1.0.2",
+      "license": "MIT",
+      "notices": {
+        "LICENSE": "7652f271e46d0d533e9dc463f3b5fcbdcacf4d6a9c8d6b554d15efd0f37f6132"
+      }
+    },
+    "typing-extensions": {
+      "version": "4.15.0",
+      "license": "PSF-2.0",
+      "notices": {
+        "licenses/LICENSE": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
+      }
+    },
+    "xlsxwriter": {
+      "version": "3.2.9",
+      "license": "BSD-2-Clause",
+      "notices": {
+        "LICENSE.txt": "cf08b60a4ded986b58a617cb8304373bda5c4eff42fb4e30d7597b616e116e87"
+      }
+    }
+  }
+}

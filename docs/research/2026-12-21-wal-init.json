@@ -1,0 +1,368 @@
+{
+  "date": "2026-12-21",
+  "platform": "Windows x64, volume H",
+  "protocol": "cargo run --locked --offline -p za-store --example wal_init. Ten paired samples in alternating order per condition. Empty SQLite file only. NORMAL set before journal_mode=WAL (normal_first=true) or after. First schema change in NORMAL, then FULL write and close. Clock stops before integrity_check and readback after reopening. All 40 files passed checks.",
+  "limitations": "This measures a synthetic new database. It does not time the browser, reliability after power loss or a control request to a running agent. No application binary tested here.",
+  "conditions": [
+    {
+      "extra_write_load": null,
+      "summary": {
+        "configure_us": {
+          "median_after": 138612,
+          "median_before": 121094,
+          "faster_before": 8,
+          "pairs": 10
+        },
+        "total_us": {
+          "median_after": 295233,
+          "median_before": 279913.5,
+          "faster_before": 8,
+          "pairs": 10
+        }
+      },
+      "samples": [
+        {
+          "configure_us": 456465,
+          "normal_first": false,
+          "open_us": 670,
+          "schema_us": 102878,
+          "total_us": 654520,
+          "write_us": 45080
+        },
+        {
+          "configure_us": 122451,
+          "normal_first": true,
+          "open_us": 113,
+          "schema_us": 55686,
+          "total_us": 286271,
+          "write_us": 55862
+        },
+        {
+          "configure_us": 89255,
+          "normal_first": true,
+          "open_us": 124,
+          "schema_us": 50189,
+          "total_us": 248736,
+          "write_us": 49831
+        },
+        {
+          "configure_us": 145968,
+          "normal_first": false,
+          "open_us": 171,
+          "schema_us": 91707,
+          "total_us": 358278,
+          "write_us": 50489
+        },
+        {
+          "configure_us": 150355,
+          "normal_first": false,
+          "open_us": 322,
+          "schema_us": 50241,
+          "total_us": 284534,
+          "write_us": 49715
+        },
+        {
+          "configure_us": 120387,
+          "normal_first": true,
+          "open_us": 185,
+          "schema_us": 50451,
+          "total_us": 279010,
+          "write_us": 57348
+        },
+        {
+          "configure_us": 88213,
+          "normal_first": true,
+          "open_us": 134,
+          "schema_us": 49954,
+          "total_us": 230442,
+          "write_us": 41447
+        },
+        {
+          "configure_us": 138490,
+          "normal_first": false,
+          "open_us": 182,
+          "schema_us": 50195,
+          "total_us": 280393,
+          "write_us": 49421
+        },
+        {
+          "configure_us": 223291,
+          "normal_first": false,
+          "open_us": 163,
+          "schema_us": 97878,
+          "total_us": 446366,
+          "write_us": 52113
+        },
+        {
+          "configure_us": 130432,
+          "normal_first": true,
+          "open_us": 142,
+          "schema_us": 50194,
+          "total_us": 281148,
+          "write_us": 49695
+        },
+        {
+          "configure_us": 105517,
+          "normal_first": true,
+          "open_us": 133,
+          "schema_us": 50141,
+          "total_us": 264114,
+          "write_us": 57635
+        },
+        {
+          "configure_us": 138734,
+          "normal_first": false,
+          "open_us": 121,
+          "schema_us": 50164,
+          "total_us": 305932,
+          "write_us": 66469
+        },
+        {
+          "configure_us": 131104,
+          "normal_first": false,
+          "open_us": 126,
+          "schema_us": 88882,
+          "total_us": 371117,
+          "write_us": 69512
+        },
+        {
+          "configure_us": 121801,
+          "normal_first": true,
+          "open_us": 175,
+          "schema_us": 50277,
+          "total_us": 280817,
+          "write_us": 58172
+        },
+        {
+          "configure_us": 88995,
+          "normal_first": true,
+          "open_us": 169,
+          "schema_us": 50076,
+          "total_us": 264184,
+          "write_us": 66125
+        },
+        {
+          "configure_us": 122084,
+          "normal_first": false,
+          "open_us": 237,
+          "schema_us": 49933,
+          "total_us": 266562,
+          "write_us": 46910
+        },
+        {
+          "configure_us": 103250,
+          "normal_first": false,
+          "open_us": 128,
+          "schema_us": 42068,
+          "total_us": 206656,
+          "write_us": 32358
+        },
+        {
+          "configure_us": 166355,
+          "normal_first": true,
+          "open_us": 131,
+          "schema_us": 84083,
+          "total_us": 369772,
+          "write_us": 68645
+        },
+        {
+          "configure_us": 147453,
+          "normal_first": true,
+          "open_us": 178,
+          "schema_us": 41773,
+          "total_us": 297651,
+          "write_us": 57685
+        },
+        {
+          "configure_us": 121535,
+          "normal_first": false,
+          "open_us": 136,
+          "schema_us": 41786,
+          "total_us": 238834,
+          "write_us": 34264
+        }
+      ],
+      "sqlite": "3.54.1"
+    },
+    {
+      "extra_write_load": "cargo test --locked --offline -p za-store --test bus -- --test-threads=4 (30 passed)",
+      "summary": {
+        "configure_us": {
+          "median_after": 595816.5,
+          "median_before": 335842,
+          "faster_before": 9,
+          "pairs": 10
+        },
+        "total_us": {
+          "median_after": 1232959.5,
+          "median_before": 940324.5,
+          "faster_before": 10,
+          "pairs": 10
+        }
+      },
+      "samples": [
+        {
+          "configure_us": 413863,
+          "normal_first": false,
+          "open_us": 311,
+          "schema_us": 201829,
+          "total_us": 1038425,
+          "write_us": 206455
+        },
+        {
+          "configure_us": 469650,
+          "normal_first": true,
+          "open_us": 127,
+          "schema_us": 212586,
+          "total_us": 943284,
+          "write_us": 132502
+        },
+        {
+          "configure_us": 235275,
+          "normal_first": true,
+          "open_us": 139,
+          "schema_us": 270865,
+          "total_us": 852965,
+          "write_us": 117192
+        },
+        {
+          "configure_us": 487298,
+          "normal_first": false,
+          "open_us": 167,
+          "schema_us": 294238,
+          "total_us": 1044579,
+          "write_us": 93929
+        },
+        {
+          "configure_us": 551046,
+          "normal_first": false,
+          "open_us": 201,
+          "schema_us": 267202,
+          "total_us": 1193252,
+          "write_us": 156818
+        },
+        {
+          "configure_us": 348425,
+          "normal_first": true,
+          "open_us": 171,
+          "schema_us": 286845,
+          "total_us": 986942,
+          "write_us": 126061
+        },
+        {
+          "configure_us": 285607,
+          "normal_first": true,
+          "open_us": 245,
+          "schema_us": 235509,
+          "total_us": 822599,
+          "write_us": 149751
+        },
+        {
+          "configure_us": 783397,
+          "normal_first": false,
+          "open_us": 188,
+          "schema_us": 208537,
+          "total_us": 1272667,
+          "write_us": 99838
+        },
+        {
+          "configure_us": 593325,
+          "normal_first": false,
+          "open_us": 380,
+          "schema_us": 194530,
+          "total_us": 1127974,
+          "write_us": 146866
+        },
+        {
+          "configure_us": 173733,
+          "normal_first": true,
+          "open_us": 141,
+          "schema_us": 198550,
+          "total_us": 932944,
+          "write_us": 216017
+        },
+        {
+          "configure_us": 405453,
+          "normal_first": true,
+          "open_us": 126,
+          "schema_us": 134261,
+          "total_us": 771956,
+          "write_us": 115294
+        },
+        {
+          "configure_us": 757033,
+          "normal_first": false,
+          "open_us": 128,
+          "schema_us": 241049,
+          "total_us": 1298620,
+          "write_us": 124224
+        },
+        {
+          "configure_us": 795871,
+          "normal_first": false,
+          "open_us": 161,
+          "schema_us": 170323,
+          "total_us": 1391895,
+          "write_us": 167101
+        },
+        {
+          "configure_us": 524024,
+          "normal_first": true,
+          "open_us": 129,
+          "schema_us": 377831,
+          "total_us": 1210274,
+          "write_us": 124842
+        },
+        {
+          "configure_us": 481434,
+          "normal_first": true,
+          "open_us": 116,
+          "schema_us": 332962,
+          "total_us": 1135255,
+          "write_us": 166499
+        },
+        {
+          "configure_us": 544995,
+          "normal_first": false,
+          "open_us": 171,
+          "schema_us": 365989,
+          "total_us": 1413872,
+          "write_us": 133027
+        },
+        {
+          "configure_us": 598308,
+          "normal_first": false,
+          "open_us": 122,
+          "schema_us": 199566,
+          "total_us": 1143979,
+          "write_us": 135678
+        },
+        {
+          "configure_us": 323259,
+          "normal_first": true,
+          "open_us": 283,
+          "schema_us": 324798,
+          "total_us": 1070309,
+          "write_us": 161721
+        },
+        {
+          "configure_us": 317028,
+          "normal_first": true,
+          "open_us": 152,
+          "schema_us": 228823,
+          "total_us": 937365,
+          "write_us": 184303
+        },
+        {
+          "configure_us": 734087,
+          "normal_first": false,
+          "open_us": 164,
+          "schema_us": 225874,
+          "total_us": 1313677,
+          "write_us": 125317
+        }
+      ],
+      "sqlite": "3.54.1"
+    }
+  ]
+}

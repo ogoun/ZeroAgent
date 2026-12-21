@@ -11,10 +11,11 @@ workspace = true
 
 [dependencies]
 za-protocol = { path = "../za-protocol" }
-rusqlite.workspace = true
-tokio = { workspace = true, features = ["sync"] }
+rusqlite = { workspace = true, features = ["backup"] }
+tokio = { workspace = true, features = ["sync", "time"] }
 thiserror.workspace = true
 tracing.workspace = true
+url.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 jiff.workspace = true

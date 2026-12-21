@@ -197,6 +197,29 @@ impl PolicySnapshot {
         })
     }
 
+    /// Косвенная запись из плана не должна обходить запрос подтверждения
+    /// или запрет для явного инструмента памяти на любом тире.
+    pub fn permits_plan_sync(&self) -> bool {
+        self.permits_implicit(&["memory", "memory_update_entry"])
+    }
+
+    pub fn permits_code_sync(&self) -> bool {
+        self.permits_implicit(&["memory", "memory_update_entry", "memory_code"])
+    }
+
+    fn permits_implicit(&self, names: &[&str]) -> bool {
+        !self.rules.iter().any(|(_, rule)| {
+            rule.action != RuleAction::Allow
+                && rule.path.is_none()
+                && rule.command.is_none()
+                && rule.domain.is_none()
+                && rule.tool.as_deref().is_some_and(|pattern| {
+                    text_glob(pattern, true)
+                        .map_or(true, |g| names.iter().any(|name| g.is_match(name)))
+                })
+        })
+    }
+
     /// Режим run допустим политикой: `bypass` — только при `allow_bypass` (D80).
     pub fn check_mode(&self, mode: RunMode) -> Result<(), PolicyError> {
         if mode == RunMode::Bypass && !self.allow_bypass {

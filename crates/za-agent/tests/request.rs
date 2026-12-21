@@ -63,6 +63,42 @@ fn freeze(
     za_agent::freeze(s, tools, caps, agents_md).unwrap()
 }
 
+#[test]
+fn tool_reference_is_frozen_but_not_in_model_prefix() {
+    let mut s = setup(RunRole::Top, Tier::Standard, None);
+    s.n_ctx = 32768;
+    let mut tools: Vec<_> = (0..9).map(|i| tool(&format!("doc_{i}"))).collect();
+    let mut read = tool("read");
+    read.parameters["properties"]["key"] = json!({"type":"string","description":"only in help"});
+    tools.push(read);
+    let ordinary = freeze(&s, &tools, &[], None);
+    assert!(ordinary.tool_docs.is_empty());
+    s.context.tool_search = true;
+    tools.push(za_agent::tool_search_tool().spec().schema.clone());
+    let prefix = freeze(&s, &tools, &[], None);
+    assert_eq!(prefix.tool_docs, ordinary.tools);
+    assert_eq!(prefix.tools.len(), tools.len());
+    assert_ne!(prefix.prefix_hash, ordinary.prefix_hash);
+    let saved = serde_json::to_value(&prefix).unwrap();
+    let restored: FrozenPrefix = serde_json::from_value(saved).unwrap();
+    assert_eq!(restored, prefix);
+    let req = build_request(
+        &restored,
+        &s,
+        &Conversation::default(),
+        &TurnOptions::default(),
+    );
+    assert!(
+        !serde_json::to_string(&req)
+            .unwrap()
+            .contains("only in help")
+    );
+    s.n_ctx = 16384;
+    let small = freeze(&s, &tools, &[], None);
+    assert_eq!(small.tools, ordinary.tools);
+    assert!(small.tool_docs.is_empty());
+}
+
 const MODES: [Option<WorkMode>; 5] = [
     None,
     Some(WorkMode::Coder),
@@ -78,7 +114,14 @@ const MODES: [Option<WorkMode>; 5] = [
 /// тексты уже не оставляют места, переменного текста нет вовсе.
 fn assert_within_role_limit(s: &RunSetup, f: &FrozenPrefix) {
     let overlay = s.work_mode.map(mode_overlay).unwrap_or_default();
-    let core = role_core(s.role);
+    let project_core = include_str!("../prompts/top_project.txt");
+    let small_project = f.system.starts_with(project_core);
+    let core = if small_project {
+        assert_eq!((s.role, s.tier), (RunRole::Top, Tier::Small));
+        project_core
+    } else {
+        role_core(s.role)
+    };
     let fixed_text = if overlay.is_empty() {
         core.to_string()
     } else {
@@ -97,7 +140,11 @@ fn assert_within_role_limit(s: &RunSetup, f: &FrozenPrefix) {
         0
     };
     let limit = role_limit(s.role, s.tier);
-    let fixed = approx_tokens(&counted) + reserve;
+    let fixed = if small_project {
+        400
+    } else {
+        approx_tokens(&counted)
+    } + reserve;
     if fixed >= limit {
         assert_eq!(variable, 0, "{:?}/{:?}/{:?}", s.role, s.tier, s.work_mode);
     } else {
@@ -362,14 +409,27 @@ fn agents_md_truncated_to_role_limit() {
             }
         }
     }
-    // Top small: Core 798 из 800 — AGENTS.md опущен целиком.
+    // Top small: начало доверенного файла и честная отметка сокращения.
     let f = freeze(
         &setup(RunRole::Top, Tier::Small, None),
         &[],
         &[],
         Some(&doc),
     );
-    assert_eq!(f.system, role_core(RunRole::Top));
+    assert!(
+        f.system
+            .starts_with(include_str!("../prompts/top_project.txt"))
+    );
+    assert!(f.system.contains("- rule 0000:"));
+    assert!(f.system.contains(marker));
+    assert!(!f.system.contains("- rule 0399:"));
+    let blank = freeze(
+        &setup(RunRole::Top, Tier::Small, None),
+        &[],
+        &[],
+        Some(" \n"),
+    );
+    assert_eq!(blank.system, role_core(RunRole::Top));
     // Worker: AGENTS.md не получает (N-07).
     for tier in [Tier::Small, Tier::Standard, Tier::Full] {
         let f = freeze(&setup(RunRole::Worker, tier, None), &[], &[], Some(&doc));
@@ -487,6 +547,7 @@ fn request_hash_matches_golden() {
     // собран вручную (не зависит от текстов промптов); смена формата хэша, канонического
     // JSON или сериализации `ChatRequest` ломает тест — и реплей старых журналов.
     let req = ChatRequest {
+        images: Default::default(),
         system: "sys".into(),
         tools: vec![ToolSchema {
             name: "read".into(),

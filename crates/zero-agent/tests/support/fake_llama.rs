@@ -285,6 +285,10 @@ impl HttpBody for PacedBody {
             return Poll::Ready(None);
         }
         let delay = self.parts[0].0;
+        // Клиент должен сам оборвать соединение (проверки падения посреди ответа).
+        if delay == Duration::MAX {
+            return Poll::Pending;
+        }
         let sleep = self
             .sleep
             .get_or_insert_with(|| Box::pin(tokio::time::sleep(delay)));
@@ -299,7 +303,7 @@ impl HttpBody for PacedBody {
     }
 }
 
-/// Стрим из частей с паузами перед ними.
+/// Стрим из частей с паузами перед ними. Duration::MAX оставляет стрим открытым.
 pub fn paced_reply(parts: Vec<(Duration, String)>) -> Response {
     let body = PacedBody {
         parts: parts

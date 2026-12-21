@@ -1,0 +1,25 @@
+# /// script
+# requires-python = ">=3.12,<3.15"
+# dependencies = []
+# ///
+import json
+import sys
+
+steps = __STEPS__
+rows = json.loads(sys.stdin.buffer.read(65537))
+if not isinstance(rows, list) or len(rows) > 1024 or any(type(s) is not str for s in rows):
+    raise ValueError("expected an array of strings")
+for step in steps:
+    if step == "trim":
+        rows = [s.strip(" \t") for s in rows]
+    elif step == "nonempty":
+        rows = [s for s in rows if s]
+    elif step == "unique":
+        rows = list(dict.fromkeys(rows))
+    elif step == "sort":
+        rows = sorted(rows)
+    elif step == "reverse":
+        rows = rows[::-1]
+    else:
+        raise ValueError("unsupported operation")
+print(json.dumps(rows, ensure_ascii=True))

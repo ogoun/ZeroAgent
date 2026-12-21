@@ -1,4 +1,4 @@
-//! Приёмка R0: бинарник `zero-agent` из отдельного процесса.
+//! Приёмка R0: бинарник `bfg` из отдельного процесса.
 //!
 //! Каждый тест получает свой `ZA_HOME` и каталог проекта внутри
 //! `CARGO_TARGET_TMPDIR`. Журнал проекта лежит в
@@ -31,6 +31,22 @@ struct Env {
 /// Чистые `ZA_HOME` и каталог проекта для теста.
 fn env(name: &str) -> Env {
     env_at(name, "home", "project")
+}
+
+#[test]
+fn bfg_is_the_command_and_zeroagent_is_the_product() {
+    let e = env("bfg-cli");
+    let version = e.run(&["--version"]);
+    assert!(version.status.success());
+    assert_eq!(
+        stdout(&version).trim(),
+        concat!("bfg ", env!("CARGO_PKG_VERSION"))
+    );
+    let help = e.run(&["--help"]);
+    assert!(help.status.success());
+    let text = stdout(&help);
+    assert!(text.contains("ZeroAgent") && text.contains("Usage: bfg"));
+    assert!(!text.contains("Usage: zero-agent"));
 }
 
 /// R1-M D159, Minor 1 ревью задачи 1: общий помощник запускателей бинарника снимает
@@ -82,7 +98,7 @@ impl Env {
     /// ключи и переменные памяти окружения тестов не наследуются
     /// ([`support::process::strip_private_env`]).
     fn run_with(&self, args: &[&str], vars: &[(&str, &str)]) -> Output {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_zero-agent"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_bfg"));
         cmd.args(args)
             .env("ZA_HOME", &self.home)
             .env_remove("LLAMA_URL")
@@ -348,7 +364,7 @@ fn journal_lives_outside_project() {
 #[test]
 fn doctor_warns_when_llama_is_down_and_exits_zero() {
     let e = env("doctor_down");
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_zero-agent"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bfg"));
     support::process::strip_private_env(&mut cmd);
     let o = cmd
         .args(["doctor", "--json"])

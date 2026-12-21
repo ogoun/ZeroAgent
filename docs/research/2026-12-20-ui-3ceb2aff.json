@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "3ceb2affc6bbcb2f2a6dfbbcc3f5e16387bf4fcb746fd271bbae34174f649584",
+  "probe": "Chromium, 79 passed, 4 skipped, 3 workers. Separate installed docs-office export passed, see study proof. This sample does not close NFR-03.",
+  "controls": [
+    {
+      "command": "pause",
+      "large": false,
+      "dispatch": 15.025,
+      "requestVisible": 82.132,
+      "applied": 89.088,
+      "streamClosed": 83.195,
+      "durableSamples": [
+        {
+          "commitUs": 66784,
+          "prepareUs": 341,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": false,
+      "dispatch": 4.601,
+      "requestVisible": 48.937,
+      "applied": 53.376,
+      "streamClosed": 49.936,
+      "durableSamples": [
+        {
+          "commitUs": 43981,
+          "prepareUs": 290,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "pause",
+      "large": true,
+      "dispatch": 15.572,
+      "requestVisible": 122.245,
+      "applied": 156.079,
+      "streamClosed": 123.412,
+      "durableSamples": [
+        {
+          "commitUs": 105633,
+          "prepareUs": 1045,
+          "durable": true
+        }
+      ]
+    },
+    {
+      "command": "cancel",
+      "large": true,
+      "dispatch": 5.39,
+      "requestVisible": 43.155,
+      "applied": 47.942,
+      "streamClosed": 43.043,
+      "durableSamples": [
+        {
+          "commitUs": 36200,
+          "prepareUs": 322,
+          "durable": true
+        }
+      ]
+    }
+  ],
+  "units": "Command measurements are milliseconds from click. Applied means committed status and matching acknowledgement. Durable samples in microseconds. The large case inserts one million events."
+}

@@ -685,6 +685,84 @@ async fn threshold_run(
 }
 
 #[tokio::test]
+async fn dense_result_fits_the_token_share_even_below_the_byte_cap() {
+    // Условный токенизатор считает каждый y отдельным токеном.
+    // Короткое представление учитывает и строку с путём к полному результату.
+    for (size, exact) in [(4000, true), (16000, true), (4000, false)] {
+        let d = dir("dense");
+        let store = ProjectStore::open(&d.join("store")).unwrap();
+        let mut model = ScriptedModel::new(default_caps(BackendKind::LlamaCpp)).with_context(8192);
+        if exact {
+            model = model.with_token_counter(|s| {
+                if s.contains("yyyy") {
+                    s.len() as u32
+                } else {
+                    (s.len() / 100) as u32
+                }
+            });
+        }
+        let model = Arc::new(model);
+        let mut reg = ToolRegistry::default();
+        for t in builtin_tools() {
+            reg.register(t).unwrap();
+        }
+        reg.register(Arc::new(Dump {
+            spec: tool_spec("dump", None),
+        }))
+        .unwrap();
+        let deps = LoopDeps::new(
+            Journal::new(store.clone(), EventBus::new(EventBus::DEFAULT_CAPACITY)),
+            model.clone(),
+            Arc::new(reg),
+        );
+        model.push(dump_turn("dense", size, 1100));
+        model.push(answer("готово"));
+        let run = RunId::new();
+        let (_ctl, rx) = control_channel(store.clone(), run);
+        tokio::time::timeout(limit(), start_run(&deps, run, run_spec(&d), rx))
+            .await
+            .unwrap()
+            .unwrap();
+        let calls = model.calls();
+        assert_eq!(calls.len(), 2);
+        let result = calls[1]
+            .request
+            .messages
+            .iter()
+            .flat_map(|m| &m.parts)
+            .find_map(|p| match p {
+                Part::ToolResult { content, .. } => Some(content),
+                _ => None,
+            })
+            .unwrap();
+        if exact {
+            assert!(result.len() <= 1228, "visible bytes {}", result.len());
+            assert!(result.starts_with("yyyy") && result.ends_with("yyyy"));
+            assert!(result.contains("bytes; search .zero-agent/work/spill/"));
+            let path = result
+                .split_once("search ")
+                .unwrap()
+                .1
+                .lines()
+                .next()
+                .unwrap();
+            assert_eq!(
+                std::fs::read_to_string(d.join(path)).unwrap(),
+                "y".repeat(size)
+            );
+        } else {
+            assert_eq!(result, &"y".repeat(size));
+        }
+        assert!(
+            !events(&store, run)
+                .await
+                .iter()
+                .any(|e| e.kind == EventKind::ContextCompacted)
+        );
+    }
+}
+
+#[tokio::test]
 async fn prune_triggers_by_threshold() {
     let d = dir("threshold");
     let (store, model, run) = threshold_run(&d, |_| {}).await;

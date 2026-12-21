@@ -1,0 +1,214 @@
+import {test,expect} from '@playwright/test';
+import {spawnSync} from 'node:child_process';
+import {createServer} from 'node:net';
+import {readFileSync} from 'node:fs';
+import {withLocalModel} from './test-model.js';
+
+test('pair operator outside the chat, reconnect and revoke from settings',async({page},info)=>{
+  test.setTimeout(80000);
+  await page.setViewportSize({width:390,height:720});
+  const calls=[],results=[];
+  let exposed=false,agent='';
+  await withLocalModel(page,info,(messages,res,tools)=>{
+    const schema=tools?.find(t=>t.function.name==='operator_task')?.function.parameters;
+    const data=JSON.stringify([messages,tools]);
+    exposed ||= data.includes('bfg1.')||data.includes(agent)||data.includes('disabled-node');
+    const last=messages.at(-1);
+    if(last.role==='tool')results.push(String(last.content).includes('queued')?'queued':
+      String(last.content).includes('Operator access must be checked')?'changed':'unknown');
+    else {
+      calls.push(schema?.properties.node.enum||[]);
+      if(schema)return {index:0,id:'case'+calls.length,type:'function',function:{
+        name:'operator_task',arguments:JSON.stringify({node:'lab',action:'listeners_once'})
+      }};
+    }
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    for(const [delta,finish_reason] of [[{role:'assistant',content:'Ответ принят'},null],[{},'stop']])
+      res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+    res.end('data: [DONE]\n\n');
+  },async({cwd,home,ready})=>{
+    const button=(panel,name)=>panel.getByRole('button',{name,exact:true});
+    const direct=(op,proof=true)=>page.evaluate(async({op,proof})=>(await fetch('/api/operators',{
+      method:'POST',headers:proof?{'X-ZeroAgent':sessionStorage.getItem('zeroagent')}:{},
+      body:JSON.stringify({id:0,op})
+    })).status,{op,proof});
+    expect(await direct({action:'list'},false)).toBe(401);
+    expect(await page.evaluate(async()=>(await fetch('/api/operator-alerts',{method:'POST'})).status)).toBe(401);
+    const warnings=page.getByRole('button',{name:'Предупреждения Оператора'});
+    const alerts=()=>page.evaluate(async()=>(await fetch('/api/operator-alerts',{
+      method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:'{}'
+    })).json());
+    expect(await alerts()).toEqual({});
+    expect(await direct({action:'invite',name:'test'})).toBe(409);
+    expect(await direct({action:'list',password:'invalid'})).toBe(400);
+    const menu=page.getByLabel('Меню',{exact:true});
+    if(await menu.isVisible())await menu.click();
+    await button(page,'Настройки').click();
+    const settings=page.getByRole('dialog',{name:'Настройки',exact:true});
+    await button(settings,'Узлы').click();
+    const d=page.getByRole('dialog',{name:'Узлы',exact:true});
+    const listen=d.getByLabel('Адрес и порт агента');
+    await expect(listen).toHaveValue('127.0.0.1:7744');
+    await listen.fill('127.0.0.1:0');
+    await button(d,'Включить приём').click();
+    await expect(button(d,'Отмена')).toBeFocused();
+    await button(d,'Подтвердить').click();
+    const line=d.getByText(/Приём включён/);
+    agent=(await line.textContent()).split(' · ')[1];
+    await d.getByLabel('Имя нового узла').fill('bad name');
+    await button(d,'Создать приглашение').click();
+    await expect(d.getByRole('alert')).toContainText('латинские');
+    await d.getByLabel('Имя нового узла').fill('lab');
+    await button(d,'Создать приглашение').click();
+    const download=page.waitForEvent('download');
+    await button(d,'Скачать приглашение').click();
+    const file=await download;
+    const input=readFileSync(await file.path());
+    await file.delete();
+    expect(input.subarray(0,5).toString()).toBe('bfg1.');
+    expect(await page.evaluate(()=>document.body.innerText.includes('bfg1.') ||
+      JSON.stringify([localStorage,sessionStorage]).includes('bfg1.'))).toBe(false);
+    expect(await d.evaluate(x=>x.scrollWidth<=x.clientWidth+1)).toBe(true);
+    const command=(args,stdin,profile=info.outputPath('node'))=>spawnSync(process.env.BFG_TEST_BIN||'bfg',['operator',...args],{
+      input:stdin,cwd,timeout:35000,windowsHide:true,env:{...process.env,ZA_HOME:profile}
+    }).status;
+    expect(command(['join','--agent',agent],input)).toBe(0);
+    expect(command(['run','--once'])).toBe(0);
+    await button(d,'Готово').click();
+    await expect(d).toContainText('На связи');
+    await d.screenshot({path:info.outputPath('nodes.png')});
+    const accept=async()=>{
+      await expect(button(d,'Отмена')).toBeFocused();
+      const saved=page.waitForResponse(r=>r.url().endsWith('/api/operators'));
+      await button(d,'Подтвердить').click();
+      expect((await saved).ok()).toBe(true);
+    };
+    await button(d,'Задания').click();
+    await d.getByLabel('Период · Обновления безопасности Windows').selectOption('daily');
+    await button(d,'Устанавливать обновления').click();
+    await accept();
+    await expect(button(d,'Отменить расписание')).toBeVisible();
+    expect(command(['run','--once'])).toBe(0);
+    await button(d,'Обновить').click();
+    await expect(d).toContainText('Нет разрешения на узле');
+    await button(d,'Отменить расписание').click();
+    await accept();
+    await expect(button(d,'Отменить расписание')).toHaveCount(0);
+    await d.getByLabel('Период · Слушающие TCP-порты').selectOption('weekly');
+    await button(d,'Проверять порты').click();
+    await accept();
+    await expect(button(d,'Отменить расписание')).toBeVisible();
+    expect(command(['run','--once','--allow-listeners'])).toBe(0);
+    await button(d,'Обновить').click();
+    await expect(button(d,'Принять за образец')).toBeVisible();
+    expect(await alerts()).toEqual({lab:['baseline','updates_failed']});
+    const report=await d.innerText();
+    expect(report.includes(agent.split(':')[1])).toBe(true);
+    expect(report.includes('127.0.0.1')).toBe(false);
+    await button(d,'Принять за образец').click();
+    await accept();
+    await expect(d).toContainText('Совпадает с образцом');
+    expect(await alerts()).toEqual({lab:['updates_failed']});
+    await button(d,'Отменить расписание').click();
+    await accept();
+    await button(d,'← Узлы').click();
+    await button(d,'Дать доступ проекту').click();
+    await accept();
+    await expect(button(d,'Убрать доступ проекта')).toBeVisible();
+    expect(command(['invite','disabled-node'],undefined,home)).toBe(0);
+    const close=async()=>{
+      await page.keyboard.press('Escape');
+      await expect(d).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(settings).toHaveCount(0);
+    };
+    const reopen=async()=>{
+      if(await menu.isVisible())await menu.click();
+      await button(page,'Настройки').click();
+      await button(settings,'Узлы').click();
+    };
+    const ask=async n=>{
+      await close();
+      await page.getByLabel('Задача',{exact:true}).fill('Проверь слушающие порты на lab один раз');
+      await button(page,'Отправить').click();
+      await expect.poll(()=>calls.length).toBe(n);
+    };
+    await ask(1);
+    expect(calls[0]).toEqual(['lab']);
+    await expect(button(page,'Нет (N)')).toBeFocused();
+    await expect(page.locator('.feed')).toContainText('Узел «lab». Один раз проверить');
+    await button(page,'Да (y)').click();
+    await expect.poll(()=>results).toEqual(['queued']);
+    await ready();
+    await reopen();
+    await button(d,'Задания').click();
+    await expect(button(d,'Отменить расписание')).toBeVisible();
+    await close();
+    await page.getByLabel('Задача',{exact:true}).focus();
+    const socket=createServer(s=>s.destroy());
+    await new Promise((resolve,reject)=>socket.once('error',reject).listen(0,'127.0.0.1',resolve));
+    try {
+      expect(command(['run','--once','--allow-listeners'])).toBe(0);
+      expect(await alerts()).toEqual({lab:['ports_changed','updates_failed']});
+      await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+      await expect(warnings).toContainText('lab · изменились TCP-порты');
+      await expect(page.getByLabel('Задача',{exact:true})).toBeFocused();
+      expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth+1)).toBe(true);
+      await page.reload();
+      await ready();
+      await expect(warnings).toContainText('lab · изменились TCP-порты');
+      await warnings.click();
+      await button(d,'Задания').click();
+      await expect(button(d,'Принять за образец')).toBeVisible();
+      await expect(button(d,'Отменить расписание')).toHaveCount(0);
+      expect((await d.innerText()).includes(String(socket.address().port))).toBe(true);
+      await button(d,'Принять за образец').click();
+      await accept();
+      await expect(d).toContainText('Совпадает с образцом');
+      await page.keyboard.press('Escape');
+      await expect(d).toHaveCount(0);
+      await expect(warnings).not.toContainText('изменились TCP-порты');
+    } finally {socket.close()}
+    await reopen();
+    await button(d,'Задания').click();
+    await button(d,'← Узлы').click();
+    await button(d,'Убрать доступ проекта').click();
+    await accept();
+    await expect(button(d,'Дать доступ проекту')).toBeVisible();
+    await ask(2);
+    await ready();
+    expect(calls[1]).toEqual([]);
+    expect(exposed).toBe(false);
+    await reopen();
+    await button(d,'Дать доступ проекту').click();
+    await accept();
+    await expect(button(d,'Убрать доступ проекта')).toBeVisible();
+    await ask(3);
+    await expect(button(page,'Нет (N)')).toBeFocused();
+    expect(command(['revoke','lab'],undefined,home)).toBe(0);
+    await button(page,'Да (y)').click();
+    await expect.poll(()=>results).toEqual(['queued','changed']);
+    await ready();
+    expect(exposed).toBe(false);
+    await reopen();
+    await expect(d).toContainText('disabled-node');
+    await button(d,'Отозвать').click();
+    await expect(button(d,'Отмена')).toBeFocused();
+    await button(d,'Подтвердить').click();
+    await expect(d).toContainText('Узлы · 0');
+    expect(await alerts()).toEqual({});
+    expect(command(['run','--once'])).toBe(1);
+    await button(d,'Остановить приём').click();
+    await button(d,'Подтвердить').click();
+    await expect(listen).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(d).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(settings).toHaveCount(0);
+    if(await menu.isVisible())await menu.click();
+    await button(page,'Оператор').click();
+    await expect(listen).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(d).toHaveCount(0);
+  },{script:true});
+});

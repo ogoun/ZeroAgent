@@ -1,0 +1,109 @@
+import {expect} from '@playwright/test';
+import {spawn} from 'node:child_process';
+import {createServer} from 'node:http';
+import {createInterface} from 'node:readline';
+import {mkdirSync} from 'node:fs';
+import {once} from 'node:events';
+
+export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits}={}) {
+  await page.context().addInitScript(() => {
+    if (window === window.top && !localStorage.getItem('zero.appearance.v1'))
+      localStorage.setItem('zero.appearance.v1', JSON.stringify({language:'ru'}));
+  });
+  if(live && !process.env.BFG_TEST_LLAMA)throw new Error('BFG_TEST_LLAMA is required');
+  mkdirSync(cwd,{recursive:true});
+  const model='fixture';
+  const endpoint=createServer(async(req,res)=>{
+    if(req.url==='/props'){
+      res.writeHead(200,{'Content-Type':'application/json'});
+      return res.end(JSON.stringify({modalities:vision===undefined?undefined:{vision},default_generation_settings:{n_ctx:32768},total_slots:slots,model_path:'/models/Qwen3.8-27B-Q4_K_M.gguf',build_info:'b7100-abc'}));
+    }
+    if(req.method!=='POST'){
+      res.writeHead(200,{'Content-Type':'application/json'});
+      return res.end(JSON.stringify({data:[{id:model,context_length:32768}]}));
+    }
+    let body='';
+    for await(const part of req) body+=part;
+    if(req.url==='/apply-template')return res.end(JSON.stringify({prompt:'fixture'}));
+    if(req.url.startsWith('/slots/'))return res.end('{}');
+    if(req.url!=='/v1/chat/completions'){res.writeHead(404);return res.end();}
+    const {messages,tools,tool_choice}=JSON.parse(body);
+    const complete=!script && messages.at(-1).role==='tool';
+    const tool=complete ? null : nextTool(messages,res,tools,tool_choice);
+    if(!complete && !tool) return; // the streaming fixture owns this response
+    const events=complete ? [[{role:'assistant',content:'Ответ принят'},null],[{},'stop']] :
+      [[{role:'assistant',content:null},null],[{tool_calls:[tool]},null],[{},'tool_calls']];
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    for(const [delta,finish_reason] of events){
+      res.write('data: '+JSON.stringify({model,choices:[{index:0,delta,finish_reason}]})+'\n\n');
+    }
+    res.end('data: [DONE]\n\n');
+  });
+  endpoint.listen(0,'127.0.0.1');
+  await once(endpoint,'listening');
+  const env={...process.env, ZA_HOME:home,LLAMA_URL:live?process.env.BFG_TEST_LLAMA:'http://127.0.0.1:'+endpoint.address().port};
+  delete env.ZA_MEMORY_TOKEN;
+  delete env.ZAM_TOKEN;
+  delete env.BFG_SQLX;
+  if(sqlx) env.BFG_SQLX=sqlx;
+  if(commits) env.ZA_LOG='za_store=debug';
+  const args=[daemon?'daemon':'ui'];
+  if(metrics)args.push('--metrics');
+  if(otlpPort)args.push('--otlp-port',String(otlpPort));
+  const server=spawn(process.env.BFG_TEST_BIN || 'bfg',args,{cwd,env,windowsHide:true});
+  if(commits)createInterface({input:server.stderr}).on('line',line=>{
+    const phase=/za_store_phase="?(open|resume_lookup|backup|configure|migrate|indexes|threads|close)"? elapsed_us=(\d+)/.exec(line);
+    if(phase)commits.push({phase:phase[1],elapsedUs:Number(phase[2])});
+    const data=/za_wal_commit_us=(\d+) transaction_before_commit_us=(\d+) jobs=\d+ durable_requested=(true|false) committed=true/.exec(line);
+    if(data){
+      const sample={commitUs:Number(data[1]),prepareUs:Number(data[2]),durable:data[3]==='true'};
+      const frames=/log_before=(\d+) copied_before=(\d+) log_after=(\d+) copied_after=(\d+)/.exec(line);
+      if(frames){
+        sample.before=[Number(frames[1]),Number(frames[2])];
+        sample.after=[Number(frames[3]),Number(frames[4])];
+      }
+      commits.push(sample);
+    }
+    const maintenance=/za_wal_checkpoint_us=(\d+) size=(\d+)/.exec(line);
+    if(maintenance)commits.push({checkpointUs:Number(maintenance[1]),bytes:Number(maintenance[2])});
+    const probe=/za_wal_probe_us=(\d+)/.exec(line);
+    if(probe)commits.push({walProbeUs:Number(probe[1])});
+    const store=/za_pause_store_us=(\d+)/.exec(line);
+    if(store)commits.push({pauseStoreUs:Number(store[1])});
+  });
+  const exit=once(server,'exit');
+  const lines=createInterface({input:server.stdout})[Symbol.asyncIterator]();
+  try{
+    await page.goto((await lines.next()).value);
+    const pin=(await lines.next()).value.match(/\d{8}/)[0];
+    await page.getByLabel('Одноразовый код').fill(pin);
+    await page.getByText('Подключиться →').click();
+    const ready=async()=>expect(page.locator('.badge')).toHaveText('Готов к работе');
+    await ready();
+    await page.getByLabel('Режим работы').selectOption('auto');
+    await expect(page.getByLabel('Режим работы')).toHaveValue('auto');
+    const menu=page.getByLabel('Меню',{exact:true});
+    if(await menu.isVisible())await menu.click();
+    await page.getByRole('button',{name:'Доверие',exact:true}).click();
+    const start=performance.now(),from=commits?.length;
+    let confirmed=false;
+    try{
+      if(trusted)await expect(page.locator('.feed')).toContainText('Текущий набор файлов уже проверен и принят.');
+      else await page.getByText('Да (y)').click();
+      await ready();
+      confirmed=true;
+    }finally{
+      if(commits)console.log('trust timing',JSON.stringify({confirmed,ms:performance.now()-start,transactions:commits.slice(from)}));
+    }
+    await run({cwd,home,ready,endpointUrl:env.LLAMA_URL});
+    expect(await page.locator('.composer .attachment').count(),
+      'Remove or send the test attachment before /exit').toBe(0);
+    await page.getByLabel('Задача',{exact:true}).fill('/exit');
+    await page.getByLabel('Отправить',{exact:true}).click();
+    expect((await exit)[0]).toBe(0);
+  }finally{
+    if(server.exitCode===null) server.kill();
+    endpoint.closeAllConnections();
+    endpoint.close();
+  }
+}

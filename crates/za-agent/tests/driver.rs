@@ -302,6 +302,78 @@ fn text_of(m: &Message) -> String {
 // ---- Тесты брифа ----
 
 #[tokio::test]
+async fn explicit_answer_only_freezes_an_empty_catalog_and_refuses_native_calls() {
+    for (prompt, forbidden, omit, misbehaves) in [
+        ("Продолжи без инструментов", true, true, false),
+        ("Continue without tools", true, true, true),
+        ("Продолжи без инструментов", true, false, false),
+        ("Continue without tools", true, false, true),
+        ("Объясни ответ. Не используй инструменты.", true, true, true),
+        ("Проверь идею. Без инструментов!", true, false, true),
+        ("Name two colors. Do not call tools.", true, true, false),
+        (
+            "/demo Дай аргументы. Не вызывай инструменты и ничего не выполняй.",
+            true,
+            true,
+            false,
+        ),
+        ("Ответь на вопрос.\nNo tools", true, true, false),
+        ("Поясни «Не вызывай инструменты»", false, true, false),
+        ("Проверь файл. Без инструментов?", false, true, false),
+        ("Запиши слово «справка».", false, true, false),
+        ("No tools are missing.", false, true, false),
+        ("Продолжи", false, true, false),
+        (
+            "Объясни фразу «Продолжи без инструментов»",
+            false,
+            true,
+            false,
+        ),
+    ] {
+        let model = if omit {
+            scripted().without_disabled_tools()
+        } else {
+            scripted()
+        };
+        let mut f = fx("answer_only_catalog", model);
+        let mut run = spec(RunRole::Top);
+        run.task = prompt.into();
+        if misbehaves {
+            f.model.push(vec![calls(vec![call_part(
+                "attempt",
+                "echo",
+                json!({"x":1}),
+            )])]);
+        } else {
+            f.model.push(answer("Готово"));
+        }
+        start(&mut f, run).await.unwrap();
+        let calls = f.model.calls();
+        assert_eq!(calls.len(), 1);
+        let first = &calls[0].request;
+        assert_eq!(first.tools.is_empty(), forbidden && omit, "{prompt}");
+        assert_eq!(first.tool_choice == ToolChoice::None, forbidden);
+        let saved = snapshots(&f.store, f.run).await;
+        assert!(!saved.is_empty());
+        assert!(
+            saved
+                .iter()
+                .all(|(_, snap)| snap.frozen.tools == first.tools
+                    && snap.frozen.prefix_hash == saved[0].1.frozen.prefix_hash)
+        );
+        assert_eq!(
+            status(&f.store, f.run).await,
+            if misbehaves {
+                RunStatus::Blocked
+            } else {
+                RunStatus::Done
+            }
+        );
+        assert!(of_kind(&events(&f.store, f.run).await, EventKind::ToolStarted).is_empty());
+    }
+}
+
+#[tokio::test]
 async fn top_answers_and_finishes() {
     let mut f = fx("top_answers", scripted());
     f.model.push(answer("Париж"));
@@ -641,6 +713,7 @@ async fn step0_snapshot_and_memory_unavailable() {
     let evs = events(&f.store, f.run).await;
     let mem = of_kind(&evs, EventKind::MemoryUnavailable);
     assert_eq!(mem.len(), 1);
+    assert_eq!(mem[0].payload, json!({"reason":"disabled"}));
     // R1-B2 D43: окно неизвестно — `context.alert` после снимка памяти, снимок шага 0
     // стоит на нём.
     let alert = of_kind(&evs, EventKind::ContextAlert);
@@ -1367,6 +1440,24 @@ async fn task_with_tag_chars_is_cleaned_and_logged() {
     assert_eq!(cleaned[0].actor, Actor::Runtime);
 }
 
+#[tokio::test]
+async fn unavailable_reports_the_mode_without_copying_scope() {
+    for (scope, reason) in [
+        ("full:offline:example", "deferred"),
+        ("read:example", "unavailable"),
+    ] {
+        let mut f = fx("l0-scope", scripted());
+        f.model.push(answer("Готово"));
+        let mut s = spec(RunRole::Top);
+        s.recall_scope = Some(scope.to_owned());
+        start(&mut f, s).await.unwrap();
+        let evs = events(&f.store, f.run).await;
+        let mem = of_kind(&evs, EventKind::MemoryUnavailable);
+        assert_eq!(mem.len(), 1);
+        assert_eq!(mem[0].payload, json!({"reason":reason}));
+    }
+}
+
 /// Память L1 без текста: шаг 0 не пишет `memory.unavailable`.
 struct EmptyMemory;
 
@@ -1671,6 +1762,7 @@ async fn digest_retry_keeps_ideas_signal() {
     mem.push_retry(za_agent::RecallReply {
         recall: za_agent::Recall::Hits("### Идеи на разбор\nw:1".into()),
         ideas: Some(za_agent::IdeasSignal::Review),
+        task_revs: Default::default(),
     });
     f.model
         .push(vec![calls(vec![call_part("c1", "echo", json!({"x": 1}))])]);
@@ -1970,6 +2062,7 @@ async fn ideas_signal_follows_values_and_replay() {
     mem.push_snapshot(RecallReply {
         recall: Recall::Hits("### Идеи на разбор\n- x".into()),
         ideas: Some(IdeasSignal::Review),
+        task_revs: Default::default(),
     });
     mem.push_prompt(Recall::Hits("h".into()));
     f.model
@@ -2000,11 +2093,13 @@ async fn ideas_signal_follows_values_and_replay() {
     mem.push_snapshot(RecallReply {
         recall: Recall::Empty,
         ideas: Some(IdeasSignal::Review),
+        task_revs: Default::default(),
     });
     mem.push_prompt(Recall::Empty);
     mem.push_prompt(RecallReply {
         recall: Recall::Empty,
         ideas: Some(IdeasSignal::Propose),
+        task_revs: Default::default(),
     });
     f.deps.crash = Some(crash_once(CrashPoint::AfterContext { step: 2 }));
     f.model

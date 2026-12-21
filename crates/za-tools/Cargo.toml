@@ -23,6 +23,9 @@ grep-matcher.workspace = true
 grep-regex.workspace = true
 grep-searcher.workspace = true
 ignore.workspace = true
+# Локальный снимок SQLx. Проверка истории и контрольных сумм без запуска CLI.
+ring.workspace = true
+rusqlite = { workspace = true, features = ["serialize", "limits", "hooks"] }
 serde.workspace = true
 serde_json.workspace = true
 # Унифицированный diff результата и сходство участков у `edit` (D88).

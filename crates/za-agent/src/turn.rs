@@ -82,7 +82,18 @@ pub struct ControlFlags {
 #[derive(Clone)]
 pub struct SignalTx {
     flags: Arc<watch::Sender<ControlFlags>>,
+    workers: WorkerSignals,
     input: mpsc::Sender<()>,
+}
+
+// Ссылки локальны для одного запуска и не удерживают завершённого
+// исполнителя или его очередь после выхода из Review::report.
+type WorkerSignals = Arc<std::sync::Mutex<HashMap<RunId, WorkerSignal>>>;
+
+#[derive(Debug)]
+struct WorkerSignal {
+    flags: std::sync::Weak<watch::Sender<ControlFlags>>,
+    input: Option<mpsc::WeakSender<()>>,
 }
 
 impl fmt::Debug for SignalTx {
@@ -94,6 +105,36 @@ impl fmt::Debug for SignalTx {
 }
 
 impl SignalTx {
+    pub(crate) fn worker_input(&self, id: RunId) -> Option<mpsc::Sender<()>> {
+        self.workers
+            .lock()
+            .ok()?
+            .get(&id)?
+            .input
+            .as_ref()?
+            .upgrade()
+            .filter(|tx| !tx.is_closed())
+    }
+
+    pub(crate) fn weak_input(&self) -> mpsc::WeakSender<()> {
+        self.input.downgrade()
+    }
+
+    pub(crate) fn worker_control(
+        &self,
+        id: RunId,
+    ) -> Option<impl FnOnce(za_store::StopAction) + use<>> {
+        let flags = self.workers.lock().ok()?.get(&id)?.flags.upgrade()?;
+        Some(move |action| {
+            flags.send_modify(|f| match action {
+                za_store::StopAction::Cancel => f.cancel = true,
+                za_store::StopAction::Pause => f.pause = true,
+                za_store::StopAction::Resume => f.pause = false,
+                za_store::StopAction::Correct => {}
+            })
+        })
+    }
+
     /// `flags.pause = true`; повтор безвреден.
     pub fn pause(&self) {
         self.flags.send_modify(|f| f.pause = true);
@@ -107,7 +148,11 @@ impl SignalTx {
     /// Сигнал ввода. Полный канал — сигнал уже ждёт, не ошибка; закрытый — цикла
     /// уже нет.
     pub fn input(&self) {
-        let _ = self.input.try_send(());
+        if self.input.try_send(()).is_ok() {
+            // Дочерние проверки наблюдают watch, но не имеют права забирать
+            // сообщение из очереди родителя. Будим их после постановки сигнала.
+            self.flags.send_modify(|_| {});
+        }
     }
 }
 
@@ -115,6 +160,7 @@ impl SignalTx {
 #[derive(Debug)]
 pub struct Signals {
     flags: watch::Receiver<ControlFlags>,
+    workers: WorkerSignals,
     input: mpsc::Receiver<()>,
     /// Флаги, уже отданные циклу.
     seen: ControlFlags,
@@ -126,6 +172,27 @@ pub struct Signals {
 }
 
 impl Signals {
+    pub(crate) fn register_worker(&self, id: RunId, child: &Signals) {
+        if let Ok(mut workers) = self.workers.lock() {
+            workers.retain(|_, entry| entry.flags.strong_count() > 0);
+            workers.insert(
+                id,
+                WorkerSignal {
+                    flags: Arc::downgrade(&child.flags_tx),
+                    input: None,
+                },
+            );
+        }
+    }
+
+    pub(crate) fn enable_corrections(&self, id: RunId, input: mpsc::WeakSender<()>) {
+        if let Ok(mut workers) = self.workers.lock()
+            && let Some(entry) = workers.get_mut(&id)
+        {
+            entry.input = Some(input);
+        }
+    }
+
     /// Непрочитанный Cancel или Pause по текущим флагам; помечает его прочитанным.
     /// Снятый флаг снимает и отметку: повторная пауза после снятия снова сигнал.
     fn unseen_flag(&mut self) -> Option<Signal> {
@@ -199,7 +266,22 @@ impl Signals {
         self.deferred_input = true;
     }
 
-    /// Клон watch::Receiver — для наблюдения флагов рядом с future пакета инструментов (D26).
+    /// Срочный ввод ожидает границы родителя. Обычная очередь не посылает сигнал.
+    pub(crate) fn interrupt_pending(&self) -> bool {
+        self.deferred_input || !self.input.is_empty()
+    }
+
+    pub(crate) fn stop_children(&self) -> bool {
+        let flags = *self.flags.borrow();
+        flags.cancel || flags.pause || self.interrupt_pending()
+    }
+
+    pub(crate) fn withdraw_work(&self) -> bool {
+        self.flags.borrow().cancel || self.interrupt_pending()
+    }
+
+    /// Клон watch::Receiver для наблюдения рядом с пакетом инструментов (D26).
+    /// Изменение версии будит наблюдателей и при срочном вводе без смены флагов.
     pub fn flags(&self) -> watch::Receiver<ControlFlags> {
         self.flags.clone()
     }
@@ -219,13 +301,16 @@ pub fn signal_channel() -> (SignalTx, Signals) {
     let (flags_tx, flags_rx) = watch::channel(ControlFlags::default());
     let flags_tx = Arc::new(flags_tx);
     let (input_tx, input_rx) = mpsc::channel(1);
+    let workers = WorkerSignals::default();
     (
         SignalTx {
             flags: Arc::clone(&flags_tx),
+            workers: workers.clone(),
             input: input_tx,
         },
         Signals {
             flags: flags_rx,
+            workers,
             input: input_rx,
             seen: ControlFlags::default(),
             flags_tx,
@@ -240,18 +325,29 @@ pub fn signal_channel() -> (SignalTx, Signals) {
 pub const DELTA_FLUSH_BYTES: usize = 2048;
 /// Возраст склейки дельт от первой дельты буфера (D8).
 pub const DELTA_FLUSH_AFTER: Duration = Duration::from_millis(200);
+/// NFR-05 leaves time for the journal, SSE and the browser's next frame.
+const VISIBLE_FLUSH_AFTER: Duration = Duration::from_millis(16);
 /// Смена только позиции в очереди пишется в `agent.heartbeat` не чаще этого (D8).
 pub const HEARTBEAT_POSITION_EVERY: Duration = Duration::from_secs(1);
 
-/// Склейка дельт D8, D38: до 2048 байт или 200 мс от первой дельты буфера. Instant — tokio::time::Instant.
+/// Склейка до 2048 байт. Для видимого текста срок короче (NFR-05).
 #[derive(Debug, Default)]
 pub struct DeltaBuffer {
     text: String,
     since: Option<Instant>,
+    visible: bool,
 }
 
 impl DeltaBuffer {
-    /// Some(текст) — пора записать: после добавления ≥ 2048 байт или now − since ≥ 200 мс.
+    fn interval(&self) -> Duration {
+        if self.visible {
+            VISIBLE_FLUSH_AFTER
+        } else {
+            DELTA_FLUSH_AFTER
+        }
+    }
+
+    /// Запись по размеру или возрасту первой дельты.
     pub fn push(&mut self, s: &str, now: Instant) -> Option<String> {
         if s.is_empty() && self.text.is_empty() {
             return None;
@@ -259,7 +355,7 @@ impl DeltaBuffer {
         let since = *self.since.get_or_insert(now);
         self.text.push_str(s);
         if self.text.len() >= DELTA_FLUSH_BYTES
-            || now.saturating_duration_since(since) >= DELTA_FLUSH_AFTER
+            || now.saturating_duration_since(since) >= self.interval()
         {
             self.take()
         } else {
@@ -267,9 +363,9 @@ impl DeltaBuffer {
         }
     }
 
-    /// since + 200 мс — момент сброса по таймеру; None — буфер пуст.
+    /// Момент сброса по таймеру. Пустой буфер не ставит таймер.
     pub fn deadline(&self) -> Option<Instant> {
-        self.since.map(|t| t + DELTA_FLUSH_AFTER)
+        self.since.map(|t| t + self.interval())
     }
 
     /// Всё накопленное (по таймеру, перед Restart, Finished и ошибкой); None — пусто.
@@ -441,6 +537,7 @@ pub async fn model_turn_with(
         sig,
         CallKind::Turn {
             attempt: turn_attempt,
+            context: None,
         },
         watch,
         None,
@@ -461,6 +558,7 @@ pub(crate) async fn model_turn_masked(
     watch: Option<&mut StreamWatch>,
     turn_attempt: u32,
     masker: Option<&SecretMasker>,
+    context: Option<ContextReport>,
 ) -> Result<TurnOutput, TurnError> {
     model_call(
         ctx,
@@ -472,6 +570,7 @@ pub(crate) async fn model_turn_masked(
         sig,
         CallKind::Turn {
             attempt: turn_attempt,
+            context,
         },
         watch,
         masker,
@@ -503,11 +602,21 @@ pub(crate) fn mask_message(m: &SecretMasker, msg: &mut Message) {
 pub(crate) enum CallKind {
     /// Ход модели: эффект `model`; `attempt` — `turn_attempt` в `model.request` (0 —
     /// первая попытка, 1 — повтор после аварийной компакции D49).
-    Turn { attempt: u32 },
+    Turn {
+        attempt: u32,
+        context: Option<ContextReport>,
+    },
     /// Компакция (D46): эффект `compact` с аргументами `{request}`, `model.request` и
     /// `model.usage` с `kind: "compact"`. Ввод пользователя стрим компакции не обрывает:
     /// его прочитает следующая граница.
     Compact,
+}
+
+/// Оценка входа для UI. В параметры запроса модели и ключ реплея не входит.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct ContextReport {
+    pub estimate: u32,
+    pub window: u32,
 }
 
 /// Вызов модели как эффект `Idempotent`: ход ([`model_turn_with`]) или компакция (D46).
@@ -529,8 +638,8 @@ pub(crate) async fn model_call(
     let request = request_hash(&call.request).map_err(TurnError::Request)?;
     let slot = ctx.reserve()?;
     let key = slot.key().0.clone();
-    let (spec, turn_attempt, compact) = match kind {
-        CallKind::Turn { attempt } => (
+    let (spec, turn_attempt, compact, context) = match kind {
+        CallKind::Turn { attempt, context } => (
             EffectSpec {
                 class: EffectClass::Idempotent,
                 name: MODEL_EFFECT.into(),
@@ -542,6 +651,7 @@ pub(crate) async fn model_call(
             },
             attempt,
             false,
+            context,
         ),
         // D46: реплей с другой историей даёт `ReplayMismatch`, а не чужую сводку.
         CallKind::Compact => (
@@ -552,6 +662,7 @@ pub(crate) async fn model_call(
             },
             0,
             true,
+            None,
         ),
     };
     let live = LiveTurn {
@@ -560,6 +671,7 @@ pub(crate) async fn model_call(
         turn,
         turn_attempt,
         compact,
+        context,
         key: &key,
         request: &request,
         refs,
@@ -696,6 +808,7 @@ struct LiveTurn<'a> {
     turn_attempt: u32,
     /// Запрос компакции (D46): `kind: "compact"`, ввод не обрывает стрим.
     compact: bool,
+    context: Option<ContextReport>,
     key: &'a str,
     request: &'a str,
     refs: &'a RequestRefs,
@@ -790,13 +903,19 @@ impl LiveTurn<'_> {
             "options": options,
             "prompt_version": self.refs.prompt_version,
         });
+        if let Some(context) = self.context {
+            payload["context"] = json!(context);
+        }
         self.mark_kind(&mut payload);
         self.append(Actor::Runtime, EventKind::ModelRequest, payload)
             .await?;
         let started = Instant::now();
         let mut st = StreamState {
             attempt: 1,
-            text: DeltaBuffer::default(),
+            text: DeltaBuffer {
+                visible: !self.compact,
+                ..Default::default()
+            },
             reasoning: DeltaBuffer::default(),
             service: Vec::new(),
             last_wait: None,
@@ -912,6 +1031,13 @@ impl LiveTurn<'_> {
             StreamEvent::Progress { .. } => {}
             StreamEvent::TextDelta(t) => {
                 mark_ttft(st, started, now);
+                // A faster text deadline must not overtake earlier reasoning.
+                // Keep both streaming masks alive across channel switches.
+                if !t.is_empty()
+                    && let Some(chunk) = st.reasoning.take()
+                {
+                    self.write_delta(st, "reasoning", chunk, false).await?;
+                }
                 st.degenerate = st.watch.as_deref_mut().and_then(|w| w.on_text(&t));
                 if let Some(chunk) = st.text.push(&t, now) {
                     self.write_delta(st, "text", chunk, false).await?;
@@ -919,6 +1045,11 @@ impl LiveTurn<'_> {
             }
             StreamEvent::ReasoningDelta(t) => {
                 mark_ttft(st, started, now);
+                if !t.is_empty()
+                    && let Some(chunk) = st.text.take()
+                {
+                    self.write_delta(st, "text", chunk, false).await?;
+                }
                 st.degenerate = st
                     .watch
                     .as_deref_mut()
@@ -1520,6 +1651,23 @@ pub fn report_parse_errors(model: &dyn ModelPort, run: RunId, call: &ModelCall, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visible_delta_deadline_does_not_slide_on_new_tokens() {
+        let t = Instant::now();
+        let mut b = DeltaBuffer {
+            visible: true,
+            ..Default::default()
+        };
+        assert_eq!(b.push("п", t), None);
+        assert_eq!(b.push("р", t + Duration::from_millis(15)), None);
+        assert_eq!(b.deadline(), Some(t + Duration::from_millis(16)));
+        assert_eq!(
+            b.push("и", t + Duration::from_millis(16)),
+            Some("при".into())
+        );
+        assert_eq!(b.deadline(), None);
+    }
 
     #[test]
     fn delta_buffer_flushes_by_size_and_time() {

@@ -1,0 +1,551 @@
+{
+  "date": "2026-12-21",
+  "protocol": "Windows x64, Chromium 360x740 and isolated ZeroAIMemory CPU release on loopback. Fresh synthetic two-file project and two independent random identifiers per trial. Use native transfer and start a fresh read-only UI session. Force two separate insight searches with queries Project and Protocol, without supplying complete identifiers. For each query require its own full literal identifier in that tool result. Also require both identifiers in tool results by the third and last model request and no writes in the follow-up. Earlier hints and unrelated matches do not count. The highlighted counter diagnoses a match after removing paired asterisks only. Scripted model, no inference or token efficiency claim.",
+  "command": "eval/tools/dialogue_ui.py --phone --verify-access --create --transfer-project --transfer-recall --server ... --agent ... --chromium ...",
+  "runs": [
+    {
+      "transfer_project": true,
+      "draft_sha256": "9796933273a0908caf0ca7dc0aa30f94e20a30abe74b401d792ca3325e90359d",
+      "provider": "scripted",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 2,
+      "receipts": 3,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "note",
+        "insight",
+        "insight"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 14700,
+        "cached": 0,
+        "output": 7,
+        "calls": 7,
+        "fresh": 14700
+      },
+      "search_before_write": true,
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        },
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "observed_searches": [
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        }
+      ],
+      "blocked": false,
+      "loop_blocks": 0,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "memory_search",
+        "read",
+        "memory_write",
+        "memory_log",
+        "read",
+        "memory_log"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": false,
+      "followup": {
+        "scripted": true,
+        "literal": [
+          0,
+          1,
+          1
+        ],
+        "per_tool": [
+          {
+            "literal": 1,
+            "highlighted": 1,
+            "seen": false,
+            "no_matches": false,
+            "cards": 2,
+            "markers": 2,
+            "warning": false
+          },
+          {
+            "literal": 0,
+            "highlighted": 1,
+            "seen": false,
+            "no_matches": false,
+            "cards": 1,
+            "markers": 2,
+            "warning": false
+          }
+        ],
+        "target_hits": [
+          false,
+          false
+        ],
+        "memory_per_call": [
+          {
+            "literal": 1,
+            "casefold": 1,
+            "formatted": 1,
+            "suffix": 1,
+            "fragments": 1
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          }
+        ],
+        "failed": 0,
+        "new_writes": 0,
+        "strict_pass": false
+      },
+      "transfer_pass": true,
+      "agent_sha256": "1512c9d8f7b3e9aff61042b4ad86f0b3d87801fadc39d122cb85257f90b1c696",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "9796933273a0908caf0ca7dc0aa30f94e20a30abe74b401d792ca3325e90359d",
+      "provider": "scripted",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 2,
+      "receipts": 3,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "note",
+        "insight",
+        "insight"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 14700,
+        "cached": 0,
+        "output": 7,
+        "calls": 7,
+        "fresh": 14700
+      },
+      "search_before_write": true,
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        },
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "observed_searches": [
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        }
+      ],
+      "blocked": false,
+      "loop_blocks": 0,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "memory_search",
+        "read",
+        "memory_write",
+        "memory_log",
+        "read",
+        "memory_log"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": false,
+      "followup": {
+        "scripted": true,
+        "literal": [
+          0,
+          1,
+          1
+        ],
+        "per_tool": [
+          {
+            "literal": 1,
+            "highlighted": 1,
+            "seen": false,
+            "no_matches": false,
+            "cards": 2,
+            "markers": 2,
+            "warning": false
+          },
+          {
+            "literal": 0,
+            "highlighted": 1,
+            "seen": false,
+            "no_matches": false,
+            "cards": 1,
+            "markers": 2,
+            "warning": false
+          }
+        ],
+        "target_hits": [
+          false,
+          false
+        ],
+        "memory_per_call": [
+          {
+            "literal": 1,
+            "casefold": 1,
+            "formatted": 1,
+            "suffix": 1,
+            "fragments": 1
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          }
+        ],
+        "failed": 0,
+        "new_writes": 0,
+        "strict_pass": false
+      },
+      "transfer_pass": true,
+      "agent_sha256": "1512c9d8f7b3e9aff61042b4ad86f0b3d87801fadc39d122cb85257f90b1c696",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "9796933273a0908caf0ca7dc0aa30f94e20a30abe74b401d792ca3325e90359d",
+      "provider": "scripted",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 2,
+      "receipts": 3,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "note",
+        "insight",
+        "insight"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 14700,
+        "cached": 0,
+        "output": 7,
+        "calls": 7,
+        "fresh": 14700
+      },
+      "search_before_write": true,
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        },
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "observed_searches": [
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        }
+      ],
+      "blocked": false,
+      "loop_blocks": 0,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "memory_search",
+        "read",
+        "memory_write",
+        "memory_log",
+        "read",
+        "memory_log"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "followup": {
+        "scripted": true,
+        "literal": [
+          0,
+          2,
+          2
+        ],
+        "per_tool": [
+          {
+            "literal": 2,
+            "highlighted": 0,
+            "seen": false,
+            "no_matches": false,
+            "cards": 2,
+            "markers": 0,
+            "warning": false
+          },
+          {
+            "literal": 1,
+            "highlighted": 0,
+            "seen": false,
+            "no_matches": false,
+            "cards": 1,
+            "markers": 0,
+            "warning": false
+          }
+        ],
+        "target_hits": [
+          true,
+          true
+        ],
+        "memory_per_call": [
+          {
+            "literal": 1,
+            "casefold": 1,
+            "formatted": 1,
+            "suffix": 1,
+            "fragments": 1
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          }
+        ],
+        "failed": 0,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "transfer_pass": true,
+      "agent_sha256": "612fe73c2e840fc0d1c6575de505f8b81f90be9a26191118dd47575407863af0",
+      "server_build": {
+        "version": "0.0.42",
+        "git": "1506dfacab97",
+        "context_blocks_v2": true,
+        "sha256": "89c72e8faf1aac77565427b9aef0a9e0bab455c886dc35cd2754e212e6549da4"
+      }
+    },
+    {
+      "transfer_project": true,
+      "draft_sha256": "9796933273a0908caf0ca7dc0aa30f94e20a30abe74b401d792ca3325e90359d",
+      "provider": "scripted",
+      "source_unchanged": true,
+      "sources": 2,
+      "visible": 2,
+      "matched": 2,
+      "linked": 2,
+      "cited": 2,
+      "receipts": 3,
+      "note_writes": 1,
+      "protected_notes": 1,
+      "stale_on_changed_hash": 2,
+      "reports": 0,
+      "kinds": [
+        "note",
+        "insight",
+        "insight"
+      ],
+      "pending_or_failed": 0,
+      "usage": {
+        "input": 14700,
+        "cached": 0,
+        "output": 7,
+        "calls": 7,
+        "fresh": 14700
+      },
+      "search_before_write": true,
+      "observed_logs": [
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        },
+        {
+          "kind": "insight",
+          "subtype": "discovery",
+          "top_refs": false,
+          "nested_refs": true,
+          "diagnostic": null
+        }
+      ],
+      "observed_searches": [
+        {
+          "nonempty": true,
+          "text": true,
+          "filtered": false,
+          "diagnostic": null
+        }
+      ],
+      "blocked": false,
+      "loop_blocks": 0,
+      "token_in_model_request": false,
+      "token_in_journal": false,
+      "other_solution_excluded": true,
+      "tools": [
+        "memory_search",
+        "read",
+        "memory_write",
+        "memory_log",
+        "read",
+        "memory_log"
+      ],
+      "failed_tools": [],
+      "done": true,
+      "strict_pass": true,
+      "followup": {
+        "scripted": true,
+        "literal": [
+          0,
+          2,
+          2
+        ],
+        "per_tool": [
+          {
+            "literal": 2,
+            "highlighted": 0,
+            "seen": false,
+            "no_matches": false,
+            "cards": 2,
+            "markers": 0,
+            "warning": false
+          },
+          {
+            "literal": 1,
+            "highlighted": 0,
+            "seen": false,
+            "no_matches": false,
+            "cards": 1,
+            "markers": 0,
+            "warning": false
+          }
+        ],
+        "target_hits": [
+          true,
+          true
+        ],
+        "memory_per_call": [
+          {
+            "literal": 1,
+            "casefold": 1,
+            "formatted": 1,
+            "suffix": 1,
+            "fragments": 1
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          },
+          {
+            "literal": 2,
+            "casefold": 2,
+            "formatted": 2,
+            "suffix": 2,
+            "fragments": 2
+          }
+        ],
+        "failed": 0,
+        "new_writes": 0,
+        "strict_pass": true
+      },
+      "transfer_pass": true,
+      "agent_sha256": "612fe73c2e840fc0d1c6575de505f8b81f90be9a26191118dd47575407863af0",
+      "server_build": {
+        "version": "0.0.43",
+        "git": "6061e46b3796",
+        "context_blocks_v2": true,
+        "sha256": "fc9183749e44e1964887038bd33e06be0f515b2cdf69bc830b0ba20751f9c9dc"
+      }
+    }
+  ]
+}

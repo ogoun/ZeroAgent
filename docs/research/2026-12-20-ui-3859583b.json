@@ -1,0 +1,267 @@
+{
+  "date": "2026-12-20",
+  "platform": "Windows",
+  "agent_sha256": "3859583b9669fe940c37b5c7dd6679697a2267b1e61dc111872133cebf54f8ab",
+  "probe": "Chromium, 3 workers, 61 passed. Three model cases run separately, 3 passed.",
+  "controls": {
+    "method": "web/control.spec.js, click until committed status and applied receipt. Milliseconds. Large run has 1M additional heartbeat rows. Transactions include stderr records received within this interval. Microseconds before COMMIT (prepareUs) and during COMMIT (commitUs). Durability flag indicates explicit job request. No concurrent Rust tests.",
+    "observations": [
+      {
+        "command": "pause",
+        "large": false,
+        "dispatch": 16.832,
+        "requestVisible": 100.616,
+        "applied": 106.46,
+        "streamClosed": 101.674,
+        "transactions": [
+          {
+            "commitUs": 83345,
+            "prepareUs": 387,
+            "durable": true
+          },
+          {
+            "commitUs": 43,
+            "prepareUs": 160,
+            "durable": false
+          },
+          {
+            "commitUs": 84,
+            "prepareUs": 200,
+            "durable": false
+          },
+          {
+            "commitUs": 41,
+            "prepareUs": 87,
+            "durable": false
+          },
+          {
+            "commitUs": 39,
+            "prepareUs": 75,
+            "durable": false
+          },
+          {
+            "commitUs": 67,
+            "prepareUs": 47,
+            "durable": false
+          },
+          {
+            "commitUs": 45,
+            "prepareUs": 157,
+            "durable": false
+          },
+          {
+            "commitUs": 53,
+            "prepareUs": 284,
+            "durable": false
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": false,
+        "dispatch": 4.291,
+        "requestVisible": 29.065,
+        "applied": 33.32,
+        "streamClosed": 30.111,
+        "transactions": [
+          {
+            "commitUs": 24219,
+            "prepareUs": 300,
+            "durable": true
+          },
+          {
+            "commitUs": 43,
+            "prepareUs": 72,
+            "durable": false
+          },
+          {
+            "commitUs": 98,
+            "prepareUs": 172,
+            "durable": false
+          },
+          {
+            "commitUs": 84,
+            "prepareUs": 83,
+            "durable": false
+          },
+          {
+            "commitUs": 81,
+            "prepareUs": 185,
+            "durable": false
+          },
+          {
+            "commitUs": 35,
+            "prepareUs": 45,
+            "durable": false
+          },
+          {
+            "commitUs": 46,
+            "prepareUs": 404,
+            "durable": false
+          },
+          {
+            "commitUs": 108,
+            "prepareUs": 156,
+            "durable": false
+          }
+        ]
+      },
+      {
+        "command": "pause",
+        "large": true,
+        "dispatch": 14.993,
+        "requestVisible": 71.502,
+        "applied": 85.822,
+        "streamClosed": 72.524,
+        "transactions": [
+          {
+            "commitUs": 56112,
+            "prepareUs": 404,
+            "durable": true
+          },
+          {
+            "commitUs": 39,
+            "prepareUs": 99,
+            "durable": false
+          },
+          {
+            "commitUs": 35,
+            "prepareUs": 129,
+            "durable": false
+          },
+          {
+            "commitUs": 42,
+            "prepareUs": 176,
+            "durable": false
+          },
+          {
+            "commitUs": 40,
+            "prepareUs": 101,
+            "durable": false
+          },
+          {
+            "commitUs": 29,
+            "prepareUs": 57,
+            "durable": false
+          },
+          {
+            "commitUs": 35,
+            "prepareUs": 138,
+            "durable": false
+          },
+          {
+            "commitUs": 40,
+            "prepareUs": 281,
+            "durable": false
+          }
+        ]
+      },
+      {
+        "command": "cancel",
+        "large": true,
+        "dispatch": 4.938,
+        "requestVisible": 58.2,
+        "applied": 63.36,
+        "streamClosed": 59.268,
+        "transactions": [
+          {
+            "commitUs": 52982,
+            "prepareUs": 291,
+            "durable": true
+          },
+          {
+            "commitUs": 48,
+            "prepareUs": 125,
+            "durable": false
+          },
+          {
+            "commitUs": 51,
+            "prepareUs": 182,
+            "durable": false
+          },
+          {
+            "commitUs": 89,
+            "prepareUs": 125,
+            "durable": false
+          },
+          {
+            "commitUs": 113,
+            "prepareUs": 212,
+            "durable": false
+          },
+          {
+            "commitUs": 259,
+            "prepareUs": 71,
+            "durable": false
+          },
+          {
+            "commitUs": 110,
+            "prepareUs": 433,
+            "durable": false
+          },
+          {
+            "commitUs": 43,
+            "prepareUs": 158,
+            "durable": false
+          }
+        ]
+      }
+    ]
+  },
+  "attachments": {
+    "method": "web/attachment.spec.js and web/csv.spec.js, phone viewport. Existing llama.cpp, Qwen4. Input, selected or summary in bytes. Model usage in tokens includes baseline. Different tasks, not a paired cache or token savings benchmark.",
+    "observations": [
+      {
+        "task": "excerpt",
+        "input": 193917,
+        "selected": 43,
+        "usage": [
+          {
+            "cache_write": 0,
+            "cached": 3090,
+            "cost_source": "unknown",
+            "cost_usd": null,
+            "gpu_ms": 1068,
+            "input": 3249,
+            "output": 48,
+            "reasoning": 0
+          }
+        ]
+      },
+      {
+        "task": "csv-exact",
+        "input": 57760,
+        "selected": 35,
+        "usage": [
+          {
+            "cache_write": 0,
+            "cached": 3090,
+            "cost_source": "unknown",
+            "cost_usd": null,
+            "gpu_ms": 458,
+            "input": 3247,
+            "output": 6,
+            "reasoning": 0
+          }
+        ]
+      },
+      {
+        "task": "csv-summary",
+        "input": 57772,
+        "summary": 251,
+        "usage": [
+          {
+            "cache_write": 0,
+            "cached": 3090,
+            "cost_source": "unknown",
+            "cost_usd": null,
+            "gpu_ms": 754,
+            "input": 3326,
+            "output": 25,
+            "reasoning": 0
+          }
+        ]
+      }
+    ]
+  }
+}

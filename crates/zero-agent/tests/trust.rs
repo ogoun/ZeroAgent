@@ -7,7 +7,7 @@
 //! пропускается с сообщением, а `ZA_REQUIRE_LINK_TESTS=1` превращает пропуск в падение.
 //!
 //! Доверие в `run` (R1-C1 задача 13, D83): недоверенный проект не читает `AGENTS.md`,
-//! `CLAUDE.md` и `.zero-agent/config.toml`; `zero-agent trust` даёт доверие заранее;
+//! `CLAUDE.md` и `.zero-agent/config.toml`; `bfg trust` даёт доверие заранее;
 //! правка доверенного файла снимает доверие с перечнем изменений; первая команда в
 //! недоверенном проекте — прерывание `trust-…`, ответ пишет `trust.granted` в аудит.
 
@@ -479,7 +479,7 @@ fn agents_md_flag_gives_hint() {
     let e = env_in("zero-agent-trust-run", "agents-md-flag", "");
     let o = e.run_cmd(&["--agents-md", "Вопрос"]);
     assert_eq!(o.code(), Some(2), "{o:?}");
-    assert!(o.stderr.contains("zero-agent trust"), "{o:?}");
+    assert!(o.stderr.contains("bfg trust"), "{o:?}");
 }
 
 /// Изменённый журнал аудита: запись, сохранённая в снимке run, исчезла — resume
@@ -493,10 +493,10 @@ fn resume_detects_removed_audit_tail() {
     // D96 (m1 ревью задачи 13): пауза одобрения печатает вызов и причины.
     assert!(
         o.stderr
-            .contains("zero-agent: вызов: bash {\"cmd\":\"echo trusted-ok\"}"),
+            .contains("bfg: вызов: bash {\"cmd\":\"echo trusted-ok\"}"),
         "{o:?}"
     );
-    assert!(o.stderr.contains("zero-agent: причины: mode"), "{o:?}");
+    assert!(o.stderr.contains("bfg: причины: mode"), "{o:?}");
     let head = e.snapshot(run_id(&o))["audit_head"]["seq"]
         .as_u64()
         .unwrap();

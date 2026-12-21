@@ -33,6 +33,7 @@ pub mod scripted;
 #[cfg(feature = "gateway")]
 pub mod slots;
 pub mod types;
+pub mod vision;
 #[cfg(feature = "http")]
 pub(crate) mod wire;
 
@@ -55,8 +56,10 @@ pub use gateway::{
     DEFAULT_LOCAL_PARALLEL, DEFAULT_PROBE_DEADLINE, DEFAULT_REPROBE_MAX, DEFAULT_REPROBE_MIN,
     EndpointView, Gateway, GatewayOptions, ResourcesView, SelectError, Selection, TOKENIZE_TIMEOUT,
 };
+#[cfg(feature = "env-secrets")]
+pub use http::EnvSecrets;
 #[cfg(feature = "http")]
-pub use http::{EnvSecrets, Secret, SecretSource};
+pub use http::{Secret, SecretSource};
 pub use port::{AbortOnDrop, BoxFuture, ModelCall, ModelPort, ModelStream, RequestMeta};
 pub use prefix::{PromptBlocks, ToolSchema, prefix_hash, render_system, render_tools};
 #[cfg(feature = "http")]

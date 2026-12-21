@@ -156,6 +156,9 @@ pub struct Sampling {
 /// Запрос к модели в каноническом формате.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ChatRequest {
+    /// Transient images by message index. The journal only stores the text.
+    #[serde(skip)]
+    pub images: std::collections::BTreeMap<usize, Vec<crate::vision::Image>>,
     /// Единственное system-сообщение (CTX-004).
     pub system: String,
     pub tools: Vec<ToolSchema>,
@@ -328,6 +331,7 @@ mod tests {
     #[test]
     fn request_roundtrips_through_json() {
         let req = ChatRequest {
+            images: Default::default(),
             system: "Ты агент.".into(),
             tools: vec![ToolSchema {
                 name: "read_file".into(),

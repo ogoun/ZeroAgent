@@ -1,0 +1,159 @@
+{
+  "date": "2026-12-18",
+  "platform": "Windows",
+  "agent_sha256": "6c3f4f0fad50a1d47f3f8da92a84a8c23031a094277724f1b3b4c01904c1cca0",
+  "model": "Qwen4-35B-A3B",
+  "context_length": 65536,
+  "source": "scripts/citation_suite.py",
+  "purpose": "Live S1 smoke with two explicit public URLs and one DuckDuckGo Lite query. Status 200 alone does not establish a usable search result. Robots and redirects are included. Page text, request parameters, quotes and answers are not published. The first run preceded the independent receipt reader. Each later run cross-checks two literal excerpts (at least eight characters) from distinct pages. A source may be referenced correctly while a quotation is unsupported.",
+  "runs": [
+    {
+      "agent_sha256": "6c3f4f0fad50a1d47f3f8da92a84a8c23031a094277724f1b3b4c01904c1cca0",
+      "exit_code": 0,
+      "pages_cited": 2,
+      "links_hidden": 0,
+      "verified_quotes": 1,
+      "total_quotes": 2,
+      "warning_lines": 2,
+      "model_requests": 2,
+      "network": [
+        {
+          "host": "tokio.rs",
+          "status": 404,
+          "readable": false
+        },
+        {
+          "host": "tokio.rs",
+          "status": 200,
+          "readable": true
+        },
+        {
+          "host": "docs.rs",
+          "status": 307,
+          "readable": false
+        },
+        {
+          "host": "docs.rs",
+          "status": 200,
+          "readable": false
+        },
+        {
+          "host": "docs.rs",
+          "status": 200,
+          "readable": true
+        },
+        {
+          "host": "lite.duckduckgo.com",
+          "status": 200,
+          "readable": false
+        },
+        {
+          "host": "lite.duckduckgo.com",
+          "status": 200,
+          "readable": false
+        }
+      ],
+      "two_pages_and_quotes": false
+    },
+    {
+      "agent_sha256": "6c3f4f0fad50a1d47f3f8da92a84a8c23031a094277724f1b3b4c01904c1cca0",
+      "exit_code": 0,
+      "pages_cited": 2,
+      "links_hidden": 0,
+      "verified_quotes": 0,
+      "total_quotes": 2,
+      "warning_lines": 3,
+      "independent_hosts": 0,
+      "search_http_ok": true,
+      "model_requests": 2,
+      "network": [
+        {
+          "host": "tokio.rs",
+          "status": 404,
+          "readable": false
+        },
+        {
+          "host": "tokio.rs",
+          "status": 200,
+          "readable": true
+        },
+        {
+          "host": "docs.rs",
+          "status": 307,
+          "readable": false
+        },
+        {
+          "host": "docs.rs",
+          "status": 200,
+          "readable": false
+        },
+        {
+          "host": "docs.rs",
+          "status": 200,
+          "readable": true
+        },
+        {
+          "host": "lite.duckduckgo.com",
+          "status": 200,
+          "readable": false
+        },
+        {
+          "host": "lite.duckduckgo.com",
+          "status": 200,
+          "readable": false
+        }
+      ],
+      "two_pages_and_quotes": false
+    },
+    {
+      "agent_sha256": "6c3f4f0fad50a1d47f3f8da92a84a8c23031a094277724f1b3b4c01904c1cca0",
+      "exit_code": 0,
+      "pages_cited": 2,
+      "links_hidden": 0,
+      "verified_quotes": 1,
+      "total_quotes": 2,
+      "warning_lines": 2,
+      "independent_hosts": 1,
+      "search_http_ok": true,
+      "model_requests": 2,
+      "network": [
+        {
+          "host": "docs.rs",
+          "status": 307,
+          "readable": false
+        },
+        {
+          "host": "docs.rs",
+          "status": 200,
+          "readable": false
+        },
+        {
+          "host": "docs.rs",
+          "status": 200,
+          "readable": true
+        },
+        {
+          "host": "lite.duckduckgo.com",
+          "status": 200,
+          "readable": false
+        },
+        {
+          "host": "lite.duckduckgo.com",
+          "status": 200,
+          "readable": false
+        },
+        {
+          "host": "tokio.rs",
+          "status": 404,
+          "readable": false
+        },
+        {
+          "host": "tokio.rs",
+          "status": 200,
+          "readable": true
+        }
+      ],
+      "two_pages_and_quotes": false
+    }
+  ]
+}

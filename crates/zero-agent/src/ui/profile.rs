@@ -1,0 +1,106 @@
+//! Each UI profile has a separate lock and a compare-before-replace operation.
+use std::fs;
+use std::path::Path;
+
+pub(crate) struct ProfileFile(&'static str);
+
+pub(crate) const CONTROLLER: ProfileFile = ProfileFile("operator-controller.bin");
+pub(crate) const NODE: ProfileFile = ProfileFile("operator-node.bin");
+
+#[cfg(windows)]
+pub(crate) fn protect(input: &[u8], save: bool) -> Result<Vec<u8>, ()> {
+    use windows::Security::Cryptography::{
+        CryptographicBuffer as Buffer, DataProtection::DataProtectionProvider as Provider,
+    };
+    let op = || -> windows::core::Result<Vec<u8>> {
+        let data = Buffer::CreateFromByteArray(input)?;
+        let result = if save {
+            Provider::CreateOverloadExplicit(&"LOCAL=user".into())?
+                .ProtectAsync(&data)?
+                .join()?
+        } else {
+            Provider::new()?.UnprotectAsync(&data)?.join()?
+        };
+        let mut bytes = windows::core::Array::new();
+        Buffer::CopyToByteArray(&result, &mut bytes)?;
+        Ok(bytes.to_vec())
+    };
+    op().map_err(|_| ())
+}
+
+pub(super) const MEMORY: ProfileFile = ProfileFile("ui-memory.bin");
+pub(super) const SETTINGS: ProfileFile = ProfileFile("ui-settings.json");
+pub(super) const TEMPLATES: ProfileFile = ProfileFile("ui-templates.json");
+pub(super) const METRICS: ProfileFile = ProfileFile("metrics.token");
+
+impl ProfileFile {
+    pub(crate) fn exists(&self, home: &Path) -> bool {
+        fs::symlink_metadata(home.join(self.0)).is_ok_and(|m| m.is_file())
+    }
+
+    fn limit(&self) -> usize {
+        if self.0 == CONTROLLER.0 {
+            1024 * 1024
+        } else {
+            32768
+        }
+    }
+
+    pub(crate) fn read(&self, home: &Path) -> Result<Option<Vec<u8>>, ()> {
+        let path = home.join(self.0);
+        match fs::symlink_metadata(&path) {
+            Ok(m) if m.is_file() && m.len() <= self.limit() as u64 => {
+                fs::read(path).map(Some).map_err(|_| ())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            _ => Err(()),
+        }
+    }
+
+    pub(crate) fn replace(
+        &self,
+        home: &Path,
+        old: Option<&[u8]>,
+        new: Option<&[u8]>,
+    ) -> Result<(), ()> {
+        use std::io::Write;
+        if new.is_some_and(|b| b.len() > self.limit()) {
+            return Err(());
+        }
+        if old.is_none() && new.is_none() {
+            return Ok(());
+        }
+        fs::create_dir_all(home).map_err(|_| ())?;
+        let path = home.join(self.0);
+        let lock = path.with_extension("lock");
+        if fs::symlink_metadata(&lock).is_ok_and(|m| !m.is_file()) {
+            return Err(());
+        }
+        let guard = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(lock)
+            .map_err(|_| ())?;
+        guard.try_lock().map_err(|_| ())?;
+        if self.read(home)?.as_deref() != old {
+            return Err(());
+        }
+        let Some(bytes) = new else {
+            return fs::remove_file(path).map_err(|_| ());
+        };
+        let tmp = home.join(format!(".{}-{}", self.0, super::token().map_err(|_| ())?));
+        let mut options = fs::OpenOptions::new();
+        options.create_new(true).write(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut f = options.open(&tmp).map_err(|_| ())?;
+        let written = f.write_all(bytes).and_then(|_| f.sync_all());
+        drop(f);
+        if written.and_then(|_| fs::rename(&tmp, path)).is_err() {
+            let _ = fs::remove_file(tmp);
+            return Err(());
+        }
+        Ok(())
+    }
+}

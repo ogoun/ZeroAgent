@@ -1,0 +1,98 @@
+{
+  "date": "2026-12-21",
+  "agent_sha256": "C1984A6FB3813580BF77D16403F1303B91538A80E65BFD33E4E5A7B36DE30A09",
+  "agent_source": "installed bfg.exe resolved via PATH, SHA256 checked before each server run",
+  "platform": "Windows x64 CPU",
+  "harness": "ZeroAIMemory eval/tools/dialogue_levels.py --session --activity --server <zam-server> --agent <bfg.exe>",
+  "model": "scripted",
+  "limitations": [
+    "L1 emulates discovery by filtering features from the health response of the corresponding official L2 server.",
+    "Fresh test projects with disposable profiles and tokens. No production service or data used."
+  ],
+  "results": [
+    {
+      "version": "0.0.42",
+      "level": "L2",
+      "discovery_simulated": false,
+      "recall_timeout_ms": [
+        1500,
+        800
+      ],
+      "correct_context": true,
+      "revoked_blocked": true,
+      "generation_count": 1,
+      "write_http": [
+        201,
+        200
+      ],
+      "write_generations": 1,
+      "replay_generations": 0,
+      "unique_writes": 1,
+      "activity_checked": true,
+      "session_checked": true
+    },
+    {
+      "version": "0.0.42",
+      "level": "L1",
+      "discovery_simulated": true,
+      "recall_timeout_ms": [
+        null,
+        null
+      ],
+      "correct_context": true,
+      "revoked_blocked": true,
+      "generation_count": 1,
+      "write_http": [
+        201,
+        200
+      ],
+      "write_generations": 1,
+      "replay_generations": 0,
+      "unique_writes": 1,
+      "activity_checked": true,
+      "session_checked": true
+    },
+    {
+      "version": "0.0.43",
+      "level": "L2",
+      "discovery_simulated": false,
+      "recall_timeout_ms": [
+        1500,
+        800
+      ],
+      "correct_context": true,
+      "revoked_blocked": true,
+      "generation_count": 1,
+      "write_http": [
+        201,
+        200
+      ],
+      "write_generations": 1,
+      "replay_generations": 0,
+      "unique_writes": 1,
+      "activity_checked": true,
+      "session_checked": true
+    },
+    {
+      "version": "0.0.43",
+      "level": "L1",
+      "discovery_simulated": true,
+      "recall_timeout_ms": [
+        null,
+        null
+      ],
+      "correct_context": true,
+      "revoked_blocked": true,
+      "generation_count": 1,
+      "write_http": [
+        201,
+        200
+      ],
+      "write_generations": 1,
+      "replay_generations": 0,
+      "unique_writes": 1,
+      "activity_checked": true,
+      "session_checked": true
+    }
+  ]
+}

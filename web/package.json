@@ -1,0 +1,18 @@
+{
+  "name": "zero-agent-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build && vite build --mode ru && node bilingual.mjs && node check-size.mjs",
+    "test": "playwright test --workers=1",
+    "evidence": "node evidence.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "acorn": "8.19.0",
+    "magic-string": "1.4.3",
+    "svelte": "5.57.2",
+    "vite": "8.3.4"
+  }
+}

@@ -48,9 +48,9 @@ pub const HUMAN_ONLY: &str = "axiom and by: human need the user's explicit instr
 /// Отказ: правка доверенной записи из tainted-контекста (D163 правило 3, D170).
 pub const TAINTED: &str = "needs human confirmation (tainted context)";
 /// Отказ: `changelog`, `release`, `report` без решения (D135).
-pub const NEEDS_SOLUTION: &str = "needs a memory solution; ask the user to run zero-agent memory init (changelog, release and report are kept only in the solution space)";
+pub const NEEDS_SOLUTION: &str = "needs a memory solution; ask the user to run bfg memory init (changelog, release and report are kept only in the solution space)";
 /// Отказ: запись без решения без явного `scope: "global"` (D135).
-pub const NO_SOLUTION: &str = "this project has no memory solution: set scope \"global\" to write to personal knowledge, or ask the user to run zero-agent memory init";
+pub const NO_SOLUTION: &str = "this project has no memory solution: set scope \"global\" to write to personal knowledge, or ask the user to run bfg memory init";
 /// Отказ: запись в Rules (D163 правило 7).
 pub const RULES_READ_ONLY: &str = "memory space rules is read-only for the agent";
 /// Отказ: выжимка из tainted-контекста (D163 правило 1).
@@ -664,6 +664,41 @@ fn fm_key(line: &str) -> Option<String> {
     )
 }
 
+/// Compatibility guard for reflection jobs from older servers. Match the
+/// marker in scalar, inline and block tags, never in the Markdown body.
+pub fn untrusted_note(text: &str) -> bool {
+    let Some((start, end, _)) = frontmatter_span(text) else {
+        return false;
+    };
+    let mut list = false;
+    for line in text[start..end].lines() {
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let value = if fm_key(line).as_deref() == Some("tags") {
+            let value = line.split_once(':').map_or("", |(_, v)| v.trim());
+            list = value.is_empty() || value.starts_with('#');
+            value
+        } else if list && trimmed.starts_with("- ") {
+            &trimmed[2..]
+        } else {
+            list = false;
+            continue;
+        };
+        if value.split([',', '[', ']']).any(|s| {
+            s.split_once('#')
+                .map_or(s, |(item, _)| item)
+                .trim()
+                .trim_matches(['"', '\''])
+                .eq_ignore_ascii_case(TAG_TAINTED)
+        }) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Снимает из frontmatter строки статуса (правило 2) и в tainted-контексте `relations:` —
 /// вместе со строками продолжения (отступ, элементы списка `- `).
 fn strip_frontmatter(text: &str, tainted: bool) -> (String, Stripped) {
@@ -699,7 +734,7 @@ fn strip_frontmatter(text: &str, tainted: bool) -> (String, Stripped) {
 
 /// Текст с строками `lines` в начале frontmatter (нет блока — новый блок в начале текста,
 /// после BOM).
-fn with_frontmatter(text: &str, lines: &[String]) -> String {
+pub(crate) fn with_frontmatter(text: &str, lines: &[String]) -> String {
     let add: String = lines.iter().map(|l| format!("{l}\n")).collect();
     match frontmatter_span(text) {
         Some((start, _, _)) => format!("{}{add}{}", &text[..start], &text[start..]),

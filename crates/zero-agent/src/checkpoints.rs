@@ -1,10 +1,10 @@
 //! Команда `checkpoints` (R1-C1 D89, D91, D96; TOOL-009).
 //!
-//! `zero-agent checkpoints list --project P [--json]` — чекпоинты проекта: скрытые ссылки
+//! `bfg checkpoints list --project P [--json]` — чекпоинты проекта: скрытые ссылки
 //! git этого каталога и копии файлов в `ZA_HOME`, строка на чекпоинт (`--json` — JSONL
 //! [`Checkpoint`]).
 //!
-//! `zero-agent checkpoints restore --project P <id> [--delete-new] [--json]` — восстановление
+//! `bfg checkpoints restore --project P <id> [--delete-new] [--json]` — восстановление
 //! рабочей копии по чекпоинту (`za_tools::restore`). Перед ним делается чекпоинт «до»
 //! (`za_tools::backup_before_restore`); не вышел — отказ, восстановления нет (I1 ревью
 //! задачи 9). После — запись аудита `checkpoint.restored` (actor `user`, target — id) с
@@ -16,7 +16,7 @@
 //!
 //! Доверие (D83, I2): git вызывается только у доверенного проекта — последняя запись
 //! аудита доверия `trust.granted` с нынешним набором доверенных файлов. Иначе видны и
-//! восстанавливаются только копии файлов, в stderr — подсказка `zero-agent trust`. Проверка
+//! восстанавливаются только копии файлов, в stderr — подсказка `bfg trust`. Проверка
 //! доверия перед git — общая с `run` (`trust::trust_state`).
 //!
 //! Обе команды работают с журналом проекта: его нет (`journal.db` проверяется до
@@ -40,6 +40,8 @@ use crate::home;
 use crate::run::{RunError, canonical_project, display_path, open_existing};
 use crate::secret::StoreSecrets;
 use crate::trust::trust_state;
+mod prune;
+pub use prune::cmd_prune;
 
 /// Кто восстанавливает: пользователь через CLI (как у `answer`, D91).
 const ACTOR_USER: &str = "user";
@@ -47,6 +49,8 @@ const ACTOR_USER: &str = "user";
 /// Ошибка команды `checkpoints`.
 #[derive(Debug, thiserror::Error)]
 pub enum CheckpointsCmdError {
+    #[error("очистка контрольных точек: {0}")]
+    Prune(#[from] std::io::Error),
     /// Журнал держит запущенный run (D91).
     #[error("журнал проекта занят запущенным run; повторите после его остановки")]
     Busy,
@@ -93,12 +97,21 @@ impl From<RunError> for CheckpointsCmdError {
 }
 
 /// Проект, его журнал (занят — `Busy`) и чекпоинтер.
-fn open(
+async fn open(
     za_home: &Path,
     project: &Path,
 ) -> Result<(PathBuf, ProjectStore, GitCheckpointer), CheckpointsCmdError> {
     let project = canonical_project(project)?;
-    let store = open_existing(za_home, &project)?;
+    let store = open_existing(za_home, &project).await?;
+    let ck = reader(za_home, &project)?;
+    Ok((project, store, ck))
+}
+
+pub(crate) fn reader(
+    za_home: &Path,
+    project: &Path,
+) -> Result<GitCheckpointer, CheckpointsCmdError> {
+    let project = project.to_path_buf();
     let project_id = home::project_id(&project).map_err(|source| CheckpointsCmdError::Project {
         path: project.clone(),
         source,
@@ -123,7 +136,7 @@ fn open(
         Arc::new(roots),
     )
     .with_secret_filter(StoreSecrets::patterns_only().checkpoint_filter());
-    Ok((project, store, ck))
+    Ok(ck)
 }
 
 /// Строка чекпоинта для человека: id, вид, коммит (или причина).
@@ -146,17 +159,17 @@ async fn trusted_now(store: &ProjectStore, project: &Path) -> bool {
 /// Подсказка недоверенному проекту: чекпоинты git не видны (I2 ревью задачи 9).
 fn untrusted_hint() {
     eprintln!(
-        "zero-agent: проект не доверен — чекпоинты git не читаются, доступны только копии файлов; доверие: zero-agent trust"
+        "bfg: проект не доверен — чекпоинты git не читаются, доступны только копии файлов; доверие: bfg trust"
     );
 }
 
-/// `zero-agent checkpoints list`.
+/// `bfg checkpoints list`.
 pub async fn cmd_list(
     za_home: &Path,
     project: &Path,
     json: bool,
 ) -> Result<ExitCode, CheckpointsCmdError> {
-    let (project, store, ck) = open(za_home, project)?;
+    let (project, store, ck) = open(za_home, project).await?;
     let trusted = trusted_now(&store, &project).await;
     if !trusted {
         untrusted_hint();
@@ -167,14 +180,16 @@ pub async fn cmd_list(
         out.push_str(&if json { to_json(cp)? } else { line(cp) });
         out.push('\n');
     }
-    print!("{out}");
+    if !out.is_empty() && !crate::ui::dialog::output("note", format_args!("{out}")) {
+        print!("{out}");
+    }
     if all.is_empty() && !json {
-        eprintln!("zero-agent: чекпоинтов нет");
+        eprintln!("bfg: чекпоинтов нет");
     }
     Ok(ExitCode::SUCCESS)
 }
 
-/// `zero-agent checkpoints restore`: найти чекпоинт, сделать чекпоинт «до» (без него —
+/// `bfg checkpoints restore`: найти чекпоинт, сделать чекпоинт «до» (без него —
 /// отказ, I1), восстановить и записать аудит — и при неудаче посреди восстановления
 /// (M7).
 pub async fn cmd_restore(
@@ -184,7 +199,7 @@ pub async fn cmd_restore(
     delete_new: bool,
     json: bool,
 ) -> Result<ExitCode, CheckpointsCmdError> {
-    let (project, store, ck) = open(za_home, project)?;
+    let (project, store, ck) = open(za_home, project).await?;
     let trusted = trusted_now(&store, &project).await;
     if !trusted {
         untrusted_hint();
@@ -192,7 +207,7 @@ pub async fn cmd_restore(
     let cp = ck.find(&project, id, trusted).await?;
     let before = backup_before_restore(&ck, &project, &cp, delete_new, trusted).await?;
     eprintln!(
-        "zero-agent: состояние до восстановления — чекпоинт {} ({})",
+        "bfg: состояние до восстановления — чекпоинт {} ({})",
         before.id, before.kind
     );
     let result = restore(&ck, &project, &cp, delete_new, trusted).await;
@@ -244,12 +259,12 @@ pub async fn cmd_restore(
             println!("{r}");
         }
         eprintln!(
-            "zero-agent: восстановлен чекпоинт {}: изменено файлов {}",
+            "bfg: восстановлен чекпоинт {}: изменено файлов {}",
             cp.id,
             rels.len()
         );
         if !secret.is_empty() {
-            eprintln!("zero-agent: не тронуты как секреты: {}", secret.join(", "));
+            eprintln!("bfg: не тронуты как секреты: {}", secret.join(", "));
         }
     }
     Ok(ExitCode::SUCCESS)

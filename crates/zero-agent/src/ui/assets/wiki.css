@@ -1,0 +1,15 @@
+.palette.prefs.wiki{width:min(760px,94vw);overflow-wrap:anywhere}
+.wiki label{display:block;font-size:14px;font-weight:600;min-width:0}
+.wiki input{display:block;background:var(--side);margin-top:5px;width:100%;border:1px solid var(--line);padding:10px;font-size:16px}
+.wiki form{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+.wiki form label{flex:1 1 200px}
+.wiki form button{min-height:42px}
+.wiki p[role=status]{color:var(--ink);font-weight:550;margin-top:16px}
+.wiki details{border-top:1px solid var(--line);padding:4px 0}
+.wiki summary{font-weight:600;cursor:pointer;padding:9px 0;color:var(--accent)}
+.wiki small{font-weight:400;margin-left:10px}
+.wiki details div{margin:5px 0;padding:9px 12px;border-radius:8px;background:var(--side)}
+.wiki code{display:block;margin:4px 0 0;white-space:pre-wrap;font-size:13px}
+.wiki details button{font-size:14px;text-align:left;white-space:normal;max-width:100%;border:1px solid var(--line);margin:2px 6px 6px 0}
+.wiki h3{font-size:14px;margin:12px 0 6px}
+@media(max-width:540px){.wiki form label{flex-basis:100%}.wiki small{display:block;margin:4px 0 0}.wiki form button{flex:auto}}
