@@ -49,6 +49,17 @@ pub(super) struct Member {
 }
 pub(super) type Members = BTreeMap<String, Member>;
 
+pub(super) fn direct_member(hub: &Controller, name: &str) -> Option<Members> {
+    let node = hub.status().into_iter().find(|s| s.name == name)?;
+    let member = Member {
+        binding: node.binding,
+        grant: String::new(),
+        details: hub.details(name)?.clone(),
+        seen: node.last_seen?,
+    };
+    Some(BTreeMap::from([(name.to_owned(), member)]))
+}
+
 pub(super) fn members(hub: &Controller, project: &str, trust: &str) -> Members {
     hub.status()
         .into_iter()
@@ -74,6 +85,33 @@ pub(super) fn digest(project: &str, trust: &str, nodes: &Members) -> Result<Stri
 }
 
 impl Args {
+    pub(super) fn direct_allowed(&self, nodes: &Members) -> bool {
+        self.single()
+            && self.batch.is_none()
+            && self.offset == 0
+            && (self.read()
+                || nodes.get(&self.node).is_some_and(|node| {
+                    self.job(node).is_some_and(|(kind, frequency)| {
+                        frequency == Frequency::Once && node.details.inventory.allows(kind)
+                    })
+                }))
+            && self.selected(nodes).is_ok()
+    }
+
+    pub(super) fn direct_run(&self, hub: &mut Controller, nodes: &Members) -> Result<Value> {
+        if !self.direct_allowed(nodes) {
+            return Err(Error::Job);
+        }
+        if self.read() {
+            return self.report(hub, nodes);
+        }
+        let (kind, frequency) = self
+            .job(nodes.get(&self.node).ok_or(Error::Job)?)
+            .ok_or(Error::Job)?;
+        hub.schedule(&self.node, kind, frequency, now()?)?;
+        Ok(json!({"state":"queued","node":self.node,"action":self.action}))
+    }
+
     pub fn read(&self) -> bool {
         matches!(self.action, Inventory | Report)
     }

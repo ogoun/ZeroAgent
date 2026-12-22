@@ -1458,5 +1458,15 @@
   "Заметки другого агента": "Notes from another agent",
   "Нужен файл Markdown, текст или корректный JSON в UTF-8 до 1 МиБ.": "Choose a UTF-8 Markdown, text or valid JSON file up to 1 MiB.",
   "Импорт из другого агента": "Import from another agent",
+  "В чате укажите имя или уникальную метку узла. Для групп нужен доступ проекта.": "Use a node name or unique tag in chat. Group tasks require project access.",
+  "Автозапуск при загрузке включён. В чате укажите имя или уникальную метку узла. Для групп нужен доступ проекта.": "Autostart is on. Use a node name or unique tag in chat. Group tasks require project access.",
+  "Нет совпадений. Проверьте имя узла.": "No matches. Check the node name.",
+  "Подключите первый узел по SSH или создайте приглашение.": "Connect your first node over SSH or create an invitation.",
+  "Проект подключён": "Project access granted",
+  "Скрыть форму": "Hide form",
+  "Добавить узел": "Add node",
+  "Для групп подтвердите доверие к папке": "Trust the folder to use groups",
+  "Без доступа проекта": "No project access",
+  "Разрешён только просмотр сведений": "Inventory and reports only",
   "⟵ без переноса": "⟵ no wrap"
 }

@@ -692,6 +692,7 @@ impl Question {
 
 #[derive(Default)]
 pub(crate) struct Dialog {
+    pub(crate) warned_sealed: std::collections::BTreeSet<std::path::PathBuf>,
     pub(crate) editor: Option<crate::acp::Turn>,
     pub(crate) targeted: bool,
     pub(crate) history: crate::dialogue::History,
@@ -2567,7 +2568,7 @@ async fn in_project(
                         continue;
                     }
                 }
-                if !checked {
+                if !checked && crate::operator::direct::route(&text).is_none() {
                     let Some(_) = trust(home, &project, false, &mut dialog.history).await? else {
                         break;
                     };
@@ -2650,7 +2651,9 @@ async fn in_project(
                 })
             }
         };
-        if matches!(&action, RunAction::New(_))
+        let remote = matches!(&action,RunAction::New(n) if n.work.is_none() && n.review.is_none() && crate::operator::direct::route(&n.task).is_some());
+        if !remote
+            && matches!(&action, RunAction::New(_))
             && crate::ui::dialog::connected()
             && memory_mode == MemoryMode::Off
             && (project.join(crate::memory::SOLUTION_FILE).is_file()
@@ -2729,6 +2732,7 @@ async fn in_project(
             }
         }
         let (use_memory, same_model) = match &action {
+            RunAction::New(_) if remote => (MemoryMode::Off, true),
             RunAction::New(_) => (memory_mode, true),
             RunAction::Resume(r) => {
                 let store = run::inspect_resume(home, &project, None).await?;

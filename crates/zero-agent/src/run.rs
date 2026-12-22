@@ -107,6 +107,7 @@ use crate::memory::{
     revealed_audit, revealed_event, wait_for_keys,
 };
 use crate::models::{CommandError, PROBE_WAIT, start_gateway, state_text, wait_endpoint};
+use crate::operator::direct::{self, Route};
 use crate::secret::StoreSecrets;
 use crate::trust::{
     TrustSet, current_set, project_instructions, read_trusted, trust_check, trust_set,
@@ -146,6 +147,8 @@ const ARGS_SHOWN_CHARS: usize = 400;
 pub enum RunError {
     #[error("терминал: {0}")]
     Terminal(#[from] std::io::Error),
+    #[error("{0}")]
+    Operator(&'static str),
     #[error("история диалога: {0}")]
     Dialogue(&'static str),
     #[error("ZeroAIMemory: {0}")]
@@ -580,6 +583,7 @@ async fn preflight(
     project: &Path,
     cfg: &AgentConfig,
     cli_grants: &[(PathBuf, GrantMode)],
+    warn: bool,
 ) -> Result<Preflight, RunError> {
     let roots = blocking("корни проекта", project, {
         let (p, h) = (project.to_path_buf(), za_home.to_path_buf());
@@ -599,13 +603,15 @@ async fn preflight(
     // Защищённое место внутри проекта (проект — домашний каталог или предок `ZA_HOME`):
     // команды `bash` внутри проекта его лексически не узнают (Minor 4 повторного ревью
     // fix-1 задачи 1) — строка stderr на место.
-    let inside = blocking("защищённые места проекта", project, {
-        let r = roots.clone();
-        move || Ok(home::sealed_in_project(&r, true))
-    })
-    .await?;
-    for place in inside {
-        eprintln!("{}", home::sealed_in_project_line(&place));
+    if warn {
+        let inside = blocking("защищённые места проекта", project, {
+            let r = roots.clone();
+            move || Ok(home::sealed_in_project(&r, true))
+        })
+        .await?;
+        for place in inside {
+            eprintln!("{}", home::sealed_in_project_line(&place));
+        }
     }
     let mut grants = Vec::new();
     for (path, mode) in cli_grants {
@@ -1332,7 +1338,7 @@ mod subscription_fixture;
 pub(crate) async fn run_checked(
     home: &Path,
     args: RunArgs,
-    dialog: Option<&mut Dialog>,
+    mut dialog: Option<&mut Dialog>,
     scheduled: Option<(RunId, &crate::schedule::Mandate)>,
 ) -> Result<ExitCode, RunError> {
     let project = canonical_project(&args.project)?;
@@ -1352,6 +1358,11 @@ pub(crate) async fn run_checked(
     }
     // Resume: run есть в журнале, эндпоинт run — из последнего снимка (ключ, нужный без
     // `--model`). Журнал закрывается до ожидания Vault (D160).
+    let interactive_owner = scheduled.is_none()
+        && dialog
+            .as_deref()
+            .is_some_and(|d| !d.targeted && d.editor.is_none());
+    let mut route = None;
     let resume_endpoint = match &args.action {
         RunAction::Resume(r) => {
             let store = inspect_resume(home, &project, Some(r.run)).await?;
@@ -1425,13 +1436,67 @@ pub(crate) async fn run_checked(
                 )
                 .into());
             }
+            if let Some((_, snap)) = &snapshot {
+                let scope = snap["operator_scope"].as_str().unwrap_or_default();
+                if scope.starts_with("direct:") || scope.starts_with("group:") {
+                    let one = scope.starts_with("direct:");
+                    if one && !interactive_owner {
+                        return Err(RunError::Operator(direct::changed()));
+                    }
+                    route = direct::route(snap["task"].as_str().unwrap_or_default());
+                    if matches!(route, None | Some(Route::Unclear))
+                        || one != matches!(route, Some(Route::One(_)))
+                        || frozen_tools(snap)
+                            != BTreeSet::from([crate::operator::tool::NAME.to_owned()])
+                    {
+                        return Err(RunError::Operator(direct::changed()));
+                    }
+                } else if interactive_owner
+                    && scope.is_empty()
+                    && snap["task"].as_str().and_then(direct::route).is_some()
+                    && frozen_tools(snap).contains("bash")
+                {
+                    return Err(RunError::Operator(crate::interactive::copy(
+                        "This older task used local tools. Send a new node request.",
+                        "У старой задачи были локальные инструменты. Отправьте новый запрос к узлу.",
+                    )));
+                }
+            }
             let ep = snapshot.and_then(|(_, v)| {
                 serde_json::from_value::<EndpointId>(v["setup"]["endpoint"].clone()).ok()
             });
             drop(store);
             ep
         }
-        RunAction::New(_) => None,
+        RunAction::New(n) => {
+            if scheduled.is_none()
+                && !dialog
+                    .as_deref()
+                    .is_some_and(|d| d.targeted || d.editor.is_some())
+                && n.review.is_none()
+                && n.work.is_none()
+                && !n.task.starts_with("/goal ")
+            {
+                route = direct::route(&n.task);
+                if route == Some(Route::Unclear) {
+                    return Err(RunError::Operator(crate::interactive::copy(
+                        "Specify a single node by name or unique tag, or request a project group.",
+                        "Укажите один узел по имени или уникальной метке либо выберите группу проекта.",
+                    )));
+                }
+                if route.is_some()
+                    && (!interactive_owner
+                        || n.attachment.is_some()
+                        || matches!(n.run_mode, RunMode::ReadOnly | RunMode::Plan))
+                {
+                    return Err(RunError::Operator(crate::interactive::copy(
+                        "Send a node request in chat without attachments, in Ask or Auto mode.",
+                        "Отправьте задачу для узла в чате без вложений в режиме ask или auto.",
+                    )));
+                }
+            }
+            None
+        }
     };
 
     let mut cfg = if dialog.is_some() || scheduled.is_some() {
@@ -1447,7 +1512,7 @@ pub(crate) async fn run_checked(
         cfg.skills.enabled = false;
         cfg.web.enabled = false;
     }
-    if dialog.as_ref().is_some_and(|d| d.targeted) {
+    if route.is_some() || dialog.as_ref().is_some_and(|d| d.targeted) {
         cfg.policy.grants.clear();
         cfg.skills.enabled = false;
         cfg.web.enabled = false;
@@ -1473,7 +1538,14 @@ pub(crate) async fn run_checked(
         },
     };
     // M2 ревью задачи 5: дешёвые статические проверки — до ожидания Vault.
-    let pre = preflight(home, &project, &cfg, &args.grants).await?;
+    let warn = route.is_none()
+        && !dialog
+            .as_deref()
+            .is_some_and(|d| d.warned_sealed.contains(&project));
+    let pre = preflight(home, &project, &cfg, &args.grants, warn).await?;
+    if warn && let Some(d) = dialog.as_deref_mut() {
+        d.warned_sealed.insert(project.clone());
+    }
     let bound = project_binding(home, &project, JournalAccess::ReadWrite).await?;
     let token = crate::config::memory_token_from_env();
     let cell = Arc::new(process_mask(token.as_ref()));
@@ -1507,7 +1579,8 @@ pub(crate) async fn run_checked(
         expected_trust: scheduled.map(|(_, m)| m.trust.clone()),
         peer: scheduled.and_then(|(_, m)| m.peer),
         subscription: plan.subscription,
-        recall: (args.memory_mode != MemoryMode::Off).then_some(mem),
+        recall: (route.is_none() && args.memory_mode != MemoryMode::Off).then_some(mem),
+        route,
         project: project.clone(),
         run,
         cfg,
@@ -1531,6 +1604,7 @@ pub(crate) async fn run_checked(
 
 /// Что `cmd_run` знает после ожидания Vault.
 struct Unlocked {
+    route: Option<Route>,
     peer: Option<crate::relay::TaskMode>,
     subscription: Option<EndpointId>,
     expected_trust: Option<String>,
@@ -1615,6 +1689,7 @@ async fn launch(
     mut dialog: Option<&mut Dialog>,
 ) -> Result<ExitCode, RunError> {
     let Unlocked {
+        route,
         peer,
         subscription,
         expected_trust,
@@ -1818,7 +1893,8 @@ async fn launch(
             }
             let mut operator_scope = None;
             let mut skill_router = None;
-            if prep.trusted
+            if !matches!(route, Some(Route::One(_)))
+                && prep.trusted
                 && !matches!(n.run_mode, RunMode::ReadOnly | RunMode::Plan)
                 && n.work.is_none()
                 && expected_trust.is_none()
@@ -1843,10 +1919,31 @@ async fn launch(
                         &store,
                         prep.set.hash(),
                         None,
+                        route == Some(Route::Project),
                     );
                 }
             }
-            register(&mut tools, &wiring);
+            match &route {
+                Some(Route::One(target)) => {
+                    tools = ToolRegistry::default();
+                    operator_scope = Some(
+                        direct::register(home, target, &n.task, None, &mut tools)
+                            .await
+                            .map_err(RunError::Operator)?,
+                    );
+                }
+                Some(Route::Project) => {
+                    let version = operator_scope.ok_or_else(|| {
+                        RunError::Operator(crate::interactive::copy(
+                            "For groups, grant this project access in Settings → Nodes. For a single node, specify its name or unique tag.",
+                            "Для группы дайте проекту доступ в «Настройки → Узлы». Для одного узла укажите его имя или уникальную метку.",
+                        ))
+                    })?;
+                    operator_scope = Some(format!("group:{version}"));
+                }
+                Some(Route::Unclear) => return Err(RunError::Operator(direct::changed())),
+                None => register(&mut tools, &wiring),
+            }
             // Бюджет нового run: `[budgets.run]`, поверх него флаги.
             let targets = match n.work {
                 Some(files) => {
@@ -1905,24 +2002,38 @@ async fn launch(
                 }
             }
             // D83, CAP-084: инструкции — только у доверенного проекта.
-            let agents_md = if prep.trusted && peer != Some(crate::relay::TaskMode::Chat) {
-                let (p, set) = (project.clone(), prep.set.clone());
-                blocking(
-                    "файл инструкций проекта",
-                    &project,
-                    move || project_instructions(&p, &set),
-                )
-                .await?
-                .map(|(_, text)| text)
-            } else {
-                None
-            };
+            let agents_md =
+                if route.is_none() && prep.trusted && peer != Some(crate::relay::TaskMode::Chat) {
+                    let (p, set) = (project.clone(), prep.set.clone());
+                    blocking(
+                        "файл инструкций проекта",
+                        &project,
+                        move || project_instructions(&p, &set),
+                    )
+                    .await?
+                    .map(|(_, text)| text)
+                } else {
+                    None
+                };
             // Ветка git — чтение файлов `.git` проекта: вне потоков tokio (ревью R1-C1).
             let p = project.clone();
-            let env = blocking("ветка git проекта", &project, move || {
-                Ok(env_info(&p))
-            })
-            .await?;
+            let env = if route.is_some() {
+                EnvInfo {
+                    os: "Operator".into(),
+                    shell: "unavailable".into(),
+                    project_dir: "remote".into(),
+                    date: today_utc(),
+                    tier: Tier::Small,
+                    n_ctx: 0,
+                    budget: String::new(),
+                    branch: String::new(),
+                }
+            } else {
+                blocking("ветка git проекта", &project, move || {
+                    Ok(env_info(&p))
+                })
+                .await?
+            };
             let recall = crate::memory::run_recall(
                 args.memory_mode,
                 recall,
@@ -1944,7 +2055,9 @@ async fn launch(
                     wiring.tracker.clone(),
                 )
             });
-            let dialogue = if let Some(d) = dialog.as_deref_mut() {
+            let dialogue = if route.is_none()
+                && let Some(d) = dialog.as_deref_mut()
+            {
                 let ep = cfg
                     .models
                     .as_ref()
@@ -1973,7 +2086,11 @@ async fn launch(
                 role: RunRole::Top,
                 parent: None,
                 run_mode: n.run_mode,
-                work_mode: n.work_mode,
+                work_mode: if route.is_some() {
+                    Some(WorkMode::Operator)
+                } else {
+                    n.work_mode
+                },
                 // Порядок тира (D65): `--tier` > `[context].tier` > по окну; выбирает
                 // `start_run` по `tier` и `context.tier`.
                 tier: n.tier,
@@ -2033,6 +2150,9 @@ async fn launch(
             #[cfg(all(feature = "test-hooks", debug_assertions))]
             if test_edits {
                 subscription_fixture::restrict(&mut deps);
+            }
+            if route.is_some() {
+                direct::restrict(&mut deps);
             }
             if let Some(mode) = peer {
                 mode.restrict(&mut deps);
@@ -2156,7 +2276,21 @@ async fn launch(
                 &[]
             };
             crate::connectors::runtime::register(&mut tools, active, &project, Some(&snap));
-            if frozen_tools(&snap).contains(crate::operator::tool::NAME)
+            if let Some(Route::One(target)) = &route {
+                tools = ToolRegistry::default();
+                let expected = snap["operator_scope"]
+                    .as_str()
+                    .ok_or_else(|| RunError::Operator(direct::changed()))?;
+                direct::register(
+                    home,
+                    target,
+                    snap["task"].as_str().unwrap_or_default(),
+                    Some(expected),
+                    &mut tools,
+                )
+                .await
+                .map_err(RunError::Operator)?;
+            } else if frozen_tools(&snap).contains(crate::operator::tool::NAME)
                 && !(prep.trusted
                     && snap["operator_scope"].as_str().is_some_and(|expected| {
                         crate::operator::tool::register(
@@ -2165,7 +2299,8 @@ async fn launch(
                             &project,
                             &store,
                             prep.set.hash(),
-                            Some(expected),
+                            Some(expected.strip_prefix("group:").unwrap_or(expected)),
+                            route == Some(Route::Project),
                         )
                         .is_some()
                     }))
@@ -2282,6 +2417,9 @@ async fn launch(
             #[cfg(all(feature = "test-hooks", debug_assertions))]
             if test_edits {
                 subscription_fixture::restrict(&mut deps);
+            }
+            if route.is_some() {
+                direct::restrict(&mut deps);
             }
             let fut = Box::pin(resume_run(&deps, r.run, change, rx));
             let outcome = drive(

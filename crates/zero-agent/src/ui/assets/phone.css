@@ -29,6 +29,11 @@
     max-height:calc(var(--screen) - 12px - var(--safe-top) - var(--bottom));
     margin:auto;max-width:calc(100vw - var(--left) - var(--right) - 8px)
   }
+  dialog.palette .prefs-actions{flex-wrap:wrap;gap:8px}
+  dialog.palette .prefs-actions button{line-height:1.35}
+  dialog.prefs .prefs-list :is(select,input){min-height:44px}
+  dialog.prefs .prefs-list :is(select,input)[type=checkbox]{min-height:0}
+  dialog.palette :is(input,textarea,select){scroll-margin-block:68px 24px}
   dialog.palette section{max-height:calc(var(--screen) - 105px - var(--safe-top) - var(--bottom))}
 }
 @media(max-width:760px), (pointer:coarse) and (max-width:1000px){
@@ -88,6 +93,21 @@
   .shell footer{max-height:calc(100cqh - 48px)}
   .shell .composer textarea{height:42px}
   .shell .answer .request{min-height:44px;max-height:54px}
+}
+@media(min-width:761px) and (max-width:1024px) and (pointer:fine){
+  .shell{grid-template-columns:212px minmax(0,1fr)}
+  .shell .workspace header{padding-inline:14px;gap:6px}
+  .shell :is(.feed,.welcome,footer){width:calc(100% - 32px)}
+  .shell .tools{gap:4px}
+  .shell .tools :is(button,select){padding-inline:6px}
+  .shell .tools select{max-width:36%}
+  .shell .info{flex-wrap:wrap;gap:4px}
+  .shell .shortcut kbd,.shell .path span{display:none}
+}
+@media(max-width:400px){
+  .palette.prefs .prefs-list details div{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .palette.prefs .prefs-list details div :is(input,select){grid-column:1/-1}
+  .palette.prefs .prefs-list summary{padding-block:12px}
 }
 @media(pointer:coarse){
   .login input#pin{min-width:0;font-size:20px;letter-spacing:.18em}

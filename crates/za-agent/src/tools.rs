@@ -480,7 +480,7 @@ impl ToolJob {
         Exposure {
             untrusted: untrusted_origin(&origins),
             private: native && self.planned.iter().any(|p| !p.inside),
-            external: native && spec.risk == RiskClass::Network,
+            external: spec.kind == ToolKind::Remote || (native && spec.risk == RiskClass::Network),
         }
     }
 
@@ -497,7 +497,8 @@ impl ToolJob {
 
 /// Условие [`ToolJob::external_link`] по спецификации и предметам вызова.
 fn external_link(spec: &ToolSpec, s: &Subjects) -> bool {
-    spec.risk == RiskClass::Network
+    spec.kind == ToolKind::Remote
+        || spec.risk == RiskClass::Network
         || spec.schema.name.starts_with(WEB_TOOL_PREFIX)
         || (spec.kind == ToolKind::Exec
             && (s.command.is_none()
@@ -2626,7 +2627,7 @@ impl Live {
         // самого инструмента флаги не снимает: запрос мог уйти (m3 ревью задачи 5).
         let native = spec.kind != ToolKind::Exec;
         let private = native && !outside.is_empty();
-        let external = native && spec.risk == RiskClass::Network;
+        let external = spec.kind == ToolKind::Remote || (native && spec.risk == RiskClass::Network);
         if !outside.is_empty() {
             self.append(
                 EventKind::BoundaryOutside,
@@ -3278,6 +3279,10 @@ mod tests {
         ));
         assert!(external_link(
             &spec("web_search", ToolKind::Read, RiskClass::Read),
+            &none
+        ));
+        assert!(external_link(
+            &spec("operator_task", ToolKind::Remote, RiskClass::Irreversible),
             &none
         ));
         assert!(!external_link(&read, &none));

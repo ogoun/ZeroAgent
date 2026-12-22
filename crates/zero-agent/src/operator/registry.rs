@@ -243,6 +243,11 @@ impl Registry {
     pub fn node(&self, name: &str) -> Result<Controller> {
         self.select("name=?", [name])
     }
+    // Tags are protected with the record. Only open the enrolled rows on an
+    // explicit operator request. Never send the directory to the model.
+    pub(super) fn enrolled(&self) -> Result<Controller> {
+        self.select("seen IS NOT NULL", [])
+    }
     pub fn project(&self, project: &str) -> Result<Controller> {
         self.select(
             "name IN (SELECT name FROM access WHERE project=?)",

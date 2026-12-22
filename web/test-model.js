@@ -80,6 +80,7 @@ export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,o
     await page.getByText('Подключиться →').click();
     const ready=async()=>expect(page.locator('.badge')).toHaveText('Готов к работе');
     await ready();
+    if(trusted!==null){
     await page.getByLabel('Режим работы').selectOption('auto');
     await expect(page.getByLabel('Режим работы')).toHaveValue('auto');
     const menu=page.getByLabel('Меню',{exact:true});
@@ -94,6 +95,7 @@ export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,o
       confirmed=true;
     }finally{
       if(commits)console.log('trust timing',JSON.stringify({confirmed,ms:performance.now()-start,transactions:commits.slice(from)}));
+    }
     }
     await run({cwd,home,ready,endpointUrl:env.LLAMA_URL});
     expect(await page.locator('.composer .attachment').count(),

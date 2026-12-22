@@ -77,7 +77,7 @@ fn spec(name: &str, kind: ToolKind, risk: RiskClass) -> ToolSpec {
         class: match kind {
             ToolKind::Read => EffectClass::ReadOnly,
             ToolKind::Edit => EffectClass::Idempotent,
-            ToolKind::Exec => EffectClass::NonIdempotent,
+            ToolKind::Exec | ToolKind::Remote => EffectClass::NonIdempotent,
             ToolKind::Control => EffectClass::Pure,
         },
         kind,
@@ -2096,6 +2096,25 @@ fn i3_approval_always_survives_bypass_and_allow() {
             .decide(&always, &one(&r, "a", Access::Write)),
         ask(&[ar::MODE])
     );
+}
+
+#[test]
+fn direct_operator_keeps_approval_independent_of_folder_trust() {
+    let mut op = spec("operator_task", ToolKind::Remote, RiskClass::Irreversible);
+    op.approval = Approval::Always;
+    let subjects = (Subjects::default(), vec![]);
+    for mode in [RunMode::Ask, RunMode::Auto, RunMode::Bypass] {
+        assert_eq!(
+            Cx::new(mode).untrusted(true).decide(&op, &subjects),
+            ask(&[ar::MODE, ar::IRREVERSIBLE])
+        );
+    }
+    for mode in [RunMode::ReadOnly, RunMode::Plan] {
+        assert!(matches!(
+            Cx::new(mode).decide(&op, &subjects),
+            Decision::Deny(_)
+        ));
+    }
 }
 
 #[test]

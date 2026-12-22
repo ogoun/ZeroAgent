@@ -1,6 +1,7 @@
 //! Trusted operator management. No credentials in CLI arguments, project
 //! journals, model requests or the agent's interactive output.
 mod autostart;
+pub(crate) mod direct;
 pub(crate) mod fleet;
 pub(crate) mod listener;
 mod operations;

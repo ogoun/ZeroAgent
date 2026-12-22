@@ -45,6 +45,8 @@ pub enum ToolKind {
     Edit,
     /// Запуск команд.
     Exec,
+    /// Задание удалённому оператору без доступа к файлам и командам проекта.
+    Remote,
     /// Управление run (вопрос пользователю, завершение): разрешено всегда.
     Control,
 }
@@ -453,8 +455,13 @@ const DENY_PLAN: &str = "plan mode";
 pub fn gate(mode: RunMode, spec: &ToolSpec) -> Gate {
     let by_mode = match (spec.kind, mode) {
         (ToolKind::Read | ToolKind::Control, _) => Gate::Allow,
-        (ToolKind::Edit | ToolKind::Exec, RunMode::ReadOnly) => Gate::Deny(DENY_READ_ONLY),
-        (ToolKind::Edit | ToolKind::Exec, RunMode::Plan) => Gate::Deny(DENY_PLAN),
+        (ToolKind::Edit | ToolKind::Exec | ToolKind::Remote, RunMode::ReadOnly) => {
+            Gate::Deny(DENY_READ_ONLY)
+        }
+        (ToolKind::Edit | ToolKind::Exec | ToolKind::Remote, RunMode::Plan) => {
+            Gate::Deny(DENY_PLAN)
+        }
+        (ToolKind::Remote, _) => return Gate::Ask,
         (ToolKind::Edit | ToolKind::Exec, RunMode::Ask) => Gate::Ask,
         (ToolKind::Edit, RunMode::AcceptEdits) => Gate::Allow,
         (ToolKind::Exec, RunMode::AcceptEdits) => Gate::Ask,

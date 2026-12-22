@@ -371,7 +371,7 @@ impl RepeatState {
         // Исполненный `Control` (`ask_user` отвечен) — тоже прогресс: ход пользователя
         // (Ruling N-1 ревью задачи 6).
         let changed = executed.iter().any(|(_, kind, err, _)| match kind {
-            ToolKind::Edit | ToolKind::Exec => !err,
+            ToolKind::Edit | ToolKind::Exec | ToolKind::Remote => !err,
             ToolKind::Control => true,
             ToolKind::Read => false,
         });

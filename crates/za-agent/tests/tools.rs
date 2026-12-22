@@ -139,7 +139,7 @@ fn spec(name: &str, kind: ToolKind, class: EffectClass, timeout: Duration) -> To
         approval: Approval::Mode,
         risk: match kind {
             ToolKind::Edit => RiskClass::LocalWrite,
-            ToolKind::Exec => RiskClass::Exec,
+            ToolKind::Exec | ToolKind::Remote => RiskClass::Exec,
             _ => RiskClass::Read,
         },
         roles: vec![RunRole::Top],
@@ -176,7 +176,7 @@ fn test_tool(
     let class = match kind {
         ToolKind::Read | ToolKind::Control => EffectClass::ReadOnly,
         ToolKind::Edit => EffectClass::Idempotent,
-        ToolKind::Exec => EffectClass::NonIdempotent,
+        ToolKind::Exec | ToolKind::Remote => EffectClass::NonIdempotent,
     };
     TestTool {
         spec: spec(name, kind, class, timeout),

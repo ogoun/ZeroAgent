@@ -221,6 +221,20 @@ fn tool_error_backoff_then_pause() {
     assert_eq!(d.on_tool_errors(&[(ToolKind::Exec, true)]), Reaction::None);
 }
 
+#[test]
+fn remote_failures_back_off_and_success_clears_the_counter() {
+    let mut d = DetectorState::default();
+    let errors = [(ToolKind::Remote, true); 2];
+    assert_eq!(d.on_tool_errors(&errors), Reaction::None);
+    assert_eq!(d.on_tool_errors(&errors), Reaction::None);
+    assert_eq!(d.on_tool_errors(&errors), sleep_s(1));
+    assert_eq!(
+        d.on_tool_errors(&[(ToolKind::Remote, false)]),
+        Reaction::None
+    );
+    assert_eq!(d.on_tool_errors(&errors), Reaction::None);
+}
+
 /// Ruling I-1 ревью задачи 8: счёт — по ходам. Шесть параллельных ошибок одного
 /// класса в одном ходе — +1, без паузы; успех класса в том же ходе — обнуление.
 #[test]
@@ -511,7 +525,7 @@ fn spec_of(name: &str, kind: ToolKind, class: EffectClass) -> ToolSpec {
         approval: Approval::Never,
         risk: match kind {
             ToolKind::Edit => RiskClass::LocalWrite,
-            ToolKind::Exec => RiskClass::Exec,
+            ToolKind::Exec | ToolKind::Remote => RiskClass::Exec,
             _ => RiskClass::Read,
         },
         roles: vec![RunRole::Top, RunRole::Worker, RunRole::Orchestrator],

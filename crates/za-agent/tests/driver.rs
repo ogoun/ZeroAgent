@@ -100,7 +100,7 @@ fn tool_spec(name: &str, kind: ToolKind, class: EffectClass) -> ToolSpec {
         approval: Approval::Mode,
         risk: match kind {
             ToolKind::Edit => RiskClass::LocalWrite,
-            ToolKind::Exec => RiskClass::Exec,
+            ToolKind::Exec | ToolKind::Remote => RiskClass::Exec,
             _ => RiskClass::Read,
         },
         roles: vec![RunRole::Top, RunRole::Worker, RunRole::Orchestrator],

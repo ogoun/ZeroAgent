@@ -27,7 +27,7 @@ window.operatorInstall=(parent,id,request,el,active,alias,refresh,bind)=>{
   const address=field('IP узла или IP:порт');
   address.placeholder='192.0.2.1';
   const user=field('Логин');
-  const methods=el(box,'nav','','prefs-actions');
+  const methods=el(box,'div','','prefs-actions');
   const password=field('Пароль','','password');
   const key=field('Файл закрытого ключа Ed25519','','file');
   const pass=field('Пароль к ключу, если есть','','password');
@@ -109,7 +109,7 @@ window.operatorInstall=(parent,id,request,el,active,alias,refresh,bind)=>{
       if(result.error){edit();error(result.error);return}
       if(result.running&&result.autostart){
         note.textContent=node+' · '+'Оператор запущен, узел на связи.';
-        info.textContent='Автозапуск при загрузке включён. Для работы агента с узлом выберите «Дать доступ проекту».';
+        info.textContent='Автозапуск при загрузке включён. В чате укажите имя или уникальную метку узла. Для групп нужен доступ проекта.';
       }else{
         note.textContent=result.autostart?'Автозапуск включён, но узел не ответил. Проверьте службу на узле.':'Узел зарегистрирован. Автозапуск не подтверждён. Проверьте на узле';
         info.textContent=result.linux?'~/ZeroAgent-Operator/bfg operator autostart status':'.\\ZeroAgent-Operator\\bfg.exe operator autostart status';

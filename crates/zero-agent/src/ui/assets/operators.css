@@ -1,0 +1,90 @@
+/* Header, listener, enrollment, search, then the active page of nodes. */
+.palette.prefs:is(.operators,.ssh-install){
+  --gap:clamp(14px,3vw,24px);
+  width:min(796px,96vw);padding:0 var(--gap) var(--gap);overscroll-behavior:contain;
+  max-height:min(92dvh,calc(var(--screen,100dvh) - 16px));overflow-wrap:anywhere
+}
+.palette.prefs.ssh-install{width:min(552px,96vw)}
+:is(.operators,.ssh-install)>header{
+  position:sticky;top:0;z-index:2;background:var(--paper);
+  padding-block:12px;border-bottom:1px solid var(--line);margin-bottom:16px
+}
+:is(.operators,.ssh-install)>header button{width:40px;height:40px;color:var(--muted)}
+:is(.operators,.ssh-install) :is(input,select,button){min-height:40px;font-size:14px;line-height:1.35}
+:is(.operators,.ssh-install) label{display:block;font-size:14px;font-weight:550;min-width:0}
+:is(.operators,.ssh-install) label :is(input,select){display:block;font-weight:400;background:var(--paper);margin-top:5px;padding-inline:11px}
+:is(.operators,.ssh-install) .prefs-actions{margin:0;align-items:center;gap:8px}
+:is(.operators,.ssh-install) .prefs-actions button{padding:9px 13px;font-weight:550}
+:is(.operators,.ssh-install) .prefs-actions button:not(.primary){background:var(--paper)}
+:is(.operators,.ssh-install) .prefs-actions button:not(.primary):hover:enabled{background:var(--side);border-color:var(--muted)}
+:is(.operators,.ssh-install)>[role=alert]:empty{margin:0;padding:0;border:0}
+:is(.operators,.ssh-install)>[role=alert]:not(:empty),.node-confirm{padding:12px;border-radius:10px;background:var(--side)}
+.operators .node-confirm strong{flex-basis:100%}
+.operators .node-confirm button:last-child,.operators .prefs-actions .revoke{color:var(--warning);margin-left:auto}
+.operators .node-reception,.node-add{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.node-reception{background:var(--side);border-radius:11px;padding:10px 12px}
+.node-reception>strong,.node-reception>label,.node-add>label{flex:1 1 190px}
+.node-reception>strong,.node-state{display:flex;align-items:center;gap:8px;color:var(--accent);font-size:14px}
+.node-reception>strong::before,.node-state::before{content:"";flex:none;width:8px;height:8px;background:currentColor;border-radius:50%}
+.node-reception>strong::before,.node-state.live::before{box-shadow:0 0 0 4px var(--tint)}
+.operators .node-reception p{flex-basis:100%;order:2;margin:0}
+.node-add{margin-top:20px;align-items:end}
+.operators .node-add p{margin:0}
+.operators .node-links{justify-content:space-between;margin:6px 0 18px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.operators .node-links button:not(.primary){border:1px solid transparent;color:var(--accent);padding-inline:4px}
+.operators .node-search label{flex:1 1 160px}
+.operators .node-search input{margin:0;background:var(--side);min-height:40px}
+.operators .node-count{margin-top:18px}
+.node-count strong{margin-right:auto;font-size:17px}
+.operators .node-hint{margin:4px 0 12px}
+.node-list{display:grid;grid-template-columns:minmax(0,1fr);margin:12px 0 0;list-style:none;padding:0;gap:12px}
+.node-list li,.node-empty{border:1px solid var(--line);padding:16px;border-radius:13px}
+.node-line{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px}
+.node-title strong{display:block;font-size:17px;line-height:1.3}
+.node-icon{display:grid;place-content:center;gap:2px;width:40px;height:40px;background:var(--tint);border-radius:10px;color:var(--accent)}
+.node-icon::before,.node-icon::after{content:"";border:1.5px solid;border-radius:2px;width:17px;height:5px;background:radial-gradient(circle at 3px,currentColor 1px,transparent 1.4px)}
+.node-state{color:var(--muted);font-size:13px;max-width:22ch}
+.node-state.live{color:var(--accent)}
+.node-meta,.node-access{display:flex;gap:6px 12px;flex-wrap:wrap;font-size:13px;color:var(--muted);align-items:baseline}
+.node-meta{margin-top:5px}
+.node-meta span:first-child{padding:1px 7px;border-radius:5px;background:var(--side);text-transform:capitalize;color:var(--ink)}
+.node-meta span+span{color:var(--accent);font-weight:550}
+.node-access{margin-top:12px;justify-content:space-between}
+.operators .node-list .prefs-actions{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+.operators .node-list .prefs-actions:not(.node-confirm) button:first-child:not(.revoke){background:var(--tint);border-color:transparent;color:var(--accent)}
+.operators .prefs-list>label,.ssh-install .prefs-list>.prefs-actions{margin-bottom:14px}
+.operators .prefs-list>.prefs-actions>select{flex:1 1 130px}
+.operators .prefs-list>strong{display:block;margin-top:18px}
+.operators .prefs-list>.prefs-actions>strong{margin-right:auto}
+.ssh-install>.prefs-actions{justify-content:flex-end}
+.operators .node-more{display:none}
+@media(max-width:680px){
+  .operators .node-title strong{text-align:left}
+  .operators .node-more{display:block}
+  .operators .node-add:has(+.node-links [aria-expanded=false]),
+  .operators .node-links:has([aria-expanded=false]) .node-help{display:none}
+  .operators .node-links:has([aria-expanded=false]){margin-top:12px}
+  .operators .node-links:has([aria-expanded=false]) button{flex-basis:auto}
+  :is(.operators,.ssh-install) .prefs-actions button{padding-inline:10px;flex:1 1 auto;min-height:44px}
+  .node-add>label,.node-add>.prefs-actions,.node-reception>.prefs-actions{flex-basis:100%}
+  .node-list li{padding:12px}
+  .node-line{grid-template-columns:40px minmax(0,1fr);gap:6px 10px}
+  .node-state{grid-column:2;max-width:none;padding-left:4px}
+  .operators .node-search label{flex-basis:100%}
+  .operators .node-search input{min-height:44px}
+  .operators .node-count button{flex-grow:0}
+  .operators .node-links{gap:4px;margin-bottom:12px}
+  .operators .node-links button:not(.primary){padding:6px}
+  .operators .node-list .prefs-actions button{flex:1 1 calc(50% - 5px)}
+  .operators .node-list .prefs-actions .revoke{margin-left:0}
+  .node-access{flex-direction:column;gap:3px}
+}
+@media(max-width:420px){
+  :is(.operators,.ssh-install)>header{padding-block:5px;margin-bottom:12px}
+  .node-add{margin-top:14px}
+  .operators .node-add button,.operators .node-links button{flex-basis:100%}
+  .operators .node-count{margin-top:12px}
+}
+@media(max-height:460px){
+  :is(.operators,.ssh-install)>header{position:static;padding-block:4px}
+}

@@ -104,6 +104,7 @@ pub(crate) fn register(
     store: &ProjectStore,
     trust: String,
     expected: Option<&str>,
+    group_only: bool,
 ) -> Option<String> {
     let id = crate::home::project_id(project).ok()?;
     let hub = Registry::open(home, false).ok()?.project(&id).ok()?;
@@ -159,7 +160,7 @@ pub(crate) fn register(
         approval: Approval::Always,
         risk: RiskClass::Irreversible,
         roles: vec![RunRole::Top],
-        min_tier: Tier::Standard,
+        min_tier: if group_only { Tier::Small } else { Tier::Standard },
         timeout: Duration::from_secs(10),
         output_limit: Some(16384),
         tainted: true,

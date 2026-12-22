@@ -217,7 +217,7 @@ impl ToolErrors {
         match kind {
             ToolKind::Read => &mut self.read,
             ToolKind::Edit => &mut self.edit,
-            ToolKind::Exec => &mut self.exec,
+            ToolKind::Exec | ToolKind::Remote => &mut self.exec,
             ToolKind::Control => &mut self.control,
         }
     }
@@ -271,7 +271,12 @@ impl TurnState {
     /// Иначе класс с успехом в ходе обнуляется, класс с ошибкой и без успеха получает
     /// +1 за ход (параллельный пакет из шести ошибок — одна).
     pub(super) fn on_tool_errors(&mut self, results: &[(ToolKind, bool)]) -> Reaction {
-        let has = |kind: ToolKind, err: bool| results.iter().any(|&(k, e)| k == kind && e == err);
+        // A remote job shares the execution counter. Count a mixed batch only once.
+        let has = |kind: ToolKind, err: bool| {
+            results.iter().any(|&(k, e)| {
+                e == err && (k == kind || (kind == ToolKind::Exec && k == ToolKind::Remote))
+            })
+        };
         if has(ToolKind::Edit, false) || has(ToolKind::Exec, false) {
             self.tool_errors = ToolErrors::default();
             return Reaction::None;

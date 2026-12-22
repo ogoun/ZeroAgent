@@ -1,0 +1,121 @@
+import {test,expect} from '@playwright/test';
+import {spawnSync} from 'node:child_process';
+import {withLocalModel} from './test-model.js';
+
+test('route by tag from an untrusted folder without SSH or local tools',async({page},info)=>{
+  test.setTimeout(80000);
+  const calls=[],results=[],button=(box,name)=>box.getByRole('button',{name,exact:true});
+  await withLocalModel(page,info,(messages,res,tools)=>{
+    if(messages.at(-1).role==='tool'){
+      results.push(String(messages.at(-1).content));
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content:'Ответ принят'},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+      return;
+    }
+    calls.push(tools.map(t=>t.function));
+    if(calls.length===3)return {index:0,id:'case3',type:'function',function:{
+      name:'bash',arguments:JSON.stringify({cmd:'echo unexpected-local-execution'})
+    }};
+    return {index:0,id:'case'+calls.length,type:'function',function:{
+      name:'operator_task',arguments:JSON.stringify({node:calls.length===1?'photos':'node-abc123',action:calls.length===1?'inventory':'listeners_once'})
+    }};
+  },async({cwd,ready})=>{
+    const command=(args,stdin,profile=info.outputPath('node'))=>spawnSync(process.env.BFG_TEST_BIN||'bfg',['operator',...args],{
+      input:stdin,cwd,timeout:35000,windowsHide:true,env:{...process.env,ZA_HOME:profile}
+    });
+    const first=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
+    await button(page,'Оператор').click();
+    let {id}=(await first).postDataJSON();
+    const d=page.getByRole('dialog',{name:'Узлы',exact:true});
+    const addr=(await d.getByText(/Приём включён/).textContent()).split(' · ')[1];
+    const api=op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{
+      method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify({id,op})
+    })).json(),{id,op});
+    const name='node-abc123';
+    const {invitation}=await api({action:'invite',name});
+    expect(command(['join','--agent',addr],invitation).status).toBe(0);
+    const tick=()=>command(['run','--once','--allow-listeners']);
+    expect(tick().status).toBe(0);
+    const {nodes:[{binding}]}=await api({action:'list'});
+    const {nodes:[node]}=await api({action:'tags',name,binding,tags:['photos','local']});
+    expect(node.assigned).toBe(false);
+    expect(node.trusted).toBe(false);
+    await page.keyboard.press('Escape');
+    const ask=async text=>{
+      await page.getByLabel('Задача',{exact:true}).fill(text);
+      await button(page,'Отправить').click();
+    };
+    await page.getByLabel('Режим работы').selectOption('auto');
+    await ask('Обнови Debian и пакеты на узле Photos, сохрани установленный сервис');
+    await expect(button(page,'Нет (N)')).toBeFocused({timeout:12000});
+    expect(calls[0].map(t=>t.name)).toEqual(['operator_task']);
+    const {properties}=calls[0][0].parameters;
+    expect(properties.node.enum).toEqual([name,'photos']);
+    expect(properties.action.enum).toEqual(['inventory','report','listeners_once']);
+    await expect(page.locator('.feed')).toContainText('Метка «photos» → Узел «node-abc123»');
+    await button(page,'Да (y)').click();
+    await expect(page.locator('.feed')).toContainText('Ответ принят');
+    await ready();
+    await ask('Проверь порты на узле photos один раз');
+    await expect(button(page,'Нет (N)')).toBeFocused();
+    expect(calls[1].map(t=>t.name)).toEqual(['operator_task']);
+    await button(page,'Да (y)').click();
+    await ready();
+    const refresh=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
+    await button(page,'Оператор').click();
+    id=(await refresh).postDataJSON().id;
+    const tasks=()=>api({action:'tasks',name,binding});
+    expect((await tasks()).schedules[0].kind).toBe('listeners');
+    expect(tick().status).toBe(0);
+    expect((await tasks()).history.at(-1).report.ports).toBeTruthy();
+    const other='node-second';
+    const invite=await api({action:'invite',name:other});
+    const second=info.outputPath('other');
+    expect(command(['join','--agent',addr],invite.invitation,second).status).toBe(0);
+    expect(command(['run','--once'],undefined,second).status).toBe(0);
+    const bound=(await api({action:'list'})).nodes.find(n=>n.name===other);
+    expect((await api({action:'tags',name:other,binding:bound.binding,tags:['local']})).error).toBeFalsy();
+    await page.keyboard.press('Escape');
+    await ask('Проверь ОС на узле local');
+    await expect(page.locator('.feed')).toContainText('Подходят несколько узлов');
+    await ready();
+    await ask('Проверь ОС на узле photos-2');
+    await expect(page.locator('.feed')).toContainText('Нет подключённого узла');
+    await ready();
+    expect(calls.length).toBe(2);
+    await ask('Проверь статус на узле photos');
+    await expect.poll(()=>results.length).toBe(3);
+    await ready();
+    expect(calls[2].map(t=>t.name)).toEqual(['operator_task']);
+    expect(results[2]).toContain('unknown tool');
+    expect(results[2]).not.toContain('unexpected-local-execution');
+  },{script:true,operatorListen:'127.0.0.1:0',trusted:null});
+});
+
+test('a nested profile warns once for local chat and never for node requests',async({page},info)=>{
+  let replies=0;
+  const home=info.outputPath('workspace','profile');
+  const warnings=page.locator('.feed').getByText(/в проекте лежит защищённое место/);
+  await withLocalModel(page,info,(_messages,res)=>{
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    const content='ack-local-'+(++replies);
+    for(const [delta,finish_reason] of [[{role:'assistant',content},null],[{},'stop']])
+      res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+    res.end('data: [DONE]\n\n');
+  },async({ready})=>{
+    const ask=async(text,reply)=>{
+      await page.getByLabel('Задача',{exact:true}).fill(text);
+      await page.getByRole('button',{name:'Отправить',exact:true}).click();
+      await expect(page.locator('.feed')).toContainText(reply,{timeout:10000});
+      await ready();
+    };
+    await ask('Проверь ОС на узле photos','Нет подключённого узла');
+    await expect(warnings).toHaveCount(0);
+    await ask('Добрый день','ack-local-1');
+    await expect(warnings).toHaveCount(1);
+    await ask('Спасибо','ack-local-2');
+    await expect(warnings).toHaveCount(1);
+  },{home});
+});
