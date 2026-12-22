@@ -6,11 +6,304 @@
 
 ZeroAgent — агент для работы с проектом в терминале и браузере. Он читает файлы, предлагает изменения, запускает проверки и задаёт уточняющие вопросы. Для работы нужна модель с поддержкой вызова инструментов. Локальную модель можно использовать без учётной записи в ZeroAIMemory.
 
-[Браузер](#работа-в-браузере) · [Расписание](#расписание) · [Возможности](#что-можно-поручить-агенту) · [Модели](#подключение-модели) · [Память](#подключение-zeroaimemory) · [Если что-то не работает](#если-что-то-не-работает) · [Сборка](#сборка-и-диагностика)
+[Гайды](#гайды) · [Браузер](#работа-в-браузере) · [Расписание](#расписание) · [Возможности](#что-можно-поручить-агенту) · [Модели](#подключение-модели) · [Память](#подключение-zeroaimemory) · [Если что-то не работает](#если-что-то-не-работает) · [Сборка](#сборка-и-диагностика)
+
+## Гайды
+
+[Установка агента](#установка-агента) · [Установка оператора](#установка-оператора) · [Подключение к серверу ZeroAIMemory](#подключение-к-серверу-zeroaimemory)
+
+Для работы с кодом достаточно агента и модели. Оператор нужен для удалённого узла, а память сохраняет знания проекта между сеансами. Выполняйте команды на целевой машине. Они скачают нужный архив прямо с GitHub.
+
+### Установка агента
+
+Выберите свою ОС и скопируйте блок целиком. Команды скачивают [ZeroAgent 0.0.1](https://github.com/ogoun/ZeroAgent/releases/tag/v0.0.1), сверяют SHA-256, добавляют `bfg` в пользовательский `PATH` и выводят `bfg 0.0.1`. Это первая установка под обычным пользователем. Если уже есть другая версия, сначала проверьте `Get-Command bfg` или `command -v bfg`.
+
+Для дополнительной [проверки подписи](https://github.com/ogoun/ZeroAgent/blob/v0.0.1/docs/release.md) уберите строку `bfg --version` из блока и выполните её после проверки.
+
+<details>
+<summary><strong>Windows x64 · PowerShell 5.1 или новее</strong></summary>
+
+Нужен `curl.exe`. Команда доступна сразу в этом окне. Чтобы другие окна увидели новый путь, перезапустите приложение терминала.
+
+```powershell
+& {
+  $ErrorActionPreference = 'Stop'
+  $pkg = 'ZeroAgent-0.0.1-windows-x86_64'
+  $url = 'https://github.com/ogoun/ZeroAgent/releases/download/v0.0.1'
+  $root = Join-Path $env:LOCALAPPDATA 'Programs'
+  $bin = Join-Path $root $pkg
+  $zip = Join-Path $env:TEMP "$pkg.zip"
+  if (Test-Path -LiteralPath $bin) { throw 'Already installed' }
+  curl.exe -fL --retry 2 "$url/$pkg.zip" -o $zip
+  if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '93ee50ec6fb0766d77843a915756919be639b689abe1095d6d78e04ac384a8b4') { throw 'SHA256' }
+  Expand-Archive -LiteralPath $zip -DestinationPath $root
+  $old = [Environment]::GetEnvironmentVariable('Path', 'User')
+  if ($bin -notin ($old -split ';')) {
+    [Environment]::SetEnvironmentVariable('Path', "$bin;$old", 'User')
+  }
+  $env:Path = "$bin;$env:Path"
+  bfg --version
+}
+```
+
+</details>
+
+<details>
+<summary><strong>Linux x86-64 · Bash, в том числе Debian 12 и 13</strong></summary>
+
+Нужны `curl`, `tar`, `gzip` и `coreutils`. На минимальной Debian или Ubuntu установите их через `sudo apt-get update && sudo apt-get install -y ca-certificates curl tar gzip coreutils`. Сам `bfg` ставится в `~/.local/bin`. Команда добавит этот каталог в `~/.bashrc`.
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+(
+  set -eu
+  pkg=ZeroAgent-0.0.1-linux-x86_64
+  url=https://github.com/ogoun/ZeroAgent/releases/download/v0.0.1
+  mkdir -p "$HOME/.local/opt"
+  cd "$HOME/.local/opt"
+  if [ -e "$HOME/.local/bin/bfg" ] || [ -e "$pkg" ]; then
+    echo 'Already installed' >&2
+    exit 1
+  fi
+  curl -fL --retry 2 "$url/$pkg.tar.gz" -o "$pkg.tar.gz"
+  echo "c83bdc22c58354d9c4235ef7b2ae80d699e08a76a2c2a8acf38b0e1b078a2237  $pkg.tar.gz" | sha256sum -c -
+  tar -xzf "$pkg.tar.gz"
+  install -Dm755 "$pkg/bfg" "$HOME/.local/bin/bfg"
+  line='export PATH="$HOME/.local/bin:$PATH"'
+  grep -qxF "$line" "$HOME/.bashrc" 2>/dev/null || echo "$line" >> "$HOME/.bashrc"
+  bfg --version
+)
+```
+
+</details>
+
+**Первый запуск.** Откройте терминал в папке проекта. Если локальный сервер llama.cpp уже работает на `http://127.0.0.1:8080`, агент использует его по умолчанию. Для диалога нужна модель с поддержкой вызова инструментов. Для настройки узлов и памяти модель можно пока не запускать.
+
+```sh
+bfg ui
+```
+
+Оставьте терминал открытым. Перейдите по ссылке из него и введите одноразовый код. Для работы в консоли запустите `bfg` вместо `bfg ui`. Проверьте инструкции проекта перед подтверждением доверия. Первая задача для проверки — «Прочитай README и скажи, как запустить тесты».
+
+### Установка оператора
+
+**На узле** выполните блок из раздела [Установка агента](#установка-агента) для ОС узла до проверки версии включительно. Оператор встроен в тот же `bfg`. На узле не нужны `bfg ui`, модель или токен памяти. Например, для агента на Windows и узла на Debian выполните на Debian только блок Linux.
+
+**На машине агента** замените во всех примерах `192.168.1.10` на её IP, доступный узлу. Разрешите входящий TCP на порт `7744` только с адреса узла. В первом терминале запустите приём подключений и оставьте его открытым.
+
+```sh
+bfg operator serve --listen 192.168.1.10:7744
+```
+
+Вместо этой команды можно включить приём в **Настройки → Узлы** в `bfg ui` на том же адресе. Во втором терминале агента под тем же пользователем выпустите приглашение для узла с уникальным именем.
+
+```sh
+bfg operator invite node-1
+```
+
+**На узле** запустите подходящий блок и вставьте одну строку приглашения в скрытое поле. Приглашение действует один раз в течение 10 минут. Передавайте его по защищённому каналу и держите вне чата и истории команд.
+
+**Windows · PowerShell**
+
+```powershell
+& {
+  $ticket = Read-Host 'bfg invite' -AsSecureString
+  [Net.NetworkCredential]::new('', $ticket).Password | bfg operator join --agent 192.168.1.10:7744
+}
+```
+
+**Linux · Bash**
+
+```bash
+(
+  IFS= read -rs -p 'bfg invite > ' ticket
+  echo
+  printf '%s\n' "$ticket" | bfg operator join --agent 192.168.1.10:7744
+)
+```
+
+На узле проверьте связь первой командой. Если проверка прошла успешно, запустите оператор второй командой. Для остановки нажмите Ctrl+C.
+
+```sh
+bfg operator run --once
+bfg operator run
+```
+
+**На агенте** выполните `bfg operator list`. Рядом с `node-1` должно появиться время последнего ответа. Чтобы разрешить отчёты о слушающих TCP-портах, запускайте на узле `bfg operator run --allow-listeners`. Доступ доверенного проекта к узлу выдаётся в **Настройки → Узлы**.
+
+После перезапуска снова включите приём на прежнем адресе и выполните на узле `bfg operator run`. Повторная регистрация не нужна. Для отключения остановите оператор, выполните `bfg operator revoke node-1` на агенте и `bfg operator forget node-1` на узле.
+
+### Подключение к серверу ZeroAIMemory
+
+Используйте корневой адрес, например `http://127.0.0.1:7700` на той же машине или `https://memory.example.org` для удалённого сервера. Для `bfg` суффикс `/api/v1` не нужен. Если сервер уже работает, сразу переходите к выпуску токена. Для обычной работы с памятью отдельный клиент `zam` не требуется.
+
+<details>
+<summary><strong>Если сервера ещё нет · установить ZeroAIMemory на Windows или Linux</strong></summary>
+
+Выполните один блок на машине сервера. Он скачает [ZeroAIMemory 0.0.44 для CPU](https://github.com/ogoun/ZeroAIMemory/releases/tag/v0.0.44), проверит SHA-256 и запустит сервер с полнотекстовым поиском. Когда появится запрос, задайте пароль `admin`. В `config.toml` попадёт только его хеш. Сервер доступен с этой машины. Для удалённого доступа настройте HTTPS через обратный прокси.
+
+**Windows x64 · PowerShell**
+
+```powershell
+& {
+  $ErrorActionPreference = 'Stop'
+  $pkg = 'zam-server-0.0.44-windows-x64-cpu'
+  $url = 'https://github.com/ogoun/ZeroAIMemory/releases/download/v0.0.44'
+  $zip = Join-Path $env:TEMP "$pkg.zip"
+  $dir = Join-Path $env:LOCALAPPDATA $pkg
+  if (Test-Path -LiteralPath $dir) { throw 'Already installed' }
+  curl.exe -fL --retry 2 "$url/$pkg.zip" -o $zip
+  if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '61a0ddebb3d26d544653cf73faf9589dd9c10ebe4a08daf1e90440f4c578c557') { throw 'SHA256' }
+  Expand-Archive -LiteralPath $zip -DestinationPath $env:LOCALAPPDATA
+  Set-Location -LiteralPath $dir
+  $hash = .\zam-server.exe hash-password
+  if ($LASTEXITCODE -ne 0) { throw 'Password setup failed' }
+  '[server]', 'bind = "127.0.0.1:7700"', '[admin]', ('password_hash = "' + $hash + '"') |
+    Set-Content -Encoding ascii -LiteralPath config.toml
+  .\zam-server.exe serve --config config.toml
+}
+```
+
+**Linux x86-64 · Bash, glibc 2.35 или новее**
+
+```bash
+(
+  set -eu
+  umask 077
+  pkg=zam-server-0.0.44-linux-x64-cpu
+  url=https://github.com/ogoun/ZeroAIMemory/releases/download/v0.0.44
+  cd "$HOME"
+  if [ -e "$pkg" ]; then
+    echo 'Already installed' >&2
+    exit 1
+  fi
+  curl -fL --retry 2 "$url/$pkg.tar.gz" -o "$pkg.tar.gz"
+  echo "d2bf5982f1b73db18bced7fe0429de0cecea5622fb81a915c04760c07cc53c88  $pkg.tar.gz" | sha256sum -c -
+  tar -xzf "$pkg.tar.gz"
+  cd "$pkg"
+  hash=$(./zam-server hash-password)
+  printf '[server]\nbind = "127.0.0.1:7700"\n[admin]\npassword_hash = "%s"\n' "$hash" > config.toml
+  ./zam-server serve --config config.toml
+)
+```
+
+Оставьте процесс запущенным. Откройте [локальный интерфейс](http://127.0.0.1:7700/), войдите как `admin` и создайте личную учётную запись в **Администрирование → Пользователи**. Сохраните первый токен администратора в защищённом месте. Для агента выпустите отдельный токен пользователя.
+
+После Ctrl+C запускайте сервер из того же каталога. В нём находятся `config.toml` и папка `data` с вашей памятью.
+
+**Windows**
+
+```powershell
+Set-Location -LiteralPath "$env:LOCALAPPDATA\zam-server-0.0.44-windows-x64-cpu"
+.\zam-server.exe serve --config config.toml
+```
+
+**Linux**
+
+```bash
+cd "$HOME/zam-server-0.0.44-linux-x64-cpu" && ./zam-server serve --config config.toml
+```
+
+</details>
+
+**Если сервер доступен по SSH**, на машине агента можно открыть туннель. Замените `user@server` своим логином и именем сервера. Оставьте это окно открытым и используйте `http://127.0.0.1:7700` на машине агента.
+
+```sh
+ssh -N -L 127.0.0.1:7700:127.0.0.1:7700 user@server
+```
+
+**1. Выпустите токен.** Под своей учётной записью ZeroAIMemory откройте **Аккаунт → Мои токены → Выпустить токен**. Назовите его `bfg`. Для чтения существующего проекта хватит `ro`. Для создания решения или записи нужен `rw`. Ограничьте доступ нужными проектами, если они уже созданы. Сохраните токен в менеджере паролей. Не вставляйте его в чат или файлы проекта.
+
+<details>
+<summary><strong>Без браузера · выпустить токен из терминала</strong></summary>
+
+Этот вариант выдаёт `rw` для всех доступных вашей учётной записи проектов. Выполняйте один раз в личном терминале без записи вывода. При удалённом подключении замените `http://127.0.0.1:7700` на проверенный HTTPS-адрес, сохранив путь API в команде. Введите логин и пароль. Скопируйте выведенный токен в менеджер паролей.
+
+**Windows · PowerShell**
+
+```powershell
+& {
+  $ErrorActionPreference = 'Stop'
+  $api = 'http://127.0.0.1:7700/api/v1/auth'
+  $login = Read-Host 'Login'
+  $pw = Read-Host 'Password' -AsSecureString
+  $body = @{login=$login; password=[Net.NetworkCredential]::new('', $pw).Password} | ConvertTo-Json
+  $opts = @{Method='Post'; ContentType='application/json'; MaximumRedirection=0}
+  $session = Invoke-RestMethod "$api/login" @opts -SessionVariable jar -Body ([Text.Encoding]::UTF8.GetBytes($body))
+  $opts.WebSession = $jar
+  $opts.Headers = @{'x-csrf-token'=$session.csrf}
+  try {
+    (Invoke-RestMethod "$api/tokens" @opts -Body '{"name":"bfg","access":"rw"}').plaintext
+  } finally { Invoke-RestMethod "$api/logout" @opts | Out-Null }
+}
+```
+
+**Linux · Bash и Python 3**
+
+```bash
+python3 -c '
+import getpass, http.cookiejar, json, urllib.request as req
+api = "http://127.0.0.1:7700/api/v1/auth/"
+client = req.build_opener(req.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+headers = {"Content-Type": "application/json"}
+def post(path, data):
+    request = req.Request(api + path, json.dumps(data).encode(), headers)
+    return client.open(request, timeout=15).read()
+session = post("login", {"login": input("Login > "), "password": getpass.getpass()})
+headers["x-csrf-token"] = json.loads(session)["csrf"]
+try:
+    print(json.loads(post("tokens", {"name":"bfg", "access":"rw"}))["plaintext"])
+finally:
+    post("logout", {})
+'
+```
+
+</details>
+
+**2. Подключите текущую папку.** Выберите браузер или терминал.
+
+**В браузере** запустите `bfg ui` в папке проекта. Откройте **Проект → Подключить ZeroAgentMemory → Подключить сервер**. Введите адрес и токен в форму, проверьте соединение и сохраните его. Выберите существующее решение или **Создать здесь по имени папки**. Проверьте папку, подтвердите доверие и выберите **Только чтение** или **Полный доступ**. Изменить выбор можно в **Проект → Настройки ZeroAgentMemory**.
+
+**В терминале** выполните один блок в папке проекта. Введите токен в скрытое поле. Он будет доступен этому процессу `bfg` до выхода из него.
+
+**Windows · PowerShell**
+
+```powershell
+& {
+  $previous = $env:ZA_MEMORY_TOKEN
+  $token = Read-Host 'ZeroAIMemory token' -AsSecureString
+  $env:ZA_MEMORY_TOKEN = [Net.NetworkCredential]::new('', $token).Password
+  try { bfg } finally { $env:ZA_MEMORY_TOKEN = $previous }
+}
+```
+
+**Linux · Bash**
+
+```bash
+(
+  IFS= read -rs -p 'ZeroAIMemory token > ' token
+  echo
+  ZA_MEMORY_TOKEN="$token" bfg
+)
+```
+
+В диалоге `bfg` вводите команды по одной. На запросы `[y/N]` отвечайте `y` только после проверки адреса, папки и прав.
+
+| Действие | Команда в bfg |
+| --- | --- |
+| Задать адрес сервера при первом подключении | `/memory setup`, затем корневой адрес |
+| Проверить инструкции проекта и подтвердить доверие | `/trust` |
+| Выбрать **один** вариант привязки | Новое решение — `/memory init`. Для существующего — `/memory bind ID`, заменив `ID` на UUID решения. Если уже есть `.zeroaimemory/solution.toml`, пропустите этот шаг |
+| Выбрать режим для текущего сеанса | `/memory read` для поиска и чтения или `/memory full` для записи и снимков сеанса |
+| Проверить результат | `/memory status` |
+
+**3. Проверьте доступ.** В обоих интерфейсах `/memory status` должен показать `token accepted`, `trust true`, ID решения и включённый режим. Если видите `off` или `unchecked`, проверьте доверие, привязку и режим. После перезапуска подтвердите доступ снова. Для проверки с моделью попросите найти знакомую заметку проекта и показать ссылку на неё.
 
 ## Быстрый старт
 
-Скачайте [архив для Windows или Linux x86-64](https://github.com/ogoun/ZeroAgent/releases/latest) и проверьте [подпись](docs/release.md). В обеих сборках Оператор запускается командой `bfg operator`. Если агент работает на Windows, а узел на Debian, воспользуйтесь [инструкцией для виртуальной машины](docs/debian-operator.md).
+Для связки Windows и Debian доступен [пример регистрации через файл приглашения](docs/debian-operator.md).
 
 Команда запуска ZeroAgent — `bfg` (`bfg.exe` в Windows). Откройте терминал в папке проекта. Если команда доступна в `PATH` и локальная модель уже работает, введите
 
