@@ -158,10 +158,12 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           cargo build --locked -p zero-agent --bin bfg
-          python -m venv target/harbor-check
-          target/harbor-check/bin/python -m pip install --only-binary=:all: harbor==0.30.0
-          BFG_HARBOR_TEST_BIN="$PWD/target/debug/bfg" target/harbor-check/bin/python -B -X utf8 scripts/harbor_check.py -v
-          target/harbor-check/bin/python -B -X utf8 scripts/test_arena_harbor.py -v
+          # Keep Python packages outside the Rust target cache.
+          python -m venv .tmp/harbor-check
+          harbor_python="$PWD/.tmp/harbor-check/bin/python"
+          "$harbor_python" -m pip install --only-binary=:all: harbor==0.30.0
+          BFG_HARBOR_TEST_BIN="$PWD/target/debug/bfg" "$harbor_python" -B -X utf8 scripts/harbor_check.py -v
+          "$harbor_python" -B -X utf8 scripts/test_arena_harbor.py -v
       - name: Memory settings through an isolated Chromium profile
         if: runner.os == 'Linux'
         working-directory: web
