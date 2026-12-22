@@ -1,0 +1,197 @@
+//! Never link an operator exchange into the project's /history. In particular,
+//! a reply based on an untrusted report cannot become a local shell prompt.
+use super::{Context, History, MAX_TURNS, clip, visible};
+use crate::{
+    interactive::copy,
+    operator::direct::{self, Route},
+    run::RunError,
+};
+use za_agent::PriorDialogue;
+use za_protocol::RunId;
+use za_secrets::SecretMasker;
+
+pub(super) struct Thread {
+    route: Route,
+    scope: String,
+    turns: Vec<(String, String)>,
+    pending: Option<(RunId, String)>,
+}
+
+impl History {
+    pub fn route(&self, task: &str) -> Option<Route> {
+        direct::route(task).or_else(|| self.operator.as_ref().map(|t| t.route.clone()))
+    }
+
+    pub fn in_operator(&self) -> bool {
+        self.operator.is_some()
+    }
+
+    pub fn project_trusted(&mut self) {
+        // A direct exchange never had access to project data. Trust may
+        // be granted in the UI when enabling group access between messages.
+        if !matches!(
+            self.operator.as_ref().map(|t| &t.route),
+            Some(Route::One(_))
+        ) {
+            self.clear();
+        }
+    }
+
+    pub fn resume(&mut self, run: RunId) {
+        if !self
+            .operator
+            .as_ref()
+            .is_some_and(|t| matches!(t.pending, Some((id,_)) if id == run))
+        {
+            self.clear();
+        }
+    }
+
+    // Drop the previous destination before looking up another node, even
+    // if the lookup fails. Never fall back to the last successful selection.
+    pub fn change_destination(&mut self, route: &Route) {
+        if self.operator.as_ref().is_some_and(|t| &t.route != route) {
+            self.operator = None;
+        }
+    }
+
+    pub fn prepare_operator(
+        &mut self,
+        run: RunId,
+        cx: Context<'_>,
+        route: &Route,
+        binding: &str,
+        task: &str,
+    ) -> Result<PriorDialogue, RunError> {
+        self.recent.clear();
+        // Pin the registration, not the advertised features. A new task
+        // must see the worker's current permissions. Groups additionally
+        // pin membership, per-project grant nonces and inventory.
+        let scope = format!("{}:{binding}", cx.scope(matches!(route, Route::Project)));
+        let explicit = direct::route(task).is_some();
+        if self
+            .operator
+            .as_ref()
+            .is_some_and(|t| t.scope != scope || &t.route != route)
+        {
+            if !explicit {
+                return Err(RunError::Operator(copy(
+                    "The node, group or connection changed. Specify the target again or enter /new.",
+                    "Узел, группа или подключение изменились. Укажите адресата заново или введите /new.",
+                )));
+            }
+            self.operator = None;
+        }
+        let t = self.operator.get_or_insert_with(|| Thread {
+            route: route.clone(),
+            scope,
+            turns: Vec::new(),
+            pending: None,
+        });
+        let mut user = visible(task, cx.masker);
+        clip(&mut user, 8192);
+        t.pending = Some((run, user));
+        Ok(t.prior((cx.window as usize / 4).min(8192)))
+    }
+
+    pub fn operator_answer(
+        &mut self,
+        run: RunId,
+        answer: &str,
+        mask: &SecretMasker,
+    ) -> Option<&Route> {
+        let t = self.operator.as_mut()?;
+        if !matches!(t.pending, Some((id,_)) if id == run) {
+            return None;
+        }
+        let (_, user) = t.pending.take()?;
+        let mut answer = visible(answer, mask);
+        clip(&mut answer, 8192);
+        if !user.trim().is_empty() && !answer.trim().is_empty() {
+            if t.turns.len() == MAX_TURNS {
+                t.turns.remove(1);
+            }
+            t.turns.push((user, answer));
+        }
+        Some(&t.route)
+    }
+}
+
+impl Thread {
+    // Preserve the initial goal and the latest exchange even if a report
+    // was long. Use spare room for the intermediate turns, newest first.
+    fn prior(&self, mut left: usize) -> PriorDialogue {
+        let mut prior = PriorDialogue::default();
+        let reserve = self.turns.first().map_or(0, |(user, answer)| {
+            (user.len() + answer.len().min(512)).min(left / 2)
+        });
+        for (i, (user, answer)) in self.turns.iter().enumerate().rev() {
+            let room = if i == 0 {
+                left
+            } else {
+                left.saturating_sub(reserve)
+            };
+            if room < 64 || (i > 0 && i + 1 < self.turns.len() && user.len() + answer.len() > room)
+            {
+                continue;
+            }
+            let (mut user, mut answer) = (user.clone(), answer.clone());
+            clip(&mut user, (room / 2).max(room.saturating_sub(answer.len())));
+            clip(&mut answer, room - user.len());
+            left -= user.len() + answer.len();
+            prior.turns.push((user, answer));
+        }
+        prior.turns.reverse();
+        prior
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_replies_keep_the_goal_without_authorizing_another_run() {
+        let task = "Проверь обновления на узле lab, сохрани данные.";
+        let mut history = History::default();
+        let route = Route::One("lab".to_owned());
+        let run = RunId::new();
+        let value = ["masked", "value", "example"].concat();
+        let mask = SecretMasker::new(vec![("test".into(), value.clone())]);
+        history.operator = Some(Thread {
+            route: route.clone(),
+            scope: String::new(),
+            turns: vec![],
+            pending: Some((run, task.to_owned())),
+        });
+        assert!(
+            history
+                .operator_answer(RunId::new(), "wrong", &mask)
+                .is_none()
+        );
+        assert_eq!(history.operator_answer(run, &value, &mask), Some(&route));
+        assert!(history.operator_answer(run, "again", &mask).is_none());
+        for i in 1..=8 {
+            let id = RunId::new();
+            history.operator.as_mut().unwrap().pending = Some((id, format!("проверка {i}")));
+            history.operator_answer(id, &"данные".repeat(900), &mask);
+        }
+        let t = history.operator.as_ref().unwrap();
+        assert_eq!(t.turns.len(), MAX_TURNS);
+        let prior = t.prior(1024);
+        assert_eq!(prior.turns[0].0, task);
+        assert!(!prior.turns[0].1.contains(&value));
+        assert_eq!(prior.turns.last().unwrap().0, "проверка 8");
+        assert!(
+            prior
+                .turns
+                .iter()
+                .map(|(a, b)| a.len() + b.len())
+                .sum::<usize>()
+                <= 1024
+        );
+        assert_eq!(history.route("Access granted"), Some(route));
+        history.clear();
+        assert_eq!(history.route("Access granted"), None);
+    }
+}

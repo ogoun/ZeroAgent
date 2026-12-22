@@ -436,7 +436,7 @@ async fn trust(
         if !check.trusted {
             grant_set(&store, project, &set).await?;
         }
-        history.clear();
+        history.project_trusted();
         return Ok(Some(true));
     }
 }
@@ -781,15 +781,24 @@ impl Dialog {
         }
         self.paused = None;
         self.limit = None;
-        if matches!(
-            &outcome,
-            LoopOutcome::Finished {
-                status: RunStatus::Done,
-                answer: Some(_),
-                ..
+        if let LoopOutcome::Finished {
+            status: status @ (RunStatus::Done | RunStatus::Partial),
+            answer: Some(answer),
+            ..
+        } = &outcome
+        {
+            match self.history.operator_answer(run, answer, masker) {
+                Some(crate::operator::direct::Route::One(target)) => notice!(
+                    "Continuing with node «{target}». Use /new for a project task.",
+                    "Диалог с узлом «{target}». Для задачи в проекте введите /new."
+                ),
+                Some(_) => notice!(
+                    "Continuing with project nodes. Use /new for a local task.",
+                    "Диалог с узлами проекта. Для локальной задачи введите /new."
+                ),
+                None if *status == RunStatus::Done => self.history.completed(store, run).await?,
+                None => {}
             }
-        ) {
-            self.history.completed(store, run).await?;
         }
         match outcome {
             LoopOutcome::Finished {
@@ -2556,7 +2565,7 @@ async fn in_project(
                     let Some(b) = budget(kind)? else { continue };
                     limits = b;
                 }
-                dialog.history.clear();
+                dialog.history.resume(run);
                 resume(run, true)
             }
             _ => {
@@ -2568,7 +2577,7 @@ async fn in_project(
                         continue;
                     }
                 }
-                if !checked && crate::operator::direct::route(&text).is_none() {
+                if !checked && dialog.history.route(&text).is_none() {
                     let Some(_) = trust(home, &project, false, &mut dialog.history).await? else {
                         break;
                     };
@@ -2651,7 +2660,7 @@ async fn in_project(
                 })
             }
         };
-        let remote = matches!(&action,RunAction::New(n) if n.work.is_none() && n.review.is_none() && crate::operator::direct::route(&n.task).is_some());
+        let remote = matches!(&action,RunAction::New(n) if n.work.is_none() && n.review.is_none() && !n.task.starts_with("/goal ") && dialog.history.route(&n.task).is_some());
         if !remote
             && matches!(&action, RunAction::New(_))
             && crate::ui::dialog::connected()
@@ -2790,7 +2799,7 @@ async fn in_project(
                 break;
             }
             let Some(question) = dialog.question.take() else {
-                if use_memory != memory_mode || !same_model {
+                if (use_memory != memory_mode && !dialog.history.in_operator()) || !same_model {
                     dialog.history.clear();
                 }
                 break;

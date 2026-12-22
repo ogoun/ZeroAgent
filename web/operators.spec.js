@@ -247,6 +247,21 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     await button(d,'Убрать доступ проекта').click();
     await accept();
     await expect(button(d,'Дать доступ проекту')).toBeVisible();
+    // A follow-up in the isolated group chat must fail before model
+    // inference on revocation. A fresh project chat has no Operator tool.
+    await close();
+    const send=async text=>{
+      await page.getByLabel('Задача',{exact:true}).fill(text);
+      await button(page,'Отправить').click();
+    };
+    await send('Повтори проверку');
+    await expect(page.locator('.feed')).toContainText('Для группы дайте проекту доступ');
+    await ready();
+    expect(calls).toHaveLength(2);
+    await send('/new');
+    await expect(page.locator('.feed')).toContainText('Новый разговор');
+    await ready();
+    await reopen();
     await ask(3);
     await ready();
     expect(calls[2]).toEqual([]);

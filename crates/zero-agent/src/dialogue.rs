@@ -1,5 +1,6 @@
-//! Короткая история терминала. В памяти процесса и аудите только ссылки.
-//! Перед отправкой перепроверяем область и берём из журнала только пару текстов.
+//! Project dialogue uses journal references. Isolated Operator conversations
+//! keep masked exchanges only for the lifetime of the current chat.
+mod operator;
 use std::path::Path;
 
 use serde_json::json;
@@ -22,6 +23,7 @@ const CHANGED: RunError = RunError::Dialogue(
 #[derive(Default)]
 pub(crate) struct History {
     recent: Vec<RunId>,
+    operator: Option<operator::Thread>,
 }
 
 pub(crate) struct Context<'a> {
@@ -35,7 +37,7 @@ pub(crate) struct Context<'a> {
 }
 
 impl Context<'_> {
-    fn scope(&self) -> String {
+    fn scope(&self, project: bool) -> String {
         let ep = self.endpoint;
         let identity = json!([
             ep.id,
@@ -44,8 +46,8 @@ impl Context<'_> {
             ep.model,
             ep.key_ref,
             ep.zam_proxy.as_ref().map(|p| (p.port, &p.key_ref)),
-            self.trusted,
-            self.set.hash(),
+            project.then_some(self.trusted),
+            project.then(|| self.set.hash()),
             self.recall.map(|(scope, _)| scope)
         ]);
         blake3::hash(identity.to_string().as_bytes())
@@ -177,9 +179,11 @@ fn clip(text: &mut String, limit: usize) {
 impl History {
     pub fn clear(&mut self) {
         self.recent.clear();
+        self.operator = None;
     }
 
     pub fn select(&mut self, mut ids: Vec<RunId>) {
+        self.operator = None;
         ids.drain(..ids.len().saturating_sub(MAX_TURNS));
         self.recent = ids;
     }
@@ -196,9 +200,10 @@ impl History {
     }
 
     pub async fn prepare(&mut self, id: RunId, cx: Context<'_>) -> Result<PriorDialogue, RunError> {
+        self.operator = None;
         let mut prior = PriorDialogue::default();
         let store = cx.store;
-        let scope = cx.scope();
+        let scope = cx.scope(true);
         let mut left = (cx.window as usize / 4).min(8192);
         // last_audit проверяет хэш-цепочку до чтения ссылок.
         let trust_seq = if self.recent.is_empty() {

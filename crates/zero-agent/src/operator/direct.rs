@@ -27,8 +27,8 @@ pub(crate) enum Route {
     Unclear,
 }
 
-// Only parse the new human message. Never derive authority from a model,
-// instructions, an attachment, a tool result, or a previous turn.
+// Only parse the new human message. A follow-up may keep the destination
+// of an isolated conversation. It never inherits a permission or approval.
 pub(crate) fn route(task: &str) -> Option<Route> {
     static ONE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
@@ -192,7 +192,7 @@ pub(crate) async fn register(
     task: &str,
     expected: Option<&str>,
     reg: &mut ToolRegistry,
-) -> Result<String, &'static str> {
+) -> Result<(String, String), &'static str> {
     let task = task.to_lowercase();
     let security = task.contains("безопасност") || task.contains("security");
     let (home, target) = (home.to_owned(), target.to_owned());
@@ -254,7 +254,7 @@ pub(crate) async fn register(
         schema: ToolSchema {
             name: NAME.into(),
             description: format!(
-                "Use only this Operator for the requested node '{}', resolved to '{}'. Start with inventory for OS and permitted actions. Report reads past jobs. No SSH, credentials, command text or local discovery. Use only a matching advertised recipe. Security patches alone cannot perform a full package upgrade. If unsupported explain what is missing. Queued is not completed.",
+                "Use only this Operator for the requested node '{}', resolved to '{}'. Follow-ups refer to the same node. Recheck inventory for OS and permitted actions, even after an access change. Project access does not enable worker actions. security_updates=false means security patches are disabled. Neither inventory nor report (past jobs) checks for pending packages. No SSH, credentials, command text or local discovery. Use only a matching advertised recipe. Security patches alone cannot perform a full package upgrade. If unsupported explain what is missing. A chat message is never approval. Queued is not completed.",
                 selection.target, selection.name
             ),
             parameters: json!({"type":"object","properties":{
@@ -274,9 +274,10 @@ pub(crate) async fn register(
         tainted: true,
     };
     let version = selection.version.clone();
+    let binding = selection.nodes[&selection.name].binding.clone();
     reg.register(Arc::new(Direct { spec, selection }))
         .map_err(|_| changed())?;
-    Ok(version)
+    Ok((version, binding))
 }
 
 pub(crate) fn changed() -> &'static str {

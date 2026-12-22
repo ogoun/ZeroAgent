@@ -635,6 +635,8 @@ In a current source build, open **Settings → Nodes** and check the last respon
 
 Only the Operator tool for that node is available. The agent asks for confirmation even in Auto. Check the resolved name before approving. The request grants no project access. Project instructions, local shell tools and SSH discovery are excluded. To disconnect the node itself choose **Revoke**.
 
+Continue in the same chat with “Access granted” or “Check again”. The agent keeps the original goal and recent replies for this node during the session. It verifies the registration and available actions again. **Grant project access** enables group tasks. Update permissions and recipes are configured separately on the node. Inventory and past reports cannot tell you which packages are pending. To change nodes, name the new target. For a local task choose **New chat** (`/new`).
+
 Registration alone allows inspection. Check the permissions advertised by the worker before assigning a job. Built-in security updates cover security patches only. A full Debian package upgrade and application health checks need an approved local recipe. For recurring or group tasks, use a trusted project with access to the intended nodes.
 
 ### Group tasks and local commands

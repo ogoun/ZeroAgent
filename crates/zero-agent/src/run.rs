@@ -1443,7 +1443,18 @@ pub(crate) async fn run_checked(
                     if one && !interactive_owner {
                         return Err(RunError::Operator(direct::changed()));
                     }
-                    route = direct::route(snap["task"].as_str().unwrap_or_default());
+                    // A follow-up need not repeat the name. The last allowed
+                    // node value is the original selector (alias or tag).
+                    // register() still verifies the full frozen scope digest.
+                    route = if one {
+                        snap.pointer("/frozen/tools/0/parameters/properties/node/enum")
+                            .and_then(Value::as_array)
+                            .and_then(|names| names.last())
+                            .and_then(Value::as_str)
+                            .map(|name| Route::One(name.to_owned()))
+                    } else {
+                        Some(Route::Project)
+                    };
                     if matches!(route, None | Some(Route::Unclear))
                         || one != matches!(route, Some(Route::One(_)))
                         || frozen_tools(snap)
@@ -1477,7 +1488,15 @@ pub(crate) async fn run_checked(
                 && n.work.is_none()
                 && !n.task.starts_with("/goal ")
             {
-                route = direct::route(&n.task);
+                route = if let Some(d) = dialog.as_deref_mut() {
+                    let route = d.history.route(&n.task);
+                    if let Some(r) = &route {
+                        d.history.change_destination(r);
+                    }
+                    route
+                } else {
+                    direct::route(&n.task)
+                };
                 if route == Some(Route::Unclear) {
                     return Err(RunError::Operator(crate::interactive::copy(
                         "Specify a single node by name or unique tag, or request a project group.",
@@ -1892,6 +1911,7 @@ async fn launch(
                 register_grant(&mut tools);
             }
             let mut operator_scope = None;
+            let mut operator_binding = None;
             let mut skill_router = None;
             if !matches!(route, Some(Route::One(_)))
                 && prep.trusted
@@ -1926,11 +1946,12 @@ async fn launch(
             match &route {
                 Some(Route::One(target)) => {
                     tools = ToolRegistry::default();
-                    operator_scope = Some(
+                    let (version, binding) =
                         direct::register(home, target, &n.task, None, &mut tools)
                             .await
-                            .map_err(RunError::Operator)?,
-                    );
+                            .map_err(RunError::Operator)?;
+                    operator_scope = Some(version);
+                    operator_binding = Some(binding);
                 }
                 Some(Route::Project) => {
                     let version = operator_scope.ok_or_else(|| {
@@ -2055,9 +2076,7 @@ async fn launch(
                     wiring.tracker.clone(),
                 )
             });
-            let dialogue = if route.is_none()
-                && let Some(d) = dialog.as_deref_mut()
-            {
+            let dialogue = if let Some(d) = dialog.as_deref_mut() {
                 let ep = cfg
                     .models
                     .as_ref()
@@ -2072,7 +2091,16 @@ async fn launch(
                     masker: &masker,
                     window: view.context_tokens.unwrap_or(za_agent::DEFAULT_N_CTX),
                 };
-                d.history.prepare(run, context).await?
+                if let Some(route) = &route {
+                    let binding = operator_binding
+                        .as_deref()
+                        .or(operator_scope.as_deref())
+                        .ok_or_else(|| RunError::Operator(direct::changed()))?;
+                    d.history
+                        .prepare_operator(run, context, route, binding, &n.task)?
+                } else {
+                    d.history.prepare(run, context).await?
+                }
             } else {
                 Default::default()
             };

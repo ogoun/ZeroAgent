@@ -41,7 +41,7 @@ use Action::*;
 
 #[derive(Clone, Serialize, PartialEq, Eq, Default)]
 pub(super) struct Member {
-    binding: String,
+    pub(super) binding: String,
     grant: String,
     details: Details,
     #[serde(skip)]

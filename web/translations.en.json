@@ -56,7 +56,7 @@
   ". Уточните фильтр или разрешения.": ". Check the filter or permissions.",
   "Проверьте доступ проекта, состав группы и действующие задания. Обновите список.": "Check project access, matching nodes and existing tasks. Refresh the list.",
   "Метки": "Tags",
-  "Агент увидит имя, ОС, метки и названия сценариев. Действия по подтверждению.": "The agent can see names, OS, tags and recipe names. Actions require approval.",
+  "Проект увидит имя, ОС, метки и сценарии для групповых задач. Разрешения на установку обновлений и запуск сценариев настраиваются отдельно на узле. Действия требуют подтверждения.": "The project sees the name, OS, tags and recipes for group tasks. Update and recipe permissions are configured separately on the node. Actions require approval.",
   "Групповые расписания проекта будут отменены.": "This project's group schedules will be cancelled.",
   "Обновления безопасности": "Security updates",
   "Сценарий": "Recipe",

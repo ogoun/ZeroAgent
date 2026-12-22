@@ -31,7 +31,7 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open},nodes,now
       if(node.last_seen!==null&&(node.trusted||node.assigned)){
         const enabled=!node.assigned;
         const label=enabled?'Дать доступ проекту':'Убрать доступ проекта';
-        button(row,label,()=>confirmation(row,label+' · '+name+'? '+(enabled?'Агент увидит имя, ОС, метки и названия сценариев. Действия по подтверждению.':'Групповые расписания проекта будут отменены.'),{action:'assign',name,binding,enabled}));
+        button(row,label,()=>confirmation(row,label+' · '+name+'? '+(enabled?'Проект увидит имя, ОС, метки и сценарии для групповых задач. Разрешения на установку обновлений и запуск сценариев настраиваются отдельно на узле. Действия требуют подтверждения.':'Групповые расписания проекта будут отменены.'),{action:'assign',name,binding,enabled}));
       }
       button(row,'Отозвать',()=>confirmation(row,'Отозвать доступ для '+name+'?',{action:'revoke',name,binding})).className='revoke';
     }
