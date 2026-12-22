@@ -1,5 +1,5 @@
 // Build only the current page. Names and tags are text, never markup.
-window.operatorNodes=({body,el,controls,button,call,confirmation,open},nodes,now,query)=>{
+window.operatorNodes=({body,el,controls,button,call,confirmation,open},nodes,now,query,upgrade)=>{
     if(!nodes.length)el(body,'p',query?'Нет совпадений. Проверьте имя узла.':'Подключите первый узел по SSH или создайте приглашение.','node-empty');
     const list=el(body,'ul','','node-list');
     for(const node of nodes){
@@ -22,7 +22,13 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open},nodes,now
         el(access,'span',node.enabled?'Проект подключён':node.assigned?'Доверие изменилось':node.trusted?'Без доступа проекта':'Для групп подтвердите доверие к папке');
         const available=[inventory.services&&'Проверка служб',inventory.packages&&(inventory.security_updates?'Обновления пакетов APT':'Проверка пакетов APT'),inventory.listeners&&'Слушающие TCP-порты',inventory.security_updates&&'Обновления безопасности',...Object.keys(inventory.recipes)].filter(Boolean);
         el(access,'span',available.join(' · ')||'Разрешён только просмотр сведений');
-        if(!inventory.services&&inventory.platform!=='other')el(access,'span','Для новых проверок обновите bfg на узле и перезапустите Оператор с прежним профилем.');
+        if(inventory.version){
+          const {version,self_update,update_failed}=inventory;
+          el(meta,'span','bfg '+version.join('.'));
+          const newer=upgrade(version);
+          el(access,'span',self_update?'Автообновление':'Ручное обновление');
+          if(newer)el(access,'span',update_failed?'Ошибка обновления. Повтор через минуту.':(self_update?'Обновление при простое':'Доступно обновление')+' · '+newer);
+        }else if(inventory.platform!=='other')el(access,'span','Один раз обновите bfg на узле и перезапустите службу.');
       }
       const row=controls(card);
       if(connected){

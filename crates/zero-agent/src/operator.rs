@@ -10,6 +10,7 @@ mod recipes;
 mod registry;
 mod runner;
 mod service;
+mod update;
 use crate::ui::profile::{CONTROLLER, NODE, ProfileFile};
 use registry::Registry;
 use serde::{Serialize, de::DeserializeOwned};
@@ -56,6 +57,8 @@ pub enum Command {
     },
     /// Настроить или проверить запуск Оператора при загрузке узла.
     Autostart { action: autostart::Action },
+    /// Управлять получением подписанных обновлений Оператора от агента.
+    Updates { action: autostart::Action },
     /// Остановить Оператор текущего пользователя после завершения задания.
     Stop,
     /// Подключиться с сохранённым на узле ключом.
@@ -221,7 +224,9 @@ pub(crate) fn project_nodes(
             .into();
         nodes.push(v);
     }
-    Ok(serde_json::json!({"nodes":nodes,"total":total,"offset":start,"limit":PAGE}))
+    Ok(
+        serde_json::json!({"controller_version":za_operator::release::current(),"nodes":nodes,"total":total,"offset":start,"limit":PAGE}),
+    )
 }
 
 pub(crate) fn list(home: &Path) -> Result<Vec<za_operator::Status>> {
@@ -260,6 +265,7 @@ type Contact = (
 );
 
 struct Host {
+    home: std::path::PathBuf,
     listener: za_operator::Listener,
     sender: mpsc::Sender<Contact>,
     _writer: JoinSet<()>,
@@ -292,6 +298,7 @@ impl Host {
             }
         });
         Ok(Self {
+            home: home.to_owned(),
             listener,
             sender,
             _writer: writer,
@@ -305,7 +312,11 @@ impl Host {
             .send((request, reply))
             .await
             .map_err(|_| Error::Storage)?;
-        received.await.map_err(|_| Error::Storage)??.send().await
+        received
+            .await
+            .map_err(|_| Error::Storage)??
+            .send_from(&self.home)
+            .await
     }
 }
 
@@ -369,12 +380,15 @@ async fn contact(
     updates: bool,
     packages: bool,
     path: Option<&Path>,
-) -> Result<()> {
+    mode: update::Mode,
+) -> Result<bool> {
     let _guard = exclusive(home)?;
     let mut profile: Profile<Operator> = Profile::open(home, NODE, || Err(Error::Storage))?;
     let recipes = recipes::Recipes::load(path)?;
     let mut inventory = recipes.inventory(listeners, updates);
     inventory.packages &= packages;
+    inventory.self_update = mode != update::Mode::Off;
+    inventory.update_failed = mode == update::Mode::Failed;
     let job = profile.data.check_in(now()?, inventory).await?;
     profile.save(home)?;
     if let Some(job) = job {
@@ -396,7 +410,7 @@ async fn contact(
         profile.data.deliver().await?;
         profile.save(home)?;
     }
-    Ok(())
+    Ok(job.is_none() && profile.data.update_available())
 }
 
 pub async fn command(home: &Path, action: Command) -> Result<()> {
@@ -438,6 +452,7 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
             autostart,
         } => autostart::join(home, agent, start, autostart).await?,
         Command::Autostart { action } => autostart::manage(home, action).await?,
+        Command::Updates { action } => update::manage(home, action)?,
         Command::CheckRecipes { path } => {
             let recipes = recipes::Recipes::load(Some(&path))?;
             recipes.check().await?;
@@ -478,8 +493,10 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
                     allow_security_updates,
                     automatic,
                     recipes.as_deref(),
+                    update::Mode::Off,
                 )
-                .await;
+                .await
+                .map(|_| ());
             }
             runner::run(
                 home,
@@ -487,6 +504,7 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
                 allow_security_updates,
                 automatic,
                 recipes.as_deref(),
+                automatic && !read_only && recipes.is_none(),
             )
             .await?;
         }

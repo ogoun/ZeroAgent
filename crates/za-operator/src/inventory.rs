@@ -78,6 +78,12 @@ impl From<ServiceName> for String {
 #[serde(deny_unknown_fields)]
 pub struct Inventory {
     pub platform: Platform,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<crate::release::Version>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub self_update: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub update_failed: bool,
     pub listeners: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub services: bool,
@@ -95,7 +101,9 @@ pub fn label(s: &str) -> bool {
 
 impl Inventory {
     pub fn validate(&self) -> Result<()> {
-        if self.recipes.keys().all(|s| label(s))
+        if (!self.self_update || self.version.is_some())
+            && (!self.update_failed || self.self_update)
+            && self.recipes.keys().all(|s| label(s))
             && serde_json::to_vec(self).is_ok_and(|v| v.len() <= 12 * 1024)
             && self
                 .recipes

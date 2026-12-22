@@ -94,6 +94,7 @@ enum Message {
     Enroll { cert: Vec<u8> },
     Poll,
     CheckIn(crate::Inventory),
+    Update,
     Finish { id: u64, report: Report },
 }
 
@@ -101,6 +102,9 @@ enum Message {
 enum Ack {
     Enrolled,
     Ready(Option<Job>),
+    Available,
+    Current,
+    Upgrade(crate::release::Version),
     Saved,
 }
 
@@ -121,10 +125,21 @@ impl Request {
 pub struct Response {
     channel: Channel,
     ack: Ack,
+    package: Option<crate::release::Target>,
 }
 impl Response {
     pub async fn send(mut self) -> Result<()> {
+        if self.package.is_some() {
+            return Err(Error::Job);
+        }
         self.channel.send(&self.ack).await
+    }
+    pub async fn send_from(mut self, home: &std::path::Path) -> Result<()> {
+        self.channel.send(&self.ack).await?;
+        if let Some(target) = self.package {
+            crate::release::serve(&mut self.channel, home, target).await?;
+        }
+        Ok(())
     }
 }
 
@@ -435,7 +450,25 @@ impl Controller {
             .find(|(_, n)| n.cert == peer && n.valid(now))
             .map(|(name, _)| name.clone())
             .ok_or(Error::Invitation)?;
+        let mut package = None;
         let ack = match message {
+            Message::Update => {
+                let record = &self.nodes[&name];
+                let info = &record.details.inventory;
+                if !matches!(record.phase, Phase::Paired { seen: Some(_) }) || !info.self_update {
+                    return Err(Error::Untrusted);
+                }
+                let here = crate::release::current();
+                if info.version.is_some_and(|v| v < here)
+                    && record.queue.overview().active.is_none()
+                {
+                    package =
+                        Some(crate::release::Target::for_os(info.platform).ok_or(Error::Job)?);
+                    Ack::Upgrade(here)
+                } else {
+                    Ack::Current
+                }
+            }
             Message::Enroll { cert } => {
                 if !matches!(self.nodes[&name].phase, Phase::Pending { .. })
                     || cert.len() > 2048
@@ -484,14 +517,29 @@ impl Controller {
                         next = None;
                     }
                 }
-                Ack::Ready(next)
+                let inventory = &node.details.inventory;
+                if next.is_none()
+                    && inventory.self_update
+                    && inventory
+                        .version
+                        .is_some_and(|v| v < crate::release::current())
+                    && node.queue.overview().active.is_none()
+                {
+                    Ack::Available
+                } else {
+                    Ack::Ready(next)
+                }
             }
             Message::Finish { id, report } => {
                 self.queue(&name)?.finish(id, report, now)?;
                 Ack::Saved
             }
         };
-        Ok(Response { channel, ack })
+        Ok(Response {
+            channel,
+            ack,
+            package,
+        })
     }
 }
 
@@ -509,6 +557,8 @@ pub struct Operator {
     receipt: Option<(Job, Report)>,
     #[serde(default)]
     last_id: u64,
+    #[serde(skip)]
+    available: bool,
 }
 
 impl Operator {
@@ -538,6 +588,7 @@ impl Operator {
             pending: Some((invite.until, invite.ticket)),
             receipt: None,
             last_id: 0,
+            available: false,
         })
     }
 
@@ -553,6 +604,38 @@ impl Operator {
         let mut channel = Channel::connect(socket, identity, &self.controller).await?;
         channel.send(&msg).await?;
         channel.recv().await
+    }
+
+    pub fn update_available(&self) -> bool {
+        self.available
+    }
+
+    pub async fn update(&self) -> Result<Option<crate::release::Verified>> {
+        self.update_from(crate::release::current()).await
+    }
+
+    async fn update_from(
+        &self,
+        running: crate::release::Version,
+    ) -> Result<Option<crate::release::Verified>> {
+        if self.pending.is_some() || self.receipt.is_some() {
+            return Err(Error::Job);
+        }
+        let socket = timeout(Duration::from_secs(8), TcpStream::connect(self.address))
+            .await
+            .map_err(|_| Error::Timeout)?
+            .map_err(|_| Error::Offline)?;
+        let mut channel = Channel::connect(socket, &self.auth, &self.controller).await?;
+        channel.send(&Message::Update).await?;
+        match channel.recv::<Ack>().await? {
+            Ack::Current => Ok(None),
+            Ack::Upgrade(version) if version > running => {
+                crate::release::receive(&mut channel, version)
+                    .await
+                    .map(Some)
+            }
+            _ => Err(Error::Untrusted),
+        }
     }
 
     pub async fn deliver(&mut self) -> Result<()> {
@@ -615,8 +698,14 @@ impl Operator {
             }
         }
         self.deliver().await?;
-        let Ack::Ready(job) = self.call(&self.auth, poll).await? else {
-            return Err(Error::Protocol);
+        self.available = false;
+        let job = match self.call(&self.auth, poll).await? {
+            Ack::Ready(job) => job,
+            Ack::Available => {
+                self.available = true;
+                None
+            }
+            _ => return Err(Error::Protocol),
         };
         self.pending = None;
         if let Some(task) = job {

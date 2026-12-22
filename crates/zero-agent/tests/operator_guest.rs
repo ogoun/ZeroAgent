@@ -133,10 +133,15 @@ async fn join_start_polls_after_join_exits_and_stop_releases_the_profile() {
             && !out.stdout.contains(ticket.as_str())
             && !out.stderr.contains(ticket.as_str())
     });
-    // Two contacts for enrollment, then two from the independent runner.
-    let connected = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        for _ in 0..4 {
+    // Drop one TLS handshake after enrollment and the first runner poll.
+    // Only the original controller can complete the next exchange.
+    let connected = tokio::time::timeout(std::time::Duration::from_secs(45), async {
+        for attempt in 0..5 {
             let socket = f.server.accept().await.ok()?.0;
+            if attempt == 3 {
+                drop(socket);
+                continue;
+            }
             let request = f.hub.receive(socket, now()).await.ok()?;
             f.hub.authorize(request, now()).ok()?.send().await.ok()?;
         }

@@ -1,5 +1,8 @@
 //! One user-owned Operator per profile, launched manually or by the OS.
-use super::{Error, Result, contact};
+use super::{
+    Error, Result, contact,
+    update::{self, Mode},
+};
 use crate::ui::profile::{RUN_LEASE, RUNNER};
 use std::fs::TryLockError;
 use std::path::Path;
@@ -66,20 +69,68 @@ pub(super) async fn run(
     updates: bool,
     packages: bool,
     recipes: Option<&Path>,
+    can_update: bool,
 ) -> Result<()> {
-    let runner = Runner::enter(home)?;
+    let mut runner = Runner::enter(home)?;
+    let mut failure = None::<std::time::Instant>;
     let mut first = true;
+    let mut rejected = false;
     let mut retry = 5;
     while runner.active()? {
-        tokio::select! {
-            result=contact(home,listeners,updates,packages,recipes)=>match result {
+        let mode = if !can_update || !update::enabled(home) {
+            Mode::Off
+        } else if failure.is_some() {
+            Mode::Failed
+        } else {
+            Mode::On
+        };
+        let available = tokio::select! {
+            result=contact(home,listeners,updates,packages,recipes,mode)=>match result {
                 // A second poll lets the installer verify that we outlived SSH.
-                Ok(()) if first => { first=false; retry=2; },
-                Ok(()) => retry=15,
-                Err(Error::Offline | Error::Timeout)=>retry=(retry*2).clamp(10,120),
+                Ok(_) if first => { first=false; retry=2; false },
+                Ok(available) => { rejected=false; retry=15; if !available {failure=None;} available },
+                Err(Error::Offline | Error::Timeout)=> {retry=(retry*2).clamp(10,120); false},
+                // A listener can disappear during TLS negotiation when bfg exits.
+                // Keep both pins and refuse work until a fresh handshake succeeds.
+                Err(Error::Untrusted) => {
+                    if !rejected {
+                        eprintln!("Operator TLS verification failed. Retrying with the original certificate.");
+                    }
+                    rejected=true;
+                    retry=(retry*2).clamp(10,120);
+                    false
+                }
                 Err(other)=>return Err(other),
             },
             _=tokio::signal::ctrl_c()=>break,
+        };
+        if available
+            && mode != Mode::Off
+            && runner.active()?
+            && failure.is_none_or(|t| t.elapsed() >= Duration::from_secs(60))
+        {
+            let result = tokio::select! {
+                result=update::prepare(home)=>result,
+                _=tokio::signal::ctrl_c()=>break,
+            };
+            match result {
+                Ok(Some(candidate)) if runner.active()? => {
+                    drop(runner);
+                    let result = candidate.activate(home);
+                    if result.is_ok() {
+                        return Ok(());
+                    }
+                    runner = Runner::enter(home)?;
+                    failure = Some(std::time::Instant::now());
+                }
+                Ok(_) => failure = None,
+                Err(_) => failure = Some(std::time::Instant::now()),
+            }
+            if failure.is_some() {
+                eprintln!(
+                    "Operator update failed. Check the signed release bundle and local file permissions."
+                );
+            }
         }
         let wait = async {
             for _ in 0..retry * 2 {

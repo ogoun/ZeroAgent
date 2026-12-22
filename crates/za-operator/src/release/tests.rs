@@ -1,0 +1,56 @@
+use super::*;
+
+// Public release fixture. No signing material is needed for tests.
+fn signed_linux() -> Header {
+    Header {
+        manifest: r#"{"files":{"bfg":{"bytes":74810760,"sha256":"04c3da9e1ba9d7806917a12bf9ad5a8e7c3e2f2f7f8f5160374aaa219bea701a"},"zero-agent-relay":{"bytes":5447120,"sha256":"25c830f16e171c077171dbe5704fd21e1608b080a13d5726cd45349185f19937"}},"format":"zeroagent-release-v1","platform":"linux-x86_64","version":"0.0.1"}
+"#.into(),
+        signature: "-----BEGIN SSH SIGNATURE-----
+U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgH9caH3mE3V7gRly1ekcRwuiipZ
+oaH4Y+Z7U/WjrQCdkAAAARemVyb2FnZW50LXJlbGVhc2UAAAAAAAAABnNoYTUxMgAAAFMA
+AAALc3NoLWVkMjU1MTkAAABAMNXl2HOJ0B8RH2WRwies0zDdA352JszF8X71mdWg8qX+2d
+9USf7rYDMefMXnKSc1CxyirCTVmRlammVWn83EBA==
+-----END SSH SIGNATURE-----
+".into(),
+    }
+}
+
+#[test]
+fn signed_header_binds_platform_version_and_exact_bytes() {
+    let v = [0, 0, 1];
+    let mut h = signed_linux();
+    assert_eq!(h.check(Target::Linux, v).unwrap().bytes, 74810760);
+    assert!(h.check(Target::Windows, v).is_err());
+    assert!(h.check(Target::Linux, [0, 0, 2]).is_err());
+    h.manifest.push(' ');
+    assert!(h.check(Target::Linux, v).is_err());
+    let mut h = signed_linux();
+    h.signature.clear();
+    assert!(h.check(Target::Linux, v).is_err());
+}
+
+#[test]
+fn reject_tamper_and_size_mismatch() {
+    let info = || File {
+        bytes: 3,
+        sha256: format!("{:x}", Sha256::digest(b"abc")),
+    };
+    assert!(Verified::new(info(), b"abc".to_vec(), current()).is_ok());
+    for bytes in ["a", "abcd", "abx"] {
+        assert!(Verified::new(info(), bytes.as_bytes().to_vec(), current()).is_err());
+    }
+}
+
+#[test]
+#[ignore = "requires both signed release directories in ZA_TEST_OPERATOR_RELEASE/operator-updates"]
+fn packaged_releases() {
+    let home = std::env::var_os("ZA_TEST_OPERATOR_RELEASE").unwrap();
+    for target in [Target::Windows, Target::Linux] {
+        let path = Path::new(&home)
+            .join("operator-updates")
+            .join(target.platform());
+        let (_, v) = package(&path, target).unwrap();
+        assert!(v.matches(&path.join(target.name())));
+        assert!(!v.matches(&path.join("release.json")));
+    }
+}

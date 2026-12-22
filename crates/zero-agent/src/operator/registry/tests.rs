@@ -289,6 +289,9 @@ async fn group_review_is_atomic_and_tracks_mixed_os_results() {
             security_updates: true,
             services: true,
             packages: true,
+            version: None,
+            self_update: false,
+            update_failed: false,
             recipes: [("verify".into(), revision)].into(),
         };
         op.check_in(at, info.clone()).await.unwrap();

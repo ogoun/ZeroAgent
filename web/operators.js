@@ -42,7 +42,7 @@ window.operators=async(parent,id,request,el,load)=>{
     button(row,'Подтвердить',()=>call(op));
     cancel.focus();
   };
-  const display=({listen,failed,nodes,now,invitation,total,limit,offset:start},focusList)=>{
+  const display=({listen,failed,nodes,now,controller_version,invitation,total,limit,offset:start},focusList)=>{
     offset=start;
     body.replaceChildren();
     alert.textContent=failed?'Приём не запущен. Проверьте адрес и свободен ли порт.':'';
@@ -139,7 +139,11 @@ window.operators=async(parent,id,request,el,load)=>{
     if(start+nodes.length<total)button(nav,'Далее',()=>show(start+limit));
 
     if(nodes.some(n=>n.last_seen!==null))el(body,'p','В чате укажите имя или уникальную метку узла. Для групп нужен доступ проекта.','node-hint');
-    render({body,el,controls,button,call,confirmation,open},nodes,now,query);
+    const upgrade=version=>{
+      const i=controller_version?.findIndex((n,i)=>n!==version[i]);
+      return i>=0&&controller_version[i]>version[i]&&controller_version.join('.');
+    };
+    render({body,el,controls,button,call,confirmation,open},nodes,now,query,upgrade);
     if(nodes.length>10)button(controls(body),'↑ '+nav.firstChild.textContent,()=>search.focus());
     if(focusList){
       search.focus({preventScroll:true});

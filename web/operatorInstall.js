@@ -81,7 +81,7 @@ window.operatorInstall=(parent,id,request,el,active,alias,refresh,bind)=>{
       info.textContent=node+' · '+user.value+'@'+remote+'\n'+
         (known?'Ключ SSH уже проверен.':'Сверьте ключ Ed25519 с консолью узла.')+'\n'+fingerprint+'\n\n'+
         (active?'':'Включить приём на '+listen+'\n')+'Адрес для связи с агентом · '+agent+'\n'+
-        'Агент создаст папку ZeroAgent-Operator и запустит Оператор от вашего имени сейчас и при загрузке узла. В Linux будет включён запуск служб пользователя без входа (linger), в Windows добавлено задание. Права на задания узла останутся выключены.';
+        'Агент создаст папку ZeroAgent-Operator и запустит Оператор от вашего имени сейчас и при загрузке узла. В Linux будет включён запуск служб пользователя без входа (linger), в Windows добавлено задание. Оператор будет получать подписанные обновления от агента в простое. Изменения на узле требуют подтверждения.';
       const back=button(actions,'Назад',edit);
       button(actions,known?'Установить':'Доверять и установить',()=>submit(node,remote,agent,fingerprint,proof),true);
       back.focus();

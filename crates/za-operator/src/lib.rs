@@ -4,6 +4,7 @@ mod inventory;
 pub use inventory::{Details, Inventory, Platform, RecipeId, ServiceName, label};
 mod pairing;
 mod queue;
+pub mod release;
 pub use queue::{Frequency, Job, Kind, Overview, Report, ResultRow, Schedule, ServiceState};
 mod transport;
 pub use pairing::{Controller, Listener, Operator, Record, Request, Response, Status};

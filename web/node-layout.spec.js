@@ -11,7 +11,7 @@ test('node dialog adapts to narrow screens, long names, tags and project control
     });
     const nodes=[node('node-f19a731b',1620,false,['photos','local'])];
     await page.route('**/api/operators',route=>route.fulfill({json:{
-      nodes,total:nodes.length,limit:50,offset:0,now,listen:'0.0.0.0:7744'
+      controller_version:[0,10,0],nodes,total:nodes.length,limit:50,offset:0,now,listen:'0.0.0.0:7744'
     }}));
     const button=(box,name)=>box.getByRole('button',{name,exact:true});
     await button(page,'Оператор').click();
@@ -29,8 +29,11 @@ test('node dialog adapts to narrow screens, long names, tags and project control
       if(width===1440||width===390||width===760)await d.screenshot({path:info.outputPath('dialog-'+width+'.png')});
     }
     nodes.push(node('db-archive-'.padEnd(48,'w'),0,true,['production','k'.repeat(48)]));
+    Object.assign(nodes[1].details.inventory,{version:[0,9,1],self_update:true});
     await button(d,'Обновить').click();
     await expect(d.locator('li')).toHaveCount(2);
+    await expect(d.locator('li').last()).toContainText('bfg 0.9.1');
+    await expect(d.locator('li').last()).toContainText('Обновление при простое · 0.10.0');
     await page.evaluate(()=>document.documentElement.dataset.theme='dark');
     for(const width of [320,390,540,680,720,768,1024]){
       await page.setViewportSize({width,height:800});

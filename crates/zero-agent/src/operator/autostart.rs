@@ -119,6 +119,7 @@ pub(super) async fn join(
         super::operations::administrator().await,
         true,
         None,
+        super::update::Mode::Off,
     )
     .await
     {

@@ -1,4 +1,5 @@
 {
+  "Управлять получением подписанных обновлений Оператора от агента": "Manage signed Operator updates from the agent",
   "Настроить или проверить запуск Оператора при загрузке узла": "Configure or check Operator startup at boot",
   "Зарегистрировать запуск при загрузке узла и сразу запустить Оператор": "Set up startup at boot and start the Operator now",
   "Запустить Оператор в фоне с базовыми правами и вывести номер процесса": "Start the Operator in the background without extra permissions and print its process ID",

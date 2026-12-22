@@ -144,6 +144,22 @@ bfg operator run
 
 If you used a standalone listener, restart it at the same address. For manual enrollment on current builds, run `bfg operator autostart enable` once on the node. With release 0.0.1, run `bfg operator run` after rebooting. Registration survives restarts. To disconnect, stop the worker, run `bfg operator revoke node-1` on the agent machine and `bfg operator forget node-1` on the node.
 
+#### Update the Operator
+
+Update the agent first. **Settings → Nodes** shows the version and update mode for each node. If the version is missing, replace `bfg` once under the original account and restart the service. On Debian after SSH installation, run `systemctl --user restart zeroagent-operator.service`. Keep the same profile and executable path. No new `join` is needed.
+
+In current builds the dedicated copy in `ZeroAgent-Operator` receives signed updates automatically. For a manual installation, run these commands on the node from the directory containing the intended binary. On Windows use `.\bfg.exe` in place of `./bfg`.
+
+```sh
+./bfg operator updates status
+./bfg operator updates enable
+# To opt out, run ./bfg operator updates disable
+```
+
+Self-update runs during ordinary `operator run` on x86-64 Linux and Windows. One-shot, read-only, explicit permission and custom recipe modes skip replacement. An idle Operator requests an update only when the agent runs a newer version. The agent distributes its own release. Both sides check the publisher signature, OS, version, size and SHA-256. The Operator tests startup, leaves a `bfg.previous-*` backup and restarts with its existing profile. If verification fails it keeps running and retries in a minute.
+
+On the agent machine keep `release.json` and `release.json.sig` beside the signed release binary. For another platform, place its unpacked `bfg` or `bfg.exe` and both manifest and signature files in `ZA_HOME/operator-updates/linux-x86_64/` or `ZA_HOME/operator-updates/windows-x86_64/`. These directories take priority, so refresh them when upgrading the agent. Nodes need no GitHub access. Unsigned local builds and same-version rebuilds are excluded from automatic installation.
+
 ### Connect to a ZeroAIMemory server
 
 Use the server root URL, such as `http://127.0.0.1:7700` on the same machine or `https://memory.example.org` for a remote server. Omit `/api/v1` when entering the URL in `bfg`. If your server is running, go straight to token creation. Basic memory access works without installing the separate `zam` client.

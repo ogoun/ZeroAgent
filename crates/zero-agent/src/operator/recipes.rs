@@ -78,6 +78,9 @@ impl Recipes {
         let platform = platform();
         Inventory {
             platform,
+            version: Some(za_operator::release::current()),
+            self_update: false,
+            update_failed: false,
             listeners,
             services: cfg!(any(windows, target_os = "linux")),
             packages: matches!(platform, Platform::Debian | Platform::Ubuntu),

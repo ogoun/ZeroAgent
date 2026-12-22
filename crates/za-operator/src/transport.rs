@@ -247,6 +247,20 @@ impl Channel {
         .map_err(|_| Error::Offline)
     }
 
+    // Only after a verified release header. Regular JSON frames retain their 16 KiB limit.
+    pub(crate) async fn send_program(&mut self, data: &[u8]) -> Result<()> {
+        self.0.write_all(data).await.map_err(|_| Error::Offline)?;
+        self.0.flush().await.map_err(|_| Error::Offline)
+    }
+    pub(crate) async fn receive_program(&mut self, len: usize) -> Result<Vec<u8>> {
+        let mut bytes = vec![0; len];
+        self.0
+            .read_exact(&mut bytes)
+            .await
+            .map_err(|_| Error::Offline)?;
+        Ok(bytes)
+    }
+
     pub async fn recv<T: DeserializeOwned>(&mut self) -> Result<T> {
         timeout(WAIT, async {
             let size = self.0.read_u32().await.map_err(|_| Error::Offline)? as usize;

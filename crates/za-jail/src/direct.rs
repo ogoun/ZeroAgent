@@ -24,6 +24,16 @@ const FAR: Duration = Duration::from_secs(10 * 365 * 24 * 3600);
 pub struct DirectRunner;
 
 impl DirectRunner {
+    /// Keep the systemd MainPID when an idle Operator adopts a signed update.
+    #[cfg(target_os = "linux")]
+    pub fn exec_operator(exe: &Path, home: &Path) -> std::io::Error {
+        use std::os::unix::process::CommandExt;
+        std::process::Command::new(exe)
+            .args(["operator", "run"])
+            .env("ZA_HOME", home)
+            .exec()
+    }
+
     /// Hand off a confirmed, single-host enrollment to the same executable.
     /// This process belongs to the node user and is stopped with "operator stop".
     /// No command, tool arguments, SSH streams or job permissions are forwarded.

@@ -196,3 +196,105 @@ fn validate_invitation_and_public_status() {
     assert!(hub.invite("A-1", NOW + LIFETIME).is_ok());
     assert_eq!(hub.check_binding("A-1", &status.binding), Err(Error::Job));
 }
+
+fn updating(version: crate::release::Version) -> crate::Inventory {
+    crate::Inventory {
+        platform: if cfg!(windows) {
+            crate::Platform::Windows
+        } else {
+            crate::Platform::Linux
+        },
+        version: Some(version),
+        self_update: true,
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn only_offer_idle_paired_operators_strictly_newer_releases() {
+    let (listener, mut hub, mut worker, _) = fixture().await;
+    assert!(matches!(worker.update().await, Err(Error::Job)));
+    let enroll = async {
+        step(&listener, &mut hub, NOW).await.unwrap();
+        step(&listener, &mut hub, NOW).await.unwrap();
+    };
+    let (_, joined) = tokio::join!(
+        enroll,
+        worker.check_in(NOW, updating(crate::release::current()))
+    );
+    assert!(joined.unwrap().is_none());
+    assert!(!worker.update_available());
+    let (res, request) = tokio::join!(step(&listener, &mut hub, NOW), worker.update());
+    res.unwrap();
+    assert!(request.unwrap().is_none());
+    let mut disabled = updating([0, 0, 0]);
+    disabled.self_update = false;
+    for info in [
+        updating([u32::MAX, 0, 0]),
+        disabled,
+        crate::Inventory::default(),
+    ] {
+        let (res, job) = tokio::join!(step(&listener, &mut hub, NOW), worker.check_in(NOW, info));
+        res.unwrap();
+        assert!(job.unwrap().is_none());
+        assert!(!worker.update_available());
+    }
+    let (res, request) = tokio::join!(step(&listener, &mut hub, NOW), worker.update());
+    assert!(matches!(res, Err(Error::Untrusted)));
+    assert!(request.is_err());
+    let (res, job) = tokio::join!(
+        step(&listener, &mut hub, NOW),
+        worker.check_in(NOW, updating([0, 0, 0]))
+    );
+    res.unwrap();
+    assert!(job.unwrap().is_none());
+    assert!(worker.update_available());
+    hub.schedule("lab", Kind::Listeners, Frequency::Once, NOW)
+        .unwrap();
+    let (res, job) = tokio::join!(
+        step(&listener, &mut hub, NOW),
+        worker.check_in(NOW, updating([0, 0, 0]))
+    );
+    res.unwrap();
+    assert!(job.unwrap().is_some());
+    assert!(!worker.update_available());
+    assert!(matches!(worker.update().await, Err(Error::Job)));
+}
+
+#[tokio::test]
+#[ignore = "requires the signed release in ZA_TEST_OPERATOR_RELEASE/operator-updates"]
+async fn signed_release_over_the_paired_channel() {
+    let (listener, mut hub, mut worker, _) = fixture().await;
+    let home = std::env::var_os("ZA_TEST_OPERATOR_RELEASE").unwrap();
+    let home = std::path::Path::new(&home);
+    let server = async {
+        step(&listener, &mut hub, NOW).await.unwrap();
+        step(&listener, &mut hub, NOW).await.unwrap();
+        let (socket, _) = listener.accept().await.unwrap();
+        let req = hub.receive(socket, NOW).await.unwrap();
+        hub.authorize(req, NOW)
+            .unwrap()
+            .send_from(home)
+            .await
+            .unwrap();
+    };
+    let client = async {
+        assert!(
+            worker
+                .check_in(NOW, updating([0, 0, 0]))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(worker.update_available());
+        let signed = worker.update_from([0, 0, 0]).await.unwrap().unwrap();
+        assert_eq!(signed.version(), crate::release::current());
+        let file = if cfg!(windows) {
+            "windows-x86_64/bfg.exe"
+        } else {
+            "linux-x86_64/bfg"
+        };
+        assert!(signed.matches(&home.join("operator-updates").join(file)));
+    };
+    tokio::join!(server, client);
+}
