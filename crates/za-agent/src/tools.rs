@@ -1030,7 +1030,24 @@ async fn prepare(
             }
         },
         None => {
-            let mut d = decide(&cx, tool.spec(), &subjects, &planned);
+            // Only a scoped Operator can classify a validated request as a
+            // read. Keep policy denies, explicit ask rules and the original
+            // effect journal (even a probe may have a queue receipt).
+            let observation;
+            let policy_spec = if tool.spec().kind == ToolKind::Remote
+                && tool.remote_observation(&call.arguments)
+            {
+                observation = ToolSpec {
+                    kind: ToolKind::Read,
+                    approval: za_core::Approval::Mode,
+                    risk: RiskClass::Read,
+                    ..tool.spec().clone()
+                };
+                &observation
+            } else {
+                tool.spec()
+            };
+            let mut d = decide(&cx, policy_spec, &subjects, &planned);
             if impact::required(&subjects) {
                 d = with_reason(d, approval_reason::IRREVERSIBLE);
             }

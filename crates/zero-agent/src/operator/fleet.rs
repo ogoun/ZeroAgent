@@ -19,6 +19,8 @@ pub(crate) struct Args {
     #[serde(default)]
     pub recipe: Option<String>,
     #[serde(default)]
+    pub service: Option<za_operator::ServiceName>,
+    #[serde(default)]
     pub batch: Option<u64>,
     #[serde(default)]
     pub offset: usize,
@@ -28,6 +30,9 @@ pub(crate) struct Args {
 pub(crate) enum Action {
     Inventory,
     Report,
+    ServiceStatus,
+    PackagesCheck,
+    PackagesUpdateOnce,
     ListenersOnce,
     ListenersWeekly,
     SecurityUpdatesOnce,
@@ -42,10 +47,10 @@ use Action::*;
 #[derive(Clone, Serialize, PartialEq, Eq, Default)]
 pub(super) struct Member {
     pub(super) binding: String,
-    grant: String,
-    details: Details,
+    pub(super) grant: String,
+    pub(super) details: Details,
     #[serde(skip)]
-    seen: u64,
+    pub(super) seen: u64,
 }
 pub(super) type Members = BTreeMap<String, Member>;
 
@@ -90,6 +95,7 @@ impl Args {
             && self.batch.is_none()
             && self.offset == 0
             && (self.read()
+                || self.probe().is_some()
                 || nodes.get(&self.node).is_some_and(|node| {
                     self.job(node).is_some_and(|(kind, frequency)| {
                         frequency == Frequency::Once && node.details.inventory.allows(kind)
@@ -112,6 +118,23 @@ impl Args {
         Ok(json!({"state":"queued","node":self.node,"action":self.action}))
     }
 
+    // A one-shot observation may create a queue receipt. Running a recipe
+    // or changing a schedule is never an observation, even with a benign name.
+    pub(super) fn observation(&self) -> bool {
+        matches!(
+            self.action,
+            Inventory | Report | ListenersOnce | ServiceStatus | PackagesCheck
+        )
+    }
+
+    pub(super) fn probe(&self) -> Option<Kind> {
+        match self.action {
+            ServiceStatus => Some(Kind::Service(self.service?)),
+            PackagesCheck => Some(Kind::PackageCheck),
+            _ => None,
+        }
+    }
+
     pub fn read(&self) -> bool {
         matches!(self.action, Inventory | Report)
     }
@@ -123,11 +146,15 @@ impl Args {
             && self.single()
             && self.batch.is_none()
             && self.recipe.is_none()
-            && !matches!(self.action, Inventory | CancelBatch)
+            && !matches!(
+                self.action,
+                Inventory | CancelBatch | ServiceStatus | PackagesCheck | PackagesUpdateOnce
+            )
     }
     fn job(&self, node: &Member) -> Option<(Kind, Frequency)> {
         use Frequency::*;
         match self.action {
+            PackagesUpdateOnce => Some((Kind::PackageUpdates, Once)),
             ListenersOnce => Some((Kind::Listeners, Once)),
             ListenersWeekly => Some((Kind::Listeners, Weekly)),
             SecurityUpdatesOnce => Some((Kind::SecurityUpdates, Once)),
@@ -147,12 +174,13 @@ impl Args {
         }
     }
 
-    fn selected<'a>(&self, nodes: &'a Members) -> Result<Vec<(&'a String, &'a Member)>> {
+    pub(super) fn selected<'a>(&self, nodes: &'a Members) -> Result<Vec<(&'a String, &'a Member)>> {
         let recipe = matches!(self.action, RecipeOnce | RecipeDaily | RecipeWeekly);
         if self.recipe.is_some() != recipe
+            || self.service.is_some() != (self.action == ServiceStatus)
             || self.recipe.as_ref().is_some_and(|s| !za_operator::label(s))
             || self.tags.iter().any(|t| !za_operator::label(t))
-            || (!self.read() && self.offset != 0)
+            || (!self.read() && self.probe().is_none() && self.offset != 0)
             || (self.batch.is_some() && !matches!(self.action, Report | CancelBatch))
             || (self.action == CancelBatch && self.batch.is_none())
             || (self.legacy() && self.offset != 0)
@@ -190,8 +218,8 @@ impl Args {
 
     fn supported(&self, node: &Member) -> bool {
         self.read()
+            || self.probe().is_some()
             || self.action == CancelBatch
-            || self.legacy()
             || self
                 .job(node)
                 .is_some_and(|(k, _)| node.details.inventory.allows(k))
@@ -205,11 +233,14 @@ impl Args {
         let ru = crate::ui::dialog::russian();
         let action: String = if !ru {
             match self.action {
+                ServiceStatus => format!("Check service '{}'",String::from(self.service?)),
+                PackagesCheck => "Read cached APT updates".into(),
+                PackagesUpdateOnce => "Refresh APT and upgrade installed packages once. Services may restart. No removals, new packages or reboot".into(),
                 Inventory => "Show the model the OS, tags and available recipe names".into(),
                 Report => "Show the model schedules, local TCP listeners and job results".into(),
                 ListenersOnce => "Check local TCP listeners once".into(),
                 ListenersWeekly => "Check local TCP listeners weekly until cancelled".into(),
-                SecurityUpdatesOnce => "Install security updates once without rebooting".into(),
+                SecurityUpdatesOnce => "Install security updates once. Services may restart. No host reboot".into(),
                 SecurityUpdatesDaily => {
                     "Install security updates daily until cancelled, without rebooting".into()
                 }
@@ -226,6 +257,9 @@ impl Args {
             }
         } else {
             match self.action {
+                ServiceStatus => format!("Проверить службу «{}»",String::from(self.service?)),
+                PackagesCheck => "Прочитать кэш APT".into(),
+                PackagesUpdateOnce => "Обновить индексы APT и установленные пакеты один раз. Службы могут перезапуститься. Без удаления, установки новых пакетов и перезагрузки узла".into(),
                 Inventory => "Показать модели ОС, метки и имена доступных сценариев".into(),
                 Report => {
                     "Показать модели расписание, список TCP-портов и результаты проверок".into()
@@ -235,7 +269,7 @@ impl Args {
                     "Проверять слушающие TCP-порты самого узла каждую неделю до отмены".into()
                 }
                 SecurityUpdatesOnce => {
-                    "Один раз установить обновления безопасности без перезагрузки".into()
+                    "Установить обновления безопасности один раз. Службы могут перезапуститься. Без перезагрузки узла".into()
                 }
                 SecurityUpdatesDaily => {
                     "Каждые сутки до отмены устанавливать обновления безопасности без перезагрузки"
@@ -369,7 +403,11 @@ impl Args {
             } else if let Some(row) = last {
                 use za_operator::Report as R;
                 match row.report {
-                    R::Exit { code: 0 } | R::Ports { .. } | R::Updated { .. } => "completed",
+                    R::Exit { code: 0 }
+                    | R::Ports { .. }
+                    | R::Service(_)
+                    | R::Packages { .. }
+                    | R::Updated { .. } => "completed",
                     R::Interrupted | R::Expired => "unknown",
                     R::Unsupported => "unsupported",
                     R::Denied => "denied",
@@ -390,6 +428,9 @@ impl Args {
                 item["recipes"] = json!(info.recipes.keys().collect::<Vec<_>>());
                 item["security_updates"] = info.security_updates.into();
                 item["listeners"] = info.listeners.into();
+                item["services"] = info.services.into();
+                item["packages_check"] = info.packages.into();
+                item["packages_update_once"] = info.allows(Kind::PackageUpdates).into();
             } else {
                 item["active"] = json!(active);
                 item["scheduled"] = json!(scheduled);
@@ -477,6 +518,9 @@ pub(crate) fn panel(
     args: &Args,
     expected: Option<&str>,
 ) -> Result<Value> {
+    if args.probe().is_some() {
+        return Err(Error::Job);
+    }
     let db = Registry::open(home, false)?;
     let hub = db.project(project)?;
     let nodes = members(&hub, project, trust);
@@ -494,8 +538,8 @@ pub(crate) fn panel(
         }
         return args.perform(&db, project, trust, &version);
     }
-    if args.read() {
-        return args.report(&hub, &nodes);
+    if args.observation() {
+        return args.perform(&db, project, trust, &version);
     }
     let at = now()?;
     let mut blocked = 0;

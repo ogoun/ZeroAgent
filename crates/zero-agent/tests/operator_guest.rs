@@ -220,7 +220,7 @@ async fn recover_saved_report_on_next_process() {
         .schedule("lab", Kind::Listeners, Frequency::Once, now())
         .unwrap();
     assert_eq!(f.run(None, false, None).await, (true, 2));
-    assert_eq!(f.history()[1]["report"], "denied");
+    assert!(f.history()[1]["report"]["ports"]["tcp"].is_array());
     f.hub.revoke("lab").unwrap();
     assert_eq!(f.run(None, true, None).await, (false, 0));
     assert!(

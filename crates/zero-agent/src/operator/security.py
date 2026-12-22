@@ -1,4 +1,4 @@
-"""Security updates for installed packages only. Executed using system Python -I."""
+"""Security or regular updates for installed packages only. Executed using system Python -I."""
 import os
 import sys
 from pathlib import Path
@@ -15,10 +15,17 @@ def security(version, distro, codename):
     return False
 
 
-def targets(cache, apt_pkg, distro, codename):
+def targets(cache, apt_pkg, distro, codename, packages=False):
     result = {}
     for pkg in cache:
         if not pkg.is_installed or not pkg.candidate or not pkg.is_upgradable:
+            continue
+        if packages:
+            v = pkg.candidate
+            if (v.downloadable and v.policy_priority > 0
+                    and any(origin.trusted for origin in v.origins)
+                    and apt_pkg.version_compare(v.version, pkg.installed.version) > 0):
+                result[pkg.fullname] = v.version
             continue
         for v in pkg.versions:
             if apt_pkg.version_compare(v.version, pkg.installed.version) <= 0:
@@ -31,26 +38,35 @@ def targets(cache, apt_pkg, distro, codename):
     return result
 
 
-def perform(dry_run=False):
+def perform(dry_run=False, packages=False, check=False):
     data = dict(line.split("=", 1) for line in Path("/etc/os-release").read_text().splitlines() if "=" in line)
     distro = data.get("ID", "").strip('"')
     code = data.get("VERSION_CODENAME", "").strip('"')
     if distro not in ("debian", "ubuntu") or not code:
         raise SystemExit(78)
-    if os.geteuid() and not dry_run:
+    if os.geteuid() and not (dry_run or check):
         raise SystemExit(77)
     try:
         import apt
         import apt_pkg
     except ImportError:
         raise SystemExit(78) from None
+    if check:
+        # Never refresh APT, take the package manager lock or write caches
+        # while answering a read-only question.
+        apt_pkg.config.set("Dir::Cache::pkgcache", "")
+        apt_pkg.config.set("Dir::Cache::srcpkgcache", "")
+        cache = apt.Cache(memonly=True)
+        if cache.broken_count or cache.dpkg_journal_dirty:
+            raise SystemExit(1)
+        return len(targets(cache, apt_pkg, distro, code, packages))
     if not dry_run and not apt.Cache().update(raise_on_error=True):
         raise SystemExit(1)
     with apt_pkg.SystemLock():
         cache = apt.Cache()
         if cache.broken_count or cache.dpkg_journal_dirty:
             raise SystemExit(1)
-        pending = targets(cache, apt_pkg, distro, code)
+        pending = targets(cache, apt_pkg, distro, code, packages)
         selected = {}
         with cache.actiongroup():
             for name, version in pending.items():
@@ -76,12 +92,15 @@ def perform(dry_run=False):
             pkg = after[name]
             if not pkg.is_installed or pkg.installed.version != version:
                 raise SystemExit(1)
-        return len(selected), len(targets(after, apt_pkg, distro, code))
+        return len(selected), len(targets(after, apt_pkg, distro, code, packages))
 
 
 if __name__ == "__main__":
     # Keep package manager and maintainer script output out of the report.
     with os.fdopen(os.dup(1), "w") as reply:
         os.dup2(2, 1)
-        installed, remaining = perform("--dry-run" in sys.argv[1:])
+        if "--check" in sys.argv[1:]:
+            print(perform(packages=True, check=True), file=reply)
+            raise SystemExit(0)
+        installed, remaining = perform("--dry-run" in sys.argv[1:], "--packages" in sys.argv[1:])
         print(installed, int(Path("/run/reboot-required").exists()), remaining, file=reply)

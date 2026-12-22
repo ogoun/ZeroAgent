@@ -235,6 +235,28 @@ impl Controller {
         self.queue(name)?.batch(kind, frequency, now, batch, grant)
     }
 
+    /// One-shot typed observation. Correlate by a fresh controller-only
+    /// receipt so a previous answer can never satisfy a new question.
+    pub fn observe(
+        &mut self,
+        name: &str,
+        kind: Kind,
+        now: u64,
+        receipt: u64,
+        grant: Option<&str>,
+    ) -> Result<()> {
+        if !matches!(kind, Kind::Service(_) | Kind::PackageCheck)
+            || !self.details(name).is_some_and(|d| d.inventory.allows(kind))
+        {
+            return Err(Error::Job);
+        }
+        if let Some(grant) = grant {
+            return self.batch(name, kind, Frequency::Once, now, receipt, grant);
+        }
+        self.queue(name)?
+            .batch(kind, Frequency::Once, now, receipt, "")
+    }
+
     pub fn owns_batch(&self, name: &str, batch: u64, grant: &str) -> bool {
         self.nodes
             .get(name)
@@ -252,7 +274,7 @@ impl Controller {
         frequency: Frequency,
         now: u64,
     ) -> Result<()> {
-        if matches!(kind, Kind::Recipe(_))
+        if !matches!(kind, Kind::Listeners | Kind::SecurityUpdates)
             && !self.details(name).is_some_and(|d| d.inventory.allows(kind))
         {
             return Err(Error::Job);
@@ -454,7 +476,7 @@ impl Controller {
                     // Batch identifiers never leave the controller. Legacy peers still
                     // receive exactly the original v1 job shape.
                     let grouped = job.batch.take().is_some();
-                    if (grouped || matches!(job.kind, Kind::Recipe(_)))
+                    if (grouped || !matches!(job.kind, Kind::Listeners | Kind::SecurityUpdates))
                         && !node.details.inventory.allows(job.kind)
                     {
                         node.queue.finish(job.id, Report::Denied, now)?;

@@ -5,9 +5,11 @@ pub(crate) mod direct;
 pub(crate) mod fleet;
 pub(crate) mod listener;
 mod operations;
+mod probe;
 mod recipes;
 mod registry;
 mod runner;
+mod service;
 use crate::ui::profile::{CONTROLLER, NODE, ProfileFile};
 use registry::Registry;
 use serde::{Serialize, de::DeserializeOwned};
@@ -45,7 +47,7 @@ pub enum Command {
     Join {
         #[arg(long)]
         agent: SocketAddr,
-        /// Запустить Оператор после регистрации без дополнительных прав на задания.
+        /// Запустить Оператор после регистрации с правами текущей учётной записи.
         #[arg(long)]
         start: bool,
         /// Зарегистрировать запуск при загрузке узла и сразу запустить Оператор.
@@ -58,13 +60,16 @@ pub enum Command {
     Stop,
     /// Подключиться с сохранённым на узле ключом.
     Run {
-        /// Запустить Оператор в фоне с базовыми правами и вывести номер процесса.
+        /// Запустить Оператор в фоне с правами текущей учётной записи и вывести номер процесса.
         #[cfg(windows)]
-        #[arg(long, conflicts_with_all = ["once", "allow_listeners", "allow_security_updates", "recipes"])]
+        #[arg(long, conflicts_with_all = ["once", "allow_listeners", "allow_security_updates", "recipes", "read_only"])]
         background: bool,
         #[arg(long)]
         once: bool,
-        /// Разрешить отчёт о слушающих TCP-портах этой машины.
+        /// Только наблюдение, без изменения пакетов и запуска сценариев.
+        #[arg(long, conflicts_with_all = ["allow_security_updates","recipes"])]
+        read_only: bool,
+        /// Только проверка портов и служб (режим совместимости).
         #[arg(long)]
         allow_listeners: bool,
         /// Разрешить обновления безопасности Windows, Debian или Ubuntu.
@@ -358,20 +363,30 @@ fn exclusive(home: &Path) -> Result<std::fs::File> {
     Ok(file)
 }
 
-async fn contact(home: &Path, listeners: bool, updates: bool, path: Option<&Path>) -> Result<()> {
+async fn contact(
+    home: &Path,
+    listeners: bool,
+    updates: bool,
+    packages: bool,
+    path: Option<&Path>,
+) -> Result<()> {
     let _guard = exclusive(home)?;
     let mut profile: Profile<Operator> = Profile::open(home, NODE, || Err(Error::Storage))?;
     let recipes = recipes::Recipes::load(path)?;
-    let job = profile
-        .data
-        .check_in(now()?, recipes.inventory(listeners, updates))
-        .await?;
+    let mut inventory = recipes.inventory(listeners, updates);
+    inventory.packages &= packages;
+    let job = profile.data.check_in(now()?, inventory).await?;
     profile.save(home)?;
     if let Some(job) = job {
         let report = if now()? >= job.deadline {
             za_operator::Report::Expired
         } else {
             match job.kind {
+                za_operator::Kind::PackageUpdates | za_operator::Kind::PackageCheck
+                    if !packages =>
+                {
+                    za_operator::Report::Denied
+                }
                 za_operator::Kind::Recipe(id) => recipes::Recipes::load(path)?.execute(id).await,
                 kind => operations::execute(kind, listeners, updates).await,
             }
@@ -434,6 +449,7 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
             #[cfg(windows)]
             background,
             once,
+            read_only,
             allow_listeners,
             allow_security_updates,
             recipes,
@@ -448,11 +464,19 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
                 println!("{pid}");
                 return Ok(());
             }
+            // Legacy explicit flags keep their narrow meaning. Plain startup
+            // advertises supported actions with this account's actual rights.
+            let automatic = !allow_listeners && !allow_security_updates;
+            let allow_listeners = automatic || allow_listeners;
+            let allow_security_updates = !read_only
+                && (automatic || allow_security_updates)
+                && operations::administrator().await;
             if once {
                 return contact(
                     home,
                     allow_listeners,
                     allow_security_updates,
+                    automatic,
                     recipes.as_deref(),
                 )
                 .await;
@@ -461,6 +485,7 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
                 home,
                 allow_listeners,
                 allow_security_updates,
+                automatic,
                 recipes.as_deref(),
             )
             .await?;

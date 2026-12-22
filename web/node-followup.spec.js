@@ -50,7 +50,7 @@ test('a project grant and a short follow-up preserve the original node goal only
     const connect=async name=>{
       const {invitation}=await api({action:'invite',name});
       expect(command(name,['join','--agent',addr],invitation)).toBe(0);
-      expect(command(name,['run','--once'])).toBe(0);
+      expect(command(name,['run','--once','--read-only'])).toBe(0);
       const {binding}=(await api({action:'list'})).nodes.find(n=>n.name===name);
       expect((await api({action:'tags',name,binding,tags:['photos','local']})).error).toBeFalsy();
       return {name,binding};
@@ -58,8 +58,7 @@ test('a project grant and a short follow-up preserve the original node goal only
     const original=await connect('node-original');
     await page.keyboard.press('Escape');
     await ask(goal);
-    await approve();
-    await approve();
+    await expect(button(page,'Нет (N)')).toHaveCount(0);
     await expect(feed).toContainText(reply);
     await ready();
     await ask('/trust');
@@ -81,8 +80,7 @@ test('a project grant and a short follow-up preserve the original node goal only
     expect(tools.map(t=>t.name)).toEqual(['operator_task']);
     const {properties}=tools[0].parameters;
     expect(properties.node.enum).toEqual(['node-original','photos']);
-    expect(properties.action.enum).toEqual(['inventory','report','listeners_once']);
-    await approve();
+    expect(properties.action.enum).toEqual(['inventory','report','service_status','listeners_once']);
     await expect(feed).toContainText('done-2');
     await ready();
     await expect(feed).toContainText('Диалог с узлом «photos»');

@@ -21,7 +21,7 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
       if(schema)return {index:0,id:'case'+calls.length,type:'function',function:{
         name:'operator_task',arguments:JSON.stringify(calls.length===1
           ? {node:'*',action:'recipe_once',recipe:'verify',tags:['office']}
-          : {node:'lab',action:'listeners_once'})
+          : {node:'lab',action:calls.length===4?'listeners_weekly':'listeners_once'})
       }};
     }
     res.writeHead(200,{'Content-Type':'text/event-stream'});
@@ -108,7 +108,7 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
       input:stdin,cwd,timeout:35000,windowsHide:true,env:{...process.env,ZA_HOME:profile}
     }).status;
     expect(command(['join','--agent',agent],input)).toBe(0);
-    expect(command(['run','--once'])).toBe(0);
+    expect(command(['run','--once','--read-only'])).toBe(0);
     await button(d,'Готово').click();
     await expect(d).toContainText('На связи');
     await d.screenshot({path:info.outputPath('nodes.png')});
@@ -119,16 +119,8 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
       expect((await saved).ok()).toBe(true);
     };
     await button(d,'Задания').click();
-    await d.getByLabel('Период · Обновления безопасности').selectOption('daily');
-    await button(d,'Устанавливать обновления').click();
-    await accept();
-    await expect(button(d,'Отменить расписание')).toBeVisible();
-    expect(command(['run','--once'])).toBe(0);
-    await button(d,'Обновить').click();
-    await expect(d).toContainText('Нет разрешения на узле');
-    await button(d,'Отменить расписание').click();
-    await accept();
-    await expect(button(d,'Отменить расписание')).toHaveCount(0);
+    await expect(d).toContainText('Только чтение. Для обновлений нужны права администратора');
+    await expect(button(d,'Устанавливать обновления')).toHaveCount(0);
     await d.getByLabel('Период · Слушающие TCP-порты').selectOption('weekly');
     await button(d,'Проверять порты').click();
     await accept();
@@ -136,14 +128,14 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     expect(command(['run','--once','--allow-listeners'])).toBe(0);
     await button(d,'Обновить').click();
     await expect(button(d,'Принять за образец')).toBeVisible();
-    expect(await alerts()).toEqual({lab:['baseline','updates_failed']});
+    expect(await alerts()).toEqual({lab:['baseline']});
     const report=await d.innerText();
     expect(report.includes(agent.split(':')[1])).toBe(true);
     expect(report.includes('127.0.0.1')).toBe(false);
     await button(d,'Принять за образец').click();
     await accept();
     await expect(d).toContainText('Совпадает с образцом');
-    expect(await alerts()).toEqual({lab:['updates_failed']});
+    expect(await alerts()).toEqual({});
     await button(d,'Отменить расписание').click();
     await accept();
     await button(d,'← Узлы').click();
@@ -192,7 +184,7 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
       await close();
       await page.getByLabel('Задача',{exact:true}).fill(n===1
         ? 'Запусти сценарий verify на всех узлах с меткой office один раз'
-        : 'Проверь слушающие порты на lab один раз');
+        : n===4?'Проверяй порты на lab еженедельно':'Проверь слушающие порты на lab один раз');
       await button(page,'Отправить').click();
       await expect.poll(()=>calls.length).toBe(n);
     };
@@ -207,9 +199,7 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     expect(tick()).toBe(0);
     await reopen();
     await ask(2);
-    await expect(button(page,'Нет (N)')).toBeFocused();
-    await expect(page.locator('.feed')).toContainText('Узел «lab». Один раз проверить');
-    await button(page,'Да (y)').click();
+    await expect(button(page,'Нет (N)')).toHaveCount(0);
     await expect.poll(()=>results).toEqual(['queued','queued']);
     await ready();
     await reopen();
@@ -221,7 +211,7 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     await new Promise((resolve,reject)=>socket.once('error',reject).listen(0,'127.0.0.1',resolve));
     try {
       expect(command(['run','--once','--allow-listeners'])).toBe(0);
-      expect(await alerts()).toEqual({lab:['ports_changed','updates_failed']});
+      expect(await alerts()).toEqual({lab:['ports_changed']});
       await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
       await expect(warnings).toContainText('lab · изменились TCP-порты');
       await expect(page.getByLabel('Задача',{exact:true})).toBeFocused();
@@ -239,7 +229,8 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
       await expect(d).toContainText('Совпадает с образцом');
       await page.keyboard.press('Escape');
       await expect(d).toHaveCount(0);
-      await expect(warnings).not.toContainText('изменились TCP-порты');
+      expect(await alerts()).toEqual({});
+      await expect(warnings).toHaveCount(0);
     } finally {socket.close()}
     await reopen();
     await button(d,'Задания').click();
@@ -284,7 +275,7 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     await button(d,'Подтвердить').click();
     await expect(d).toContainText('Узлы · 0');
     expect(await alerts()).toEqual({});
-    expect(command(['run','--once'])).toBe(1);
+    expect(command(['run','--once','--read-only'])).toBe(1);
     await button(d,'Остановить приём').click();
     await button(d,'Подтвердить').click();
     await expect(listen).toBeVisible();

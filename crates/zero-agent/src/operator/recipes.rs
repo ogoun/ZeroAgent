@@ -79,6 +79,8 @@ impl Recipes {
         Inventory {
             platform,
             listeners,
+            services: cfg!(any(windows, target_os = "linux")),
+            packages: matches!(platform, Platform::Debian | Platform::Ubuntu),
             security_updates: updates
                 && matches!(
                     platform,

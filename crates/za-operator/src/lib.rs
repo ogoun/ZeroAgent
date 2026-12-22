@@ -1,10 +1,10 @@
 //! Outbound connections from explicitly paired hosts. No shell protocol.
 pub mod install;
 mod inventory;
-pub use inventory::{Details, Inventory, Platform, RecipeId, label};
+pub use inventory::{Details, Inventory, Platform, RecipeId, ServiceName, label};
 mod pairing;
 mod queue;
-pub use queue::{Frequency, Job, Kind, Overview, Report, ResultRow, Schedule};
+pub use queue::{Frequency, Job, Kind, Overview, Report, ResultRow, Schedule, ServiceState};
 mod transport;
 pub use pairing::{Controller, Listener, Operator, Record, Request, Response, Status};
 

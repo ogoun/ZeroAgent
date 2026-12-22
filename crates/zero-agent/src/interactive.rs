@@ -792,6 +792,10 @@ impl Dialog {
                     "Continuing with node «{target}». Use /new for a project task.",
                     "Диалог с узлом «{target}». Для задачи в проекте введите /new."
                 ),
+                Some(crate::operator::direct::Route::Lookup) => notice!(
+                    "Service lookup on enrolled nodes. Name a node for a change or use /new for a local task.",
+                    "Поиск служб на подключённых узлах. Для изменения назовите узел, для локальной задачи введите /new."
+                ),
                 Some(_) => notice!(
                     "Continuing with project nodes. Use /new for a local task.",
                     "Диалог с узлами проекта. Для локальной задачи введите /new."

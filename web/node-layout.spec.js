@@ -17,6 +17,7 @@ test('node dialog adapts to narrow screens, long names, tags and project control
     await button(page,'Оператор').click();
     const d=page.locator('dialog.operators');
     await expect(d.locator('.node-title')).toContainText('node-f19a731b');
+    await expect(d.locator('.node-access')).toContainText('обновите bfg на узле');
     const fits=async locator=>{
       const clipped=await locator.evaluate(box=>[box,...box.querySelectorAll('button,label,li,input,.prefs-actions')].filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+1).map(el=>el.className||el.tagName));
       expect(clipped).toEqual([]);

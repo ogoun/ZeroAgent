@@ -1,9 +1,10 @@
-window.operatorTasks=({body,alert,controls,button,call,confirmation,el},name,binding,{schedules,active,history,baseline,added,removed,details})=>{
+window.operatorTasks=(ui,name,binding,{schedules,active,history,baseline,added,removed,details})=>{
+  const {body,alert,controls,button,call,confirmation,el}=ui;
   body.replaceChildren();
   alert.textContent='';
   const title={listeners:'Слушающие TCP-порты',security_updates:'Обновления безопасности'};
   const recipes=Object.entries(details.inventory.recipes);
-  const labelOf=k=>title[k]||recipes.find(([,id])=>id===k.recipe)?.[0]||'Сценарий';
+  const labelOf=k=>window.operatorJobName(k,title,recipes);
   const frequency={once:'Один раз',daily:'Раз в сутки',weekly:'Раз в неделю'};
   const date=at=>new Date(at*1000).toLocaleString('ru-RU');
   const bar=controls(body);
@@ -15,24 +16,25 @@ window.operatorTasks=({body,alert,controls,button,call,confirmation,el},name,bin
     const label=el(body,'strong',title[kind]);
     const ports=kind==='listeners';
     const plan=schedules.find(s=>s.kind===kind);
-    el(body,'p',ports?'На самом узле с --allow-listeners.':
-      'Нужны --allow-security-updates и права администратора. Без перезагрузки.');
+    el(body,'p',ports?'Разовая проверка без подтверждения.':details.inventory.security_updates?'Требуются права администратора. Без перезагрузки узла.':'Только чтение. Для обновлений нужны права администратора и актуальный Оператор.');
     if(plan){
       el(body,'p',frequency[plan.frequency]+' · '+date(plan.due));
       const row=controls(body);
       button(row,'Отменить расписание',()=>confirmation(row,'Снять «'+title[kind]+'»?',{action:'cancel',name,binding,kind}));
-    }else if(active?.kind!==kind){
+    }else if(details.inventory[kind]&&active?.kind!==kind){
       const row=controls(body),period=el(row,'select');
       period.setAttribute('aria-label','Период · '+label.textContent);
       for(const [key,value] of Object.entries(frequency))el(period,'option',value).value=key;
       button(row,ports?'Проверять порты':'Устанавливать обновления',()=>{
         const value=period.value;
+        if(ports&&value==='once')return call({action:'schedule',name,binding,kind,frequency:value});
         confirmation(row,name+' · '+(ports?'Проверить порты':'Установить обновления безопасности')+' при следующем подключении. '+frequency[value]+'?',{action:'schedule',name,binding,kind,frequency:value});
       });
     }
   }
+  window.operatorUpgrade(ui,body,name,binding,details.inventory,active,schedules);
   if(recipes.length)el(body,'p','Локальные сценарии · '+recipes.map(([n])=>n).join(', '));
-  for(const s of schedules.filter(s=>s.kind.recipe)){
+  for(const s of schedules.filter(s=>s.kind.recipe||s.kind==='package_updates')){
     const row=controls(body);
     el(row,'span',labelOf(s.kind)+' · '+frequency[s.frequency]);
     button(row,'Отменить расписание',()=>confirmation(row,labelOf(s.kind)+'?',{action:'cancel',name,binding,kind:s.kind}));
@@ -50,7 +52,9 @@ window.operatorTasks=({body,alert,controls,button,call,confirmation,el},name,bin
     const {job,at,report}=row;
     el(body,'p','№'+job.id+' · '+labelOf(job.kind)+' · '+date(at));
     const update=report.updated;
-    if(report.exit)el(body,'strong','Код завершения · '+report.exit.code);
+    if(report.service)el(body,'strong',window.operatorServiceState(report.service));
+    else if(report.packages)el(body,'strong','Доступно обновлений · '+report.packages.available);
+    else if(report.exit)el(body,'strong','Код завершения · '+report.exit.code);
     else if(update)el(body,'strong','Установлено '+update.installed+', осталось '+update.remaining+(update.reboot?'. Требуется перезагрузка':''));
     else if(report.ports){
       el(body,'strong','TCP · '+(report.ports.tcp.join(', ')||'нет портов'));

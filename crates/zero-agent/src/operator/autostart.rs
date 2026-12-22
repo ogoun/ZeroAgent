@@ -113,7 +113,15 @@ pub(super) async fn join(
     } else {
         profile.save(home)?;
     }
-    if let Err(e) = super::contact(home, false, false, None).await {
+    if let Err(e) = super::contact(
+        home,
+        true,
+        super::operations::administrator().await,
+        true,
+        None,
+    )
+    .await
+    {
         if boot {
             disable(home).await?;
             // Only delete the initial, never-updated profile created here.

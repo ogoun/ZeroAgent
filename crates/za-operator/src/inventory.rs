@@ -45,11 +45,44 @@ impl From<RecipeId> for String {
     }
 }
 
+/// Exact OS service ID, never a path, wildcard, option, or command line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ServiceName([u8; 96]);
+
+impl TryFrom<String> for ServiceName {
+    type Error = Error;
+    fn try_from(s: String) -> Result<Self> {
+        let mut bytes = [0; 96];
+        if s.len() > bytes.len()
+            || !s.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+            || !s
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.' | b'@' | b'$'))
+        {
+            return Err(Error::Job);
+        }
+        bytes[..s.len()].copy_from_slice(s.as_bytes());
+        Ok(Self(bytes))
+    }
+}
+impl From<ServiceName> for String {
+    fn from(id: ServiceName) -> Self {
+        String::from_utf8_lossy(&id.0)
+            .trim_end_matches('\0')
+            .to_owned()
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Inventory {
     pub platform: Platform,
     pub listeners: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub services: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub packages: bool,
     pub security_updates: bool,
     pub recipes: BTreeMap<String, RecipeId>,
 }
@@ -79,6 +112,11 @@ impl Inventory {
     pub fn allows(&self, kind: Kind) -> bool {
         match kind {
             Kind::Listeners => self.listeners,
+            Kind::Service(_) => self.services,
+            Kind::PackageCheck => {
+                self.packages && matches!(self.platform, Platform::Debian | Platform::Ubuntu)
+            }
+            Kind::PackageUpdates => self.security_updates && self.allows(Kind::PackageCheck),
             Kind::SecurityUpdates => {
                 self.security_updates
                     && matches!(

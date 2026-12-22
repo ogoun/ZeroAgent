@@ -1,12 +1,36 @@
-//! Fixed local operations. Never accept a command, address, path or parameter
+//! Fixed local operations. Never accept a command, address or path
 //! from the controller. No stdout, stderr or host identity leaves the worker.
 use za_operator::{Kind, Report};
+
+pub(super) async fn administrator() -> bool {
+    #[cfg(target_os = "linux")]
+    return std::fs::read_to_string("/proc/self/status").is_ok_and(|status| {
+        status
+            .lines()
+            .find_map(|s| s.strip_prefix("Uid:"))
+            .and_then(|ids| ids.split_whitespace().nth(1))
+            == Some("0")
+    });
+    #[cfg(windows)]
+    return powershell(
+        "[Console]::WriteLine(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))", 8
+    ).await.is_some_and(|s| s.trim()=="True");
+    #[cfg(not(any(windows, target_os = "linux")))]
+    false
+}
 
 pub(super) async fn execute(kind: Kind, listeners: bool, updates: bool) -> Report {
     match kind {
         Kind::Recipe(_) => Report::Denied,
         Kind::Listeners if !listeners => Report::Denied,
-        Kind::SecurityUpdates if !updates => Report::Denied,
+        Kind::SecurityUpdates | Kind::PackageUpdates if !updates => Report::Denied,
+        Kind::Service(name) => super::service::status(name).await.unwrap_or(Report::Failed),
+        Kind::PackageCheck | Kind::PackageUpdates => {
+            #[cfg(target_os = "linux")]
+            return apt(kind).await.unwrap_or(Report::Failed);
+            #[cfg(not(target_os = "linux"))]
+            Report::Unsupported
+        }
         Kind::Listeners => listeners_report().await.unwrap_or(Report::Failed),
         Kind::SecurityUpdates => updates_report().await.unwrap_or(Report::Failed),
     }
@@ -124,6 +148,11 @@ async fn updates_report() -> Option<Report> {
 
 #[cfg(target_os = "linux")]
 async fn updates_report() -> Option<Report> {
+    apt(Kind::SecurityUpdates).await
+}
+
+#[cfg(target_os = "linux")]
+async fn apt(kind: Kind) -> Option<Report> {
     use za_jail::{CommandSpec, DirectRunner, EnvMode, Exit, Runner};
     let mut spec = CommandSpec::new(
         "/usr/bin/python3",
@@ -143,9 +172,20 @@ async fn updates_report() -> Option<Report> {
         .into_iter()
         .map(Into::into)
         .collect();
+    if kind != Kind::SecurityUpdates {
+        spec.args.push("--packages".into());
+    }
+    if kind == Kind::PackageCheck {
+        spec.args.push("--check".into());
+    }
     spec.capture_limit = 4096;
     let out = DirectRunner.run(spec).await.ok()?;
     match out.exit {
+        Exit::Code(0) if !out.stdout_truncated && kind == Kind::PackageCheck => {
+            Some(Report::Packages {
+                available: out.stdout.trim().parse().ok()?,
+            })
+        }
         Exit::Code(0) if !out.stdout_truncated => summary(&out.stdout),
         Exit::Code(77) => Some(Report::Denied),
         Exit::Code(78) => Some(Report::Unsupported),
@@ -168,6 +208,10 @@ mod tests {
             Report::Denied
         );
         assert_eq!(execute(Kind::Listeners, false, true).await, Report::Denied);
+        assert_eq!(
+            execute(Kind::PackageUpdates, true, false).await,
+            Report::Denied
+        );
     }
     #[test]
     fn only_listening_ports_and_fixed_result_fields() {

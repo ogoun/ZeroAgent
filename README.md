@@ -140,7 +140,7 @@ bfg operator run --once
 bfg operator run
 ```
 
-**On the agent machine**, run `bfg operator list`. Look for the last response time next to `node-1`. To allow reports of listening TCP ports, start the worker with `bfg operator run --allow-listeners`. Grant a trusted project access to the node under **Settings → Nodes**.
+**On the agent machine**, run `bfg operator list`. Look for the last response time next to `node-1`. Current builds enable built-in checks by default. A single check-in with `--once` can also execute a queued job. Grant a trusted project access to the node under **Settings → Nodes**.
 
 If you used a standalone listener, restart it at the same address. For manual enrollment on current builds, run `bfg operator autostart enable` once on the node. With release 0.0.1, run `bfg operator run` after rebooting. Registration survives restarts. To disconnect, stop the worker, run `bfg operator revoke node-1` on the agent machine and `bfg operator forget node-1` on the node.
 
@@ -633,11 +633,11 @@ To connect a host you administer manually, check **Settings → Nodes** for the 
 
 In a current source build, open **Settings → Nodes** and check the last response, tags and available actions. From any folder, send a new message in `bfg` or `bfg ui`, for example “Show available actions on node photos.” Use Ask or Auto mode without attachments. You can use the registered name or a unique tag. If more than one node matches, use a unique name. No match or an ambiguous match stops the request before the model runs.
 
-Only the Operator tool for that node is available. The agent asks for confirmation even in Auto. Check the resolved name before approving. The request grants no project access. Project instructions, local shell tools and SSH discovery are excluded. To disconnect the node itself choose **Revoke**.
+Only the Operator tool for that node is available. Inventory, reports, service status and cached package counts normally require no confirmation. For updates, scripts and schedule changes, check the operation and targets before approving, even in Auto. Declining cancels dispatch. Once approved, a schedule runs on its own. The request grants no project access. Project instructions, local shell tools and SSH discovery are excluded. To disconnect the node itself choose **Revoke**.
 
-Continue in the same chat with “Access granted” or “Check again”. The agent keeps the original goal and recent replies for this node during the session. It verifies the registration and available actions again. **Grant project access** enables group tasks. Update permissions and recipes are configured separately on the node. Inventory and past reports cannot tell you which packages are pending. To change nodes, name the new target. For a local task choose **New chat** (`/new`).
+Continue in the same chat with “Access granted” or “Check again”. The agent keeps the original goal and recent replies for this node during the session. It verifies the registration and available actions again. **Grant project access** enables group tasks. For a current count from the node’s APT cache, ask for a package check. To change nodes, name the new target. For a local task choose **New chat** (`/new`).
 
-Registration alone allows inspection. Check the permissions advertised by the worker before assigning a job. Built-in security updates cover security patches only. A full Debian package upgrade and application health checks need an approved local recipe. For recurring or group tasks, use a trusted project with access to the intended nodes.
+**Find a service across registered nodes.** Ask “Which nodes run the nginx service?” from any folder in a new chat. Use the exact systemd unit or Windows service name. This checks service status only. It cannot identify a Docker container by its name. Offline, pending, failed and unsupported checks leave the answer unknown. For group changes or schedules, use a trusted project with access to the intended nodes.
 
 ### Group tasks and local commands
 
@@ -645,7 +645,7 @@ Group tasks require the current source build on both sides. Upgrade the controll
 
 1. In **Settings → Nodes** select **Tags**, for example `office, web`. The worker reports its OS. Grant your trusted project access to each intended node.
 2. Select **Group task** and enter comma-separated names or `*` for all authorized nodes in this project. OS and all tags must match. Linux includes Debian and Ubuntu.
-3. Choose **Available actions → Show**. Check the worker flags for missing permissions. Older workers appear as `unknown`.
+3. Choose **Available actions → Show**. Check the worker version, OS, account privileges and startup flags if an action is missing. Older workers may appear as `unknown`.
 4. Choose an action and click **Review nodes**. Review offline and unsupported nodes before confirming. Narrow the filter if a member lacks permission. The controller queues the group in one transaction. Each worker then executes independently. Use the batch number to look up results or cancel future runs.
 5. Under **Results**, wait for the outcome on each node. An issued task still needs a result. A failure on one node does not roll back actions on the others.
 
@@ -685,9 +685,13 @@ bfg operator run --recipes C:\ProgramData\bfg\recipes.toml
 
 `check-recipes` validates syntax without running the commands. The worker reloads its catalog on contact. Schedule a new task after changing a recipe. For an application deployment, provision the reviewed installation commands under the same name on the relevant operating systems. Commands run under the worker account, without password prompts, with a 15-minute timeout. Return zero on success and a nonzero exit code on failure. The protocol carries recipe names, version identifiers and exit codes. Commands, chat arguments, stdout and stderr stay out of this channel.
 
-#### Debian and Ubuntu security updates
+#### Worker permissions and package updates
 
-The worker requires root privileges, the system `python3-apt` package and the distribution's configured security repository. Use the same node profile and run `bfg operator run --allow-security-updates`. This flag works alongside `--recipes` and `--allow-listeners`. The worker refreshes APT indexes and selects trusted Debian Security or Ubuntu Security updates for installed packages. Held packages stay in place. The transaction stops if it would require removals, new installations or dependency repair. The worker reports installed and remaining counts and the presence of `/run/reboot-required`. It does not reboot the node. Other Linux distributions can use local recipes.
+Update the controller first. Replace `bfg` on each node and restart the Operator with the same profile to enable the new actions. A controller upgrade alone leaves existing workers unchanged.
+
+`bfg operator run` and automatic startup enable built-in actions within the account’s OS permissions. A regular user service cannot install system updates. On Windows, security updates require an elevated administrator account. Use `bfg operator run --read-only` for checks only. The compatibility flags `--allow-listeners` and `--allow-security-updates` select narrower sets of actions. Custom commands still need a named recipe and confirmation.
+
+On Debian and Ubuntu, install the system package `python3-apt`. A package check counts available upgrades in the local APT cache without refreshing it. That count can be stale. Installation requires root and confirmation. Choose security patches from the configured distribution security repository or a one-time upgrade of installed packages from trusted APT sources. Both actions refresh indexes, skip held packages and stop if removals, new installations or dependency repair are required. Services may restart during installation. The Operator reports installed and remaining counts and the presence of `/run/reboot-required` without rebooting the node. For application health checks, use a local recipe.
 
 ## Measure usage
 

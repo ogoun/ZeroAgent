@@ -1438,9 +1438,12 @@ pub(crate) async fn run_checked(
             }
             if let Some((_, snap)) = &snapshot {
                 let scope = snap["operator_scope"].as_str().unwrap_or_default();
-                if scope.starts_with("direct:") || scope.starts_with("group:") {
+                if scope.starts_with("direct:")
+                    || scope.starts_with("group:")
+                    || scope.starts_with("lookup:")
+                {
                     let one = scope.starts_with("direct:");
-                    if one && !interactive_owner {
+                    if (one || scope.starts_with("lookup:")) && !interactive_owner {
                         return Err(RunError::Operator(direct::changed()));
                     }
                     // A follow-up need not repeat the name. The last allowed
@@ -1452,6 +1455,8 @@ pub(crate) async fn run_checked(
                             .and_then(|names| names.last())
                             .and_then(Value::as_str)
                             .map(|name| Route::One(name.to_owned()))
+                    } else if scope.starts_with("lookup:") {
+                        Some(Route::Lookup)
                     } else {
                         Some(Route::Project)
                     };
@@ -1932,16 +1937,26 @@ async fn launch(
                         &masker,
                         None,
                     );
-                    operator_scope = crate::operator::tool::register(
-                        &mut tools,
-                        home,
-                        &project,
-                        &store,
-                        prep.set.hash(),
-                        None,
-                        route == Some(Route::Project),
-                    );
                 }
+            }
+            if !matches!(route, Some(Route::One(_)))
+                && (prep.trusted || route == Some(Route::Lookup))
+                && (!matches!(n.run_mode, RunMode::ReadOnly | RunMode::Plan) || route.is_some())
+                && n.work.is_none()
+                && expected_trust.is_none()
+                && !dialog.as_ref().is_some_and(|d| d.targeted)
+                && peer.is_none()
+                && review.is_none()
+            {
+                operator_scope = crate::operator::tool::register(
+                    &mut tools,
+                    home,
+                    &project,
+                    &store,
+                    prep.set.hash(),
+                    None,
+                    route.as_ref(),
+                );
             }
             match &route {
                 Some(Route::One(target)) => {
@@ -1952,6 +1967,15 @@ async fn launch(
                             .map_err(RunError::Operator)?;
                     operator_scope = Some(version);
                     operator_binding = Some(binding);
+                }
+                Some(Route::Lookup) => {
+                    let version = operator_scope.ok_or_else(|| {
+                        RunError::Operator(crate::interactive::copy(
+                            "No registered nodes. Check Settings → Nodes.",
+                            "Нет зарегистрированных узлов. Проверьте «Настройки → Узлы».",
+                        ))
+                    })?;
+                    operator_scope = Some(format!("lookup:{version}"));
                 }
                 Some(Route::Project) => {
                     let version = operator_scope.ok_or_else(|| {
@@ -2319,7 +2343,7 @@ async fn launch(
                 .await
                 .map_err(RunError::Operator)?;
             } else if frozen_tools(&snap).contains(crate::operator::tool::NAME)
-                && !(prep.trusted
+                && !((prep.trusted || route == Some(Route::Lookup))
                     && snap["operator_scope"].as_str().is_some_and(|expected| {
                         crate::operator::tool::register(
                             &mut tools,
@@ -2327,8 +2351,13 @@ async fn launch(
                             &project,
                             &store,
                             prep.set.hash(),
-                            Some(expected.strip_prefix("group:").unwrap_or(expected)),
-                            route == Some(Route::Project),
+                            Some(
+                                expected
+                                    .strip_prefix("group:")
+                                    .or_else(|| expected.strip_prefix("lookup:"))
+                                    .unwrap_or(expected),
+                            ),
+                            route.as_ref(),
                         )
                         .is_some()
                     }))

@@ -11,6 +11,9 @@ mod tests;
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Listeners,
+    Service(crate::ServiceName),
+    PackageCheck,
+    PackageUpdates,
     SecurityUpdates,
     Recipe(crate::RecipeId),
 }
@@ -52,9 +55,24 @@ pub struct Job {
     pub batch: Option<u64>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceState {
+    Running,
+    Stopped,
+    Paused,
+    Missing,
+    Failed,
+    Transitioning,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Report {
+    Service(ServiceState),
+    Packages {
+        available: u32,
+    },
     Ports {
         tcp: Vec<u16>,
     },
@@ -82,7 +100,9 @@ impl Report {
                     && !tcp.contains(&0)
                     && tcp.windows(2).all(|p| p[0] < p[1])
             }
-            Self::Updated { .. } => kind == Kind::SecurityUpdates,
+            Self::Updated { .. } => matches!(kind, Kind::SecurityUpdates | Kind::PackageUpdates),
+            Self::Service(_) => matches!(kind, Kind::Service(_)),
+            Self::Packages { .. } => kind == Kind::PackageCheck,
             Self::Exit { .. } => matches!(kind, Kind::Recipe(_)),
             _ => true,
         }
@@ -243,6 +263,21 @@ impl Queue {
     }
 
     pub fn schedule(&mut self, kind: Kind, frequency: Frequency, now: u64) -> Result<()> {
+        if matches!(
+            kind,
+            Kind::Service(_) | Kind::PackageCheck | Kind::PackageUpdates
+        ) && frequency != Frequency::Once
+        {
+            return Err(Error::Job);
+        }
+        if matches!(kind, Kind::Service(_))
+            && self
+                .schedules
+                .iter()
+                .any(|s| matches!(s.kind, Kind::Service(_)))
+        {
+            return Err(Error::Job);
+        }
         if self.schedules.iter().any(|s| s.kind == kind)
             || self.active.is_some_and(|j| j.kind == kind)
         {
@@ -295,7 +330,13 @@ impl Queue {
             id: self.sequence,
             kind: next.kind,
             batch: next.batch,
-            deadline: now.saturating_add(3600),
+            deadline: now.saturating_add(
+                if matches!(next.kind, Kind::Service(_) | Kind::PackageCheck) {
+                    60
+                } else {
+                    3600
+                },
+            ),
         };
         if let Some(step) = next.frequency.interval() {
             let due = now.saturating_add(step - (now - next.due) % step);
@@ -303,7 +344,14 @@ impl Queue {
         } else if let Some(id) = next.batch {
             self.grants.remove(&id);
         }
-        if next.frequency == Frequency::Once && now - next.due >= DAY {
+        if next.frequency == Frequency::Once
+            && now - next.due
+                >= if matches!(next.kind, Kind::Service(_) | Kind::PackageCheck) {
+                    60
+                } else {
+                    DAY
+                }
+        {
             self.active = Some(job);
             self.finish(job.id, Report::Expired, now)?;
             return Ok(None);
@@ -330,6 +378,19 @@ impl Queue {
             at: now,
             report,
         });
+        // A service name is caller-selected. Keep a separate bounded history.
+        if matches!(job.kind, Kind::Service(_)) {
+            let mut rows = self
+                .history
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| matches!(r.job.kind, Kind::Service(_)));
+            if let Some((i, _)) = rows.next()
+                && rows.count() >= 32
+            {
+                self.history.remove(i);
+            }
+        }
         // Rotating local recipes must not grow the record indefinitely.
         if matches!(job.kind, Kind::Recipe(_))
             && self

@@ -24,6 +24,7 @@ use za_protocol::{EffectClass, RunRole, Tier};
 pub(crate) enum Route {
     One(String),
     Project,
+    Lookup,
     Unclear,
 }
 
@@ -46,16 +47,36 @@ pub(crate) fn route(task: &str) -> Option<Route> {
     static GROUP: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r"(?ix)\b(?:
-                на\s+(?:(?:всех|выбранных|внешних|локальных)\s+)?(?:узлах|серверах|хостах)
+                на\s+(?:(?:каких|которых|всех|выбранных|внешних|локальных)\s+)?(?:узлах|серверах|хостах)
                 |(?:все|всех|группу)\s+(?:узлы|узлов|серверы|серверов|хосты|хостов)
-                |(?:all|on|across)\s+(?:the\s+)?(?:all\s+)?(?:(?:project|linux|windows|debian|ubuntu)\s+)?(?:nodes|servers|hosts)
+                |(?:which|what|all|on|across)\s+(?:the\s+)?(?:all\s+)?(?:(?:project|linux|windows|debian|ubuntu)\s+)?(?:nodes|servers|hosts)
             )\b",
         ).unwrap()
     });
     let group = GROUP.is_match(task);
     let mut found = ONE.captures_iter(task);
     let Some(first) = found.next() else {
-        return group.then_some(Route::Project);
+        let lower = task.to_lowercase();
+        let lookup = ["на каких ", "which ", "what "]
+            .iter()
+            .any(|q| lower.contains(q))
+            && !lower.contains("проект")
+            && !lower.contains("project")
+            && [
+                "сервис",
+                "служб",
+                "service",
+                "daemon",
+                "nodes run ",
+                "hosts run ",
+            ]
+            .iter()
+            .any(|q| lower.contains(q));
+        return group.then_some(if lookup {
+            Route::Lookup
+        } else {
+            Route::Project
+        });
     };
     let name = first.get(1)?;
     let target = name.as_str().to_ascii_lowercase();
@@ -122,6 +143,9 @@ impl Selection {
 
     fn perform(&self, args: Args) -> Result<Value, Error> {
         let db = Registry::open(&self.home, false)?;
+        if let Some(kind) = args.probe() {
+            return super::probe::query(&db, &args, &self.nodes, None, kind);
+        }
         let checked = |hub: &mut Controller| {
             let nodes = fleet::direct_member(hub, &self.name).ok_or(Error::Changed)?;
             if version(&self.target, &nodes, self.security)? != self.version {
@@ -154,6 +178,9 @@ impl Tool for Direct {
     fn spec(&self) -> &ToolSpec {
         &self.spec
     }
+    fn remote_observation(&self, args: &Value) -> bool {
+        self.selection.parse(args).is_some_and(|a| a.observation())
+    }
     fn approval_for(&self, args: &Value) -> Option<String> {
         let s = &self.selection;
         let action = s.parse(args)?.approval(&s.nodes)?;
@@ -184,8 +211,8 @@ impl Tool for Direct {
     }
 }
 
-// Read only the requested alias into the schema. Recipes and reports are
-// returned after approval. No address, SSH identity or credential is needed.
+// Read only the requested alias into the schema. Observation is limited to
+// the selected registration. No address, SSH identity or credential is needed.
 pub(crate) async fn register(
     home: &Path,
     target: &str,
@@ -207,6 +234,15 @@ pub(crate) async fn register(
         let version = version(&target, &nodes, security)?;
         let info = &hub.details(&name).ok_or(Error::Job)?.inventory;
         let mut actions = vec!["inventory", "report"];
+        if info.services {
+            actions.push("service_status")
+        }
+        if info.packages {
+            actions.push("packages_check")
+        }
+        if info.allows(za_operator::Kind::PackageUpdates) {
+            actions.push("packages_update_once")
+        }
         if info.listeners {
             actions.push("listeners_once")
         }
@@ -254,12 +290,13 @@ pub(crate) async fn register(
         schema: ToolSchema {
             name: NAME.into(),
             description: format!(
-                "Use only this Operator for the requested node '{}', resolved to '{}'. Follow-ups refer to the same node. Recheck inventory for OS and permitted actions, even after an access change. Project access does not enable worker actions. security_updates=false means security patches are disabled. Neither inventory nor report (past jobs) checks for pending packages. No SSH, credentials, command text or local discovery. Use only a matching advertised recipe. Security patches alone cannot perform a full package upgrade. If unsupported explain what is missing. A chat message is never approval. Queued is not completed.",
+                "Use only this Operator for the requested node '{}', resolved to '{}'. Follow-ups refer to the same node. Recheck inventory for OS and permitted actions, even after an access change. Use service_status with an exact service id. packages_check reads cached APT counts only. packages_update_once refreshes APT and upgrades installed packages after UI confirmation. Services may restart. For security-only requests never substitute a full upgrade. Missing actions: project grants cannot add them. For old workers (services absent on Windows/Linux), update bfg on the node and restart with the same profile. For APT use python3-apt, default startup and root for installs. Inventory/report do not check pending packages. Never use SSH or ask for secrets. Request the action directly, the UI handles approval. Queued is not completed.",
                 selection.target, selection.name
             ),
             parameters: json!({"type":"object","properties":{
                 "node":{"type":"string","enum":names},
                 "action":{"type":"string","enum":actions},
+                "service":{"type":"string","description":"Exact systemd or Windows service id, only for service_status"},
                 "recipe":{"type":"string","description":"Exact advertised name, only for recipe_once"}
             },"required":["node","action"],"additionalProperties":false}),
         },
@@ -269,7 +306,7 @@ pub(crate) async fn register(
         risk: RiskClass::Irreversible,
         roles: vec![RunRole::Top],
         min_tier: Tier::Small,
-        timeout: Duration::from_secs(10),
+        timeout: Duration::from_secs(35),
         output_limit: Some(16384),
         tainted: true,
     };
@@ -325,6 +362,11 @@ fn explicit_targets_only() {
     ] {
         assert_eq!(route(task), None);
     }
+    assert_eq!(
+        route("На каких узлах находится служба nginx?"),
+        Some(Route::Lookup)
+    );
+    assert_eq!(route("Which nodes run nginx?"), Some(Route::Lookup));
     assert_eq!(route("На всех узлах с меткой office"), Some(Route::Project));
     assert_eq!(route("Check on all Debian nodes"), Some(Route::Project));
     assert_eq!(route("Inspect all project nodes"), Some(Route::Project));

@@ -39,7 +39,7 @@ window.operatorFleet=({body,alert,controls,button,call,field,el,request,id,signa
   const tags=field('Все указанные метки','','office, web');
   const action=select('Действие',{inventory:'Доступные действия',report:'Результаты',listeners_once:'Проверить порты',
     listeners_weekly:'Проверять порты еженедельно',security_updates_once:'Установить обновления безопасности',
-    security_updates_daily:'Обновления безопасности ежедневно',recipe_once:'Сценарий один раз',
+    packages_update_once:'Обновить пакеты APT',security_updates_daily:'Обновления безопасности ежедневно',recipe_once:'Сценарий один раз',
     recipe_daily:'Сценарий ежедневно',recipe_weekly:'Сценарий еженедельно',cancel_batch:'Отменить будущие запуски'});
   const recipe=field('Имя локального сценария','','verify');
   const batch=field('Номер группы заданий','','');
@@ -53,7 +53,7 @@ window.operatorFleet=({body,alert,controls,button,call,field,el,request,id,signa
   const reset=()=>{
     recipe.parentElement.hidden=!action.value.startsWith('recipe_');
     batch.parentElement.hidden=!['report','cancel_batch'].includes(action.value);
-    send.textContent=read()?'Показать':'Проверить состав';
+    send.textContent=read()?'Показать':action.value==='listeners_once'?'Проверить порты':'Проверить состав';
     output.replaceChildren();alert.textContent='';
   };
   for(const control of [names,os,tags,action,recipe,batch])control.oninput=reset;
@@ -75,6 +75,7 @@ window.operatorFleet=({body,alert,controls,button,call,field,el,request,id,signa
       const title=el(output,'strong',action.selectedOptions[0].textContent);
       title.tabIndex=-1;
       if(data.proof){
+        if(args.action==='packages_update_once')el(output,'p','Обновить индексы APT и установленные пакеты один раз? Службы могут перезапуститься. Без удаления пакетов и перезагрузки узла.');
         title.textContent+=' · '+data.nodes.length;
         const offline=data.nodes.filter(n=>!n.online).length;
         if(offline)el(output,'p','Нет свежей связи · '+offline+'. Задание будет ждать подключения.');
@@ -105,15 +106,19 @@ window.operatorFleet=({body,alert,controls,button,call,field,el,request,id,signa
           line('Последняя связь',new Date(n.seen*1000).toLocaleString('ru-RU'));
           if(n.recipes){
             if(n.security_updates)line('Обновления безопасности');
+            if(n.services)line('Проверка служб');
+            if(n.packages_check)line(n.packages_update_once?'Обновления пакетов APT':'Проверка пакетов APT');
             if(n.listeners)line('Слушающие TCP-порты');
-            if(!n.recipes.length&&!n.security_updates&&!n.listeners)line(statuses.denied);
+            if(!n.recipes.length&&!n.security_updates&&!n.listeners&&!n.packages_check&&!n.services)line(statuses.denied);
           }
-          const title=k=>k.recipe|| (k==='listeners'?'Слушающие TCP-порты':k==='security_updates'?'Обновления безопасности':'Сценарий');
+          const title=k=>k.recipe||window.operatorJobName(k,{listeners:'Слушающие TCP-порты',security_updates:'Обновления безопасности'},[]);
           for(const j of [n.active,n.scheduled,n.last?.job].filter(Boolean)){
             line(title(j.kind),j.batch?'№'+j.batch:'',j.due?new Date(j.due*1000).toLocaleString('ru-RU'):'#'+j.id);
           }
           const r=n.last?.report;
           if(n.last)line(new Date(n.last.at*1000).toLocaleString('ru-RU'));
+          if(r?.service)line(window.operatorServiceState(r.service));
+          if(r?.packages)line('Доступно обновлений · ',r.packages.available);
           if(r?.ports)line('TCP',...r.ports.tcp);
           if(r?.exit)line('Код завершения',r.exit.code);
           if(r?.updated)line('Установлено',r.updated.installed,'Осталось',r.updated.remaining,r.updated.reboot?'Требуется перезагрузка':'');

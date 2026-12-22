@@ -64,6 +64,7 @@ pub(super) async fn run(
     home: &Path,
     listeners: bool,
     updates: bool,
+    packages: bool,
     recipes: Option<&Path>,
 ) -> Result<()> {
     let runner = Runner::enter(home)?;
@@ -71,7 +72,7 @@ pub(super) async fn run(
     let mut retry = 5;
     while runner.active()? {
         tokio::select! {
-            result=contact(home,listeners,updates,recipes)=>match result {
+            result=contact(home,listeners,updates,packages,recipes)=>match result {
                 // A second poll lets the installer verify that we outlived SSH.
                 Ok(()) if first => { first=false; retry=2; },
                 Ok(()) => retry=15,

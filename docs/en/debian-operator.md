@@ -2,7 +2,7 @@
 
 [Русский](../debian-operator.md) · [Guide](../../README.md)
 
-The Operator is built into `bfg`. This check runs without a model, memory service, relay or root access on the VM. In a Windows build with the Linux binary included, open **Settings → Nodes → Install via SSH**. Enter the node IP, username and password or key. Verify the host key and confirm installation. The installer enables the current user's `zeroagent-operator.service` and lingering, then verifies that the node checks in after SSH closes. Run `~/ZeroAgent-Operator/bfg operator autostart status` on the node. With `enabled`, the Operator starts before anyone signs in after a reboot. That completes the connection test. Only for the optional port report, run `~/ZeroAgent-Operator/bfg operator stop`, then `~/ZeroAgent-Operator/bfg operator run --allow-listeners` and skip to step 5. [SSH instructions](../../README.md#install-the-operator).
+The Operator is built into `bfg`. This check runs without a model, memory service, relay or root access on the VM. In a Windows build with the Linux binary included, open **Settings → Nodes → Install via SSH**. Enter the node IP, username and password or key. Verify the host key and confirm installation. The installer enables the current user's `zeroagent-operator.service` and lingering, then verifies that the node checks in after SSH closes. Run `~/ZeroAgent-Operator/bfg operator autostart status` on the node. With `enabled`, the Operator starts before anyone signs in after a reboot. That completes the connection test. For a port check, skip to step 5. Current builds enable checks at startup. [SSH instructions](../../README.md#install-the-operator).
 
 For manual registration with an invitation, including version 0.0.1, follow all steps below.
 
@@ -23,13 +23,13 @@ read -r -p 'Agent IP:port > ' agent
 "$HOME/.local/bin/bfg" operator join --agent "$agent" < bfg.invite
 ```
 
-4. After registration remove both copies of the invitation. As the same user, check connectivity once, then allow reporting of listening TCP ports. Press Ctrl+C to stop the worker.
+4. After registration remove both copies of the invitation. The commands below are for the 0.0.1 archive. Run them as the same user. With a current build, run `bfg operator run` or use `bfg operator run --read-only` for checks only. A single check-in with `--once` can execute a queued job. Press Ctrl+C to stop the worker.
 
 ```bash
 "$HOME/.local/bin/bfg" operator run --once
 "$HOME/.local/bin/bfg" operator run --allow-listeners
 ```
 
-5. Refresh **Nodes**, open **Tasks** for the node and confirm a one-time port check. Refresh after 15–30 seconds. The list describes listeners inside the guest OS. In a current build, try “Show available actions on node debian-vm” in a new chat message from any folder. Check the name before approving. Groups and schedules in chat require a trusted project with access to the node. Version 0.0.1 supports port checks on Debian. For [groups, local Bash recipes and security updates](../../README.md#group-tasks-and-local-commands), build the current source for both the controller and worker.
+5. Refresh **Nodes**, open **Tasks** for the node and start a one-time port check. Refresh after 15–30 seconds. The list describes listeners inside the guest OS. In a current build, try “Show available actions on node debian-vm” in a new chat message from any folder. Ask “Which nodes run the ssh service?” to check registered nodes without an approval prompt. Group changes and schedules in chat require a trusted project with access to those nodes. Check the operation and targets before approving. Version 0.0.1 supports port checks on Debian. For [groups, local Bash recipes and security updates](../../README.md#group-tasks-and-local-commands), build the current source for both the controller and worker.
 
 A running Operator reconnects when the controller returns at the same address. For a manual installation of a current build, run `bfg operator autostart enable` once on the node. With version 0.0.1, start `operator run` after each reboot. If registration was interrupted, try `operator run --once` before pairing again. To disconnect the node, stop its worker, revoke it on the controller and run `"$HOME/.local/bin/bfg" operator forget debian-vm` on Debian.

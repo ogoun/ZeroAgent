@@ -184,6 +184,9 @@ impl Panel {
                 frequency,
             } => {
                 operator::change(home, &name, &binding, |hub| {
+                    if !hub.details(&name).is_some_and(|d| d.inventory.allows(kind)) {
+                        return Err(Error::Job);
+                    }
                     hub.schedule(&name, kind, frequency, operator::now()?)
                 })?;
                 return operator::overview(home, &name, &binding);

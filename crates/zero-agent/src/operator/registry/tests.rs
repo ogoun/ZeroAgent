@@ -287,6 +287,8 @@ async fn group_review_is_atomic_and_tracks_mixed_os_results() {
             platform,
             listeners: true,
             security_updates: true,
+            services: true,
+            packages: true,
             recipes: [("verify".into(), revision)].into(),
         };
         op.check_in(at, info.clone()).await.unwrap();
@@ -321,6 +323,76 @@ async fn group_review_is_atomic_and_tracks_mixed_os_results() {
     let approval = |ru| crate::ui::dialog::with_language(ru, || args.approval(&members).unwrap());
     assert!(approval(false).contains("Run local recipe 'verify' daily until cancelled? Nodes 10"));
     assert!(approval(true).contains("«verify» ежедневно до отмены? Узлов 10"));
+    for action in [
+        "inventory",
+        "report",
+        "listeners_once",
+        "packages_check",
+        "service_status",
+    ] {
+        let mut input = json!({"node":"lab-00","action":action});
+        if action == "service_status" {
+            input["service"] = "sshd".into()
+        }
+        let parsed: Args = serde_json::from_value(input.clone()).unwrap();
+        assert!(parsed.observation() && parsed.direct_allowed(&members));
+        input["recipe"] = "verify".into();
+        assert!(
+            !serde_json::from_value::<Args>(input)
+                .unwrap()
+                .direct_allowed(&members)
+        );
+    }
+    for action in [
+        "listeners_weekly",
+        "security_updates_once",
+        "security_updates_daily",
+        "packages_update_once",
+        "recipe_once",
+        "recipe_daily",
+        "recipe_weekly",
+        "cancel_batch",
+    ] {
+        let parsed: Args =
+            serde_json::from_value(json!({"node":"lab-00","action":action})).unwrap();
+        assert!(!parsed.observation());
+    }
+    let package_job = json!({"node":"lab-01","action":"packages_update_once"});
+    let parsed: Args = serde_json::from_value(package_job.clone()).unwrap();
+    assert!(parsed.direct_allowed(&members));
+    assert!(parsed.approval(&members).unwrap().contains("APT"));
+    let preview = ask(package_job.clone(), None).unwrap();
+    assert!(
+        db.node("lab-01")
+            .unwrap()
+            .overview("lab-01")
+            .unwrap()
+            .schedules
+            .is_empty()
+    );
+    assert_eq!(
+        ask(
+            json!({"node":"lab-02","action":"packages_update_once"}),
+            preview["proof"].as_str()
+        ),
+        Err(Error::Changed)
+    );
+    let batch = ask(package_job, preview["proof"].as_str()).unwrap();
+    assert_eq!(
+        db.node("lab-01")
+            .unwrap()
+            .overview("lab-01")
+            .unwrap()
+            .schedules[0]
+            .kind,
+        Kind::PackageUpdates
+    );
+    let cancel = json!({"node":"lab-01","action":"cancel_batch","batch":batch["batch"]});
+    let proof = ask(cancel.clone(), None).unwrap();
+    assert_eq!(
+        ask(cancel, proof["proof"].as_str()).unwrap()["cancelled_schedules"],
+        1
+    );
     let query = json!({"node":"lab-00","action":"report"});
     assert_eq!(ask(query, None).unwrap()["total"], 1);
     let single = json!({"node":"lab-27","action":"security_updates_once"});

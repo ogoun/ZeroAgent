@@ -371,6 +371,13 @@ pub trait Tool: Send + Sync {
         self.approval_details()
     }
 
+    /// Typed observation on a selected remote node. The implementation must
+    /// validate the entire request, including its scope, before opting in.
+    /// Always keep changes, arbitrary commands and schedules interactive.
+    fn remote_observation(&self, _args: &Value) -> bool {
+        false
+    }
+
     /// Дополнительный локальный запрет до разрешения путей, запроса
     /// подтверждения и чекпоинта. Разрешить вызов в обход политики нельзя.
     fn scope_denial(&self, _args: &Value) -> Option<&'static str> {
