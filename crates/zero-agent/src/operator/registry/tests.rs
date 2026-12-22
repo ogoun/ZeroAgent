@@ -30,6 +30,24 @@ impl Drop for Home {
     }
 }
 
+#[test]
+fn ssh_key_trust_is_per_address_and_never_replaced_on_conflict() {
+    let dir = Home::new();
+    let endpoint = "192.0.2.1:22".parse().unwrap();
+    let db = Registry::open(&dir.0, true).unwrap();
+    assert!(!db.ssh_key(endpoint, "first", false).unwrap());
+    assert!(db.ssh_key(endpoint, "first", true).unwrap());
+    drop(db);
+    let db = Registry::open(&dir.0, false).unwrap();
+    assert_eq!(db.ssh_key(endpoint, "second", false), Err(Error::Untrusted));
+    assert_eq!(db.ssh_key(endpoint, "second", true), Err(Error::Untrusted));
+    assert!(db.ssh_key(endpoint, "first", false).unwrap());
+    assert!(
+        !db.ssh_key("192.0.2.1:2222".parse().unwrap(), "second", false)
+            .unwrap()
+    );
+}
+
 #[tokio::test]
 async fn migrate_preserves_identity_grants_jobs_and_live_invitations() {
     let tmp = Home::new();

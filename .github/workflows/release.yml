@@ -12,18 +12,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  package:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            platform: linux-x86_64
-            ext: ''
-          - os: windows-latest
-            platform: windows-x86_64
-            ext: .exe
-    runs-on: ${{ matrix.os }}
+  linux:
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.binary.outputs.version }}
+      sha256: ${{ steps.binary.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -42,16 +35,11 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Stage native binaries for offline signing
         run: python -I -B scripts/release_bundle.py prepare target/release --version ${{ env.VERSION }} --into bundle
-      - name: Check executable resources
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/check_manifests.ps1 -Agent bundle/bfg.exe -Relay bundle/zero-agent-relay.exe
       - name: Exercise packaged Operator registration, reconnect and revocation
         run: |
-          ./bundle/bfg${{ matrix.ext }} --version
-          python -I -B scripts/operator_pair.py bundle/bfg${{ matrix.ext }}
+          ./bundle/bfg --version
+          python -I -B scripts/operator_pair.py bundle/bfg
       - name: Test release on Debian 12 and 13 as an unprivileged user
-        if: runner.os == 'Linux'
         run: |
           chmod 755 bundle
           for suite in bookworm trixie; do
@@ -64,9 +52,55 @@ jobs:
                 ./bundle/zero-agent-relay --help >/dev/null
                 python -I -B scripts/operator_pair.py bundle/bfg'
           done
+      - id: binary
+        run: |
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum bundle/bfg | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ZeroAgent-${{ env.VERSION }}-${{ matrix.platform }}
+          name: ZeroAgent-${{ env.VERSION }}-linux-x86_64
+          path: bundle/
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    needs: linux
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read
+    env:
+      VERSION: ${{ needs.linux.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Embed the tested Linux Operator from this run
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.linux.outputs.sha256 }}
+        run: |
+          gh run download "$env:GITHUB_RUN_ID" --name "ZeroAgent-$env:VERSION-linux-x86_64" --dir linux
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $worker = (Resolve-Path -LiteralPath 'linux/bfg').Path
+          if ((Get-FileHash -LiteralPath $worker -Algorithm SHA256).Hash -ne $env:EXPECTED) { throw 'Linux Operator checksum mismatch' }
+          "ZA_OPERATOR_LINUX_X86_64=$worker" >> $env:GITHUB_ENV
+      - name: Build agent, Operator and relay
+        run: cargo build --locked --release -p zero-agent -p zero-agent-relay --bins
+      - name: Stage native binaries for offline signing
+        run: python -I -B scripts/release_bundle.py prepare target/release --version ${{ env.VERSION }} --into bundle
+      - name: Check executable resources
+        shell: pwsh
+        run: ./scripts/check_manifests.ps1 -Agent bundle/bfg.exe -Relay bundle/zero-agent-relay.exe
+      - name: Exercise packaged Operator registration, reconnect and revocation
+        run: |
+          ./bundle/bfg.exe --version
+          python -I -B scripts/operator_pair.py bundle/bfg.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ZeroAgent-${{ env.VERSION }}-windows-x86_64
           path: bundle/
           if-no-files-found: error
           retention-days: 7

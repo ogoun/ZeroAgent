@@ -10,7 +10,10 @@ use zeroize::Zeroizing;
 struct Request {
     id: u64,
     name: String,
+    proof: String,
     listen: SocketAddr,
+    agent: SocketAddr,
+    start: bool,
     credentials: Login,
 }
 
@@ -31,14 +34,100 @@ impl Drop for Pending<'_> {
 }
 
 fn reply(error: Option<String>) -> Response {
+    response(serde_json::json!({"error":error}))
+}
+fn response(body: serde_json::Value) -> Response {
     (
         [
             (header::CONTENT_TYPE, "application/json"),
             (header::CACHE_CONTROL, "no-store"),
         ],
-        serde_json::json!({"error":error}).to_string(),
+        body.to_string(),
     )
         .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Preview {
+    id: u64,
+    address: SocketAddr,
+    listen: SocketAddr,
+    start: bool,
+}
+
+pub(super) struct Approval {
+    form: Preview,
+    issued: std::time::Instant,
+    proof: String,
+    fingerprint: String,
+    agent: SocketAddr,
+}
+
+impl Approval {
+    fn matches(&self, req: &Request) -> bool {
+        self.issued.elapsed() < std::time::Duration::from_secs(300)
+            && self.form.id == req.id
+            && self.form.address == req.credentials.address()
+            && self.form.listen == req.listen
+            && self.form.start == req.start
+            && self.agent == req.agent
+            && self.proof == req.proof
+            && self.fingerprint == req.credentials.fingerprint()
+    }
+}
+
+fn trust_error(error: za_operator::Error) -> String {
+    match error {
+        za_operator::Error::Untrusted => {
+            "Ключ SSH узла изменился. Установка остановлена до проверки администратором."
+                .to_string()
+        }
+        _ => error.to_string(),
+    }
+}
+
+pub(in crate::ui) async fn preview(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    input: String,
+) -> Result<Response, Code> {
+    check(&app, &headers)?;
+    let form @ Preview {
+        id,
+        address,
+        listen,
+        start,
+    } = serde_json::from_str(&input).map_err(|_| Code::BAD_REQUEST)?;
+    let panel = &app.operators;
+    let mut guard = panel.installing.try_lock().map_err(|_| Code::CONFLICT)?;
+    *guard = None;
+    let ready = app.session.with_ready(id, |_| {
+        let ok = panel.serving.lock().ok().is_some_and(|s| match &*s {
+            Some(v) => v.address == listen && !v.worker.is_finished(),
+            None => start && listen.port() != 0 && !listen.ip().is_multicast(),
+        });
+        (ok, false)
+    })?;
+    if !ready {
+        return Err(Code::CONFLICT);
+    }
+    let (agent, fingerprint) = match za_operator::install::preview(address, listen).await {
+        Ok(v) => v,
+        Err(e) => return Ok(reply(Some(e.to_string()))),
+    };
+    app.session.with_ready(id, |_| {
+        let result = match operator::ssh_key(&panel.home, address, &fingerprint, false) {
+            Ok(known) => {
+                let proof=za_protocol::RunId::new().to_string();
+                let body=serde_json::json!({"agent":agent,"fingerprint":fingerprint,"known":known,"proof":proof});
+                *guard=Some(Approval{form,issued:std::time::Instant::now(),proof,fingerprint,agent});
+                response(body)
+            }
+            Err(e) => reply(Some(trust_error(e))),
+        };
+        (result, false)
+    })
 }
 
 pub(in crate::ui) async fn submit(
@@ -48,41 +137,66 @@ pub(in crate::ui) async fn submit(
 ) -> Result<Response, Code> {
     let input = Zeroizing::new(input);
     check(&app, &headers)?;
+    let req: Request = serde_json::from_str(&input).map_err(|_| Code::BAD_REQUEST)?;
+    drop(input);
+    let panel = &app.operators;
+    let mut guard = panel.installing.try_lock().map_err(|_| Code::CONFLICT)?;
+    if !guard.take().is_some_and(|p| p.matches(&req)) {
+        return Err(Code::CONFLICT);
+    }
     let Request {
         id,
         name,
+        agent,
         listen,
+        start,
         credentials,
-    } = serde_json::from_str(&input).map_err(|_| Code::BAD_REQUEST)?;
-    drop(input);
-    let panel = &app.operators;
-    let _guard = panel.installing.try_lock().map_err(|_| Code::CONFLICT)?;
+        ..
+    } = req;
     let issued = app.session.with_ready(id, |_| {
-        let running = panel.serving.lock().ok().is_some_and(|s| {
-            s.as_ref().is_some_and(|v| {
-                v.address == listen && !v.worker.is_finished() && !listen.ip().is_unspecified()
-            })
-        });
-        let issued = if running {
+        let issue = || {
+            let mut active = panel
+                .serving
+                .lock()
+                .map_err(|_| za_operator::Error::Storage)?;
+            if start && active.is_none() {
+                if listen.port() == 0 {
+                    return Err(za_operator::Error::Offline);
+                }
+                *active = Some(panel.start(listen)?);
+            }
+            if active
+                .as_ref()
+                .is_none_or(|v| v.address != listen || v.worker.is_finished())
+            {
+                return Err(za_operator::Error::Offline);
+            }
+            operator::ssh_key(
+                &panel.home,
+                credentials.address(),
+                credentials.fingerprint(),
+                true,
+            )?;
             operator::issue(&panel.home, &name)
-        } else {
-            Err(za_operator::Error::Offline)
         };
-        (issued, false)
+        (issue(), false)
     })?;
     let (ticket, binding) = match issued {
         Ok(v) => v,
-        Err(err) => return Ok(reply(Some(err.to_string()))),
+        Err(err) => return Ok(reply(Some(trust_error(err)))),
     };
     let pending = Pending {
         home: &panel.home,
         name: &name,
         binding,
     };
-    let result = install(credentials, listen, &ticket, || {
+    let result = install(credentials, listen, agent, &ticket, || {
         operator::installed(&panel.home, &name, &pending.binding)
     })
     .await;
     drop(ticket);
-    Ok(reply(result.err().map(|e| e.to_string())))
+    Ok(match result {
+        Ok(installed) => response(serde_json::json!({"linux":installed.linux})),
+        Err(error) => reply(Some(error.to_string())),
+    })
 }

@@ -205,6 +205,41 @@ impl Registry {
         Ok(hub)
     }
 
+    // Fingerprints never enter the node directory or model. Retain the SSH
+    // trust decision across node revocations, without storing addresses.
+    pub fn ssh_key(
+        &self,
+        address: std::net::SocketAddr,
+        fingerprint: &str,
+        confirm: bool,
+    ) -> Result<bool> {
+        self.db.execute_batch("CREATE TABLE IF NOT EXISTS ssh_keys(endpoint BLOB PRIMARY KEY, digest BLOB NOT NULL) WITHOUT ROWID;").map_err(storage)?;
+        let endpoint = blake3::hash(address.to_string().as_bytes());
+        let digest = blake3::hash(fingerprint.as_bytes());
+        if confirm {
+            self.db
+                .execute(
+                    "INSERT OR IGNORE INTO ssh_keys VALUES (?,?)",
+                    params![endpoint.as_bytes(), digest.as_bytes()],
+                )
+                .map_err(storage)?;
+        }
+        let stored: Option<Vec<u8>> = self
+            .db
+            .query_row(
+                "SELECT digest FROM ssh_keys WHERE endpoint=?",
+                [endpoint.as_bytes()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)?;
+        match stored {
+            Some(data) if data.as_slice() == digest.as_bytes() => Ok(true),
+            None if !confirm => Ok(false),
+            _ => Err(Error::Untrusted),
+        }
+    }
+
     pub fn node(&self, name: &str) -> Result<Controller> {
         self.select("name=?", [name])
     }

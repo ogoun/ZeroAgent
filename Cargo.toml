@@ -41,6 +41,7 @@ tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "registry"] }
 # Адресация blobs по содержимому (ARC-032).
 blake3 = "1.8.7"
+flate2 = "1.1.11"
 # Шифрование временного буфера SSE. Уже используется через rustls.
 ring = "0.17.14"
 # Проверка цитат по тексту Markdown из web_fetch. Без HTML-рендера и CLI.

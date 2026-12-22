@@ -1,5 +1,6 @@
 // Deliberately separate from chat, drafts, telemetry and settings persistence.
-window.operatorInstall=(parent,id,request,el,listen,alias,refresh)=>{
+window.operatorInstall=(parent,id,request,el,active,alias,refresh,bind)=>{
+  const listen=active||bind||'0.0.0.0:7744';
   if(document.querySelector('.ssh-install'))return;
   const d=el(document.body,'dialog','','palette prefs ssh-install');
   d.onkeydown=e=>e.stopPropagation();
@@ -12,7 +13,7 @@ window.operatorInstall=(parent,id,request,el,listen,alias,refresh)=>{
     b.onclick=onClick;return b;
   }
   button(top,'×',()=>d.close()).setAttribute('aria-label','Закрыть установку');
-  const note=el(d,'p','Одна машина с такой же ОС и архитектурой. Нужны SSH и SFTP с общей домашней папкой. Агент должен быть доступен узлу по адресу '+listen+'.');
+  const note=el(d,'p','Сначала проверим ключ узла. Данные входа будут отправлены только после подтверждения.');
   const box=el(d,'article','','prefs-list');
   function field(title,value='',type='text'){
     const label=el(box,'label',title);
@@ -23,22 +24,20 @@ window.operatorInstall=(parent,id,request,el,listen,alias,refresh)=>{
     input.style.cssText='display:block;width:100%;max-width:100%;margin:4px 0 12px;box-sizing:border-box';
     return input;
   }
-  const name=field('Имя узла',alias);
-  name.maxLength=48;
-  const address=field('Адрес SSH с портом');
-  address.placeholder='192.0.2.1:22';
+  const address=field('IP узла или IP:порт');
+  address.placeholder='192.0.2.1';
   const user=field('Логин');
-  const fingerprint=field('Отпечаток ключа хоста Ed25519');
-  fingerprint.placeholder='SHA256:…';
-  el(box,'small','Сверьте отпечаток на самом узле или получите у его администратора. Пароль и ключ используются только для этой установки.');
   const methods=el(box,'nav','','prefs-actions');
   const password=field('Пароль','','password');
   const key=field('Файл закрытого ключа Ed25519','','file');
   const pass=field('Пароль к ключу, если есть','','password');
+  const suggested='node-'+crypto.randomUUID().slice(0,8);
+  const name=field('Имя узла',alias||suggested);
+  name.maxLength=48;
   const clear=()=>{password.value=pass.value=key.value=''};
   const byPassword=button(methods,'Пароль',()=>select(false));
   const byKey=button(methods,'Ключ',()=>select(true));
-  let byFile=false,busy=false;
+  let byFile=false,busy=false,submitted=false;
   function select(v){
     clear();byFile=v;
     byPassword.setAttribute('aria-pressed',String(!v));
@@ -49,6 +48,7 @@ window.operatorInstall=(parent,id,request,el,listen,alias,refresh)=>{
   }
   select(false);
   const info=el(d,'p');
+  info.style.whiteSpace='pre-line';
   info.setAttribute('role','alert');info.tabIndex=-1;
   const actions=el(d,'div','','prefs-actions');
   function error(text){
@@ -60,44 +60,55 @@ window.operatorInstall=(parent,id,request,el,listen,alias,refresh)=>{
     button(actions,'Отмена',()=>d.close());
     button(actions,'Проверить параметры',confirm,true);
   }
-  function confirm(){
+  async function confirm(){
+    if(busy)return;
+    address.value=address.value.trim();user.value=user.value.trim();
+    const ip=address.value;
+    const remote=ip.includes(':')&&!ip.endsWith(']')?ip:ip+':22';
+    const node=name.value.trim()||suggested;
+    if(!/^[a-zA-Z0-9_-]{1,48}$/.test(node))return error('Имя узла может содержать латинские буквы, цифры, дефис и подчёркивание.');
+    if(!ip||!user.value)return error('Укажите IP узла и логин.');
     const file=key.files[0];
-    name.value=name.value.trim();user.value=user.value.trim();
-    fingerprint.value=fingerprint.value.trim();address.value=address.value.trim();
-    if(!/^[a-zA-Z0-9_-]{1,48}$/.test(name.value))return error('Имя узла может содержать латинские буквы, цифры, дефис и подчёркивание.');
-    if(!address.value||!user.value||!/^SHA256:[a-zA-Z0-9+/]{43}$/.test(fingerprint.value))
-      return error('Укажите адрес с портом, логин и отпечаток SHA256.');
     if(byFile?(!file||file.size>16384):!password.value)
       return error('Укажите пароль или файл ключа до 16 КиБ.');
-    if(!address.value.startsWith('127.')&&!address.value.startsWith('[::1]')&&listen.startsWith('127.'))
-      return error('Для удалённого узла включите приём на доступном ему сетевом адресе агента.');
-    box.hidden=true;
-    info.textContent='Установить Оператор «'+name.value+'» на '+user.value+'@'+address.value+'? Создастся папка ZeroAgent-Operator и выполнится регистрация на '+listen+'. Автозапуск и права на задания останутся выключены.';
-    actions.replaceChildren();
-    const back=button(actions,'Назад',edit);
-    button(actions,'Установить',submit,true);
-    back.focus();
+    busy=true;box.hidden=true;actions.replaceChildren();info.textContent='Получаю ключ SSH…';
+    try{
+      const data=await request({id,address:remote,listen,start:!active},undefined,'operator-preview');
+      if(!d.open)return;
+      if(data.error){edit();error(data.error);return}
+      const {fingerprint,agent,known,proof}=data;
+      if(!/^SHA256:[a-zA-Z0-9+/]{43}$/.test(fingerprint)||!agent||!proof)throw Error();
+      info.textContent=node+' · '+user.value+'@'+remote+'\n'+
+        (known?'Ключ SSH уже проверен.':'Сверьте ключ Ed25519 с консолью узла.')+'\n'+fingerprint+'\n\n'+
+        (active?'':'Включить приём на '+listen+'\n')+'Адрес для связи с агентом · '+agent+'\n'+
+        'Создастся папка ZeroAgent-Operator. Автозапуск и права на задания останутся выключены.';
+      const back=button(actions,'Назад',edit);
+      button(actions,known?'Установить':'Доверять и установить',()=>submit(node,remote,agent,fingerprint,proof),true);
+      back.focus();
+    }catch{if(d.open){edit();error('Проверьте IP, порт и состояние приёма.')}}
+    finally{busy=false;if(submitted&&!d.open&&parent.open)refresh()}
   }
-  async function submit(){
+  async function submit(node,remote,agent,fingerprint,proof){
     if(busy)return;
     busy=true;actions.replaceChildren();info.textContent='Проверяю узел и устанавливаю Оператор… Можно закрыть окно. Установка продолжится.';
     info.focus();
     let credentials;
     try{
-      credentials={address:address.value,login:user.value,fingerprint:fingerprint.value};
+      credentials={address:remote,login:user.value,fingerprint};
       if(byFile){
         credentials.key=await key.files[0].text();
         if(pass.value)credentials.passphrase=pass.value;
       }else credentials.password=password.value;
       clear();
       if(!d.open)return;
-      const response=request({id,listen,name:name.value,credentials},undefined,'operator-install');
+      submitted=true;
+      const response=request({id,listen,start:!active,agent,name:node,credentials,proof},undefined,'operator-install');
       credentials=null;
       const result=await response;
       if(!d.open)return;
       if(result.error){edit();error(result.error);return}
-      note.textContent='Узел зарегистрирован. В папке ZeroAgent-Operator на узле запустите Оператор с нужными разрешениями.';
-      info.textContent='Для проверки связи выполните в PowerShell .\\bfg.exe operator run или в Linux ./bfg operator run.';
+      note.textContent='Узел зарегистрирован. Для запуска Оператора выполните на узле из домашней папки';
+      info.textContent=result.linux?'~/ZeroAgent-Operator/bfg operator run':'.\\ZeroAgent-Operator\\bfg.exe operator run';
       button(actions,'Готово',()=>d.close(),true).focus();
     }catch{
       if(d.open){edit();error('Проверьте параметры, сеанс и состояние узла перед повтором.')}
@@ -106,6 +117,6 @@ window.operatorInstall=(parent,id,request,el,listen,alias,refresh)=>{
       if(!d.open&&parent.open)refresh();
     }
   }
-  d.onclose=()=>{clear();d.remove();if(!busy&&parent.open)refresh()};
-  edit();d.showModal();(alias?address:name).focus();
+  d.onclose=()=>{clear();d.remove();if(submitted&&!busy&&parent.open)refresh()};
+  edit();d.showModal();address.focus();
 };

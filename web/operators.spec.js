@@ -50,13 +50,40 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     await button(settings,'Узлы').click();
     const d=page.getByRole('dialog',{name:'Узлы',exact:true});
     const listen=d.getByLabel('Адрес и порт агента');
-    await expect(listen).toHaveValue('127.0.0.1:7744');
+    await expect(listen).toHaveValue('0.0.0.0:7744');
+    // A one-host install can enable the listener on confirmation. The first
+    // request must carry no login data, and no listener starts on Cancel.
+    let starts=0,preview=null;
+    await page.route('**/api/operator-preview',async route=>{
+      preview=route.request().postDataJSON();
+      await route.fulfill({json:{agent:'192.0.2.9:7744',fingerprint:'SHA256:'+'x'.repeat(43),known:false,proof:'preview'}});
+    });
+    page.on('request',req=>{if(req.url().endsWith('/api/operator-install'))starts++});
+    await button(d,'Установить по SSH').click();
+    const ssh=page.getByRole('dialog',{name:'Установка по SSH'});
+    await ssh.getByLabel('IP узла или IP:порт').fill('192.0.2.5');
+    await ssh.getByLabel('Логин').fill('tester');
+    await ssh.getByLabel('Пароль',{exact:true}).fill(['test','only'].join('-'));
+    await button(ssh,'Проверить параметры').click();
+    await expect(button(ssh,'Доверять и установить')).toBeVisible();
+    expect(preview).toEqual({id:preview.id,address:'192.0.2.5:22',listen:'0.0.0.0:7744',start:true});
+    await expect(ssh).toContainText('192.0.2.9:7744');
+    await expect(ssh).toContainText(/node-[a-f0-9]{8}/);
+    await expect(ssh).not.toContainText('node-192-0-2-5');
+    await expect(button(ssh,'Назад')).toBeFocused();
+    expect(await ssh.evaluate(x=>x.scrollWidth<=x.clientWidth+1)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(ssh).toHaveCount(0);
+    await expect(listen).toBeEnabled();
+    expect(starts).toBe(0);
+    await page.unroute('**/api/operator-preview');
     await listen.fill('127.0.0.1:0');
     await button(d,'Включить приём').click();
     await expect(button(d,'Отмена')).toBeFocused();
     await button(d,'Подтвердить').click();
     const line=d.getByText(/Приём включён/);
     agent=(await line.textContent()).split(' · ')[1];
+    expect(agent).toMatch(/^127\.0\.0\.1:\d+$/);
     await d.getByLabel('Имя нового узла').fill('bad name');
     await button(d,'Создать приглашение').click();
     await expect(d.getByRole('alert')).toContainText('латинские');

@@ -23,7 +23,7 @@ impl Drop for Service {
 }
 
 pub(super) struct Panel {
-    installing: tokio::sync::Mutex<()>,
+    installing: tokio::sync::Mutex<Option<install::Approval>>,
     home: PathBuf,
     serving: Mutex<Option<Service>>,
 }
@@ -94,7 +94,7 @@ struct Form {
 impl Panel {
     pub fn new(home: PathBuf) -> Self {
         Self {
-            installing: tokio::sync::Mutex::new(()),
+            installing: tokio::sync::Mutex::new(None),
             home,
             serving: Mutex::new(None),
         }
@@ -102,6 +102,21 @@ impl Panel {
 
     pub fn configured(&self) -> bool {
         super::profile::CONTROLLER.exists(&self.home)
+    }
+
+    fn start(&self, listen: SocketAddr) -> Result<Service, Error> {
+        if listen.ip().is_multicast() {
+            return Err(Error::Offline);
+        }
+        let listener = std::net::TcpListener::bind(listen).map_err(|_| Error::Offline)?;
+        listener.set_nonblocking(true).map_err(|_| Error::Offline)?;
+        let address = listener.local_addr().map_err(|_| Error::Offline)?;
+        let listener = TcpListener::from_std(listener).map_err(|_| Error::Offline)?;
+        let dir = self.home.clone();
+        let worker = tokio::spawn(async move {
+            let _ = operator::serve(&dir, listener).await;
+        });
+        Ok(Service { address, worker })
     }
 
     fn apply(
@@ -137,18 +152,10 @@ impl Panel {
                 );
             }
             Action::Start { listen } => {
-                if current.is_some() || listen.ip().is_multicast() {
+                if current.is_some() {
                     return Err(Error::Offline);
                 }
-                let listener = std::net::TcpListener::bind(listen).map_err(|_| Error::Offline)?;
-                listener.set_nonblocking(true).map_err(|_| Error::Offline)?;
-                let address = listener.local_addr().map_err(|_| Error::Offline)?;
-                let listener = TcpListener::from_std(listener).map_err(|_| Error::Offline)?;
-                let dir = home.clone();
-                let worker = tokio::spawn(async move {
-                    let _ = operator::serve(&dir, listener).await;
-                });
-                *current = Some(Service { address, worker });
+                *current = Some(self.start(listen)?);
             }
             Action::Stop { listen } => {
                 if current.as_ref().is_none_or(|s| s.address != listen) {

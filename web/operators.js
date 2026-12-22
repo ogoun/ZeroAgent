@@ -48,13 +48,14 @@ window.operators=async(parent,id,request,el,load)=>{
       clearTimeout(timer);
       timer=setTimeout(()=>{secret='';if(d.open)call()},600000);
     }
+    let bind;
     if(listen){
       el(body,'strong','Приём включён · '+listen);
       const row=controls(body);
       button(row,'Остановить приём',()=>confirmation(row,'Отключить узлы до следующего запуска приёма?',{action:'stop',listen}));
     }else{
-      const input=field('Адрес и порт агента',address||'127.0.0.1:7744','IP:порт');
-      el(body,'p','Для другого узла замените 127.0.0.1 на доступный ему IP агента.');
+      const input=bind=field('Адрес и порт агента',address||'0.0.0.0:7744','IP:порт');
+      el(body,'p','0.0.0.0 принимает Операторов на всех интерфейсах IPv4. Веб-интерфейс остаётся локальным.');
       const row=controls(body);
       button(row,'Включить приём',()=>{
         const listen=input.value.trim();
@@ -87,9 +88,9 @@ window.operators=async(parent,id,request,el,load)=>{
       name.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();invite()}};
       const nav=controls(body);
       button(nav,'Создать приглашение',invite,true);
-      if(listen)button(nav,'Установить по SSH',async()=>{
+      button(nav,'Установить по SSH',async()=>{
         const open=await load('operatorInstall');
-        if(d.open)open(d,id,request,el,listen,name.value,call);
+        if(d.open)open(d,id,request,el,listen,name.value,call,bind?.value.trim());
       });
     }
     const tools=controls(body);
@@ -159,7 +160,7 @@ window.operators=async(parent,id,request,el,load)=>{
         if(d.open)tasks({body,alert,controls,button,call,confirmation,el},op.name,op.binding,data);
       }else{
         query=filter;
-        display(data,op.listen,focusList);
+        display(data,op.action==='stop'?undefined:op.listen,focusList);
       }
     }catch{alert.textContent='Проверьте адрес и порт. Если сеанс изменился, откройте настройки заново.'}
     finally{busy=false;body.inert=false}

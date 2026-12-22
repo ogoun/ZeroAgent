@@ -21,3 +21,7 @@ thiserror.workspace = true
 zeroize.workspace = true
 base64.workspace = true
 blake3.workspace = true
+flate2.workspace = true
+
+[build-dependencies]
+flate2.workspace = true

@@ -719,6 +719,10 @@ fn routes(app: Shared) -> Router {
             post(operators::warnings).layer(DefaultBodyLimit::max(32)),
         )
         .route(
+            "/api/operator-preview",
+            post(operators::install::preview).layer(DefaultBodyLimit::max(512)),
+        )
+        .route(
             "/api/operator-install",
             post(operators::install::submit).layer(DefaultBodyLimit::max(24576)),
         )

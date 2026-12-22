@@ -135,6 +135,15 @@ pub(crate) fn issue(home: &Path, name: &str) -> Result<(Zeroizing<String>, Strin
     Registry::open(home, true)?.issue(name, now()?)
 }
 
+pub(crate) fn ssh_key(
+    home: &Path,
+    address: SocketAddr,
+    fingerprint: &str,
+    confirm: bool,
+) -> Result<bool> {
+    Registry::open(home, true)?.ssh_key(address, fingerprint, confirm)
+}
+
 pub(crate) fn installed(home: &Path, name: &str, binding: &str) -> bool {
     Registry::open(home, false)
         .and_then(|db| db.node(name))
