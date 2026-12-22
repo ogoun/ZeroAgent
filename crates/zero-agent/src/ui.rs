@@ -54,11 +54,19 @@ fn token() -> io::Result<String> {
     Ok(blake3::Hash::from_bytes(random()?).to_hex().to_string())
 }
 
+enum Credential<'a> {
+    Invitation(&'a str),
+    Tab,
+    Reopen,
+}
+
 struct Auth {
     launch: Option<String>,
     created: Instant,
     cookie: String,
     proof: String,
+    instance: String,
+    reopen: String,
     window: Instant,
     failures: u8,
 }
@@ -70,29 +78,43 @@ impl Auth {
             launch: Some(format!("{}.{:08}", token()?, n % 100_000_000)),
             cookie: format!("za_{port}={}", token()?),
             proof: token()?,
+            instance: token()?,
+            reopen: token()?,
             created: Instant::now(),
             window: Instant::now(),
             failures: 0,
         })
     }
 
-    fn authenticate(&mut self, headers: &HeaderMap, pair: Option<&str>) -> Result<(), Code> {
+    fn authenticate(
+        &mut self,
+        headers: &HeaderMap,
+        credential: Credential<'_>,
+    ) -> Result<(), Code> {
         if self.window.elapsed() >= Duration::from_secs(30) {
             self.window = Instant::now();
             self.failures = 0;
         }
         let limit = self.failures >= 6;
-        if let Some(raw) = pair {
-            if limit {
-                return Err(Code::TOO_MANY_REQUESTS);
+        let (header, expected) = match credential {
+            Credential::Invitation(raw) => {
+                if limit {
+                    return Err(Code::TOO_MANY_REQUESTS);
+                }
+                if self.created.elapsed() < TTL
+                    && self.launch.as_deref().is_some_and(|v| same(v, raw))
+                {
+                    self.launch = None;
+                    return Ok(());
+                }
+                self.failures += 1;
+                return Err(Code::UNAUTHORIZED);
             }
-            if self.created.elapsed() < TTL && self.launch.as_deref().is_some_and(|v| same(v, raw))
-            {
-                self.launch = None;
-                return Ok(());
-            }
-        } else if self.launch.is_none()
-            && single(headers, "x-zeroagent").is_some_and(|v| same(v, &self.proof))
+            Credential::Tab => ("x-zeroagent", &self.proof),
+            Credential::Reopen => ("x-zeroagent-reopen", &self.reopen),
+        };
+        if self.launch.is_none()
+            && single(headers, header).is_some_and(|v| same(v, expected))
             && single(headers, "cookie")
                 .is_some_and(|v| v.split(';').any(|kv| same(kv.trim(), &self.cookie)))
         {
@@ -103,6 +125,19 @@ impl Auth {
         }
         self.failures += 1;
         Err(Code::UNAUTHORIZED)
+    }
+
+    fn signed_in(&self) -> Response {
+        let cookie = format!(
+            "{}; Path=/api; SameSite=Strict; HttpOnly; Max-Age=604800",
+            self.cookie
+        );
+        let mut response = ([(header::SET_COOKIE, cookie)], self.proof.clone()).into_response();
+        let handle = format!("{}.{}", self.instance, self.reopen);
+        response
+            .headers_mut()
+            .insert("x-zeroagent-reopen", handle.parse().expect("hex"));
+        response
     }
 }
 
@@ -173,16 +208,43 @@ async fn pair(
     input: String,
 ) -> Result<Response, Code> {
     let mut auth = app.auth.lock().map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
-    auth.authenticate(&headers, Some(&input))?;
-    let cookie = format!("{}; Path=/api; SameSite=Strict; HttpOnly", auth.cookie);
-    Ok(([(header::SET_COOKIE, cookie)], auth.proof.clone()).into_response())
+    auth.authenticate(&headers, Credential::Invitation(&input))?;
+    Ok(auth.signed_in())
+}
+
+// Only a browser that already redeemed the invitation has both the HttpOnly
+// cookie and the separate, origin-bound handle. Never accept either alone.
+async fn reopen(State(app): State<Shared>, headers: HeaderMap) -> Result<Response, Code> {
+    let mut auth = app.auth.lock().map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+    auth.authenticate(&headers, Credential::Reopen)?;
+    if app.session.has_viewer() {
+        return Err(Code::CONFLICT);
+    }
+    auth.proof = token().map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+    Ok(auth.signed_in())
+}
+
+async fn index(State(app): State<Shared>) -> Result<axum::response::Html<String>, Code> {
+    let auth = app.auth.lock().map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+    let page = include_str!("ui/assets/index.html");
+    // A public identifier prevents reusing browser state after a port is recycled.
+    let page = if auth.launch.is_none() {
+        page.replacen(
+            "<html ",
+            &format!("<html data-bfg=\"{}\" ", auth.instance),
+            1,
+        )
+    } else {
+        page.to_owned()
+    };
+    Ok(axum::response::Html(page))
 }
 
 fn check(app: &App, headers: &HeaderMap) -> Result<(), Code> {
     app.auth
         .lock()
         .map_err(|_| Code::INTERNAL_SERVER_ERROR)?
-        .authenticate(headers, None)
+        .authenticate(headers, Credential::Tab)
 }
 
 #[derive(Deserialize)]
@@ -421,6 +483,7 @@ macro_rules! script_routes {
 fn routes(app: Shared) -> Router {
     let mut router = script_routes!(
         Router::new(),
+        "access.js",
         "agenda.js",
         "agentImport.js",
         "reportReview.js",
@@ -782,15 +845,7 @@ fn routes(app: Shared) -> Router {
             "/api/memory",
             post(memory::settings).layer(DefaultBodyLimit::max(8192)),
         )
-        .route(
-            "/",
-            get(|| async {
-                asset(
-                    "text/html; charset=utf-8",
-                    include_str!("ui/assets/index.html"),
-                )
-            }),
-        )
+        .route("/", get(index))
         .route(
             "/start.js",
             get(|| async {
@@ -877,6 +932,7 @@ fn routes(app: Shared) -> Router {
         )
         .route("/api/peers", post(peers).layer(DefaultBodyLimit::max(4096)))
         .route("/api/pair", post(pair).layer(DefaultBodyLimit::max(160)))
+        .route("/api/reopen", post(reopen))
         .route(
             "/api/terminals",
             post(terminal::issue).layer(DefaultBodyLimit::max(512)),
@@ -1040,21 +1096,64 @@ async fn serve_with(
 mod tests {
     use super::*;
     #[test]
+    fn reopening_needs_the_browser_cookie_and_a_separate_handle_after_pairing() {
+        let mut a = Auth::new(1).unwrap();
+        let mut h = HeaderMap::new();
+        h.insert("cookie", a.cookie.parse().unwrap());
+        h.insert("x-zeroagent-reopen", a.reopen.parse().unwrap());
+        assert_eq!(
+            a.authenticate(&h, Credential::Reopen),
+            Err(Code::UNAUTHORIZED)
+        );
+        let ticket = a.launch.clone().unwrap();
+        a.authenticate(&h, Credential::Invitation(&ticket)).unwrap();
+        a.created -= TTL;
+        assert!(a.authenticate(&h, Credential::Reopen).is_ok());
+        assert_eq!(a.authenticate(&h, Credential::Tab), Err(Code::UNAUTHORIZED));
+        let mut other = Auth::new(1).unwrap();
+        let ticket = other.launch.clone().unwrap();
+        other
+            .authenticate(&h, Credential::Invitation(&ticket))
+            .unwrap();
+        assert_eq!(
+            other.authenticate(&h, Credential::Reopen),
+            Err(Code::UNAUTHORIZED)
+        );
+        h.remove("cookie");
+        assert_eq!(
+            a.authenticate(&h, Credential::Reopen),
+            Err(Code::UNAUTHORIZED)
+        );
+        h.insert("cookie", a.cookie.parse().unwrap());
+        h.remove("x-zeroagent-reopen");
+        assert_eq!(
+            a.authenticate(&h, Credential::Reopen),
+            Err(Code::UNAUTHORIZED)
+        );
+    }
+
+    #[test]
     fn one_pair_then_require_both_factors_and_throttle() {
         let mut a = Auth::new(1).unwrap();
         let launch = a.launch.clone().unwrap();
         let mut h = HeaderMap::new();
-        assert_eq!(a.authenticate(&h, None), Err(Code::UNAUTHORIZED));
-        assert!(a.authenticate(&h, Some(&launch)).is_ok());
-        assert_eq!(a.authenticate(&h, Some(&launch)), Err(Code::UNAUTHORIZED));
+        assert_eq!(a.authenticate(&h, Credential::Tab), Err(Code::UNAUTHORIZED));
+        assert!(a.authenticate(&h, Credential::Invitation(&launch)).is_ok());
+        assert_eq!(
+            a.authenticate(&h, Credential::Invitation(&launch)),
+            Err(Code::UNAUTHORIZED)
+        );
         h.insert("cookie", a.cookie.parse().unwrap());
         for _ in 0..4 {
-            assert_eq!(a.authenticate(&h, None), Err(Code::UNAUTHORIZED));
+            assert_eq!(a.authenticate(&h, Credential::Tab), Err(Code::UNAUTHORIZED));
         }
-        assert_eq!(a.authenticate(&h, None), Err(Code::TOO_MANY_REQUESTS));
+        assert_eq!(
+            a.authenticate(&h, Credential::Tab),
+            Err(Code::TOO_MANY_REQUESTS)
+        );
         h.insert("x-zeroagent", a.proof.parse().unwrap());
-        assert!(a.authenticate(&h, None).is_ok());
+        assert!(a.authenticate(&h, Credential::Tab).is_ok());
         h.remove("cookie");
-        assert!(a.authenticate(&h, None).is_err());
+        assert!(a.authenticate(&h, Credential::Tab).is_err());
     }
 }

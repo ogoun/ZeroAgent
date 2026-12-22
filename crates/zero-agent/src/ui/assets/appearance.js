@@ -1,4 +1,4 @@
-// Run before application modules and the first paint. No network or cookies.
+// Run before application modules and the first paint.
 (() => {
   const root = document.documentElement;
   // Some mobile browsers pan the visual viewport over an unchanged layout
@@ -18,7 +18,14 @@
   }
   const scheme = matchMedia('(prefers-color-scheme: dark)');
   const key = 'zero.appearance.v1';
+  // Only these two display preferences follow bfg across loopback ports.
+  const cookie = 'bfg_appearance_v1';
   const read = () => {
+    try {
+      const value = document.cookie.split('; ').find(s => s.startsWith(cookie + '='));
+      const match = value?.slice(cookie.length + 1).match(/^(en|ru)\.(system|dark|light)$/);
+      if (match) return {language:match[1], theme:match[2]};
+    } catch { /* Older per-port preference below. */ }
     try { return JSON.parse(localStorage.getItem(key)) || {}; }
     catch { return {}; }
   };
@@ -83,10 +90,17 @@
     element(actions, 'button', ru ? 'Применить' : 'Apply').type = 'submit';
     form.onsubmit = event => {
       event.preventDefault();
+      const choice = cookie + '=' + language.value + '.' + mode.value;
+      let saved = false;
+      try {
+        document.cookie = choice + '; Path=/; Max-Age=31536000; SameSite=Strict';
+        saved = document.cookie.split('; ').includes(choice);
+      } catch { /* Storage restrictions are reported below. */ }
       try {
         localStorage.setItem(key, JSON.stringify({language: language.value, theme: mode.value}));
-      } catch {
-        note.textContent = ru ? 'Браузер запретил сохранение настроек.' : 'Browser storage is unavailable.';
+      } catch { /* The preference cookie works independently. */ }
+      if (!saved) {
+        note.textContent = ru ? 'Разрешите cookie, чтобы сохранить выбор между запусками.' : 'Allow cookies to remember your choice across launches.';
         return;
       }
       theme = mode.value;

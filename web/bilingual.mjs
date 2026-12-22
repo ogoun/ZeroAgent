@@ -18,6 +18,13 @@ function bootstrap(root, ruDir, page = 'index.html', boot = 'start.js') {
   }
   const en = entry('');
   const ru = entry(ruDir);
+  // Preserve the whitespace in Svelte's character table even when an editor
+  // trims trailing tabs in the generated files.
+  for (const dir of ['',ruDir]) {
+    const js = root + dir + 'app.js';
+    const source = readFileSync(js, 'utf8');
+    writeFileSync(js, source.replace('[...` \t\n', '[...` \\t\\n'));
+  }
   const data = ({main,imports}) => {
     const urls = [main, ...imports];
     if (urls.some(url=>!/^\.?\/?[\w/.-]+\.js$/.test(url))) throw new Error('Invalid entry filename');

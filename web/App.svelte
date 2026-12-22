@@ -4,7 +4,7 @@
   import { confirmCorrection, finishRequests, stopEvent } from './receipts.js';
   import { act, activeTree, hasLink, pair, paired, listen } from './session.js';
 
-  let code = $state(''), connection = $state(paired() ? 'connecting' : 'login');
+  let code = $state(''), connection = $state(paired ? 'connecting' : 'login');
   let error = $state(''), sending = $state(false), draft = $state(''), reply = $state('');
   let project = $state(''), session = $state.raw({});
   let general = $state(false), offline = $state(false);
@@ -173,14 +173,14 @@
 
   function begin() {
     connection='connecting';
-    listen(receive, v=>connection=v,()=>loadModule('operatorAlerts').then(show=>show(activeTree)).catch(()=>{}));
+    listen(receive, v=>connection=v,()=>loadModule('operatorAlerts').then(show=>show(activeTree)).catch(()=>{}),loadModule);
   }
-  if (paired()) begin();
+  if (paired) begin();
   async function login(e) {
     e.preventDefault();
     if (sending) return;
     sending=true; error='';
-    try {await pair(code); code=''; begin();}
+    try {await pair(code,loadModule); code=''; begin();}
     catch(e){error=e.message;}
     finally {sending=false;}
   }
@@ -325,14 +325,17 @@
 {#snippet brand()}
   <div class="brand"><svg viewBox="0 0 32 32" width="31" height="31" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M9 10h13l-12 12h13M10 15l-2 2m16-2-2 2" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>ZeroAgent</div>
 {/snippet}
-{#if connection==='login' || connection==='denied'}
+{#if connection==='login' || connection==='denied' || connection==='occupied'}
   <link rel="stylesheet" href="/login.css"/>
   <main class="login">
     <section>
       {@render brand()}
       <zero-appearance></zero-appearance>
       <h1>Вход в проект</h1>
-      {#if hasLink && connection!=='denied'}
+      {#if connection==='occupied'}
+        <p>Проект уже открыт. Закройте другую вкладку и повторите вход.</p>
+        <button class="primary" onclick={begin}>Вернуться в проект</button>
+      {:else if hasLink && connection!=='denied'}
         <p>Введите 8 цифр из окна <code>bfg ui</code> или <code>bfg daemon</code>.</p>
         <form onsubmit={login}>
           <label for="pin">Одноразовый код</label>

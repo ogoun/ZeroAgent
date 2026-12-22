@@ -2,23 +2,19 @@
 const link = location.hash.slice(1);
 if (location.hash) history.replaceState(null, '', '/');
 
-// На прежнем порту может запуститься новый процесс с другой одноразовой ссылкой.
-let proof = link ? '' : sessionStorage.getItem('zeroagent') || '';
-export const paired = () => !!proof;
-export const hasLink = /^[\da-f]{64}$/.test(link);
+// A new process on the same port must always start with its own invitation.
+const instance = document.documentElement.dataset.bfg;
+let proof = '';
+export const paired = !!instance;
+export const hasLink = !instance && /^[\da-f]{64}$/.test(link);
 // Reloading to switch languages must keep an unused invitation in the fragment.
 // Never persist the pairing link in web storage or send it in an HTTP URL.
 window.addEventListener('zero-before-language-reload', () => {
   if (hasLink && !proof) history.replaceState(null, '', '/#' + link);
 });
 
-export async function pair(code) {
-  const result = await fetch('/api/pair', {method:'POST', body:link + '.' + code});
-  if (!result.ok) throw Error(result.status === 429
-    ? 'Слишком много попыток. Подождите 30 секунд.'
-    : 'Код неверный или срок действия ссылки истёк.');
-  proof = await result.text();
-  sessionStorage.setItem('zeroagent',proof);
+export async function pair(code,load) {
+  proof = await (await load('access'))({pair:link + '.' + code});
 }
 
 function post(view,body,signal){
@@ -39,7 +35,7 @@ export async function activeTree(id,signal,view='tree') {
   return result.json();
 }
 
-export async function listen(receive,status,nodes) {
+export async function listen(receive,status,nodes,load) {
   let after = 0;
   let delay = 400;
   for (;;) {
@@ -48,6 +44,10 @@ export async function listen(receive,status,nodes) {
     window.addEventListener('offline',abort);
     let timer=setTimeout(abort,35000);
     try {
+      if (!proof) {
+        proof = await (await load('access'))({instance,signal:controller.signal,status});
+        if (!proof) return;
+      }
       const result = await fetch('/api/events', {
         signal:controller.signal,
         headers:{'X-ZeroAgent':proof,'Last-Event-ID':String(after)}
@@ -79,7 +79,11 @@ export async function listen(receive,status,nodes) {
           if (item.id !== after + 1 && item.kind !== 'gap') throw Error();
           receive(item);
           after = item.id;
-          if (item.kind === 'exit') {sessionStorage.removeItem('zeroagent');reader.cancel().catch(()=>{});return;}
+          if (item.kind === 'exit') {
+            reader.cancel().catch(()=>{});
+            try {sessionStorage.removeItem('zeroagent');localStorage.removeItem('zeroagent.reopen');} catch {}
+            return;
+          }
         }
       }
     } catch { /* Повторяем только чтение с последнего обработанного номера. */ }

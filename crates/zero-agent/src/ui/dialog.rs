@@ -630,6 +630,10 @@ impl Session {
         log.waiting.take();
     }
 
+    pub(super) fn has_viewer(&self) -> bool {
+        self.changed.receiver_count() > 0
+    }
+
     pub fn stream(
         &self,
         after: u64,

@@ -14,7 +14,7 @@ test('loopback, one pairing, state, consent, resume, mobile and model', async ({
   writeFileSync(resolve(cwd,'sample file.txt'),'A safe example <script>alert(1)</script>');
   writeFileSync(resolve(cwd,'example.key'),'hidden example');
   writeFileSync(resolve(base,'outside.txt'),'outside example');
-  const env={...process.env,ZA_HOME:home,LLAMA_URL:process.env.BFG_TEST_LLAMA || 'http://127.0.0.1:1'};
+  const env={...process.env,ZA_HOME:home,ZA_OPERATOR_LISTEN:'off',LLAMA_URL:process.env.BFG_TEST_LLAMA || 'http://127.0.0.1:1'};
   delete env.ZA_MEMORY_TOKEN;
   delete env.ZAM_TOKEN;
   const server=spawn(process.env.BFG_TEST_BIN || 'bfg',['ui'],{cwd,env,windowsHide:true});

@@ -340,7 +340,11 @@ The browser files ship inside the binary. When changing the web source, run `npm
 
 ### Language and theme
 
-The browser opens in English and follows your system theme. Select **EN** or **РУ** on the sign-in page or in the sidebar. Choose English or Russian and **System**, **Light** or **Dark**. Preview a theme immediately, press Escape to cancel, or select **Apply** to save. Save your work before changing language because the page reloads. Preferences are stored in the browser for the current origin, including its port. The terminal prompts and `bfg --help` default to English. Set `ZA_LANG=ru` for Russian, for example `$env:ZA_LANG='ru'` in PowerShell. Approval prompts use `[y/N]` in both languages.
+The browser opens in English and follows your system theme. Select **EN** or **РУ** on the sign-in page or in the sidebar. Choose English or Russian and **System**, **Light** or **Dark**. Preview a theme immediately, press Escape to cancel, or select **Apply** to save. Save your work before changing language because the page reloads. Allow cookies for `127.0.0.1` to keep these choices across local ZeroAgent projects and launches, even when the port changes. The terminal prompts and `bfg --help` default to English. Set `ZA_LANG=ru` for Russian, for example `$env:ZA_LANG='ru'` in PowerShell. Approval prompts use `[y/N]` in both languages.
+
+### Return to a chat
+
+For the first sign-in, open the terminal link and enter the eight-digit code within five minutes. Keep both private. If you close the tab while the same server is running, open the terminal link or the address from your history in the same browser profile. Your conversation returns without another code. If a tab is still connected, close it and select **Return to project**. Keep the site's browser data. The sign-in cookie lasts seven days from sign-in or recovery. After restarting the server, use its new link and code. On shared computers, stop the server with Ctrl+C when finished.
 
 ### Chat on a phone
 

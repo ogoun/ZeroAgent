@@ -41,7 +41,7 @@ test('loopback API checks origin and response policy on each route',async({page,
       isolated(response,path==='/');
     }
     const before=await page.locator('.accepted').count();
-    for(const path of ['/api/act','/api/pair','/api/tree','/api/timeline','/api/peers','/api/terminals','/api/events','/api/markdown','/api/templates','/api/workspace','/api/file-edit']){
+    for(const path of ['/api/act','/api/pair','/api/reopen','/api/tree','/api/timeline','/api/peers','/api/terminals','/api/events','/api/markdown','/api/templates','/api/workspace','/api/file-edit']){
       const url=base+path;
       const method=path==='/api/events'?'GET':'POST';
       for(const headers of [{Origin:foreign},{Origin:'null'},{Host:'example.invalid',Origin:base}]){
@@ -87,7 +87,7 @@ test('terminal proof stays in the tab and a failed handshake consumes its ticket
   });
 });
 
-test('same profile needs a tab proof and fresh profile needs pairing',async({page,context,browser},info)=>{
+test('active tab keeps its session and a fresh profile cannot reopen it',async({page,context,browser},info)=>{
   await withLocalModel(page,info,offline,async({ready})=>{
     const base=new URL(page.url()).origin;
     const guest=await browser.newContext({serviceWorkers:'block'});
@@ -104,6 +104,7 @@ test('same profile needs a tab proof and fresh profile needs pairing',async({pag
         await other.goto(base+'/?server=https%3A%2F%2Fexample.invalid&peer=example.invalid');
         const fresh=other===otherProfile;
         await expect(other.getByRole('heading',{name:fresh?'Sign in to project':'Вход в проект'})).toBeVisible();
+        await expect(other.getByRole('button',{name:'Вернуться в проект'})).toHaveCount(fresh ? 0 : 1);
         await expect(other.getByLabel(fresh?'One-time code':'Одноразовый код')).toHaveCount(0);
         await expect(other.locator('.feed')).toHaveCount(0);
         const result=await other.evaluate(async()=>{

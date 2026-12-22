@@ -1,4 +1,6 @@
 {
+  "Проект уже открыт. Закройте другую вкладку и повторите вход.": "The project is already open. Close the other tab and try again.",
+  "Вернуться в проект": "Return to project",
   "Оператор запущен, узел на связи.": "The Operator is running and the node is online.",
   "Автозапуск при загрузке включён. Для работы агента с узлом выберите «Дать доступ проекту».": "Startup at boot is enabled. Choose Grant project access to let the agent use this node.",
   "Автозапуск включён, но узел не ответил. Проверьте службу на узле.": "Startup at boot is enabled, but the node did not respond. Check the service on the node.",
