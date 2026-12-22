@@ -6,6 +6,7 @@ window.operators=async(parent,id,request,el,load)=>{
   const d=el(document.body,'dialog','','palette prefs operators');
   d.setAttribute('aria-label','Узлы');
   d.onkeydown=e=>e.stopPropagation();
+  let query='',offset=0;
   let secret='',timer,busy=false;
   d.onclose=()=>{abort.abort();secret='';clearTimeout(timer);d.remove()};
   const top=el(d,'header');
@@ -38,63 +39,8 @@ window.operators=async(parent,id,request,el,load)=>{
     button(row,'Подтвердить',()=>call(op));
     cancel.focus();
   };
-  const tasks=(name,binding,{schedules,active,history,baseline,added,removed})=>{
-    body.replaceChildren();
-    alert.textContent='';
-    const title={listeners:'Слушающие TCP-порты',security_updates:'Обновления безопасности Windows'};
-    const frequency={once:'Один раз',daily:'Раз в сутки',weekly:'Раз в неделю'};
-    const date=at=>new Date(at*1000).toLocaleString('ru-RU');
-    const bar=controls(body);
-    button(bar,'← Узлы',()=>call());
-    el(bar,'strong',name);
-    button(bar,'Обновить',()=>call({action:'tasks',name,binding}));
-    if(active)el(body,'p','Выдано задание №'+active.id+' · '+title[active.kind]+'. Отмена расписания остановит только будущие запуски.');
-    for(const kind of Object.keys(title)){
-      const label=el(body,'strong',title[kind]);
-      const ports=kind==='listeners';
-      const plan=schedules.find(s=>s.kind===kind);
-      el(body,'p',ports?'На самом узле с --allow-listeners.':
-        'Нужны --allow-security-updates и права администратора. Без перезагрузки.');
-      if(plan){
-        el(body,'p',frequency[plan.frequency]+' · '+date(plan.due));
-        const row=controls(body);
-        button(row,'Отменить расписание',()=>confirmation(row,'Снять «'+title[kind]+'»?',{action:'cancel',name,binding,kind}));
-      }else if(active?.kind!==kind){
-        const row=controls(body),period=el(row,'select');
-        period.setAttribute('aria-label','Период · '+label.textContent);
-        for(const [key,value] of Object.entries(frequency))el(period,'option',value).value=key;
-        button(row,ports?'Проверять порты':'Устанавливать обновления',()=>{
-          const value=period.value;
-          confirmation(row,name+' · '+(ports?'Проверить порты':'Установить обновления безопасности')+' при следующем подключении. '+frequency[value]+'?',{action:'schedule',name,binding,kind,frequency:value});
-        });
-      }
-    }
-    if(!history.length)return;
-    const changes=added.length||removed.length;
-    if(changes){
-      const warning=el(body,'p','Изменения TCP. '+(added.length?'Добавлены '+added.join(', ')+'. ':'')+(removed.length?'Исчезли '+removed.join(', '):''));
-      warning.setAttribute('role','alert');warning.style.color='var(--warning)';
-    }
-    const last=history.findLast(r=>r.job.kind==='listeners');
-    el(body,'strong','Последние результаты');
-    const errors={denied:'Нет разрешения на узле',failed:'Ошибка выполнения',unsupported:'Система не поддерживается',interrupted:'Выполнение прервано. Проверьте узел перед повтором',expired:'Срок истёк. Результат неизвестен'};
-    for(const row of history.reverse()){
-      const {job,at,report}=row;
-      el(body,'p','№'+job.id+' · '+title[job.kind]+' · '+date(at));
-      const update=report.updated;
-      if(update)el(body,'strong','Установлено '+update.installed+', осталось '+update.remaining+(update.reboot?'. Требуется перезагрузка':''));
-      else if(report.ports){
-        el(body,'strong','TCP · '+(report.ports.tcp.join(', ')||'нет портов'));
-        if(row===last){
-          if(!baseline||changes){
-            const nav=controls(body);
-            button(nav,'Принять за образец',()=>confirmation(nav,'Сравнивать с результатом №'+job.id+'?',{action:'baseline',name,binding,id:job.id}));
-          }else el(body,'p','Совпадает с образцом');
-        }
-      }else el(body,'strong',errors[report]||'Проверьте узел');
-    }
-  };
-  const display=({listen,nodes,now,invitation},address)=>{
+  const display=({listen,nodes,now,invitation,total,limit,offset:start},address,focusList)=>{
+    offset=start;
     body.replaceChildren();
     alert.textContent='';
     if(invitation){
@@ -157,9 +103,25 @@ window.operators=async(parent,id,request,el,load)=>{
     ]){
       el(help,'p',title);el(help,'code',cmd);
     }
+    const search=field('Поиск по имени узла',query,'');
+    search.type='search';search.maxLength=48;
     const bar=controls(body);
-    el(bar,'strong','Узлы · '+nodes.length);
+    const show=(skip,value=query)=>call({action:'list'},value,skip,true);
+    const find=()=>show(0,search.value.trim());
+    bar.style.marginTop='8px';
+    search.onkeydown=e=>{
+      if(e.key==='Escape'){e.preventDefault();d.close()}
+      if(e.key==='Enter'){e.preventDefault();find()}
+    };
+    search.onsearch=()=>{if(!search.value&&query)show(0,'')};
+    button(bar,'Найти',find);
+    if(query)button(bar,'Сбросить',()=>show(0,''));
     button(bar,'Обновить',()=>call());
+    const nav=controls(body);
+    el(nav,'strong','Узлы · '+(total>limit?(start+1)+'–'+(start+nodes.length)+' / ':'')+total).setAttribute('role','status');
+    if(start)button(nav,'Назад',()=>show(start-limit));
+    if(start+nodes.length<total)button(nav,'Далее',()=>show(start+limit));
+
     for(const node of nodes){
       const row=controls(body),name=node.name,binding=node.binding;
       el(row,'strong',name);
@@ -175,18 +137,30 @@ window.operators=async(parent,id,request,el,load)=>{
       }
       button(row,'Отозвать',()=>confirmation(row,'Отозвать доступ для '+name+'?',{action:'revoke',name,binding}));
     }
+    if(nodes.length>10)button(controls(body),'↑ '+nav.firstChild.textContent,()=>search.focus());
+    if(focusList){
+      search.focus({preventScroll:true});
+      if(d.scrollHeight-d.clientHeight<48)d.scrollTop=0;
+      else search.parentElement.scrollIntoView({block:'start'});
+    }
   };
-  async function call(op={action:'list'}){
+  async function call(op={action:'list'},filter=query,skip=offset,focusList=false){
     if(busy)return;
     busy=true;body.inert=true;
     try{
-      const data=await request({id,op},abort.signal,'operators');
+      const data=await request({id,op,query:filter,offset:skip},abort.signal,'operators');
       if(!d.open)return;
       if(data.error){alert.textContent=data.error;return;}
       window.operatorAlerts?.(request);
       if(op.action==='revoke'){secret='';clearTimeout(timer)}
       body.inert=false;
-      if(data.history)tasks(op.name,op.binding,data);else display(data,op.listen);
+      if(data.history){
+        const tasks=await load('operatorTasks');
+        if(d.open)tasks({body,alert,controls,button,call,confirmation,el},op.name,op.binding,data);
+      }else{
+        query=filter;
+        display(data,op.listen,focusList);
+      }
     }catch{alert.textContent='Проверьте адрес и порт. Если сеанс изменился, откройте настройки заново.'}
     finally{busy=false;body.inert=false}
   }

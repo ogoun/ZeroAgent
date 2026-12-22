@@ -1201,6 +1201,7 @@
   "Узел ·": "Node ·",
   "Узел зарегистрирован. В папке ZeroAgent-Operator на узле запустите Оператор с нужными разрешениями.": "Node registered. In the ZeroAgent-Operator folder on the node, run Operator with the required permissions.",
   "Узел сможет искать и читать файлы в этом проекте. Лимит 24 576 токенов. Ответ приходит с другого компьютера.": "The node can search and read files in this project. Limit 24,576 tokens. The response comes from another computer.",
+  "Поиск по имени узла": "Search by node name",
   "Узлы": "Nodes",
   "Узлы ZeroAgent": "ZeroAgent nodes",
   "Узлы ·": "Nodes ·",

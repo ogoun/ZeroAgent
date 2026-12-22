@@ -164,13 +164,13 @@ jobs:
           "$harbor_python" -m pip install --only-binary=:all: harbor==0.30.0
           BFG_HARBOR_TEST_BIN="$PWD/target/debug/bfg" "$harbor_python" -B -X utf8 scripts/harbor_check.py -v
           "$harbor_python" -B -X utf8 scripts/test_arena_harbor.py -v
-      - name: Memory settings through an isolated Chromium profile
+      - name: Memory and Operator settings through an isolated Chromium profile
         if: runner.os == 'Linux'
         working-directory: web
         run: |
           npm ci --ignore-scripts
           ./node_modules/.bin/playwright install --with-deps chromium --only-shell
-          BFG_TEST_BIN="$GITHUB_WORKSPACE/target/debug/bfg" npm test -- memory-settings.spec.js settings.spec.js table-replies.spec.js
+          BFG_TEST_BIN="$GITHUB_WORKSPACE/target/debug/bfg" npm test -- memory-settings.spec.js settings.spec.js table-replies.spec.js operators.spec.js
       # Ядро отдельно: при --workspace функции объединяются, и za-core видел бы za-llm
       # с gateway/http (ARC-011).
       - if: ${{ !cancelled() }}

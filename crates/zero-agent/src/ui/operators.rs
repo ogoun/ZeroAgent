@@ -76,6 +76,10 @@ enum Action {
 struct Form {
     id: u64,
     op: Action,
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    offset: usize,
 }
 
 impl Panel {
@@ -91,7 +95,14 @@ impl Panel {
         super::profile::CONTROLLER.exists(&self.home)
     }
 
-    fn apply(&self, op: Action, project: &str, trust: Option<&str>) -> Result<Value, Error> {
+    fn apply(
+        &self,
+        op: Action,
+        project: &str,
+        trust: Option<&str>,
+        query: &str,
+        offset: usize,
+    ) -> Result<Value, Error> {
         let home = &self.home;
         let mut current = self.serving.lock().map_err(|_| Error::Storage)?;
         if current.as_ref().is_some_and(|s| s.worker.is_finished()) {
@@ -164,10 +175,11 @@ impl Panel {
                 return operator::overview(home, &name, &binding);
             }
         }
-        Ok(
-            json!({"nodes":operator::project_nodes(home,project,trust)?, "now":operator::now()?,
-            "listen":current.as_ref().map(|s|s.address),"invitation":code.as_ref().map(|s|s.as_str())}),
-        )
+        let mut page = operator::project_nodes(home, project, trust, query, offset)?;
+        page["now"] = operator::now()?.into();
+        page["listen"] = json!(current.as_ref().map(|s| s.address));
+        page["invitation"] = json!(code.as_ref().map(|s| s.as_str()));
+        Ok(page)
     }
 }
 
@@ -191,7 +203,12 @@ pub(super) async fn settings(
     input: String,
 ) -> Result<Response, Code> {
     check(&app, &headers)?;
-    let Form { id, op } = serde_json::from_str(&input).map_err(|_| Code::BAD_REQUEST)?;
+    let Form {
+        id,
+        op,
+        query,
+        offset,
+    } = serde_json::from_str(&input).map_err(|_| Code::BAD_REQUEST)?;
     let path = app.session.with_ready(id, |p| (p.to_path_buf(), false))?;
     let project = crate::home::project_id(&path).map_err(|_| Code::CONFLICT)?;
     let trust = if matches!(
@@ -217,7 +234,7 @@ pub(super) async fn settings(
         }
         let body = app
             .operators
-            .apply(op, &project, trust.as_deref())
+            .apply(op, &project, trust.as_deref(), &query, offset)
             .unwrap_or_else(|e| json!({"error":e.to_string()}));
         (
             (

@@ -456,6 +456,7 @@ fn routes(app: Shared) -> Router {
         "models.js",
         "operatorAlerts.js",
         "operatorInstall.js",
+        "operatorTasks.js",
         "operators.js",
         "peers.js",
         "policyView.js",

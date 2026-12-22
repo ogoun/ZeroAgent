@@ -55,7 +55,8 @@ if(read('finder.js').length>3*1024) throw Error('File search exceeds its lazy bu
 if(read('fileChecks.js').length>3*1024) throw Error('Project commands exceed their lazy budget');
 if(read('policyView.js').length>4*1024) throw Error('Policy details exceed their lazy budget');
 if(read('auditView.js').length>4*1024) throw Error('Access log exceeds its lazy budget');
-if(read('operators.js').length>8*1024) throw Error('Operator settings exceed their lazy budget');
+if(read('operators.js').length>6*1024) throw Error('Operator settings exceed their lazy budget');
+if(read('operatorTasks.js').length>4*1024) throw Error('Operator tasks exceed their lazy budget');
 if(read('operatorInstall.js').length>6*1024) throw Error('Operator installation exceeds its lazy budget');
 if(read('operatorAlerts.js').length>3*1024) throw Error('Operator alerts exceed their lazy budget');
 if(read('fileText.js').length>3*1024) throw Error('Text previews exceed their lazy budget');

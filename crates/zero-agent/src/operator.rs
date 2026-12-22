@@ -1,14 +1,18 @@
 //! Trusted operator management. No credentials in CLI arguments, project
 //! journals, model requests or the agent's interactive output.
 mod operations;
+mod registry;
 use crate::ui::profile::{CONTROLLER, NODE, ProfileFile};
+use registry::Registry;
 use serde::{Serialize, de::DeserializeOwned};
+use std::sync::Arc;
 use std::{
     io::{IsTerminal, Read, Write},
     net::SocketAddr,
     path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use tokio::sync::{mpsc, oneshot};
 use tokio::{
     net::{TcpListener, TcpStream},
     task::JoinSet,
@@ -116,36 +120,22 @@ impl<T: Serialize + DeserializeOwned> Profile<T> {
     }
 }
 
-fn controller(home: &Path) -> Result<Profile<Controller>> {
-    Profile::open(home, CONTROLLER, || Err(Error::Storage))
-}
-
 pub(crate) fn invite(home: &Path, name: &str) -> Result<Zeroizing<String>> {
     issue(home, name).map(|p| p.0)
 }
 
 pub(crate) fn issue(home: &Path, name: &str) -> Result<(Zeroizing<String>, String)> {
-    let mut profile = Profile::open(home, CONTROLLER, Controller::new)?;
-    let ticket = profile.data.invite(name, now()?)?;
-    let binding = profile
-        .data
-        .status()
-        .into_iter()
-        .find(|r| r.name == name)
-        .ok_or(Error::Invitation)?
-        .binding;
-    profile.save(home)?;
-    Ok((ticket, binding))
+    Registry::open(home, true)?.issue(name, now()?)
 }
 
 pub(crate) fn installed(home: &Path, name: &str, binding: &str) -> bool {
-    controller(home).is_ok_and(|p| p.data.installed(name, binding))
+    Registry::open(home, false)
+        .and_then(|db| db.node(name))
+        .is_ok_and(|hub| hub.installed(name, binding))
 }
 
 pub(crate) fn revoke(home: &Path, name: &str) -> Result<()> {
-    let mut profile = controller(home)?;
-    profile.data.revoke(name)?;
-    profile.save(home)
+    Registry::open(home, false)?.change(name, |hub| hub.revoke(name))
 }
 
 pub(crate) mod tool;
@@ -153,54 +143,48 @@ pub(crate) mod tool;
 pub(crate) fn warnings(
     home: &Path,
 ) -> Result<std::collections::BTreeMap<String, Vec<&'static str>>> {
-    let mut alerts = std::collections::BTreeMap::new();
-    if CONTROLLER.exists(home) {
-        let profile = controller(home)?;
-        for node in profile.data.status() {
-            if node.last_seen.is_some()
-                && let Some(state) = profile.data.overview(&node.name)
-            {
-                let warnings = state.warnings();
-                if !warnings.is_empty() {
-                    alerts.insert(node.name, warnings);
-                }
-            }
-        }
+    if !CONTROLLER.exists(home) {
+        return Ok(Default::default());
     }
-    Ok(alerts)
+    let mut hub = Registry::open(home, false)?.alerts()?;
+    Ok(hub
+        .take_records()
+        .into_iter()
+        .map(|(name, node)| (name, node.warnings()))
+        .collect())
 }
 
 pub(crate) fn project_nodes(
     home: &Path,
     project: &str,
     trust: Option<&str>,
-) -> Result<Vec<serde_json::Value>> {
-    if CONTROLLER.read(home).map_err(|_| Error::Storage)?.is_none() {
-        return Ok(vec![]);
+    query: &str,
+    offset: usize,
+) -> Result<serde_json::Value> {
+    const PAGE: usize = 50;
+    if !CONTROLLER.exists(home) {
+        return Ok(serde_json::json!({"nodes":[],"total":0,"offset":0,"limit":PAGE}));
     }
-    let profile = controller(home)?;
-    profile
-        .data
-        .status()
-        .into_iter()
-        .map(|node| {
-            let mut v = serde_json::to_value(&node).map_err(|_| Error::Storage)?;
-            v["assigned"] = profile.data.assigned(&node.name, project).into();
-            v["trusted"] = trust.is_some().into();
-            v["enabled"] = trust
-                .and_then(|t| profile.data.authorization(&node.name, project, t))
-                .is_some()
-                .into();
-            Ok(v)
-        })
-        .collect()
+    let (hub, total, start) = Registry::open(home, false)?.page(query, offset, PAGE)?;
+    let mut nodes = Vec::new();
+    for node in hub.status() {
+        let mut v = serde_json::to_value(&node).map_err(|_| Error::Storage)?;
+        v["assigned"] = hub.assigned(&node.name, project).into();
+        v["trusted"] = trust.is_some().into();
+        v["enabled"] = trust
+            .and_then(|t| hub.authorization(&node.name, project, t))
+            .is_some()
+            .into();
+        nodes.push(v);
+    }
+    Ok(serde_json::json!({"nodes":nodes,"total":total,"offset":start,"limit":PAGE}))
 }
 
 pub(crate) fn list(home: &Path) -> Result<Vec<za_operator::Status>> {
-    if CONTROLLER.read(home).map_err(|_| Error::Storage)?.is_none() {
+    if !CONTROLLER.exists(home) {
         return Ok(vec![]);
     }
-    Ok(controller(home)?.data.status())
+    Registry::open(home, false)?.list()
 }
 
 pub(crate) fn change(
@@ -209,37 +193,90 @@ pub(crate) fn change(
     binding: &str,
     update: impl FnOnce(&mut Controller) -> Result<()>,
 ) -> Result<()> {
-    let mut profile = controller(home)?;
-    profile.data.check_binding(name, binding)?;
-    update(&mut profile.data)?;
-    profile.save(home)
+    Registry::open(home, false)?.change(name, |hub| {
+        hub.check_binding(name, binding)?;
+        update(hub)
+    })
 }
 
 pub(crate) fn overview(home: &Path, name: &str, binding: &str) -> Result<serde_json::Value> {
-    let profile = controller(home)?;
-    profile.data.check_binding(name, binding)?;
-    let state = profile.data.overview(name).ok_or(Error::Job)?;
+    let hub = Registry::open(home, false)?.node(name)?;
+    hub.check_binding(name, binding)?;
+    let state = hub.overview(name).ok_or(Error::Job)?;
     serde_json::to_value(state).map_err(|_| Error::Storage)
 }
 
-async fn session(home: &Path, socket: TcpStream) -> Result<()> {
-    // No locks across network I/O. Re-read inside the commit path so an
-    // invitation revoked during TLS cannot register a new node.
-    let request = controller(home)?.data.receive(socket, now()?).await?;
-    let mut profile = controller(home)?;
-    let reply = profile.data.authorize(request, now()?)?;
-    profile.save(home)?;
-    reply.send().await
+// This bounds concurrent open sockets, independently of the size of the registry.
+const IN_FLIGHT: usize = 128;
+type Contact = (
+    za_operator::Request,
+    oneshot::Sender<Result<za_operator::Response>>,
+);
+
+struct Host {
+    listener: za_operator::Listener,
+    sender: mpsc::Sender<Contact>,
+    _writer: JoinSet<()>,
+}
+
+impl Host {
+    fn open(home: &Path) -> Result<Self> {
+        let mut registry = Registry::open(home, false)?;
+        let listener = registry.listener(home)?;
+        let (sender, mut inbox) = mpsc::channel::<Contact>(IN_FLIGHT);
+        let mut writer = JoinSet::new();
+        writer.spawn(async move {
+            loop {
+                let mut batch = Vec::new();
+                if inbox.recv_many(&mut batch, IN_FLIGHT).await == 0 {
+                    break;
+                }
+                // The worker never holds the database lock over network I/O.
+                let task = tokio::task::spawn_blocking(move || {
+                    let (requests, senders): (Vec<_>, Vec<_>) = batch.into_iter().unzip();
+                    if let Ok(responses) = registry.commit_contacts(requests) {
+                        for (sender, response) in senders.into_iter().zip(responses) {
+                            let _ = sender.send(response);
+                        }
+                    }
+                    registry
+                });
+                let Ok(db) = task.await else { break };
+                registry = db;
+            }
+        });
+        Ok(Self {
+            listener,
+            sender,
+            _writer: writer,
+        })
+    }
+
+    async fn session(self: Arc<Self>, socket: TcpStream) -> Result<()> {
+        let request = self.listener.receive(socket).await?;
+        let (reply, received) = oneshot::channel();
+        self.sender
+            .send((request, reply))
+            .await
+            .map_err(|_| Error::Storage)?;
+        received.await.map_err(|_| Error::Storage)??.send().await
+    }
 }
 
 pub(crate) async fn serve(home: &Path, listener: TcpListener) -> Result<()> {
     let mut sessions = JoinSet::new();
+    let mut host = None;
     loop {
         tokio::select! {
-            result=listener.accept(), if sessions.len()<16 => {
+            result=listener.accept(), if sessions.len()<IN_FLIGHT => {
                 let (socket,_) = result.map_err(|_|Error::Offline)?;
-                let dir=home.to_owned();
-                sessions.spawn(async move {session(&dir,socket).await});
+                // The listener may start before the very first invitation.
+                if host.is_none() {
+                    host=Host::open(home).ok().map(Arc::new);
+                }
+                if let Some(server)=&host {
+                    sessions.spawn(server.clone().session(socket));
+                }
             }
             _=sessions.join_next(), if !sessions.is_empty()=>{}
         }

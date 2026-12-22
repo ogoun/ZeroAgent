@@ -1,6 +1,17 @@
 use super::*;
 use tokio::net::TcpListener;
 
+async fn accept(
+    socket: TcpStream,
+    controller: &Identity,
+    pins: &[&[u8]],
+) -> Result<(Channel, Vec<u8>)> {
+    let pins: Vec<_> = pins.iter().map(|p| p.to_vec()).collect();
+    let registered: Arc<Registered> = Arc::new(move |peer| pins.iter().any(|p| p == peer));
+    let acceptor = server(controller, registered.clone())?;
+    Channel::accept(socket, &acceptor, &registered).await
+}
+
 async fn sockets() -> (TcpStream, TcpStream) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let (a, b) = tokio::join!(
@@ -17,7 +28,7 @@ async fn mutual_tls_framing_and_pins() {
     let (a, b) = sockets().await;
     let peers = [worker.cert.as_slice()];
     let (server, client) = tokio::join!(
-        Channel::accept(a, &host, &peers),
+        accept(a, &host, &peers),
         Channel::connect(b, &worker, &host.cert)
     );
     let (mut server, peer) = server.unwrap();
@@ -25,7 +36,7 @@ async fn mutual_tls_framing_and_pins() {
     assert_eq!(peer, worker.cert);
     let unrelated = Identity::new().unwrap();
     assert_eq!(
-        verify(server.0.get_ref().1, &[&unrelated.cert]),
+        verify(server.0.get_ref().1, |peer| peer == unrelated.cert),
         Err(Error::Untrusted)
     );
     client.send(&"ready").await.unwrap();
@@ -46,18 +57,23 @@ async fn foreign_peer_on_either_side_fails() {
     let (a, b) = sockets().await;
     let peers = [worker.cert.as_slice()];
     let (server, _) = tokio::join!(
-        Channel::accept(a, &host, &peers),
+        accept(a, &host, &peers),
         Channel::connect(b, &other, &host.cert)
     );
     assert!(matches!(server, Err(Error::Untrusted)));
     let (a, b) = sockets().await;
     let (server, client) = tokio::join!(
-        Channel::accept(a, &other, &peers),
+        accept(a, &other, &peers),
         Channel::connect(b, &worker, &host.cert)
     );
     assert!(server.is_err());
     assert!(matches!(client, Err(Error::Untrusted)));
-    assert!(super::server(&host, &[]).is_err());
+    let (a, b) = sockets().await;
+    let (server, _) = tokio::join!(
+        accept(a, &host, &[]),
+        Channel::connect(b, &worker, &host.cert)
+    );
+    assert!(matches!(server, Err(Error::Untrusted)));
 }
 
 #[tokio::test]
@@ -70,7 +86,7 @@ async fn no_classical_fallback() {
     classic.kx_groups = vec![rustls::crypto::ring::kx_group::X25519];
     let dial = client(&worker, &host.cert, Arc::new(classic)).unwrap();
     let (server, client) = tokio::join!(
-        Channel::accept(a, &host, &peers),
+        accept(a, &host, &peers),
         dial.connect(ServerName::try_from(DOMAIN).unwrap(), b)
     );
     assert!(matches!(server, Err(Error::Untrusted)));

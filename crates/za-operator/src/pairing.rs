@@ -7,12 +7,32 @@ use crate::{
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as BASE64};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use std::{collections::BTreeMap, net::SocketAddr, time::Duration};
 use tokio::{net::TcpStream, time::timeout};
 use zeroize::Zeroizing;
 
+type Registered = dyn Fn(&[u8]) -> bool + Send + Sync;
+
+/// Reusable TLS configuration. A live registry lookup also sees CLI revocations.
+pub struct Listener {
+    acceptor: tokio_rustls::TlsAcceptor,
+    registered: Arc<Registered>,
+}
+
+impl Listener {
+    pub async fn receive(&self, socket: TcpStream) -> Result<Request> {
+        let (mut channel, peer) = Channel::accept(socket, &self.acceptor, &self.registered).await?;
+        let message = channel.recv().await?;
+        Ok(Request {
+            channel,
+            peer,
+            message,
+        })
+    }
+}
+
 const LIFETIME: u64 = 600;
-const MAX_NODES: usize = 64;
 const CODE_LIMIT: usize = 12288;
 const PREFIX: &str = "bfg1.";
 
@@ -26,7 +46,7 @@ struct Invitation {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Record {
+pub struct Record {
     cert: Vec<u8>,
     #[serde(default)]
     enrolled_from: Option<String>,
@@ -88,6 +108,12 @@ pub struct Request {
     message: Message,
 }
 
+impl Request {
+    pub fn binding(&self) -> String {
+        blake3::hash(&self.peer).to_hex().to_string()
+    }
+}
+
 /// Only send this after the corresponding profile update is durable.
 pub struct Response {
     channel: Channel,
@@ -107,6 +133,27 @@ fn valid_name(name: &str) -> bool {
 }
 
 impl Record {
+    pub fn status(&self, name: &str) -> Status {
+        let (expires, last_seen) = match self.phase {
+            Phase::Pending { until } => (Some(until), None),
+            Phase::Paired { seen } => (None, seen),
+        };
+        Status {
+            name: name.into(),
+            binding: blake3::hash(&self.cert).to_hex().to_string(),
+            expires,
+            last_seen,
+        }
+    }
+
+    pub fn projects(&self) -> impl Iterator<Item = &str> {
+        self.projects.keys().map(String::as_str)
+    }
+
+    pub fn warnings(&self) -> Vec<&'static str> {
+        self.queue.overview().warnings()
+    }
+
     fn valid(&self, now: u64) -> bool {
         match self.phase {
             Phase::Pending { until } => now < until && until - now <= LIFETIME,
@@ -116,6 +163,23 @@ impl Record {
 }
 
 impl Controller {
+    /// A transaction starts with the same identity and no loaded nodes.
+    pub fn empty_view(&self) -> Self {
+        Self {
+            auth: self.auth.clone(),
+            nodes: BTreeMap::new(),
+        }
+    }
+
+    /// Separate protected node rows from the controller's signing identity.
+    pub fn take_records(&mut self) -> BTreeMap<String, Record> {
+        std::mem::take(&mut self.nodes)
+    }
+
+    pub fn attach(&mut self, name: String, record: Record) {
+        self.nodes.insert(name, record);
+    }
+
     pub fn new() -> Result<Self> {
         Ok(Self {
             auth: Identity::new()?,
@@ -211,28 +275,14 @@ impl Controller {
     pub fn status(&self) -> Vec<Status> {
         self.nodes
             .iter()
-            .map(|(name, record)| {
-                let (expires, last_seen) = match record.phase {
-                    Phase::Pending { until } => (Some(until), None),
-                    Phase::Paired { seen } => (None, seen),
-                };
-                Status {
-                    name: name.clone(),
-                    binding: blake3::hash(&record.cert).to_hex().to_string(),
-                    expires,
-                    last_seen,
-                }
-            })
+            .map(|(name, record)| record.status(name))
             .collect()
     }
 
     pub fn invite(&mut self, name: &str, now: u64) -> Result<Zeroizing<String>> {
         self.nodes
             .retain(|_, r| !matches!(r.phase,Phase::Pending{until} if until <= now));
-        if !valid_name(name)
-            || self.nodes.len() >= MAX_NODES
-            || self.nodes.keys().any(|n| n.eq_ignore_ascii_case(name))
-        {
+        if !valid_name(name) || self.nodes.keys().any(|n| n.eq_ignore_ascii_case(name)) {
             return Err(Error::Name);
         }
         let until = now.checked_add(LIFETIME).ok_or(Error::Invitation)?;
@@ -266,20 +316,28 @@ impl Controller {
         Ok(())
     }
 
+    pub fn listener(
+        &self,
+        registered: impl Fn(&[u8]) -> bool + Send + Sync + 'static,
+    ) -> Result<Listener> {
+        let registered: Arc<Registered> = Arc::new(registered);
+        let acceptor = crate::transport::server(&self.auth, registered.clone())?;
+        Ok(Listener {
+            acceptor,
+            registered,
+        })
+    }
+
     pub async fn receive(&self, socket: TcpStream, now: u64) -> Result<Request> {
-        let pins: Vec<_> = self
+        let pins: std::collections::BTreeSet<_> = self
             .nodes
             .values()
             .filter(|n| n.valid(now))
-            .map(|n| n.cert.as_slice())
+            .map(|n| n.cert.clone())
             .collect();
-        let (mut channel, peer) = Channel::accept(socket, &self.auth, &pins).await?;
-        let message = channel.recv().await?;
-        Ok(Request {
-            channel,
-            peer,
-            message,
-        })
+        self.listener(move |peer| pins.contains(peer))?
+            .receive(socket)
+            .await
     }
 
     pub fn authorize(&mut self, request: Request, now: u64) -> Result<Response> {

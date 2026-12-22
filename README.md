@@ -609,6 +609,10 @@ bfg schedule watch
 
 To connect a host you administer, enable the Operator listener in settings and create an invitation for a named node. A single-use invitation expires in ten minutes. Transfer it securely outside the project. On the node, pipe the invitation to `bfg operator join --agent HOST:PORT`, then run `bfg operator run --once` to test connectivity. Keep `bfg operator run` running to accept work. Use the node name in tasks. Keep credentials and invitation contents out of prompts. Revoke a node with `bfg operator revoke NAME` on the agent.
 
+**Managing many nodes.** The current source version has no fixed limit on registered nodes. In **Settings → Nodes**, search by any part of a name and press Enter. Search ignores case and covers the entire registry. Each page shows up to 50 matches. Run `bfg operator list` for the full list. Names must be unique regardless of case. Use the exact name in tasks and grant each trusted project access to the nodes it needs.
+
+**Upgrading the controller from 0.0.1.** Stop older controller processes and back up `ZA_HOME/operator-controller.bin` before using the new build. The first access automatically converts this file to a SQLite registry in place. Keys, project permissions, schedules, reports and unexpired invitations carry over. Existing workers can reconnect without a new invitation. The old controller cannot read the converted file. To revert, stop the new controller and restore the backup. Changes made after the backup, including revocations, must then be reapplied before starting the listener.
+
 ## Measure usage
 
 Use a run ID from the journal to inspect calls and cost. When comparing modes, hold the model, starting files, cache settings and acceptance tests constant. Count all requests, including retries, tool results and subagents. A shorter prompt only lowers total usage if extra calls do not offset it.

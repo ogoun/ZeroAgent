@@ -57,6 +57,34 @@ impl ProfileFile {
         }
     }
 
+    pub(crate) fn path(&self, home: &Path) -> std::path::PathBuf {
+        home.join(self.0)
+    }
+
+    pub(crate) fn lock(&self, home: &Path) -> Result<fs::File, ()> {
+        fs::create_dir_all(home).map_err(|_| ())?;
+        let lock = self.path(home).with_extension("lock");
+        if fs::symlink_metadata(&lock).is_ok_and(|m| !m.is_file()) {
+            return Err(());
+        }
+        fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(lock)
+            .map_err(|_| ())
+    }
+
+    pub(crate) fn temporary(&self, home: &Path) -> Result<(std::path::PathBuf, fs::File), ()> {
+        let tmp = home.join(format!(".{}-{}", self.0, super::token().map_err(|_| ())?));
+        let mut options = fs::OpenOptions::new();
+        options.create_new(true).write(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let f = options.open(&tmp).map_err(|_| ())?;
+        Ok((tmp, f))
+    }
+
     pub(crate) fn replace(
         &self,
         home: &Path,
@@ -70,18 +98,8 @@ impl ProfileFile {
         if old.is_none() && new.is_none() {
             return Ok(());
         }
-        fs::create_dir_all(home).map_err(|_| ())?;
-        let path = home.join(self.0);
-        let lock = path.with_extension("lock");
-        if fs::symlink_metadata(&lock).is_ok_and(|m| !m.is_file()) {
-            return Err(());
-        }
-        let guard = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(lock)
-            .map_err(|_| ())?;
+        let path = self.path(home);
+        let guard = self.lock(home)?;
         guard.try_lock().map_err(|_| ())?;
         if self.read(home)?.as_deref() != old {
             return Err(());
@@ -89,12 +107,7 @@ impl ProfileFile {
         let Some(bytes) = new else {
             return fs::remove_file(path).map_err(|_| ());
         };
-        let tmp = home.join(format!(".{}-{}", self.0, super::token().map_err(|_| ())?));
-        let mut options = fs::OpenOptions::new();
-        options.create_new(true).write(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut f = options.open(&tmp).map_err(|_| ())?;
+        let (tmp, mut f) = self.temporary(home)?;
         let written = f.write_all(bytes).and_then(|_| f.sync_all());
         drop(f);
         if written.and_then(|_| fs::rename(&tmp, path)).is_err() {

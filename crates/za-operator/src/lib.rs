@@ -4,7 +4,7 @@ mod pairing;
 mod queue;
 pub use queue::{Frequency, Job, Kind, Overview, Report, ResultRow, Schedule};
 mod transport;
-pub use pairing::{Controller, Operator, Request, Response, Status};
+pub use pairing::{Controller, Listener, Operator, Record, Request, Response, Status};
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Error {

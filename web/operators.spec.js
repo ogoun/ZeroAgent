@@ -212,3 +212,57 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     await expect(d).toHaveCount(0);
   },{script:true});
 });
+
+test('paginate, find and revoke a node past the first page on mobile',async({page},info)=>{
+  test.setTimeout(80000);
+  await page.setViewportSize({width:390,height:720});
+  await withLocalModel(page,info,()=>{},async()=>{
+    const menu=page.getByLabel('Меню',{exact:true});
+    if(await menu.isVisible())await menu.click();
+    const first=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
+    await page.getByRole('button',{name:'Оператор',exact:true}).click();
+    const {id}=(await first).postDataJSON();
+    const d=page.getByRole('dialog',{name:'Узлы',exact:true});
+    const button=name=>d.getByRole('button',{name,exact:true});
+    await expect(button('Обновить')).toBeVisible();
+    const sizes=await page.evaluate(async id=>{
+      const rows=[];
+      for(let n=1;n<=51;n++){
+        const reply=await fetch('/api/operators',{
+          method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},
+          body:JSON.stringify({id,op:{action:'invite',name:'lab_'+String(n).padStart(3,'0')}})
+        });
+        if(!reply.ok)throw Error(String(reply.status));
+        const data=await reply.json();
+        if(data.error)throw Error(data.error);
+        rows.push(data.nodes.length);
+      }
+      return rows;
+    },id);
+    expect(Math.max(...sizes)).toBe(50);
+    await button('Обновить').click();
+    await expect(d).toContainText('1–50 / 51');
+    await expect(d).not.toContainText('lab_051');
+    await button('Далее').click();
+    await expect(d).toContainText('51–51 / 51');
+    await expect(d).toContainText('lab_051');
+    await button('Назад').click();
+    await expect(d).toContainText('lab_001');
+    const search=d.getByLabel('Поиск по имени узла');
+    await search.fill('LAB_051');
+    await search.press('Enter');
+    await expect(d).toContainText('Узлы · 1');
+    await expect(d).toContainText('lab_051');
+    await expect(button('Отозвать')).toHaveCount(1);
+    expect(await d.evaluate(x=>x.scrollWidth<=x.clientWidth+1)).toBe(true);
+    await button('Отозвать').click();
+    await button('Подтвердить').click();
+    await expect(d).toContainText('Узлы · 0');
+    await button('Сбросить').click();
+    await expect(d).toContainText('Узлы · 50');
+    await expect(button('Далее')).toHaveCount(0);
+    await search.fill('lab');
+    await page.keyboard.press('Escape');
+    await expect(d).toHaveCount(0);
+  },{script:true});
+});

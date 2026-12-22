@@ -1,6 +1,6 @@
 //! Top-level, explicitly authorized actions. The schema contains aliases only.
 //! Grants, certificate fingerprints and transport details never reach the model.
-use super::{Error, Result, controller, now};
+use super::{Error, Registry, Result, now};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -43,7 +43,7 @@ struct Scope {
     store: ProjectStore,
     project: String,
     trust: String,
-    nodes: BTreeMap<String, (String, String)>,
+    nodes: Arc<BTreeMap<String, (String, String)>>,
 }
 
 struct Task {
@@ -59,25 +59,31 @@ impl Scope {
 
     fn perform(&self, args: Args) -> Result<Value> {
         let (binding, grant) = self.nodes.get(&args.node).ok_or(Error::Job)?;
-        let mut profile = controller(&self.home)?;
-        let hub = &mut profile.data;
-        hub.check_binding(&args.node, binding)?;
-        if hub.authorization(&args.node, &self.project, &self.trust) != Some(grant.as_str()) {
-            return Err(Error::Job);
-        }
-        let (kind, frequency) = match args.action {
-            Action::Report => {
-                let state = hub.overview(&args.node).ok_or(Error::Job)?;
-                return serde_json::to_value(state).map_err(|_| Error::Job);
+        let db = Registry::open(&self.home, false)?;
+        let report = matches!(args.action, Action::Report);
+        let run = |hub: &mut za_operator::Controller| {
+            hub.check_binding(&args.node, binding)?;
+            if hub.authorization(&args.node, &self.project, &self.trust) != Some(grant.as_str()) {
+                return Err(Error::Job);
             }
-            Action::ListenersOnce => (Kind::Listeners, Frequency::Once),
-            Action::ListenersWeekly => (Kind::Listeners, Frequency::Weekly),
-            Action::SecurityUpdatesOnce => (Kind::SecurityUpdates, Frequency::Once),
-            Action::SecurityUpdatesDaily => (Kind::SecurityUpdates, Frequency::Daily),
+            let (kind, frequency) = match args.action {
+                Action::Report => {
+                    let state = hub.overview(&args.node).ok_or(Error::Job)?;
+                    return serde_json::to_value(state).map_err(|_| Error::Job);
+                }
+                Action::ListenersOnce => (Kind::Listeners, Frequency::Once),
+                Action::ListenersWeekly => (Kind::Listeners, Frequency::Weekly),
+                Action::SecurityUpdatesOnce => (Kind::SecurityUpdates, Frequency::Once),
+                Action::SecurityUpdatesDaily => (Kind::SecurityUpdates, Frequency::Daily),
+            };
+            hub.schedule(&args.node, kind, frequency, now()?)?;
+            Ok(json!({"node":args.node,"kind":kind,"frequency":frequency,"state":"queued"}))
         };
-        hub.schedule(&args.node, kind, frequency, now()?)?;
-        profile.save(&self.home)?;
-        Ok(json!({"node":args.node,"kind":kind,"frequency":frequency,"state":"queued"}))
+        if report {
+            run(&mut db.node(&args.node)?)
+        } else {
+            db.change(&args.node, run)
+        }
     }
 }
 
@@ -131,6 +137,17 @@ impl Tool for Task {
     }
 }
 
+// A large inventory must not consume the model's context. Aliases use
+// only ASCII letters, digits, '-' and '_', so JSON adds at most three
+// bytes per entry. Scope::parse always enforces the full authorized set.
+fn alias_schema(nodes: &BTreeMap<String, (String, String)>) -> Value {
+    if nodes.keys().map(|name| name.len() + 3).sum::<usize>() <= 1024 {
+        json!({"type":"string","enum":nodes.keys().collect::<Vec<_>>()})
+    } else {
+        json!({"type":"string","description":"Exact authorized node alias provided by the user. Ask if missing."})
+    }
+}
+
 pub(crate) fn register(
     reg: &mut ToolRegistry,
     home: &Path,
@@ -139,15 +156,13 @@ pub(crate) fn register(
     trust: String,
     expected: Option<&str>,
 ) -> Option<String> {
-    let (Ok(id), Ok(profile)) = (crate::home::project_id(project), controller(home)) else {
-        return None;
-    };
-    let nodes: BTreeMap<_, _> = profile
-        .data
+    let id = crate::home::project_id(project).ok()?;
+    let hub = Registry::open(home, false).ok()?.project(&id).ok()?;
+    let nodes: BTreeMap<_, _> = hub
         .status()
         .into_iter()
         .filter_map(|s| {
-            let grant = profile.data.authorization(&s.name, &id, &trust)?.to_owned();
+            let grant = hub.authorization(&s.name, &id, &trust)?.to_owned();
             Some((s.name, (s.binding, grant)))
         })
         .collect();
@@ -171,7 +186,7 @@ pub(crate) fn register(
     let parameters = json!({
         "type":"object",
         "properties":{
-            "node":{"type":"string","enum":nodes.keys().collect::<Vec<_>>()},
+            "node":alias_schema(&nodes),
             "action":{"type":"string","enum":operations}
         },
         "required":["node","action"],"additionalProperties":false
@@ -203,11 +218,24 @@ pub(crate) fn register(
         store: store.clone(),
         project: id,
         trust,
-        nodes,
+        nodes: Arc::new(nodes),
     };
     if reg.register(Arc::new(Task { spec, scope })).is_err() {
         tracing::warn!("повтор имени инструмента Оператора");
         return None;
     }
     Some(digest)
+}
+
+#[test]
+fn large_grant_sets_do_not_fill_the_model_context() {
+    let mut nodes = BTreeMap::new();
+    nodes.insert("lab".to_string(), ("pin".to_string(), "grant".to_string()));
+    assert_eq!(alias_schema(&nodes)["enum"], json!(["lab"]));
+    for n in 1..=5000 {
+        nodes.insert(format!("lab-{n}"), Default::default());
+    }
+    let schema = alias_schema(&nodes);
+    assert!(schema.get("enum").is_none());
+    assert!(schema.to_string().len() < 200);
 }

@@ -2,10 +2,16 @@
 //! Never change the process-wide provider used by HTTP and relay.
 use crate::{Error, Result};
 use rustls::{
-    ClientConfig, CommonState, NamedGroup, RootCertStore, ServerConfig,
+    ClientConfig, CommonState, DigitallySignedStruct, DistinguishedName, NamedGroup, RootCertStore,
+    ServerConfig, SignatureScheme,
+    client::danger::HandshakeSignatureValid,
     crypto::{CryptoProvider, aws_lc_rs},
+    pki_types::UnixTime,
     pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName},
-    server::WebPkiClientVerifier,
+    server::{
+        WebPkiClientVerifier,
+        danger::{ClientCertVerified, ClientCertVerifier},
+    },
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{sync::Arc, time::Duration};
@@ -22,7 +28,7 @@ const ALPN: &[u8] = b"bfg-operator/1";
 const LIMIT: usize = 16384;
 const WAIT: Duration = Duration::from_secs(8);
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Identity {
     pub cert: Vec<u8>,
@@ -72,12 +78,86 @@ pub(super) fn roots(peers: &[&[u8]]) -> Result<RootCertStore> {
     Ok(store)
 }
 
-fn server(controller: &Identity, peers: &[&[u8]]) -> Result<TlsAcceptor> {
-    let provider = provider();
-    let verifier =
-        WebPkiClientVerifier::builder_with_provider(Arc::new(roots(peers)?), provider.clone())
+type Registered = dyn Fn(&[u8]) -> bool + Send + Sync;
+
+// Operators have independent self-signed leaves with the same issuer name.
+// Select the enrolled leaf first. WebPKI validates it against exactly one
+// anchor, without sending the entire registry as CA hints on every handshake.
+struct PinnedClients {
+    registered: Arc<Registered>,
+    provider: Arc<CryptoProvider>,
+}
+
+impl std::fmt::Debug for PinnedClients {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PinnedClients")
+    }
+}
+
+impl ClientCertVerifier for PinnedClients {
+    fn root_hint_subjects(&self) -> &[DistinguishedName] {
+        &[]
+    }
+
+    fn verify_client_cert(
+        &self,
+        leaf: &CertificateDer<'_>,
+        chain: &[CertificateDer<'_>],
+        now: UnixTime,
+    ) -> std::result::Result<ClientCertVerified, rustls::Error> {
+        let rejected =
+            || rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer);
+        if !chain.is_empty() || leaf.len() > 2048 || !(self.registered)(leaf.as_ref()) {
+            return Err(rejected());
+        }
+        let anchor = roots(&[leaf.as_ref()]).map_err(|_| rejected())?;
+        WebPkiClientVerifier::builder_with_provider(Arc::new(anchor), self.provider.clone())
             .build()
-            .map_err(|_| Error::Untrusted)?;
+            .map_err(|_| rejected())?
+            .verify_client_cert(leaf, chain, now)
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        msg: &[u8],
+        cert: &CertificateDer<'_>,
+        sig: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(
+            msg,
+            cert,
+            sig,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        msg: &[u8],
+        cert: &CertificateDer<'_>,
+        sig: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            msg,
+            cert,
+            sig,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+pub(crate) fn server(controller: &Identity, registered: Arc<Registered>) -> Result<TlsAcceptor> {
+    let provider = provider();
+    let verifier = Arc::new(PinnedClients {
+        registered,
+        provider: provider.clone(),
+    });
     let (chain, key) = controller.credentials();
     let mut config = ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
@@ -106,7 +186,7 @@ fn client(
     Ok(TlsConnector::from(Arc::new(config)))
 }
 
-fn verify(state: &CommonState, pinned: &[&[u8]]) -> Result<Vec<u8>> {
+fn verify(state: &CommonState, pinned: impl FnOnce(&[u8]) -> bool) -> Result<Vec<u8>> {
     let Some([cert]) = state.peer_certificates() else {
         return Err(Error::Untrusted);
     };
@@ -114,7 +194,7 @@ fn verify(state: &CommonState, pinned: &[&[u8]]) -> Result<Vec<u8>> {
         || state.negotiated_key_exchange_group().map(|g| g.name())
             != Some(NamedGroup::X25519MLKEM768)
         || state.alpn_protocol() != Some(ALPN)
-        || !pinned.contains(&cert.as_ref())
+        || !pinned(cert.as_ref())
     {
         return Err(Error::Untrusted);
     }
@@ -126,14 +206,14 @@ pub(crate) struct Channel(TlsStream<TcpStream>);
 impl Channel {
     pub async fn accept(
         socket: TcpStream,
-        controller: &Identity,
-        peers: &[&[u8]],
+        acceptor: &TlsAcceptor,
+        registered: &Arc<Registered>,
     ) -> Result<(Self, Vec<u8>)> {
-        let stream = timeout(WAIT, server(controller, peers)?.accept(socket))
+        let stream = timeout(WAIT, acceptor.accept(socket))
             .await
             .map_err(|_| Error::Timeout)?
             .map_err(|_| Error::Untrusted)?;
-        let cert = verify(stream.get_ref().1, peers)?;
+        let cert = verify(stream.get_ref().1, |peer| registered(peer))?;
         Ok((Self(stream.into()), cert))
     }
 
@@ -148,7 +228,7 @@ impl Channel {
         .await
         .map_err(|_| Error::Timeout)?
         .map_err(|_| Error::Untrusted)?;
-        verify(stream.get_ref().1, &[controller])?;
+        verify(stream.get_ref().1, |peer| peer == controller)?;
         Ok(Self(stream.into()))
     }
 
