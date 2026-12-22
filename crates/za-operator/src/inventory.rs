@@ -1,0 +1,98 @@
+//! Only operator-chosen names and digests cross the wire. No file paths or command text.
+use crate::{Error, Kind, Result};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Platform {
+    #[default]
+    Unknown,
+    Debian,
+    Ubuntu,
+    Linux,
+    Windows,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct RecipeId([u8; 32]);
+
+impl RecipeId {
+    pub fn from_local(name: &str, text: &str) -> Self {
+        let mut h = blake3::Hasher::new();
+        h.update(b"bfg-operator:recipe:1\0");
+        h.update(name.as_bytes());
+        h.update(&[0]);
+        h.update(text.as_bytes());
+        Self(*h.finalize().as_bytes())
+    }
+}
+impl TryFrom<String> for RecipeId {
+    type Error = Error;
+    fn try_from(s: String) -> Result<Self> {
+        Ok(Self(
+            *blake3::Hash::from_hex(s)
+                .map_err(|_| Error::Protocol)?
+                .as_bytes(),
+        ))
+    }
+}
+impl From<RecipeId> for String {
+    fn from(id: RecipeId) -> String {
+        blake3::Hash::from_bytes(id.0).to_hex().to_string()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Inventory {
+    pub platform: Platform,
+    pub listeners: bool,
+    pub security_updates: bool,
+    pub recipes: BTreeMap<String, RecipeId>,
+}
+
+pub fn label(s: &str) -> bool {
+    (1..=48).contains(&s.len())
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+}
+
+impl Inventory {
+    pub fn validate(&self) -> Result<()> {
+        if self.recipes.keys().all(|s| label(s))
+            && serde_json::to_vec(self).is_ok_and(|v| v.len() <= 12 * 1024)
+            && self
+                .recipes
+                .values()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                == self.recipes.len()
+        {
+            Ok(())
+        } else {
+            Err(Error::Protocol)
+        }
+    }
+    pub fn allows(&self, kind: Kind) -> bool {
+        match kind {
+            Kind::Listeners => self.listeners,
+            Kind::SecurityUpdates => {
+                self.security_updates
+                    && matches!(
+                        self.platform,
+                        Platform::Windows | Platform::Debian | Platform::Ubuntu
+                    )
+            }
+            Kind::Recipe(id) => self.recipes.values().any(|v| *v == id),
+        }
+    }
+}
+
+#[derive(Default, Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Details {
+    pub tags: Vec<String>,
+    pub inventory: Inventory,
+}

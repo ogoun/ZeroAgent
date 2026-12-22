@@ -55,6 +55,8 @@ pub struct Record {
     projects: BTreeMap<String, Grant>,
     #[serde(default)]
     queue: Queue,
+    #[serde(default)]
+    details: crate::Details,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -91,6 +93,7 @@ pub struct Status {
 enum Message {
     Enroll { cert: Vec<u8> },
     Poll,
+    CheckIn(crate::Inventory),
     Finish { id: u64, report: Report },
 }
 
@@ -195,6 +198,53 @@ impl Controller {
         Ok(&mut record.queue)
     }
 
+    pub fn details(&self, name: &str) -> Option<&crate::Details> {
+        self.nodes.get(name).map(|r| &r.details)
+    }
+
+    pub fn tag(&mut self, name: &str, mut tags: Vec<String>) -> Result<()> {
+        self.queue(name)?;
+        if tags.len() > 32 || !tags.iter().all(|t| crate::label(t)) {
+            return Err(Error::Name);
+        }
+        for t in &mut tags {
+            t.make_ascii_lowercase()
+        }
+        tags.sort();
+        tags.dedup();
+        let node = self.nodes.get_mut(name).ok_or(Error::Job)?;
+        node.details.tags = tags;
+        Ok(())
+    }
+
+    pub fn batch(
+        &mut self,
+        name: &str,
+        kind: Kind,
+        frequency: Frequency,
+        now: u64,
+        batch: u64,
+        grant: &str,
+    ) -> Result<()> {
+        let node = self.nodes.get(name).ok_or(Error::Job)?;
+        if !node.projects.values().any(|g| g.version == grant)
+            || !node.details.inventory.allows(kind)
+        {
+            return Err(Error::Job);
+        }
+        self.queue(name)?.batch(kind, frequency, now, batch, grant)
+    }
+
+    pub fn owns_batch(&self, name: &str, batch: u64, grant: &str) -> bool {
+        self.nodes
+            .get(name)
+            .is_some_and(|node| node.queue.owns_batch(batch, grant))
+    }
+
+    pub fn cancel_batch(&mut self, name: &str, batch: u64, grant: &str) -> Result<bool> {
+        Ok(self.queue(name)?.cancel_batch(batch, grant))
+    }
+
     pub fn schedule(
         &mut self,
         name: &str,
@@ -202,6 +252,11 @@ impl Controller {
         frequency: Frequency,
         now: u64,
     ) -> Result<()> {
+        if matches!(kind, Kind::Recipe(_))
+            && !self.details(name).is_some_and(|d| d.inventory.allows(kind))
+        {
+            return Err(Error::Job);
+        }
         self.queue(name)?.schedule(kind, frequency, now)
     }
 
@@ -246,6 +301,9 @@ impl Controller {
             {
                 return Err(Error::Job);
             }
+            if let Some(old) = record.projects.get(project) {
+                record.queue.revoke_grant(&old.version);
+            }
             record.projects.insert(
                 project.to_owned(),
                 Grant {
@@ -254,7 +312,9 @@ impl Controller {
                 },
             );
         } else {
-            record.projects.remove(project);
+            if let Some(old) = record.projects.remove(project) {
+                record.queue.revoke_grant(&old.version);
+            }
         }
         Ok(())
     }
@@ -306,6 +366,7 @@ impl Controller {
                 phase: Phase::Pending { until },
                 projects: BTreeMap::new(),
                 queue: Queue::default(),
+                details: Default::default(),
             },
         );
         Ok(code)
@@ -370,17 +431,38 @@ impl Controller {
                         phase: Phase::Paired { seen: None },
                         projects: BTreeMap::new(),
                         queue: Queue::default(),
+                        details: Default::default(),
                     },
                 );
                 Ack::Enrolled
             }
-            Message::Poll => {
+            Message::Poll | Message::CheckIn(_) => {
+                let inventory = if let Message::CheckIn(info) = message {
+                    info.validate()?;
+                    info
+                } else {
+                    crate::Inventory::default()
+                };
                 let node = self.nodes.get_mut(&name).ok_or(Error::Invitation)?;
                 let Phase::Paired { seen } = &mut node.phase else {
                     return Err(Error::Invitation);
                 };
                 *seen = Some(now);
-                Ack::Ready(node.queue.poll(now)?)
+                node.details.inventory = inventory;
+                let mut next = node.queue.poll(now)?;
+                if let Some(job) = next.as_mut() {
+                    // Batch identifiers never leave the controller. Legacy peers still
+                    // receive exactly the original v1 job shape.
+                    let grouped = job.batch.take().is_some();
+                    if (grouped || matches!(job.kind, Kind::Recipe(_)))
+                        && !node.details.inventory.allows(job.kind)
+                    {
+                        node.queue.finish(job.id, Report::Denied, now)?;
+                        node.queue.cancel(job.kind).ok();
+                        next = None;
+                    }
+                }
+                Ack::Ready(next)
             }
             Message::Finish { id, report } => {
                 self.queue(&name)?.finish(id, report, now)?;
@@ -481,6 +563,15 @@ impl Operator {
     /// Persist the updated profile before executing a returned job. A restart
     /// then sends Interrupted instead of repeating an uncertain side effect.
     pub async fn contact(&mut self, now: u64) -> Result<Option<Job>> {
+        self.poll(now, Message::Poll).await
+    }
+
+    pub async fn check_in(&mut self, now: u64, info: crate::Inventory) -> Result<Option<Job>> {
+        info.validate()?;
+        self.poll(now, Message::CheckIn(info)).await
+    }
+
+    async fn poll(&mut self, now: u64, poll: Message) -> Result<Option<Job>> {
         if let Some((until, ticket)) = &self.pending
             && now < *until
             && until - now <= LIFETIME
@@ -502,7 +593,7 @@ impl Operator {
             }
         }
         self.deliver().await?;
-        let Ack::Ready(job) = self.call(&self.auth, Message::Poll).await? else {
+        let Ack::Ready(job) = self.call(&self.auth, poll).await? else {
             return Err(Error::Protocol);
         };
         self.pending = None;

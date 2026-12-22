@@ -609,9 +609,59 @@ bfg schedule watch
 
 To connect a host you administer, enable the Operator listener in settings and create an invitation for a named node. A single-use invitation expires in ten minutes. Transfer it securely outside the project. On the node, pipe the invitation to `bfg operator join --agent HOST:PORT`, then run `bfg operator run --once` to test connectivity. Keep `bfg operator run` running to accept work. Use the node name in tasks. Keep credentials and invitation contents out of prompts. Revoke a node with `bfg operator revoke NAME` on the agent.
 
-**Managing many nodes.** The current source version has no fixed limit on registered nodes. In **Settings → Nodes**, search by any part of a name and press Enter. Search ignores case and covers the entire registry. Each page shows up to 50 matches. Run `bfg operator list` for the full list. Names must be unique regardless of case. Use the exact name in tasks and grant each trusted project access to the nodes it needs.
+**Managing many nodes.** The current source version has no fixed limit on registered nodes. In **Settings → Nodes**, search by any part of a name and press Enter. Search ignores case and covers the entire registry. Each page shows up to 50 matches. Run `bfg operator list` for the full list. Names must be unique regardless of case. Grant each trusted project access to the nodes it needs. Use exact names for individual tasks.
 
 **Upgrading the controller from 0.0.1.** Stop older controller processes and back up `ZA_HOME/operator-controller.bin` before using the new build. The first access automatically converts this file to a SQLite registry in place. Keys, project permissions, schedules, reports and unexpired invitations carry over. Existing workers can reconnect without a new invitation. The old controller cannot read the converted file. To revert, stop the new controller and restore the backup. Changes made after the backup, including revocations, must then be reapplied before starting the listener.
+
+### Group tasks and local commands
+
+Group tasks require the current source build on both sides. Upgrade the controller first and then the workers. The 0.0.1 download predates these features. To build from source run `cargo build --release --locked -p zero-agent --bin bfg`. Keep the existing profiles and pairings.
+
+1. In **Settings → Nodes** select **Tags**, for example `office, web`. The worker reports its OS. Grant your trusted project access to each intended node.
+2. Select **Group task** and enter comma-separated names or `*` for all authorized nodes in this project. OS and all tags must match. Linux includes Debian and Ubuntu.
+3. Choose **Available actions → Show**. Check the worker flags for missing permissions. Older workers appear as `unknown`.
+4. Choose an action and click **Review nodes**. Review offline and unsupported nodes before confirming. Narrow the filter if a member lacks permission. The controller queues the group in one transaction. Each worker then executes independently. Use the batch number to look up results or cancel future runs.
+5. Under **Results**, wait for the outcome on each node. An issued task still needs a result. A failure on one node does not roll back actions on the others.
+
+Try these prompts in a trusted project
+
+- “List available recipes on all nodes tagged office.”
+- “Install security updates once on all Debian nodes tagged web.”
+- “Run the verify recipe on all project nodes and show the batch number.”
+
+#### Authorize console commands on a node
+
+Define exact commands in a local UTF-8 TOML file. The same recipe name can map to different commands on each OS. Linux runs Bash with `-e -o pipefail`. Windows runs noninteractive Windows PowerShell without profiles. Keep this file outside the project in a directory writable only by the administrator or worker account. Keep secrets out of commands.
+
+Example Linux file at `/etc/bfg/recipes.toml`
+
+```toml
+[commands]
+verify = 'git --version'
+```
+
+```bash
+bfg operator check-recipes /etc/bfg/recipes.toml
+bfg operator run --recipes /etc/bfg/recipes.toml
+```
+
+Example Windows file at `C:\ProgramData\bfg\recipes.toml`
+
+```toml
+[commands]
+verify = 'Get-Command git -ErrorAction Stop'
+```
+
+```powershell
+bfg operator check-recipes C:\ProgramData\bfg\recipes.toml
+bfg operator run --recipes C:\ProgramData\bfg\recipes.toml
+```
+
+`check-recipes` validates syntax without running the commands. The worker reloads its catalog on contact. Schedule a new task after changing a recipe. For an application deployment, provision the reviewed installation commands under the same name on the relevant operating systems. Commands run under the worker account, without password prompts, with a 15-minute timeout. Return zero on success and a nonzero exit code on failure. The protocol carries recipe names, version identifiers and exit codes. Commands, chat arguments, stdout and stderr stay out of this channel.
+
+#### Debian and Ubuntu security updates
+
+The worker requires root privileges, the system `python3-apt` package and the distribution's configured security repository. Use the same node profile and run `bfg operator run --allow-security-updates`. This flag works alongside `--recipes` and `--allow-listeners`. The worker refreshes APT indexes and selects trusted Debian Security or Ubuntu Security updates for installed packages. Held packages stay in place. The transaction stops if it would require removals, new installations or dependency repair. The worker reports installed and remaining counts and the presence of `/run/reboot-required`. It does not reboot the node. Other Linux distributions can use local recipes.
 
 ## Measure usage
 

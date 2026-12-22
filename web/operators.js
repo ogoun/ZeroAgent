@@ -92,17 +92,13 @@ window.operators=async(parent,id,request,el,load)=>{
         if(d.open)open(d,id,request,el,listen,name.value,call);
       });
     }
-    const help=el(body,'details');
-    help.open=!!secret;
-    el(help,'summary','Как подключить Оператор вручную');
-    el(help,'p','На узле с bfg в папке с приглашением укажите адрес агента.');
-    for(const [title,cmd] of [
-      ['PowerShell','Get-Content -Raw -LiteralPath bfg.invite | bfg operator join --agent IP:порт'],
-      ['Linux','bfg operator join --agent IP:порт < bfg.invite'],
-      ['Запуск Оператора','bfg operator run']
-    ]){
-      el(help,'p',title);el(help,'code',cmd);
-    }
+    const tools=controls(body);
+    const open=async mode=>{
+      const fleet=await load('operatorFleet');
+      if(d.open)fleet({body,alert,controls,button,call,field,el,request,id,signal:abort.signal},mode);
+    };
+    button(tools,'Как подключить Оператор вручную',()=>open('help'));
+    button(tools,'Групповое задание',()=>open());
     const search=field('Поиск по имени узла',query,'');
     search.type='search';search.maxLength=48;
     const bar=controls(body);
@@ -128,11 +124,15 @@ window.operators=async(parent,id,request,el,load)=>{
       const seconds=now-node.last_seen;
       el(row,'small',node.expires?(node.expires<=now?'Истекло':'Ожидает подключения'):
         node.last_seen===null?'Ожидает ответа':seconds<45?'На связи':seconds<60?'Ответ менее минуты назад':'Ответ '+Math.floor(seconds/60)+' мин назад').style.marginRight='auto';
-      if(node.last_seen!==null)button(row,'Задания',()=>call({action:'tasks',name,binding}));
+      if(node.last_seen!==null){
+        el(row,'small',[node.details.inventory.platform,...node.details.tags].join(' · '));
+        button(row,'Задания',()=>call({action:'tasks',name,binding}));
+        button(row,'Метки',()=>open(node));
+      }
       if(node.last_seen!==null&&(node.trusted||node.assigned)){
         const enabled=!node.assigned;
         const label=enabled?'Дать доступ проекту':'Убрать доступ проекта';
-        button(row,label,()=>confirmation(row,label+' · '+name+'? '+(enabled?'Агент увидит имя. Действия по подтверждению.':'Расписания сохранятся.'),{action:'assign',name,binding,enabled}));
+        button(row,label,()=>confirmation(row,label+' · '+name+'? '+(enabled?'Агент увидит имя, ОС, метки и названия сценариев. Действия по подтверждению.':'Групповые расписания проекта будут отменены.'),{action:'assign',name,binding,enabled}));
         if(!enabled&&!node.enabled)el(row,'small','Доверие изменилось');
       }
       button(row,'Отозвать',()=>confirmation(row,'Отозвать доступ для '+name+'?',{action:'revoke',name,binding}));

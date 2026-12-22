@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {spawnSync} from 'node:child_process';
 import {createServer} from 'node:net';
-import {readFileSync} from 'node:fs';
+import {readFileSync,writeFileSync} from 'node:fs';
 import {withLocalModel} from './test-model.js';
 
 test('pair operator outside the chat, reconnect and revoke from settings',async({page},info)=>{
@@ -12,14 +12,16 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
   await withLocalModel(page,info,(messages,res,tools)=>{
     const schema=tools?.find(t=>t.function.name==='operator_task')?.function.parameters;
     const data=JSON.stringify([messages,tools]);
-    exposed ||= data.includes('bfg1.')||data.includes(agent)||data.includes('disabled-node');
+    exposed ||= data.includes('bfg1.')||data.includes(agent)||data.includes('disabled-node')||data.includes('exit 7')||data.includes('recipes.toml');
     const last=messages.at(-1);
     if(last.role==='tool')results.push(String(last.content).includes('queued')?'queued':
       String(last.content).includes('Operator access must be checked')?'changed':'unknown');
     else {
-      calls.push(schema?.properties.node.enum||[]);
+      calls.push(schema?.properties.node.description||[]);
       if(schema)return {index:0,id:'case'+calls.length,type:'function',function:{
-        name:'operator_task',arguments:JSON.stringify({node:'lab',action:'listeners_once'})
+        name:'operator_task',arguments:JSON.stringify(calls.length===1
+          ? {node:'*',action:'recipe_once',recipe:'verify',tags:['office']}
+          : {node:'lab',action:'listeners_once'})
       }};
     }
     res.writeHead(200,{'Content-Type':'text/event-stream'});
@@ -84,7 +86,7 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
       expect((await saved).ok()).toBe(true);
     };
     await button(d,'Задания').click();
-    await d.getByLabel('Период · Обновления безопасности Windows').selectOption('daily');
+    await d.getByLabel('Период · Обновления безопасности').selectOption('daily');
     await button(d,'Устанавливать обновления').click();
     await accept();
     await expect(button(d,'Отменить расписание')).toBeVisible();
@@ -115,6 +117,32 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     await button(d,'Дать доступ проекту').click();
     await accept();
     await expect(button(d,'Убрать доступ проекта')).toBeVisible();
+    const catalog=info.outputPath('recipes.toml');
+    writeFileSync(catalog,"[commands]\nverify='exit 7'\n",{mode:0o600});
+    const tick=()=>command(['run','--once','--recipes',catalog]);
+    expect(tick()).toBe(0);
+    await button(d,'Метки').click();
+    await d.getByLabel('Метки через запятую').fill('office, Web');
+    await button(d,'Сохранить').click();
+    await expect(d).toContainText('office · web');
+    await button(d,'Групповое задание').click();
+    await d.getByLabel('Все указанные метки').fill('office, web');
+    await button(d,'Показать').click();
+    await expect(d).toContainText('verify');
+    await d.getByRole('combobox',{name:'Действие',exact:true}).selectOption('recipe_once');
+    await d.getByLabel('Имя локального сценария').fill('verify');
+    await button(d,'Проверить состав').click();
+    await expect(button(d,'Отмена')).toBeFocused();
+    expect(await d.evaluate(x=>x.scrollWidth<=x.clientWidth+1)).toBe(true);
+    await button(d,'Подтвердить').click();
+    await expect(d).toContainText('В очереди');
+    expect(tick()).toBe(0);
+    await button(d,'Результаты').click();
+    await expect(d).toContainText('Ошибка');
+    await d.locator('summary').filter({hasText:'lab'}).click();
+    await expect(d).toContainText(/code.?: 7|Код завершения · 7/);
+    await button(d,'← Узлы').click();
+    await expect(button(d,'Задания')).toBeVisible();
     expect(command(['invite','disabled-node'],undefined,home)).toBe(0);
     const close=async()=>{
       await page.keyboard.press('Escape');
@@ -129,16 +157,27 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     };
     const ask=async n=>{
       await close();
-      await page.getByLabel('Задача',{exact:true}).fill('Проверь слушающие порты на lab один раз');
+      await page.getByLabel('Задача',{exact:true}).fill(n===1
+        ? 'Запусти сценарий verify на всех узлах с меткой office один раз'
+        : 'Проверь слушающие порты на lab один раз');
       await button(page,'Отправить').click();
       await expect.poll(()=>calls.length).toBe(n);
     };
     await ask(1);
-    expect(calls[0]).toEqual(['lab']);
+    expect(calls[0]).toContain('Known names: lab');
+    await expect(button(page,'Нет (N)')).toBeFocused();
+    await expect(page.locator('.feed')).toContainText('Запустить локальный сценарий «verify» один раз');
+    await expect(page.locator('.feed')).toContainText('метки [office]');
+    await button(page,'Да (y)').click();
+    await expect.poll(()=>results).toEqual(['queued']);
+    await ready();
+    expect(tick()).toBe(0);
+    await reopen();
+    await ask(2);
     await expect(button(page,'Нет (N)')).toBeFocused();
     await expect(page.locator('.feed')).toContainText('Узел «lab». Один раз проверить');
     await button(page,'Да (y)').click();
-    await expect.poll(()=>results).toEqual(['queued']);
+    await expect.poll(()=>results).toEqual(['queued','queued']);
     await ready();
     await reopen();
     await button(d,'Задания').click();
@@ -175,19 +214,19 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     await button(d,'Убрать доступ проекта').click();
     await accept();
     await expect(button(d,'Дать доступ проекту')).toBeVisible();
-    await ask(2);
+    await ask(3);
     await ready();
-    expect(calls[1]).toEqual([]);
+    expect(calls[2]).toEqual([]);
     expect(exposed).toBe(false);
     await reopen();
     await button(d,'Дать доступ проекту').click();
     await accept();
     await expect(button(d,'Убрать доступ проекта')).toBeVisible();
-    await ask(3);
+    await ask(4);
     await expect(button(page,'Нет (N)')).toBeFocused();
     expect(command(['revoke','lab'],undefined,home)).toBe(0);
     await button(page,'Да (y)').click();
-    await expect.poll(()=>results).toEqual(['queued','changed']);
+    await expect.poll(()=>results).toEqual(['queued','queued','changed']);
     await ready();
     expect(exposed).toBe(false);
     await reopen();

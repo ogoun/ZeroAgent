@@ -4,6 +4,7 @@ use za_operator::{Kind, Report};
 
 pub(super) async fn execute(kind: Kind, listeners: bool, updates: bool) -> Report {
     match kind {
+        Kind::Recipe(_) => Report::Denied,
         Kind::Listeners if !listeners => Report::Denied,
         Kind::SecurityUpdates if !updates => Report::Denied,
         Kind::Listeners => listeners_report().await.unwrap_or(Report::Failed),
@@ -99,7 +100,7 @@ async fn listeners_report() -> Option<Report> {
     Some(Report::Unsupported)
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 fn summary(out: &str) -> Option<Report> {
     let mut parts = out.split_whitespace();
     let installed = parts.next()?.parse().ok()?;
@@ -121,7 +122,38 @@ async fn updates_report() -> Option<Report> {
     summary(&powershell(concat!(include_str!("security.ps1"),"\nInvoke-OperatorSecurityUpdate (New-Object -ComObject Microsoft.Update.Session) (New-Object -ComObject Microsoft.Update.UpdateColl) (New-Object -ComObject Microsoft.Update.SystemInfo)"),2700).await?)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+async fn updates_report() -> Option<Report> {
+    use za_jail::{CommandSpec, DirectRunner, EnvMode, Exit, Runner};
+    let mut spec = CommandSpec::new(
+        "/usr/bin/python3",
+        "/",
+        std::time::Duration::from_secs(2700),
+    );
+    spec.env_mode = EnvMode::Clear;
+    spec.env_set = [
+        ("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"),
+        ("LC_ALL", "C.UTF-8"),
+        ("DEBIAN_FRONTEND", "noninteractive"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.into(), v.into()))
+    .collect();
+    spec.args = ["-I", "-c", include_str!("security.py")]
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    spec.capture_limit = 4096;
+    let out = DirectRunner.run(spec).await.ok()?;
+    match out.exit {
+        Exit::Code(0) if !out.stdout_truncated => summary(&out.stdout),
+        Exit::Code(77) => Some(Report::Denied),
+        Exit::Code(78) => Some(Report::Unsupported),
+        _ => None,
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 async fn updates_report() -> Option<Report> {
     Some(Report::Unsupported)
 }

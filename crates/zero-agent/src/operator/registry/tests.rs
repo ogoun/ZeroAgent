@@ -12,6 +12,7 @@ impl Home {
         Self(path)
     }
 }
+
 impl Drop for Home {
     fn drop(&mut self) {
         // Windows holds the WAL handles while the cancelled writer is dropped.
@@ -236,4 +237,166 @@ async fn over_sixty_four_real_enrollments() {
 #[ignore = "15,000 TLS sessions on loopback"]
 async fn fleet_5000() {
     exercise_fleet(5000).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn group_review_is_atomic_and_tracks_mixed_os_results() {
+    use super::super::fleet::{Args, panel};
+    use serde_json::{Value, json};
+    use za_operator::{Inventory, Platform, RecipeId, Report};
+    let temp = Home::new();
+    let dir = &temp.0;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn({
+        let home = dir.clone();
+        async move { serve(&home, listener).await }
+    });
+    let mut hosts = Vec::new();
+    let mut db = Registry::open(dir, true).unwrap();
+    for i in 0..31 {
+        let name = format!("lab-{i:02}");
+        let at = now().unwrap();
+        let token = db.issue(&name, at).unwrap().0;
+        let mut op = Operator::from_invite(addr, &token, at).unwrap();
+        let platform = if i < 20 {
+            Platform::Debian
+        } else {
+            Platform::Windows
+        };
+        let revision = RecipeId::from_local("verify", if i < 20 { "true" } else { "exit 0" });
+        let info = Inventory {
+            platform,
+            listeners: true,
+            security_updates: true,
+            recipes: [("verify".into(), revision)].into(),
+        };
+        op.check_in(at, info.clone()).await.unwrap();
+        db.change(&name, |hub| {
+            hub.tag(
+                &name,
+                vec![
+                    "Office".into(),
+                    if i % 2 == 0 {
+                        "web".into()
+                    } else {
+                        "db".into()
+                    },
+                ],
+            )?;
+            hub.assign(
+                &name,
+                if i == 30 { "other" } else { "p" },
+                Some(("trust", &format!("grant{i}"))),
+            )
+        })
+        .unwrap();
+        hosts.push((op, info));
+    }
+    let ask = |v: Value, proof: Option<&str>| {
+        let args: Args = serde_json::from_value(v).unwrap();
+        panel(dir, "p", "trust", &args, proof)
+    };
+    let request = json!({"node":"*","action":"recipe_daily","recipe":"verify","os":"linux","tags":["office","WEB"]});
+    let members = super::super::fleet::members(&db.project("p").unwrap(), "p", "trust");
+    let args: Args = serde_json::from_value(request.clone()).unwrap();
+    let approval = |ru| crate::ui::dialog::with_language(ru, || args.approval(&members).unwrap());
+    assert!(approval(false).contains("Run local recipe 'verify' daily until cancelled? Nodes 10"));
+    assert!(approval(true).contains("«verify» ежедневно до отмены? Узлов 10"));
+    let query = json!({"node":"lab-00","action":"report"});
+    assert_eq!(ask(query, None).unwrap()["total"], 1);
+    let single = json!({"node":"lab-27","action":"security_updates_once"});
+    let confirm = ask(single.clone(), None).unwrap();
+    let single_job = ask(single, confirm["proof"].as_str()).unwrap();
+    assert_eq!(single_job["count"], 1);
+    let stop = json!({"node":"*","action":"cancel_batch","batch":single_job["batch"]});
+    let review = ask(stop.clone(), None).unwrap();
+    assert_eq!(review["nodes"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        ask(stop, review["proof"].as_str()).unwrap()["cancelled_schedules"],
+        1
+    );
+    let view = ask(request.clone(), None).unwrap();
+    assert_eq!(view["nodes"].as_array().unwrap().len(), 10);
+    let approve = view["proof"].as_str().unwrap();
+    let inv = ask(json!({"node":"*","action":"inventory"}), None).unwrap();
+    assert_eq!(inv["total"], 30);
+    assert!(!inv.to_string().contains("grant"));
+    assert!(ask(json!({"node":"lab-00,lab-30","action":"inventory"}), None).is_err());
+    assert!(
+        ask(
+            json!({"node":"*","action":"recipe_once","recipe":"exit 7"}),
+            None
+        )
+        .is_err()
+    );
+    assert!(ask(json!({"node":"*","action":"listeners_once"}), Some(approve)).is_err());
+    let retag = |list| db.change("lab-00", |hub| hub.tag("lab-00", list)).unwrap();
+    retag(vec!["other".into()]);
+    assert_eq!(ask(request.clone(), Some(approve)), Err(Error::Changed));
+    retag(vec!["web".into(), "office".into()]);
+    let last = "lab-18";
+    let k = Kind::Recipe(hosts[18].1.recipes["verify"]);
+    db.change(last, |h| h.schedule(last, k, Frequency::Once, now()?))
+        .unwrap();
+    assert_eq!(ask(request.clone(), Some(approve)), Err(Error::Job));
+    assert!(
+        db.node("lab-00")
+            .unwrap()
+            .overview("lab-00")
+            .unwrap()
+            .schedules
+            .is_empty()
+    );
+    db.change(last, |h| h.cancel(last, k)).unwrap();
+    let queued = ask(request.clone(), Some(approve)).unwrap();
+    assert_eq!(queued["count"], 10);
+    let batch = &queued["batch"];
+    let report = json!({"node":"*","action":"report","batch":batch});
+    assert_eq!(ask(report.clone(), None).unwrap()["counts"]["queued"], 10);
+    db.change("lab-06", |hub| hub.assign("lab-06", "p", None))
+        .unwrap();
+    for (i, (op, info)) in hosts.iter_mut().enumerate() {
+        if i == 4 {
+            info.recipes
+                .insert("verify".into(), RecipeId::from_local("verify", "changed"));
+        }
+        let job = op.check_in(now().unwrap(), info.clone()).await.unwrap();
+        if i >= 20 || i % 2 != 0 || i == 4 || i == 6 {
+            assert!(job.is_none());
+            continue;
+        }
+        let job = job.unwrap();
+        assert_eq!(job.kind, k);
+        assert!(job.batch.is_none());
+        op.complete(
+            job,
+            Report::Exit {
+                code: if i == 2 { 7 } else { 0 },
+            },
+        )
+        .unwrap();
+        op.deliver().await.unwrap();
+    }
+    let result = ask(report, None).unwrap();
+    assert_eq!(
+        result["counts"],
+        json!({"completed":7,"failed":1,"denied":1})
+    );
+    let cancel = json!({"node":"*","action":"cancel_batch","batch":batch});
+    let receipt = ask(cancel.clone(), None).unwrap();
+    assert_eq!(
+        ask(cancel, receipt["proof"].as_str()).unwrap()["cancelled_schedules"],
+        8
+    );
+    assert!(
+        db.node("lab-06")
+            .unwrap()
+            .overview("lab-06")
+            .unwrap()
+            .schedules
+            .is_empty()
+    );
+    server.abort();
+    let _ = server.await;
 }

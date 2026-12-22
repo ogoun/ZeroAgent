@@ -12,6 +12,7 @@ mod tests;
 pub enum Kind {
     Listeners,
     SecurityUpdates,
+    Recipe(crate::RecipeId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +38,8 @@ pub struct Schedule {
     pub kind: Kind,
     pub frequency: Frequency,
     pub due: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +48,8 @@ pub struct Job {
     pub id: u64,
     pub kind: Kind,
     pub deadline: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +62,9 @@ pub enum Report {
         installed: u16,
         reboot: bool,
         remaining: u16,
+    },
+    Exit {
+        code: i32,
     },
     Denied,
     Failed,
@@ -75,6 +83,7 @@ impl Report {
                     && tcp.windows(2).all(|p| p[0] < p[1])
             }
             Self::Updated { .. } => kind == Kind::SecurityUpdates,
+            Self::Exit { .. } => matches!(kind, Kind::Recipe(_)),
             _ => true,
         }
     }
@@ -90,6 +99,9 @@ pub struct ResultRow {
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Queue {
     sequence: u64,
+    // Controller only. A scheduled batch must still belong to its original grant.
+    #[serde(default)]
+    grants: std::collections::BTreeMap<u64, String>,
     schedules: Vec<Schedule>,
     active: Option<Job>,
     history: Vec<ResultRow>,
@@ -98,9 +110,9 @@ pub(crate) struct Queue {
 
 #[derive(Serialize)]
 pub struct Overview<'a> {
-    schedules: &'a [Schedule],
-    active: Option<Job>,
-    history: &'a [ResultRow],
+    pub schedules: &'a [Schedule],
+    pub active: Option<Job>,
+    pub history: &'a [ResultRow],
     baseline: Option<&'a [u16]>,
     added: Vec<u16>,
     removed: Vec<u16>,
@@ -192,6 +204,44 @@ impl Queue {
         Ok(())
     }
 
+    pub fn owns_batch(&self, batch: u64, grant: &str) -> bool {
+        self.grants.get(&batch).is_some_and(|v| v == grant)
+    }
+
+    pub fn cancel_batch(&mut self, batch: u64, grant: &str) -> bool {
+        if !self.owns_batch(batch, grant) {
+            return false;
+        }
+        self.grants.remove(&batch);
+        self.schedules.retain(|s| s.batch != Some(batch));
+        true
+    }
+
+    pub fn revoke_grant(&mut self, version: &str) {
+        self.schedules.retain(|s| {
+            !s.batch
+                .is_some_and(|id| self.grants.get(&id).is_some_and(|x| x == version))
+        });
+        self.grants.retain(|_, g| g != version);
+    }
+
+    pub fn batch(
+        &mut self,
+        kind: Kind,
+        frequency: Frequency,
+        now: u64,
+        batch: u64,
+        grant: &str,
+    ) -> Result<()> {
+        if self.grants.contains_key(&batch) {
+            return Err(Error::Job);
+        }
+        self.schedule(kind, frequency, now)?;
+        self.schedules.last_mut().ok_or(Error::Job)?.batch = Some(batch);
+        self.grants.insert(batch, grant.to_owned());
+        Ok(())
+    }
+
     pub fn schedule(&mut self, kind: Kind, frequency: Frequency, now: u64) -> Result<()> {
         if self.schedules.iter().any(|s| s.kind == kind)
             || self.active.is_some_and(|j| j.kind == kind)
@@ -202,13 +252,21 @@ impl Queue {
             kind,
             frequency,
             due: now,
+            batch: None,
         });
         Ok(())
     }
 
     pub fn cancel(&mut self, kind: Kind) -> Result<()> {
         let before = self.schedules.len();
-        self.schedules.retain(|s| s.kind != kind);
+        self.schedules.retain(|s| {
+            if s.kind == kind
+                && let Some(id) = s.batch
+            {
+                self.grants.remove(&id);
+            }
+            s.kind != kind
+        });
         if self.schedules.len() == before {
             return Err(Error::Job);
         }
@@ -236,12 +294,16 @@ impl Queue {
         let job = Job {
             id: self.sequence,
             kind: next.kind,
+            batch: next.batch,
             deadline: now.saturating_add(3600),
         };
         if let Some(step) = next.frequency.interval() {
             let due = now.saturating_add(step - (now - next.due) % step);
             self.schedules.push(Schedule { due, ..next });
-        } else if now - next.due >= DAY {
+        } else if let Some(id) = next.batch {
+            self.grants.remove(&id);
+        }
+        if next.frequency == Frequency::Once && now - next.due >= DAY {
             self.active = Some(job);
             self.finish(job.id, Report::Expired, now)?;
             return Ok(None);
@@ -268,6 +330,21 @@ impl Queue {
             at: now,
             report,
         });
+        // Rotating local recipes must not grow the record indefinitely.
+        if matches!(job.kind, Kind::Recipe(_))
+            && self
+                .history
+                .iter()
+                .filter(|r| matches!(r.job.kind, Kind::Recipe(_)))
+                .count()
+                > 64
+            && let Some(i) = self
+                .history
+                .iter()
+                .position(|r| matches!(r.job.kind, Kind::Recipe(_)))
+        {
+            self.history.remove(i);
+        }
         // A daily update must never displace the weekly listener report.
         if self
             .history

@@ -40,6 +40,18 @@ impl Fixture {
                     !out.stdout.contains(ticket.as_str()) && !out.stderr.contains(ticket.as_str())
                 );
                 out.status.success()
+            } else if worker.home.join("recipes.toml").is_file() {
+                let file = worker.home.join("recipes.toml");
+                worker
+                    .run(&[
+                        "operator",
+                        "run",
+                        "--once",
+                        "--recipes",
+                        file.to_str().unwrap(),
+                    ])
+                    .status
+                    .success()
             } else if allow {
                 worker
                     .run(&["operator", "run", "--once", "--allow-listeners"])
@@ -70,6 +82,36 @@ impl Fixture {
             .unwrap()
             .clone()
     }
+}
+
+#[tokio::test]
+async fn local_recipe_is_pinned_and_returns_status_only() {
+    let mut f = Fixture {
+        server: TcpListener::bind("127.0.0.1:0").await.unwrap(),
+        hub: Controller::new().unwrap(),
+        worker: Arc::new(env_in("operator", "recipes", "")),
+    };
+    let ticket = f.hub.invite("lab", now()).unwrap();
+    assert_eq!(f.run(Some(ticket), false, None).await, (true, 2));
+    let path = f.worker.home.join("recipes.toml");
+    let script = "echo private-output\nexit 7";
+    std::fs::write(&path, format!("[commands]\nverify='''{script}'''\n")).unwrap();
+    assert_eq!(f.run(None, false, None).await, (true, 1));
+    let k = Kind::Recipe(za_operator::RecipeId::from_local("verify", script));
+    f.hub.schedule("lab", k, Frequency::Once, now()).unwrap();
+    assert_eq!(f.run(None, false, None).await, (true, 2));
+    let history = f.history();
+    assert_eq!(history[0]["report"]["exit"]["code"], 7);
+    assert!(
+        !serde_json::to_string(&history)
+            .unwrap()
+            .contains("private-output")
+    );
+    f.hub.schedule("lab", k, Frequency::Daily, now()).unwrap();
+    std::fs::write(path, "[commands]\nverify='exit 5'\n").unwrap();
+    assert_eq!(f.run(None, false, None).await, (true, 1));
+    assert_eq!(f.history()[1]["report"], "denied");
+    assert!(f.hub.overview("lab").unwrap().schedules.is_empty());
 }
 
 #[tokio::test]

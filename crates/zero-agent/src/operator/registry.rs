@@ -302,6 +302,26 @@ impl Registry {
         Ok((ticket, record.status(name).binding))
     }
 
+    /// Re-read all grants and selected bindings under the same lock as the writes.
+    /// No worker sees a partially committed group.
+    pub(super) fn group<T>(
+        &self,
+        project: &str,
+        apply: impl FnOnce(&mut Controller) -> Result<(T, Vec<String>)>,
+    ) -> Result<T> {
+        let tx = rusqlite::Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let mut hub = self.project(project)?;
+        let (value, changed) = apply(&mut hub)?;
+        let mut records = hub.take_records();
+        for name in changed {
+            let record = records.remove(&name).ok_or(Error::Job)?;
+            write_row(&tx, &name, &record)?;
+        }
+        tx.commit().map_err(storage)?;
+        Ok(value)
+    }
+
     pub fn change<T>(
         &self,
         name: &str,

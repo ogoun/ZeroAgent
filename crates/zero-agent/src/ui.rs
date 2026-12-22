@@ -457,6 +457,7 @@ fn routes(app: Shared) -> Router {
         "operatorAlerts.js",
         "operatorInstall.js",
         "operatorTasks.js",
+        "operatorFleet.js",
         "operators.js",
         "peers.js",
         "policyView.js",
@@ -723,7 +724,7 @@ fn routes(app: Shared) -> Router {
         )
         .route(
             "/api/operators",
-            post(operators::settings).layer(DefaultBodyLimit::max(1024)),
+            post(operators::settings).layer(DefaultBodyLimit::max(16384)),
         )
         .route(
             "/settings.css",

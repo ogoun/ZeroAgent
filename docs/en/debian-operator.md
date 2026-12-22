@@ -28,6 +28,6 @@ read -r -p 'Agent IP:port > ' agent
 "$HOME/.local/bin/bfg" operator run --allow-listeners
 ```
 
-5. Refresh **Nodes**, open **Tasks** for the node and confirm a one-time port check. Refresh after 15–30 seconds. The list describes listeners inside the guest OS. Grant a trusted project access separately to use the node from chat. There is no arbitrary remote shell. Security update installation is available only on Windows.
+5. Refresh **Nodes**, open **Tasks** for the node and confirm a one-time port check. Refresh after 15–30 seconds. The list describes listeners inside the guest OS. Grant a trusted project access separately to use the node from chat. Version 0.0.1 supports port checks on Debian. For [groups, local Bash recipes and security updates](../../README.md#group-tasks-and-local-commands), build the current source for both the controller and worker.
 
 After restarting the controller, enable the listener again at the same address. If registration was interrupted, try `operator run --once` before pairing again. To disconnect the node, stop its worker, revoke it on the controller and run `"$HOME/.local/bin/bfg" operator forget debian-vm` on Debian.

@@ -1,0 +1,475 @@
+//! Controller-side selection. No expanded list of thousands of nodes in the tool schema.
+use super::{Controller, Error, Registry, Result, now};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use za_operator::{Details, Frequency, Kind, Platform};
+
+#[derive(Clone, Deserialize, Serialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Args {
+    #[serde(skip)]
+    grouped: bool,
+    pub node: String,
+    pub action: Action,
+    #[serde(default)]
+    pub os: Option<Platform>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub recipe: Option<String>,
+    #[serde(default)]
+    pub batch: Option<u64>,
+    #[serde(default)]
+    pub offset: usize,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Action {
+    Inventory,
+    Report,
+    ListenersOnce,
+    ListenersWeekly,
+    SecurityUpdatesOnce,
+    SecurityUpdatesDaily,
+    RecipeOnce,
+    RecipeDaily,
+    RecipeWeekly,
+    CancelBatch,
+}
+use Action::*;
+
+#[derive(Clone, Serialize, PartialEq, Eq, Default)]
+pub(super) struct Member {
+    binding: String,
+    grant: String,
+    details: Details,
+    #[serde(skip)]
+    seen: u64,
+}
+pub(super) type Members = BTreeMap<String, Member>;
+
+pub(super) fn members(hub: &Controller, project: &str, trust: &str) -> Members {
+    hub.status()
+        .into_iter()
+        .filter_map(|s| {
+            let grant = hub.authorization(&s.name, project, trust)?.to_owned();
+            let details = hub.details(&s.name)?.clone();
+            Some((
+                s.name,
+                Member {
+                    binding: s.binding,
+                    grant,
+                    details,
+                    seen: s.last_seen?,
+                },
+            ))
+        })
+        .collect()
+}
+
+pub(super) fn digest(project: &str, trust: &str, nodes: &Members) -> Result<String> {
+    let bytes = serde_json::to_vec(&(project, trust, nodes)).map_err(|_| Error::Job)?;
+    Ok(blake3::hash(&bytes).to_hex().to_string())
+}
+
+impl Args {
+    pub fn read(&self) -> bool {
+        matches!(self.action, Inventory | Report)
+    }
+    fn single(&self) -> bool {
+        self.node != "*" && !self.node.contains(',') && self.os.is_none() && self.tags.is_empty()
+    }
+    fn legacy(&self) -> bool {
+        !self.grouped
+            && self.single()
+            && self.batch.is_none()
+            && self.recipe.is_none()
+            && !matches!(self.action, Inventory | CancelBatch)
+    }
+    fn job(&self, node: &Member) -> Option<(Kind, Frequency)> {
+        use Frequency::*;
+        match self.action {
+            ListenersOnce => Some((Kind::Listeners, Once)),
+            ListenersWeekly => Some((Kind::Listeners, Weekly)),
+            SecurityUpdatesOnce => Some((Kind::SecurityUpdates, Once)),
+            SecurityUpdatesDaily => Some((Kind::SecurityUpdates, Daily)),
+            RecipeOnce | RecipeDaily | RecipeWeekly => {
+                let id = *node.details.inventory.recipes.get(self.recipe.as_ref()?)?;
+                Some((
+                    Kind::Recipe(id),
+                    match self.action {
+                        RecipeDaily => Daily,
+                        RecipeWeekly => Weekly,
+                        _ => Once,
+                    },
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    fn selected<'a>(&self, nodes: &'a Members) -> Result<Vec<(&'a String, &'a Member)>> {
+        let recipe = matches!(self.action, RecipeOnce | RecipeDaily | RecipeWeekly);
+        if self.recipe.is_some() != recipe
+            || self.recipe.as_ref().is_some_and(|s| !za_operator::label(s))
+            || self.tags.iter().any(|t| !za_operator::label(t))
+            || (!self.read() && self.offset != 0)
+            || (self.batch.is_some() && !matches!(self.action, Report | CancelBatch))
+            || (self.action == CancelBatch && self.batch.is_none())
+            || (self.legacy() && self.offset != 0)
+        {
+            return Err(Error::Job);
+        }
+        if self.node.trim() != self.node || self.node.is_empty() {
+            return Err(Error::Job);
+        }
+        let names: BTreeSet<_> = self.node.split(',').map(str::trim).collect();
+        if self.node != "*" && names.iter().any(|s| !nodes.contains_key(*s)) {
+            return Err(Error::Job);
+        }
+        let targets = nodes
+            .iter()
+            .filter(|(name, m)| {
+                let os = m.details.inventory.platform;
+                (self.node == "*" || names.contains(name.as_str()))
+                    && self.os.is_none_or(|want| {
+                        want == os
+                            || (want == Platform::Linux
+                                && matches!(os, Platform::Debian | Platform::Ubuntu))
+                    })
+                    && self
+                        .tags
+                        .iter()
+                        .all(|tag| m.details.tags.iter().any(|s| s.eq_ignore_ascii_case(tag)))
+            })
+            .collect::<Vec<_>>();
+        if targets.is_empty() || (self.node != "*" && names.len() != targets.len()) {
+            return Err(Error::Job);
+        }
+        Ok(targets)
+    }
+
+    fn supported(&self, node: &Member) -> bool {
+        self.read()
+            || self.action == CancelBatch
+            || self.legacy()
+            || self
+                .job(node)
+                .is_some_and(|(k, _)| node.details.inventory.allows(k))
+    }
+
+    pub(super) fn approval(&self, nodes: &Members) -> Option<String> {
+        let selected = self.selected(nodes).ok()?;
+        if !selected.iter().all(|(_, n)| self.supported(n)) {
+            return None;
+        }
+        let ru = crate::ui::dialog::russian();
+        let action: String = if !ru {
+            match self.action {
+                Inventory => "Show the model the OS, tags and available recipe names".into(),
+                Report => "Show the model schedules, local TCP listeners and job results".into(),
+                ListenersOnce => "Check local TCP listeners once".into(),
+                ListenersWeekly => "Check local TCP listeners weekly until cancelled".into(),
+                SecurityUpdatesOnce => "Install security updates once without rebooting".into(),
+                SecurityUpdatesDaily => {
+                    "Install security updates daily until cancelled, without rebooting".into()
+                }
+                RecipeOnce | RecipeDaily | RecipeWeekly => format!(
+                    "Run local recipe '{}' {}",
+                    self.recipe.as_ref()?,
+                    match self.action {
+                        RecipeDaily => "daily until cancelled",
+                        RecipeWeekly => "weekly until cancelled",
+                        _ => "once",
+                    }
+                ),
+                CancelBatch => format!("Cancel future runs of batch #{}", self.batch?),
+            }
+        } else {
+            match self.action {
+                Inventory => "Показать модели ОС, метки и имена доступных сценариев".into(),
+                Report => {
+                    "Показать модели расписание, список TCP-портов и результаты проверок".into()
+                }
+                ListenersOnce => "Один раз проверить слушающие TCP-порты самого узла".into(),
+                ListenersWeekly => {
+                    "Проверять слушающие TCP-порты самого узла каждую неделю до отмены".into()
+                }
+                SecurityUpdatesOnce => {
+                    "Один раз установить обновления безопасности без перезагрузки".into()
+                }
+                SecurityUpdatesDaily => {
+                    "Каждые сутки до отмены устанавливать обновления безопасности без перезагрузки"
+                        .into()
+                }
+                RecipeOnce | RecipeDaily | RecipeWeekly => format!(
+                    "Запустить локальный сценарий «{}» {}",
+                    self.recipe.as_ref()?,
+                    match self.action {
+                        RecipeDaily => "ежедневно до отмены",
+                        RecipeWeekly => "еженедельно до отмены",
+                        _ => "один раз",
+                    }
+                ),
+                CancelBatch => format!("Отменить будущие запуски группы №{}", self.batch?),
+            }
+        };
+        if self.single() {
+            return Some(if ru {
+                format!("Узел «{}». {action}?", self.node)
+            } else {
+                format!("Node '{}'. {action}?", self.node)
+            });
+        }
+        let names = selected
+            .iter()
+            .take(12)
+            .map(|(n, _)| n.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let count = selected.len();
+        let extra = if count > 12 {
+            if ru {
+                format!(" и ещё {}", count - 12)
+            } else {
+                format!(" and {} more", count - 12)
+            }
+        } else {
+            String::new()
+        };
+        let os = self
+            .os
+            .and_then(|o| serde_json::to_value(o).ok())
+            .and_then(|v| v.as_str().map(String::from))
+            .unwrap_or_else(|| "*".into());
+        let offline = selected
+            .iter()
+            .filter(|(_, n)| now().unwrap_or(u64::MAX).saturating_sub(n.seen) >= 45)
+            .count();
+        let tags = self.tags.join(", ");
+        Some(if ru {
+            format!(
+                "{action}? Узлов {count}, без свежей связи {offline}. ОС {os}, метки [{tags}]. {names}{extra}"
+            )
+        } else {
+            format!(
+                "{action}? Nodes {count}, last seen ≥45 s ago {offline}. OS {os}, tags [{tags}]. {names}{extra}"
+            )
+        })
+    }
+    // Do not expose local content fingerprints in tool results. The owner
+    // sees the current friendly name, or a marker for a retired revision.
+    fn report(&self, hub: &Controller, nodes: &Members) -> Result<Value> {
+        fn display(v: &mut Value, info: &za_operator::Inventory) {
+            match v {
+                Value::Array(values) => {
+                    for x in values {
+                        display(x, info);
+                    }
+                }
+                Value::Object(object) => {
+                    if let Some(id) = object.get_mut("recipe")
+                        && id.is_string()
+                    {
+                        let label = info
+                            .recipes
+                            .iter()
+                            .find(|(_, digest)| {
+                                id.as_str() == Some(String::from(**digest).as_str())
+                            })
+                            .map(|(name, _)| name.as_str())
+                            .unwrap_or("retired");
+                        *id = label.into();
+                    } else {
+                        for child in object.values_mut() {
+                            display(child, info);
+                        }
+                    }
+                }
+                _ => (),
+            }
+        }
+        let mut v = self.rows(hub, nodes)?;
+        if self.legacy() {
+            display(
+                &mut v,
+                &nodes.get(&self.node).ok_or(Error::Job)?.details.inventory,
+            );
+        } else if let Some(rows) = v["nodes"].as_array_mut() {
+            for row in rows {
+                let name = row["name"].as_str().ok_or(Error::Job)?;
+                let info = &nodes.get(name).ok_or(Error::Job)?.details.inventory;
+                display(row, info)
+            }
+        }
+        Ok(v)
+    }
+    fn rows(&self, hub: &Controller, nodes: &Members) -> Result<Value> {
+        let selected = self.selected(nodes)?;
+        if self.legacy() {
+            return serde_json::to_value(hub.overview(&self.node).ok_or(Error::Job)?)
+                .map_err(|_| Error::Job);
+        }
+        let mut rows = Vec::new();
+        let mut counts = BTreeMap::<&str, usize>::new();
+        let mut total = 0usize;
+        let mut size = 0usize;
+        let mut full = false;
+        for (name, node) in selected {
+            let info = &node.details.inventory;
+            let state = hub.overview(name).ok_or(Error::Job)?;
+            let matches = |id: Option<u64>| self.batch.is_none() || self.batch == id;
+            let scheduled = state.schedules.iter().find(|s| matches(s.batch));
+            let active = state.active.filter(|j| matches(j.batch));
+            let last = state.history.iter().rev().find(|r| matches(r.job.batch));
+            if self.batch.is_some() && active.is_none() && last.is_none() && scheduled.is_none() {
+                continue;
+            }
+            let status = if active.is_some() {
+                "issued"
+            } else if let Some(row) = last {
+                use za_operator::Report as R;
+                match row.report {
+                    R::Exit { code: 0 } | R::Ports { .. } | R::Updated { .. } => "completed",
+                    R::Interrupted | R::Expired => "unknown",
+                    R::Unsupported => "unsupported",
+                    R::Denied => "denied",
+                    _ => "failed",
+                }
+            } else if scheduled.is_some() {
+                "queued"
+            } else {
+                "idle"
+            };
+            *counts.entry(status).or_default() += 1;
+            total += 1;
+            if total <= self.offset || full {
+                continue;
+            }
+            let mut item = json!({"name":name,"os":info.platform,"tags":node.details.tags,"seen":node.seen,"state":status});
+            if self.action == Inventory {
+                item["recipes"] = json!(info.recipes.keys().collect::<Vec<_>>());
+                item["security_updates"] = info.security_updates.into();
+                item["listeners"] = info.listeners.into();
+            } else {
+                item["active"] = json!(active);
+                item["scheduled"] = json!(scheduled);
+                item["last"] = json!(last);
+            }
+            size += item.to_string().len() + 1;
+            if size > 12000 && !rows.is_empty() {
+                full = true;
+                continue;
+            }
+            rows.push(item);
+        }
+        let offset = self.offset.saturating_add(rows.len());
+        Ok(
+            json!({"total":total,"counts":counts,"nodes":rows,"next_offset":(offset<total).then_some(offset)}),
+        )
+    }
+
+    fn change(&self, hub: &mut Controller, nodes: &Members) -> Result<(Value, Vec<String>)> {
+        let at = now()?;
+        let mut changed = Vec::new();
+        let hash = blake3::hash(za_protocol::RunId::new().to_string().as_bytes());
+        let batch =
+            u64::from_str_radix(&hash.to_hex().as_str()[..13], 16).map_err(|_| Error::Job)?;
+        for (name, node) in self.selected(nodes)? {
+            if !self.supported(node) {
+                return Err(Error::Job);
+            }
+            if self.action == CancelBatch {
+                if hub.cancel_batch(name, self.batch.ok_or(Error::Job)?, &node.grant)? {
+                    changed.push(name.clone())
+                }
+                continue;
+            }
+            let (kind, frequency) = self.job(node).ok_or(Error::Job)?;
+            if self.legacy() {
+                hub.schedule(name, kind, frequency, at)?;
+                return Ok((
+                    json!({"state":"queued","node":name,"kind":kind,"frequency":frequency}),
+                    vec![name.clone()],
+                ));
+            }
+            hub.batch(name, kind, frequency, at, batch, &node.grant)?;
+            changed.push(name.clone());
+        }
+        let result = if self.action == CancelBatch {
+            json!({"batch":self.batch,"cancelled_schedules":changed.len()})
+        } else {
+            json!({"state":"queued","batch":batch,"count":changed.len()})
+        };
+        Ok((result, changed))
+    }
+
+    pub(super) fn perform(
+        &self,
+        db: &Registry,
+        project: &str,
+        trust: &str,
+        expected: &str,
+    ) -> Result<Value> {
+        let checked = |hub: &Controller| {
+            let nodes = members(hub, project, trust);
+            if digest(project, trust, &nodes)? != expected {
+                return Err(Error::Changed);
+            }
+            Ok(nodes)
+        };
+        if self.read() {
+            let hub = db.project(project)?;
+            return self.report(&hub, &checked(&hub)?);
+        }
+        db.group(project, |hub| {
+            let nodes = checked(hub)?;
+            self.change(hub, &nodes)
+        })
+    }
+}
+
+/// Administrative dialog. Freeze both selector and roster, including per-host
+/// local recipe revisions. No UI-provided pin, command text or grant is trusted.
+pub(crate) fn panel(
+    home: &std::path::Path,
+    project: &str,
+    trust: &str,
+    args: &Args,
+    expected: Option<&str>,
+) -> Result<Value> {
+    let db = Registry::open(home, false)?;
+    let hub = db.project(project)?;
+    let nodes = members(&hub, project, trust);
+    let args = &Args {
+        grouped: true,
+        ..args.clone()
+    };
+    let version = digest(project, trust, &nodes)?;
+    let proof = blake3::hash(&serde_json::to_vec(&(&version, args)).map_err(|_| Error::Job)?)
+        .to_hex()
+        .to_string();
+    if let Some(token) = expected {
+        if proof != token {
+            return Err(Error::Changed);
+        }
+        return args.perform(&db, project, trust, &version);
+    }
+    if args.read() {
+        return args.report(&hub, &nodes);
+    }
+    let at = now()?;
+    let mut blocked = 0;
+    let selected=args.selected(&nodes)?.into_iter().filter(|(name,m)|{
+        args.action!=CancelBatch || args.batch.is_some_and(|id|hub.owns_batch(name,id,&m.grant))
+    }).map(|(name,m)|{
+        let enabled=args.supported(m);
+        if !enabled{blocked+=1}
+        json!({"name":name,"platform":m.details.inventory.platform,"enabled":enabled,"online":at.saturating_sub(m.seen)<45})
+    }).collect::<Vec<_>>();
+    if selected.is_empty() {
+        return Err(Error::Job);
+    }
+    Ok(json!({"proof":proof,"nodes":selected,"blocked":blocked}))
+}

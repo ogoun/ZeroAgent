@@ -45,6 +45,15 @@ enum Action {
         name: String,
         binding: String,
     },
+    Tags {
+        name: String,
+        binding: String,
+        tags: Vec<String>,
+    },
+    Fleet {
+        args: operator::fleet::Args,
+        proof: Option<String>,
+    },
     Tasks {
         name: String,
         binding: String,
@@ -111,6 +120,22 @@ impl Panel {
         let mut code = None;
         match op {
             Action::List {} => (),
+            Action::Tags {
+                name,
+                binding,
+                tags,
+            } => {
+                operator::change(home, &name, &binding, |hub| hub.tag(&name, tags))?;
+            }
+            Action::Fleet { args, proof } => {
+                return operator::fleet::panel(
+                    home,
+                    project,
+                    trust.ok_or(Error::Job)?,
+                    &args,
+                    proof.as_deref(),
+                );
+            }
             Action::Start { listen } => {
                 if current.is_some() || listen.ip().is_multicast() {
                     return Err(Error::Offline);
@@ -214,6 +239,8 @@ pub(super) async fn settings(
     let trust = if matches!(
         op,
         Action::Assign { .. }
+            | Action::Tags { .. }
+            | Action::Fleet { .. }
             | Action::List {}
             | Action::Start { .. }
             | Action::Stop { .. }

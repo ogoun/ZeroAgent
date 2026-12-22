@@ -1,5 +1,7 @@
 //! Outbound connections from explicitly paired hosts. No shell protocol.
 pub mod install;
+mod inventory;
+pub use inventory::{Details, Inventory, Platform, RecipeId, label};
 mod pairing;
 mod queue;
 pub use queue::{Frequency, Job, Kind, Overview, Report, ResultRow, Schedule};
@@ -8,6 +10,10 @@ pub use pairing::{Controller, Listener, Operator, Record, Request, Response, Sta
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Error {
+    #[error("Проверьте файл разрешённых сценариев на узле")]
+    Recipes,
+    #[error("Состав группы или права изменились. Обновите список и подтвердите заново")]
+    Changed,
     #[error("Проверка защищённого соединения Оператора не пройдена")]
     Untrusted,
     #[error("Узел недоступен")]

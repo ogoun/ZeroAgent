@@ -1,6 +1,8 @@
 //! Trusted operator management. No credentials in CLI arguments, project
 //! journals, model requests or the agent's interactive output.
+pub(crate) mod fleet;
 mod operations;
+mod recipes;
 mod registry;
 use crate::ui::profile::{CONTROLLER, NODE, ProfileFile};
 use registry::Registry;
@@ -47,10 +49,15 @@ pub enum Command {
         /// Разрешить отчёт о слушающих TCP-портах этой машины.
         #[arg(long)]
         allow_listeners: bool,
-        /// Разрешить установку обновлений безопасности Windows с уже принятой лицензией.
+        /// Разрешить обновления безопасности Windows, Debian или Ubuntu.
         #[arg(long)]
         allow_security_updates: bool,
+        /// Абсолютный путь к локальному TOML с разрешёнными командами этого узла.
+        #[arg(long)]
+        recipes: Option<std::path::PathBuf>,
     },
+    /// Проверить имена и синтаксис локальных сценариев без запуска или подключения.
+    CheckRecipes { path: std::path::PathBuf },
     /// Удалить локальный профиль узла. На агенте дополнительно отзовите ключ.
     Forget { name: String },
 }
@@ -169,6 +176,7 @@ pub(crate) fn project_nodes(
     let mut nodes = Vec::new();
     for node in hub.status() {
         let mut v = serde_json::to_value(&node).map_err(|_| Error::Storage)?;
+        v["details"] = serde_json::json!(hub.details(&node.name));
         v["assigned"] = hub.assigned(&node.name, project).into();
         v["trusted"] = trust.is_some().into();
         v["enabled"] = trust
@@ -203,7 +211,9 @@ pub(crate) fn overview(home: &Path, name: &str, binding: &str) -> Result<serde_j
     let hub = Registry::open(home, false)?.node(name)?;
     hub.check_binding(name, binding)?;
     let state = hub.overview(name).ok_or(Error::Job)?;
-    serde_json::to_value(state).map_err(|_| Error::Storage)
+    let mut body = serde_json::to_value(state).map_err(|_| Error::Storage)?;
+    body["details"] = serde_json::json!(hub.details(name));
+    Ok(body)
 }
 
 // This bounds concurrent open sockets, independently of the size of the registry.
@@ -315,16 +325,23 @@ fn exclusive(home: &Path) -> Result<std::fs::File> {
     Ok(file)
 }
 
-async fn contact(home: &Path, listeners: bool, updates: bool) -> Result<()> {
+async fn contact(home: &Path, listeners: bool, updates: bool, path: Option<&Path>) -> Result<()> {
     let _guard = exclusive(home)?;
     let mut profile: Profile<Operator> = Profile::open(home, NODE, || Err(Error::Storage))?;
-    let job = profile.data.contact(now()?).await?;
+    let recipes = recipes::Recipes::load(path)?;
+    let job = profile
+        .data
+        .check_in(now()?, recipes.inventory(listeners, updates))
+        .await?;
     profile.save(home)?;
     if let Some(job) = job {
         let report = if now()? >= job.deadline {
             za_operator::Report::Expired
         } else {
-            operations::execute(job.kind, listeners, updates).await
+            match job.kind {
+                za_operator::Kind::Recipe(id) => recipes::Recipes::load(path)?.execute(id).await,
+                kind => operations::execute(kind, listeners, updates).await,
+            }
         };
         profile.data.complete(job, report)?;
         profile.save(home)?;
@@ -376,21 +393,35 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
             }
             drop(code);
             profile.save(home)?;
-            contact(home, false, false).await?;
+            contact(home, false, false, None).await?;
             println!("Узел {} подключён", profile.data.name());
+        }
+        Command::CheckRecipes { path } => {
+            let recipes = recipes::Recipes::load(Some(&path))?;
+            recipes.check().await?;
+            for name in recipes.inventory(false, false).recipes.keys() {
+                println!("{name}  OK");
+            }
         }
         Command::Run {
             once,
             allow_listeners,
             allow_security_updates,
+            recipes,
         } => {
             if once {
-                return contact(home, allow_listeners, allow_security_updates).await;
+                return contact(
+                    home,
+                    allow_listeners,
+                    allow_security_updates,
+                    recipes.as_deref(),
+                )
+                .await;
             }
             let mut retry = 5;
             loop {
                 tokio::select! {
-                    result=contact(home,allow_listeners,allow_security_updates)=>match result {
+                    result=contact(home,allow_listeners,allow_security_updates,recipes.as_deref())=>match result {
                         Ok(())=>retry=15,
                         Err(Error::Offline | Error::Timeout)=>retry=(retry*2).min(120),
                         Err(other)=>return Err(other),
