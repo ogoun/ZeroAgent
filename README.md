@@ -90,9 +90,11 @@ Leave this terminal open. Follow the link it prints and enter the one-time code.
 
 `bfg`, `bfg ui` and `bfg daemon` start the Operator listener on `0.0.0.0:7744` by default. This includes all IPv4 interfaces. The web UI stays local. If the port is busy, check **Settings → Nodes** and choose a free address. Stopping the listener in the UI lasts until restart. Set `ZA_OPERATOR_LISTEN` to `off` or a specific `IP:port` before starting the agent to override the default. The node connects back to the local IP selected by the SSH route. Restrict inbound TCP access to the node in your firewall. The installer needs SSH and SFTP with a shared home directory. It selects a compatible executable, verifies the transfer and registers the node. Windows builds that include the Linux x86-64 binary can install on Debian x86-64. An existing installation directory will not be overwritten.
 
-After registration the installer starts the Operator as the SSH user. The UI confirms startup when the node checks in again after SSH closes. If startup is unconfirmed, check the node before starting it manually. Grant access to a trusted project separately. The installer grants no job permissions and creates no boot service.
+SSH installation requires startup at boot under the SSH account. Linux needs a systemd user manager and permission to enable lingering so the user's services can run before sign-in. Windows requires permission to create a Task Scheduler boot task. It runs with limited privileges and stores no password. The installer checks the OS registration and waits for the node to check in after SSH closes. Grant project access and [job permissions](#group-tasks-and-local-commands) separately.
 
-To stop the process, run `~/ZeroAgent-Operator/bfg operator stop` on Linux or `.\ZeroAgent-Operator\bfg.exe operator stop` from your home directory in PowerShell. To start it again after a reboot or with [additional permissions](#group-tasks-and-local-commands), use `operator run` in place of `operator stop`. A controller restart alone requires no action on the node.
+Run `~/ZeroAgent-Operator/bfg operator autostart status` on Linux or `.\ZeroAgent-Operator\bfg.exe operator autostart status` from your home directory in PowerShell. Look for `enabled`. If startup is unconfirmed, inspect `systemctl --user status zeroagent-operator.service` or the Windows task named `ZeroAgent Operator` followed by the user SID.
+
+Replace `status` with `enable` on a previously registered node with the updated executable, or `disable` to remove boot startup. `operator stop` stops the current process. `operator forget NAME` also removes the startup entry. Linux lingering stays enabled because other user services can rely on it. Extra permissions from a manual session do not carry over to the next boot.
 
 **Manual installation, including version 0.0.1**
 
@@ -140,7 +142,7 @@ bfg operator run
 
 **On the agent machine**, run `bfg operator list`. Look for the last response time next to `node-1`. To allow reports of listening TCP ports, start the worker with `bfg operator run --allow-listeners`. Grant a trusted project access to the node under **Settings → Nodes**.
 
-If you used a standalone listener, restart it at the same address. After rebooting the node, run `bfg operator run` there. Registration survives restarts. To disconnect, stop the worker, run `bfg operator revoke node-1` on the agent machine and `bfg operator forget node-1` on the node.
+If you used a standalone listener, restart it at the same address. For manual enrollment on current builds, run `bfg operator autostart enable` once on the node. With release 0.0.1, run `bfg operator run` after rebooting. Registration survives restarts. To disconnect, stop the worker, run `bfg operator revoke node-1` on the agent machine and `bfg operator forget node-1` on the node.
 
 ### Connect to a ZeroAIMemory server
 

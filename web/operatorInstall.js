@@ -81,7 +81,7 @@ window.operatorInstall=(parent,id,request,el,active,alias,refresh,bind)=>{
       info.textContent=node+' · '+user.value+'@'+remote+'\n'+
         (known?'Ключ SSH уже проверен.':'Сверьте ключ Ed25519 с консолью узла.')+'\n'+fingerprint+'\n\n'+
         (active?'':'Включить приём на '+listen+'\n')+'Адрес для связи с агентом · '+agent+'\n'+
-        'Агент создаст папку ZeroAgent-Operator и запустит Оператор под указанной учётной записью. Права на задания останутся выключены.';
+        'Агент создаст папку ZeroAgent-Operator и запустит Оператор от вашего имени сейчас и при загрузке узла. В Linux будет включён запуск служб пользователя без входа (linger), в Windows добавлено задание. Права на задания узла останутся выключены.';
       const back=button(actions,'Назад',edit);
       button(actions,known?'Установить':'Доверять и установить',()=>submit(node,remote,agent,fingerprint,proof),true);
       back.focus();
@@ -102,17 +102,17 @@ window.operatorInstall=(parent,id,request,el,active,alias,refresh,bind)=>{
       clear();
       if(!d.open)return;
       submitted=true;
-      const response=request({id,listen,start:!active,agent,name:node,credentials,proof},undefined,'operator-install');
+      const response=request({id,listen,start:!active,agent,name:node,credentials,proof,autostart:true},undefined,'operator-install');
       credentials=null;
       const result=await response;
       if(!d.open)return;
       if(result.error){edit();error(result.error);return}
-      if(result.running){
+      if(result.running&&result.autostart){
         note.textContent=node+' · '+'Оператор запущен, узел на связи.';
-        info.textContent='Для работы агента с узлом выберите «Дать доступ проекту».';
+        info.textContent='Автозапуск при загрузке включён. Для работы агента с узлом выберите «Дать доступ проекту».';
       }else{
-        note.textContent='Узел зарегистрирован. Запуск не подтверждён. Если узел не отвечает, выполните в домашней папке';
-        info.textContent=result.linux?'~/ZeroAgent-Operator/bfg operator run':'.\\ZeroAgent-Operator\\bfg.exe operator run';
+        note.textContent=result.autostart?'Автозапуск включён, но узел не ответил. Проверьте службу на узле.':'Узел зарегистрирован. Автозапуск не подтверждён. Проверьте на узле';
+        info.textContent=result.linux?'~/ZeroAgent-Operator/bfg operator autostart status':'.\\ZeroAgent-Operator\\bfg.exe operator autostart status';
       }
       button(actions,'Готово',()=>d.close(),true).focus();
     }catch{

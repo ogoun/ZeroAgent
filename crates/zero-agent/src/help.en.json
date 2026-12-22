@@ -1,4 +1,6 @@
 {
+  "Настроить или проверить запуск Оператора при загрузке узла": "Configure or check Operator startup at boot",
+  "Зарегистрировать запуск при загрузке узла и сразу запустить Оператор": "Set up startup at boot and start the Operator now",
   "Запустить Оператор в фоне с базовыми правами и вывести номер процесса": "Start the Operator in the background without extra permissions and print its process ID",
   "Абсолютный путь к локальному TOML с разрешёнными командами этого узла": "Absolute path to the local TOML file of commands allowed on this node",
   "Проверить имена и синтаксис локальных сценариев без запуска или подключения": "Check local recipe names and syntax without running them or connecting",

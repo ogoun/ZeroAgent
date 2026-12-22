@@ -65,6 +65,10 @@ pub enum Failure {
     Join,
     #[error("Время установки истекло. Проверьте узел перед повтором.")]
     Timeout,
+    #[error(
+        "Автозапуск недоступен. Проверьте systemd пользователя и право на linger в Linux или Планировщик заданий и права на запуск при загрузке в Windows."
+    )]
+    Autostart,
 }
 type Result<T> = std::result::Result<T, Failure>;
 
@@ -215,7 +219,7 @@ async fn enroll(
     let executable = target.executable();
     ch.exec(
         true,
-        format!("{executable} operator join --agent {agent} --start"),
+        format!("{executable} operator join --agent {agent} --autostart"),
     )
     .await
     .map_err(|_| Failure::Join)?;
@@ -230,25 +234,38 @@ async fn enroll(
         .await
         .map_err(|_| Failure::Join)?;
     ch.eof().await.map_err(|_| Failure::Join)?;
-    let mut bytes = 0;
+    let mut output = Vec::new();
     while let Some(event) = ch.wait().await {
         match event {
-            ChannelMsg::ExitStatus { exit_status: 0 } => return Ok(()),
+            ChannelMsg::ExitStatus { exit_status: 0 } if boot_ack(&output) => return Ok(()),
+            ChannelMsg::ExitStatus { .. }
+                if output
+                    .split(|&v| v == b'\n')
+                    .any(|line| line.trim_ascii() == b"BFG_BOOT_UNAVAILABLE") =>
+            {
+                return Err(Failure::Autostart);
+            }
             ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
-                bytes += data.len()
+                if output.len() + data.len() > 8192 {
+                    break;
+                }
+                output.extend_from_slice(&data);
             }
             ChannelMsg::Eof | ChannelMsg::WindowAdjusted { .. } => {}
             _ => return Err(Failure::Join),
-        }
-        if bytes > 8192 {
-            break;
         }
     }
     Err(Failure::Join)
 }
 
+fn boot_ack(data: &[u8]) -> bool {
+    data.split(|&v| v == b'\n')
+        .any(|line| line.trim_ascii() == b"BFG_BOOT_ENABLED")
+}
+
 pub struct Installed {
     pub linux: bool,
+    pub autostart: bool,
 }
 
 pub async fn install(
@@ -306,6 +323,7 @@ pub async fn install(
         .await;
         return Ok(Installed {
             linux: target == Target::Linux,
+            autostart: result.is_ok(),
         });
     }
     let _ = tokio::time::timeout(Duration::from_secs(5), async {

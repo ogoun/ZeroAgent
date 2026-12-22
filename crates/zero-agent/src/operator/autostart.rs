@@ -1,0 +1,135 @@
+//! OS-managed, opt-in boot startup. Only this executable, current account and
+//! base Operator permissions can be registered. No SSH input is used here.
+use super::{Error, Result};
+use crate::ui::profile::{BOOT, NODE};
+use std::path::Path;
+
+#[cfg(any(target_os = "linux", windows))]
+#[cfg_attr(windows, path = "autostart/windows.rs")]
+#[cfg_attr(target_os = "linux", path = "autostart/linux.rs")]
+mod platform;
+
+#[derive(Clone, Copy, Debug, clap::ValueEnum, PartialEq, Eq)]
+pub enum Action {
+    Enable,
+    Status,
+    Disable,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Change {
+    Enable,
+    Status,
+    Disable,
+    Start,
+}
+
+#[cfg(any(target_os = "linux", windows))]
+async fn change(home: &Path, change: Change) -> Result<bool> {
+    let exe = std::env::current_exe().map_err(|_| Error::Storage)?;
+    if !exe.is_absolute() || !home.is_absolute() {
+        return Err(Error::Autostart);
+    }
+    platform::apply(home, &exe, change).await
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+async fn change(_: &Path, _: Change) -> Result<bool> {
+    Err(Error::Autostart)
+}
+
+async fn enable(home: &Path) -> Result<()> {
+    let marker = BOOT.read(home).map_err(|_| Error::Storage)?;
+    if !change(home, Change::Enable).await? {
+        return Err(Error::Autostart);
+    }
+    if marker.is_none() && BOOT.replace(home, None, Some(b"v1")).is_err() {
+        let _ = change(home, Change::Disable).await;
+        return Err(Error::Storage);
+    }
+    Ok(())
+}
+
+pub(super) async fn disable(home: &Path) -> Result<()> {
+    if let Some(marker) = BOOT.read(home).map_err(|_| Error::Storage)? {
+        if change(home, Change::Disable).await? {
+            return Err(Error::Autostart);
+        }
+        BOOT.replace(home, Some(&marker), None)
+            .map_err(|_| Error::Storage)?;
+    }
+    Ok(())
+}
+
+pub(super) async fn manage(home: &Path, action: Action) -> Result<()> {
+    let _guard = super::exclusive(home)?;
+    match action {
+        Action::Enable => {
+            if !NODE.exists(home) {
+                return Err(Error::Storage);
+            }
+            enable(home).await?;
+        }
+        Action::Disable => disable(home).await?,
+        Action::Status => (),
+    }
+    if BOOT.exists(home) && change(home, Change::Status).await? {
+        println!("ZeroAgent Operator: enabled");
+    } else {
+        println!("ZeroAgent Operator: disabled");
+    }
+    Ok(())
+}
+
+pub(super) async fn join(
+    home: &Path,
+    agent: std::net::SocketAddr,
+    start: bool,
+    boot: bool,
+) -> Result<()> {
+    let code = super::read_code()?;
+    let mut profile = super::Profile::open(home, NODE, || {
+        super::Operator::from_invite(agent, code.trim_end(), super::now()?)
+    })?;
+    if profile.original.is_some() {
+        return Err(Error::Name);
+    }
+    drop(code);
+    if boot {
+        // Do not consume the invitation or leave a node profile if the OS
+        // rejects boot registration. A previous local installation owns its files.
+        let _guard = super::exclusive(home)?;
+        if NODE.exists(home) || BOOT.exists(home) {
+            return Err(Error::Name);
+        }
+        if enable(home).await.is_err() {
+            eprintln!("BFG_BOOT_UNAVAILABLE");
+            return Err(Error::Autostart);
+        }
+        if let Err(e) = profile.save(home) {
+            disable(home).await?;
+            return Err(e);
+        }
+    } else {
+        profile.save(home)?;
+    }
+    if let Err(e) = super::contact(home, false, false, None).await {
+        if boot {
+            disable(home).await?;
+            // Only delete the initial, never-updated profile created here.
+            let _ = NODE.replace(home, profile.original.as_ref().map(|b| b.as_slice()), None);
+        }
+        return Err(e);
+    }
+    println!("Узел {} подключён", profile.data.name());
+    if boot {
+        if !change(home, Change::Start).await? {
+            return Err(Error::Autostart);
+        }
+        println!("BFG_BOOT_ENABLED");
+    } else if start {
+        let pid = za_jail::DirectRunner::start_operator(home).map_err(|_| Error::Storage)?;
+        println!("Operator PID {pid}");
+    }
+    Ok(())
+}

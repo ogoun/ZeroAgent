@@ -73,6 +73,7 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     expect(preview).toEqual({id:preview.id,address:'192.0.2.5:22',listen:'0.0.0.0:7744',start:true});
     await expect(ssh).toContainText('192.0.2.9:7744');
     await expect(ssh).toContainText('запустит Оператор');
+    await expect(ssh).toContainText('при загрузке узла');
     await expect(ssh).toContainText(/node-[a-f0-9]{8}/);
     await expect(ssh).not.toContainText('node-192-0-2-5');
     await expect(button(ssh,'Назад')).toBeFocused();
@@ -359,8 +360,11 @@ test('busy port stays visible and enrollment alone is not a startup confirmation
       await page.route('**/api/operator-preview',route=>route.fulfill({json:{
         agent:route.request().postDataJSON().listen,fingerprint:'SHA256:'+'x'.repeat(43),known:true,proof:'preview'
       }}));
-      for(const running of [false,true]){
-        await page.route('**/api/operator-install',route=>route.fulfill({json:{running,linux:true}}),{times:1});
+      for(const [running,autostart] of [[true,false],[false,true],[true,true]]){
+        await page.route('**/api/operator-install',route=>{
+          expect(route.request().postDataJSON().autostart).toBe(true);
+          return route.fulfill({json:{running,autostart,linux:true}});
+        },{times:1});
         await d.getByRole('button',{name:'Установить по SSH'}).click();
         const ssh=page.getByRole('dialog',{name:'Установка по SSH'});
         await ssh.getByLabel('IP узла или IP:порт').fill('127.0.0.1');
@@ -370,12 +374,14 @@ test('busy port stays visible and enrollment alone is not a startup confirmation
         await ssh.getByRole('button',{name:'Установить',exact:true}).click();
         const done=ssh.getByRole('button',{name:'Готово'});
         await expect(done).toBeFocused();
-        if(running){
+        if(running&&autostart){
           await expect(ssh).toContainText('узел на связи');
+          await expect(ssh).toContainText('Автозапуск при загрузке включён');
           await expect(ssh).not.toContainText('operator run');
         }else{
-          await expect(ssh).toContainText('Запуск не подтверждён');
-          await expect(ssh).toContainText('~/ZeroAgent-Operator/bfg operator run');
+          await expect(ssh).toContainText(autostart?'узел не ответил':'Автозапуск не подтверждён');
+          await expect(ssh).toContainText('~/ZeroAgent-Operator/bfg operator autostart status');
+          await expect(ssh).not.toContainText('узел на связи');
         }
         await done.click();
       }

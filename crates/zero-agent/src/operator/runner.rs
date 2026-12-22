@@ -1,5 +1,4 @@
-//! Run one visible, user-owned Operator per profile. No system service,
-//! boot configuration or permissions are installed by SSH enrollment.
+//! One user-owned Operator per profile, launched manually or by the OS.
 use super::{Error, Result, contact};
 use crate::ui::profile::{RUN_LEASE, RUNNER};
 use std::fs::TryLockError;

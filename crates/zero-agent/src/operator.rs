@@ -1,5 +1,6 @@
 //! Trusted operator management. No credentials in CLI arguments, project
 //! journals, model requests or the agent's interactive output.
+mod autostart;
 pub(crate) mod fleet;
 pub(crate) mod listener;
 mod operations;
@@ -46,7 +47,12 @@ pub enum Command {
         /// Запустить Оператор после регистрации без дополнительных прав на задания.
         #[arg(long)]
         start: bool,
+        /// Зарегистрировать запуск при загрузке узла и сразу запустить Оператор.
+        #[arg(long, conflicts_with = "start")]
+        autostart: bool,
     },
+    /// Настроить или проверить запуск Оператора при загрузке узла.
+    Autostart { action: autostart::Action },
     /// Остановить Оператор текущего пользователя после завершения задания.
     Stop,
     /// Подключиться с сохранённым на узле ключом.
@@ -335,6 +341,8 @@ fn read_code() -> Result<Zeroizing<String>> {
 }
 
 fn exclusive(home: &Path) -> Result<std::fs::File> {
+    // Boot enrollment takes the execution lock before saving the first profile.
+    std::fs::create_dir_all(home).map_err(|_| Error::Storage)?;
     let path = home.join("operator-execution.lock");
     if std::fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
         return Err(Error::Storage);
@@ -408,24 +416,12 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
             }
         }
         Command::Stop => runner::stop(home).await?,
-        Command::Join { agent, start } => {
-            let code = read_code()?;
-            let mut profile = Profile::open(home, NODE, || {
-                Operator::from_invite(agent, code.trim_end(), now()?)
-            })?;
-            if profile.original.is_some() {
-                return Err(Error::Name);
-            }
-            drop(code);
-            profile.save(home)?;
-            contact(home, false, false, None).await?;
-            println!("Узел {} подключён", profile.data.name());
-            if start {
-                let pid =
-                    za_jail::DirectRunner::start_operator(home).map_err(|_| Error::Storage)?;
-                println!("Operator PID {pid}");
-            }
-        }
+        Command::Join {
+            agent,
+            start,
+            autostart,
+        } => autostart::join(home, agent, start, autostart).await?,
+        Command::Autostart { action } => autostart::manage(home, action).await?,
         Command::CheckRecipes { path } => {
             let recipes = recipes::Recipes::load(Some(&path))?;
             recipes.check().await?;
@@ -474,6 +470,7 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
             if profile.data.name() != name {
                 return Err(Error::Name);
             }
+            autostart::disable(home).await?;
             NODE.replace(home, profile.original.as_ref().map(|b| b.as_slice()), None)
                 .map_err(|_| Error::Storage)?;
         }

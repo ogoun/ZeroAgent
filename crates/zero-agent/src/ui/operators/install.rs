@@ -15,6 +15,7 @@ struct Request {
     agent: SocketAddr,
     start: bool,
     credentials: Login,
+    autostart: bool,
 }
 
 struct Pending<'a> {
@@ -67,6 +68,7 @@ pub(super) struct Approval {
 impl Approval {
     fn matches(&self, req: &Request) -> bool {
         self.issued.elapsed() < std::time::Duration::from_secs(300)
+            && req.autostart
             && self.form.id == req.id
             && self.form.address == req.credentials.address()
             && self.form.listen == req.listen
@@ -206,7 +208,9 @@ pub(in crate::ui) async fn submit(
             // from this enrollment proves the Operator survived SSH disconnect.
             let running =
                 confirmed(|| operator::installed_seen(&panel.home, &name, &pending.binding)).await;
-            response(serde_json::json!({"linux":installed.linux,"running":running}))
+            response(
+                serde_json::json!({"linux":installed.linux,"running":running,"autostart":installed.autostart}),
+            )
         }
         Err(error) => reply(Some(error.to_string())),
     })

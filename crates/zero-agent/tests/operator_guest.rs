@@ -84,6 +84,35 @@ impl Fixture {
     }
 }
 
+#[test]
+fn boot_changes_require_a_registered_profile_or_a_valid_invitation() {
+    let mut node = env_in("operator", "boot", "");
+    node.home = node.home.join("fresh");
+    assert!(!node.home.exists());
+    let state = node.run(&["operator", "autostart", "status"]);
+    assert!(state.status.success() && state.stdout.contains("disabled"));
+    let enable = node.run(&["operator", "autostart", "enable"]);
+    assert!(!enable.status.success());
+    for transient in [true, false] {
+        let mut args = vec!["operator", "join", "--agent", "127.0.0.1:1", "--autostart"];
+        if transient {
+            args.push("--start");
+        }
+        let bad = node.command_input(&args, "invalid", &[]);
+        assert!(!bad.status.success());
+        if transient {
+            assert!(bad.stderr.contains("--start") && bad.stderr.contains("--autostart"));
+        }
+        assert!(!node.home.join("operator-boot").exists());
+        assert!(!node.home.join("operator-node.bin").exists());
+    }
+    assert!(
+        node.run(&["operator", "autostart", "disable"])
+            .status
+            .success()
+    );
+}
+
 #[tokio::test]
 async fn join_start_polls_after_join_exits_and_stop_releases_the_profile() {
     let mut f = Fixture {

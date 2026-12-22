@@ -10,6 +10,8 @@ pub use pairing::{Controller, Listener, Operator, Record, Request, Response, Sta
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Error {
+    #[error("Не удалось настроить автозапуск Оператора при загрузке узла")]
+    Autostart,
     #[error("Проверьте файл разрешённых сценариев на узле")]
     Recipes,
     #[error("Состав группы или права изменились. Обновите список и подтвердите заново")]
