@@ -1072,10 +1072,15 @@ fn run(cli: Cli) -> Result<ExitCode, AppError> {
     if let Some(Cmd::Extract(e)) = cli.cmd {
         return Ok(cmd_extract(e));
     }
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(AppError::Runtime)?;
+    // Interactive stdin blocks the main thread while the Operator continues to check in.
+    let mut builder = if cli.cmd.is_none() {
+        let mut builder = tokio::runtime::Builder::new_multi_thread();
+        builder.worker_threads(1);
+        builder
+    } else {
+        tokio::runtime::Builder::new_current_thread()
+    };
+    let rt = builder.enable_all().build().map_err(AppError::Runtime)?;
     let result = match cli.cmd {
         Some(cmd) => rt.block_on(dispatch(cmd)),
         None => rt

@@ -2,7 +2,7 @@
 
 [Русский](../debian-operator.md) · [Guide](../../README.md)
 
-The Operator is built into `bfg`. This check runs without a model, memory service, relay or root access on the VM. In a Windows build with the Linux binary included, open **Settings → Nodes → Install via SSH**. Enter the node IP, username and password or key. Verify the host key and confirm installation. On Debian, run `~/ZeroAgent-Operator/bfg operator run --allow-listeners`, then skip to step 5. [SSH instructions](../../README.md#install-the-operator).
+The Operator is built into `bfg`. This check runs without a model, memory service, relay or root access on the VM. In a Windows build with the Linux binary included, open **Settings → Nodes → Install via SSH**. Enter the node IP, username and password or key. Verify the host key and confirm installation. The installer starts the Operator and verifies it can check in after SSH closes. That completes the connection test. Only for the optional port report, run `~/ZeroAgent-Operator/bfg operator stop`, then `~/ZeroAgent-Operator/bfg operator run --allow-listeners` and skip to step 5. [SSH instructions](../../README.md#install-the-operator).
 
 For manual registration with an invitation, including version 0.0.1, follow all steps below.
 
@@ -15,7 +15,7 @@ install -Dm755 ZeroAgent-0.0.1-linux-x86_64/bfg "$HOME/.local/bin/bfg"
 "$HOME/.local/bin/bfg" --version
 ```
 
-2. On the controller start `bfg ui`, open **Settings → Nodes** and enable the listener on all IPv4 interfaces (`0.0.0.0:7744`) or a specific interface. When joining, use the actual controller IP reachable from the VM and the selected port. Inside a VM, 127.0.0.1 points to the VM itself. Restrict inbound access to this port to the VM address. Debian needs outbound TCP. Keep the controller running.
+2. On the controller start `bfg ui`, open **Settings → Nodes** and check the listener address. Current builds start listening on `0.0.0.0:7744` automatically. If disabled, enable the listener on the desired interface. When joining, use the actual controller IP reachable from the VM and the selected port. Inside a VM, 127.0.0.1 points to the VM itself. Restrict inbound access to this port to the VM address. Debian needs outbound TCP. Keep the controller running.
 3. Create an invitation for `debian-vm` and transfer `bfg.invite` securely outside the project. It expires in ten minutes and works once. In the invitation directory run the following and enter the controller IP and port. The secret comes from the file. Keep it out of chat.
 
 ```bash
@@ -32,4 +32,4 @@ read -r -p 'Agent IP:port > ' agent
 
 5. Refresh **Nodes**, open **Tasks** for the node and confirm a one-time port check. Refresh after 15–30 seconds. The list describes listeners inside the guest OS. Grant a trusted project access separately to use the node from chat. Version 0.0.1 supports port checks on Debian. For [groups, local Bash recipes and security updates](../../README.md#group-tasks-and-local-commands), build the current source for both the controller and worker.
 
-After restarting the controller, enable the listener again at the same address. If registration was interrupted, try `operator run --once` before pairing again. To disconnect the node, stop its worker, revoke it on the controller and run `"$HOME/.local/bin/bfg" operator forget debian-vm` on Debian.
+A running Operator reconnects when the controller returns at the same address. After a node reboot, start `operator run` there. If registration was interrupted, try `operator run --once` before pairing again. To disconnect the node, stop its worker, revoke it on the controller and run `"$HOME/.local/bin/bfg" operator forget debian-vm` on Debian.

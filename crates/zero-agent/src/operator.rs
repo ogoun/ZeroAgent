@@ -1,9 +1,11 @@
 //! Trusted operator management. No credentials in CLI arguments, project
 //! journals, model requests or the agent's interactive output.
 pub(crate) mod fleet;
+pub(crate) mod listener;
 mod operations;
 mod recipes;
 mod registry;
+mod runner;
 use crate::ui::profile::{CONTROLLER, NODE, ProfileFile};
 use registry::Registry;
 use serde::{Serialize, de::DeserializeOwned};
@@ -12,7 +14,7 @@ use std::{
     io::{IsTerminal, Read, Write},
     net::SocketAddr,
     path::Path,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio::{
@@ -41,9 +43,18 @@ pub enum Command {
     Join {
         #[arg(long)]
         agent: SocketAddr,
+        /// Запустить Оператор после регистрации без дополнительных прав на задания.
+        #[arg(long)]
+        start: bool,
     },
+    /// Остановить Оператор текущего пользователя после завершения задания.
+    Stop,
     /// Подключиться с сохранённым на узле ключом.
     Run {
+        /// Запустить Оператор в фоне с базовыми правами и вывести номер процесса.
+        #[cfg(windows)]
+        #[arg(long, conflicts_with_all = ["once", "allow_listeners", "allow_security_updates", "recipes"])]
+        background: bool,
         #[arg(long)]
         once: bool,
         /// Разрешить отчёт о слушающих TCP-портах этой машины.
@@ -144,10 +155,14 @@ pub(crate) fn ssh_key(
     Registry::open(home, true)?.ssh_key(address, fingerprint, confirm)
 }
 
-pub(crate) fn installed(home: &Path, name: &str, binding: &str) -> bool {
-    Registry::open(home, false)
+pub(crate) fn installed_seen(home: &Path, name: &str, binding: &str) -> Option<u64> {
+    let hub = Registry::open(home, false)
         .and_then(|db| db.node(name))
-        .is_ok_and(|hub| hub.installed(name, binding))
+        .ok()?;
+    if !hub.installed(name, binding) {
+        return None;
+    }
+    hub.status().pop()?.last_seen
 }
 
 pub(crate) fn revoke(home: &Path, name: &str) -> Result<()> {
@@ -392,7 +407,8 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
                 _=tokio::signal::ctrl_c()=>()
             }
         }
-        Command::Join { agent } => {
+        Command::Stop => runner::stop(home).await?,
+        Command::Join { agent, start } => {
             let code = read_code()?;
             let mut profile = Profile::open(home, NODE, || {
                 Operator::from_invite(agent, code.trim_end(), now()?)
@@ -404,6 +420,11 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
             profile.save(home)?;
             contact(home, false, false, None).await?;
             println!("Узел {} подключён", profile.data.name());
+            if start {
+                let pid =
+                    za_jail::DirectRunner::start_operator(home).map_err(|_| Error::Storage)?;
+                println!("Operator PID {pid}");
+            }
         }
         Command::CheckRecipes { path } => {
             let recipes = recipes::Recipes::load(Some(&path))?;
@@ -413,11 +434,23 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
             }
         }
         Command::Run {
+            #[cfg(windows)]
+            background,
             once,
             allow_listeners,
             allow_security_updates,
             recipes,
         } => {
+            #[cfg(windows)]
+            if background {
+                if !NODE.exists(home) {
+                    return Err(Error::Storage);
+                }
+                let pid = za_jail::DirectRunner::operator_without_handles()
+                    .map_err(|_| Error::Storage)?;
+                println!("{pid}");
+                return Ok(());
+            }
             if once {
                 return contact(
                     home,
@@ -427,21 +460,13 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
                 )
                 .await;
             }
-            let mut retry = 5;
-            loop {
-                tokio::select! {
-                    result=contact(home,allow_listeners,allow_security_updates,recipes.as_deref())=>match result {
-                        Ok(())=>retry=15,
-                        Err(Error::Offline | Error::Timeout)=>retry=(retry*2).min(120),
-                        Err(other)=>return Err(other),
-                    },
-                    _=tokio::signal::ctrl_c()=>break,
-                }
-                tokio::select! {
-                    _=tokio::time::sleep(Duration::from_secs(retry))=>(),
-                    _=tokio::signal::ctrl_c()=>break,
-                }
-            }
+            runner::run(
+                home,
+                allow_listeners,
+                allow_security_updates,
+                recipes.as_deref(),
+            )
+            .await?;
         }
         Command::Forget { name } => {
             let _guard = exclusive(home)?;

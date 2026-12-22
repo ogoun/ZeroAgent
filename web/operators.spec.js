@@ -50,6 +50,10 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     await button(settings,'Узлы').click();
     const d=page.getByRole('dialog',{name:'Узлы',exact:true});
     const listen=d.getByLabel('Адрес и порт агента');
+    await expect(d).toContainText(/Приём включён · 127\.0\.0\.1:\d+/);
+    await button(d,'Остановить приём').click();
+    await expect(button(d,'Отмена')).toBeFocused();
+    await button(d,'Подтвердить').click();
     await expect(listen).toHaveValue('0.0.0.0:7744');
     // A one-host install can enable the listener on confirmation. The first
     // request must carry no login data, and no listener starts on Cancel.
@@ -68,6 +72,7 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     await expect(button(ssh,'Доверять и установить')).toBeVisible();
     expect(preview).toEqual({id:preview.id,address:'192.0.2.5:22',listen:'0.0.0.0:7744',start:true});
     await expect(ssh).toContainText('192.0.2.9:7744');
+    await expect(ssh).toContainText('запустит Оператор');
     await expect(ssh).toContainText(/node-[a-f0-9]{8}/);
     await expect(ssh).not.toContainText('node-192-0-2-5');
     await expect(button(ssh,'Назад')).toBeFocused();
@@ -276,7 +281,7 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     await expect(listen).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(d).toHaveCount(0);
-  },{script:true});
+  },{script:true,operatorListen:'127.0.0.1:0'});
 });
 
 test('paginate, find and revoke a node past the first page on mobile',async({page},info)=>{
@@ -331,4 +336,51 @@ test('paginate, find and revoke a node past the first page on mobile',async({pag
     await page.keyboard.press('Escape');
     await expect(d).toHaveCount(0);
   },{script:true});
+});
+
+test('busy port stays visible and enrollment alone is not a startup confirmation',async({page},info)=>{
+  const socket=createServer(s=>s.destroy());
+  await new Promise((ok,fail)=>socket.once('error',fail).listen(0,'127.0.0.1',ok));
+  const operatorListen='127.0.0.1:'+socket.address().port;
+  try{
+    await withLocalModel(page,info,()=>{},async()=>{
+      const menu=page.getByLabel('Меню',{exact:true});
+      if(await menu.isVisible())await menu.click();
+      await page.getByRole('button',{name:'Оператор',exact:true}).click();
+      const d=page.getByRole('dialog',{name:'Узлы',exact:true});
+      await expect(d.getByRole('alert')).toContainText('Приём не запущен');
+      const address=d.getByLabel('Адрес и порт агента');
+      await expect(address).toHaveValue(operatorListen);
+      await address.fill('127.0.0.1:0');
+      await d.getByRole('button',{name:'Включить приём'}).click();
+      await d.getByRole('button',{name:'Подтвердить'}).click();
+      await expect(d).toContainText('Приём включён');
+      await expect(d.getByRole('alert')).toBeEmpty();
+      await page.route('**/api/operator-preview',route=>route.fulfill({json:{
+        agent:route.request().postDataJSON().listen,fingerprint:'SHA256:'+'x'.repeat(43),known:true,proof:'preview'
+      }}));
+      for(const running of [false,true]){
+        await page.route('**/api/operator-install',route=>route.fulfill({json:{running,linux:true}}),{times:1});
+        await d.getByRole('button',{name:'Установить по SSH'}).click();
+        const ssh=page.getByRole('dialog',{name:'Установка по SSH'});
+        await ssh.getByLabel('IP узла или IP:порт').fill('127.0.0.1');
+        await ssh.getByLabel('Логин').fill('tester');
+        await ssh.getByLabel('Пароль',{exact:true}).fill(['test','only'].join('-'));
+        await ssh.getByRole('button',{name:'Проверить параметры'}).click();
+        await ssh.getByRole('button',{name:'Установить',exact:true}).click();
+        const done=ssh.getByRole('button',{name:'Готово'});
+        await expect(done).toBeFocused();
+        if(running){
+          await expect(ssh).toContainText('узел на связи');
+          await expect(ssh).not.toContainText('operator run');
+        }else{
+          await expect(ssh).toContainText('Запуск не подтверждён');
+          await expect(ssh).toContainText('~/ZeroAgent-Operator/bfg operator run');
+        }
+        await done.click();
+      }
+      await page.keyboard.press('Escape');
+      await expect(d).toHaveCount(0);
+    },{script:true,operatorListen});
+  }finally{socket.close()}
 });

@@ -5,7 +5,7 @@ import {createInterface} from 'node:readline';
 import {mkdirSync} from 'node:fs';
 import {once} from 'node:events';
 
-export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits}={}) {
+export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,operatorListen='off',home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits}={}) {
   await page.context().addInitScript(() => {
     if (window === window.top && !localStorage.getItem('zero.appearance.v1'))
       localStorage.setItem('zero.appearance.v1', JSON.stringify({language:'ru'}));
@@ -41,7 +41,7 @@ export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,h
   });
   endpoint.listen(0,'127.0.0.1');
   await once(endpoint,'listening');
-  const env={...process.env, ZA_HOME:home,LLAMA_URL:live?process.env.BFG_TEST_LLAMA:'http://127.0.0.1:'+endpoint.address().port};
+  const env={...process.env, ZA_HOME:home,ZA_OPERATOR_LISTEN:operatorListen,LLAMA_URL:live?process.env.BFG_TEST_LLAMA:'http://127.0.0.1:'+endpoint.address().port};
   delete env.ZA_MEMORY_TOKEN;
   delete env.ZAM_TOKEN;
   delete env.BFG_SQLX;

@@ -6,26 +6,41 @@ use axum::{
     http::header,
     response::{IntoResponse, Response},
 };
+use operator::listener::{self, Service};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{net::SocketAddr, path::PathBuf, sync::Mutex};
-use tokio::{net::TcpListener, task::JoinHandle};
 use za_operator::{Error, Frequency, Kind};
 
-struct Service {
-    address: SocketAddr,
-    worker: JoinHandle<()>,
+struct Receiver {
+    active: Option<Service>,
+    failed: Option<SocketAddr>,
 }
-impl Drop for Service {
-    fn drop(&mut self) {
-        self.worker.abort();
+
+impl Receiver {
+    fn check(&mut self) {
+        if let Some(server) = &self.active
+            && server.worker.is_finished()
+        {
+            self.failed = Some(server.address);
+            self.active = None;
+        }
+    }
+
+    fn start(&mut self, home: &std::path::Path, listen: SocketAddr) -> Result<(), Error> {
+        if self.active.is_some() {
+            return Err(Error::Offline);
+        }
+        self.active = Some(listener::start(home, listen)?);
+        self.failed = None;
+        Ok(())
     }
 }
 
 pub(super) struct Panel {
     installing: tokio::sync::Mutex<Option<install::Approval>>,
     home: PathBuf,
-    serving: Mutex<Option<Service>>,
+    serving: Mutex<Receiver>,
 }
 
 #[derive(Deserialize)]
@@ -93,30 +108,16 @@ struct Form {
 
 impl Panel {
     pub fn new(home: PathBuf) -> Self {
+        let (active, failed) = listener::startup(&home);
         Self {
             installing: tokio::sync::Mutex::new(None),
             home,
-            serving: Mutex::new(None),
+            serving: Mutex::new(Receiver { active, failed }),
         }
     }
 
     pub fn configured(&self) -> bool {
         super::profile::CONTROLLER.exists(&self.home)
-    }
-
-    fn start(&self, listen: SocketAddr) -> Result<Service, Error> {
-        if listen.ip().is_multicast() {
-            return Err(Error::Offline);
-        }
-        let listener = std::net::TcpListener::bind(listen).map_err(|_| Error::Offline)?;
-        listener.set_nonblocking(true).map_err(|_| Error::Offline)?;
-        let address = listener.local_addr().map_err(|_| Error::Offline)?;
-        let listener = TcpListener::from_std(listener).map_err(|_| Error::Offline)?;
-        let dir = self.home.clone();
-        let worker = tokio::spawn(async move {
-            let _ = operator::serve(&dir, listener).await;
-        });
-        Ok(Service { address, worker })
     }
 
     fn apply(
@@ -129,9 +130,7 @@ impl Panel {
     ) -> Result<Value, Error> {
         let home = &self.home;
         let mut current = self.serving.lock().map_err(|_| Error::Storage)?;
-        if current.as_ref().is_some_and(|s| s.worker.is_finished()) {
-            *current = None;
-        }
+        current.check();
         let mut code = None;
         match op {
             Action::List {} => (),
@@ -151,17 +150,12 @@ impl Panel {
                     proof.as_deref(),
                 );
             }
-            Action::Start { listen } => {
-                if current.is_some() {
-                    return Err(Error::Offline);
-                }
-                *current = Some(self.start(listen)?);
-            }
+            Action::Start { listen } => current.start(home, listen)?,
             Action::Stop { listen } => {
-                if current.as_ref().is_none_or(|s| s.address != listen) {
+                if current.active.as_ref().is_none_or(|s| s.address != listen) {
                     return Err(Error::Offline);
                 }
-                *current = None;
+                current.active = None;
             }
             Action::Invite { name } => code = Some(operator::invite(home, &name)?),
             Action::Assign {
@@ -209,7 +203,8 @@ impl Panel {
         }
         let mut page = operator::project_nodes(home, project, trust, query, offset)?;
         page["now"] = operator::now()?.into();
-        page["listen"] = json!(current.as_ref().map(|s| s.address));
+        page["listen"] = json!(current.active.as_ref().map(|s| s.address));
+        page["failed"] = json!(current.failed);
         page["invitation"] = json!(code.as_ref().map(|s| s.as_str()));
         Ok(page)
     }

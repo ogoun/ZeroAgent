@@ -103,9 +103,12 @@ pub(in crate::ui) async fn preview(
     let mut guard = panel.installing.try_lock().map_err(|_| Code::CONFLICT)?;
     *guard = None;
     let ready = app.session.with_ready(id, |_| {
-        let ok = panel.serving.lock().ok().is_some_and(|s| match &*s {
-            Some(v) => v.address == listen && !v.worker.is_finished(),
-            None => start && listen.port() != 0 && !listen.ip().is_multicast(),
+        let ok = panel.serving.lock().ok().is_some_and(|mut s| {
+            s.check();
+            match &s.active {
+                Some(v) => v.address == listen && !v.worker.is_finished(),
+                None => start && listen.port() != 0 && !listen.ip().is_multicast(),
+            }
         });
         (ok, false)
     })?;
@@ -155,17 +158,19 @@ pub(in crate::ui) async fn submit(
     } = req;
     let issued = app.session.with_ready(id, |_| {
         let issue = || {
-            let mut active = panel
+            let mut receiver = panel
                 .serving
                 .lock()
                 .map_err(|_| za_operator::Error::Storage)?;
-            if start && active.is_none() {
+            receiver.check();
+            if start && receiver.active.is_none() {
                 if listen.port() == 0 {
                     return Err(za_operator::Error::Offline);
                 }
-                *active = Some(panel.start(listen)?);
+                receiver.start(&panel.home, listen)?;
             }
-            if active
+            if receiver
+                .active
                 .as_ref()
                 .is_none_or(|v| v.address != listen || v.worker.is_finished())
             {
@@ -191,12 +196,31 @@ pub(in crate::ui) async fn submit(
         binding,
     };
     let result = install(credentials, listen, agent, &ticket, || {
-        operator::installed(&panel.home, &name, &pending.binding)
+        operator::installed_seen(&panel.home, &name, &pending.binding).is_some()
     })
     .await;
     drop(ticket);
     Ok(match result {
-        Ok(installed) => response(serde_json::json!({"linux":installed.linux})),
+        Ok(installed) => {
+            // join itself also checks in. Only a later authenticated heartbeat
+            // from this enrollment proves the Operator survived SSH disconnect.
+            let running =
+                confirmed(|| operator::installed_seen(&panel.home, &name, &pending.binding)).await;
+            response(serde_json::json!({"linux":installed.linux,"running":running}))
+        }
         Err(error) => reply(Some(error.to_string())),
     })
+}
+
+async fn confirmed(seen: impl Fn() -> Option<u64>) -> bool {
+    let Ok(after) = operator::now() else {
+        return false;
+    };
+    for _ in 0..20 {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        if seen().is_some_and(|at| at > after) {
+            return true;
+        }
+    }
+    false
 }

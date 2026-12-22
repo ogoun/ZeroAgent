@@ -914,6 +914,7 @@ pub async fn daemon(
     if !headless {
         return serve_with(home, port, Some(service), telemetry).await;
     }
+    let _operators = crate::operator::listener::startup(&home);
     let task = service.start(home)?;
     tokio::select! {
         ()=shutdown()=>{},
@@ -976,6 +977,7 @@ async fn serve_with(
             "Open the link and enter the code within 5 minutes. Press Ctrl+C to stop the server.",
         )
     };
+    let operators = operators::Panel::new(home.clone());
     println!("http://{addr}/#{link}\n{label}  {pin}\n{help}");
     io::stdout().flush()?;
     let mut session = dialog::Session::new(home.clone());
@@ -989,7 +991,7 @@ async fn serve_with(
         session: session.clone(),
         network: crate::relay::browser::Network::new(home.clone()),
         terminal: Mutex::new(None),
-        operators: operators::Panel::new(home.clone()),
+        operators,
     });
     let worker = session.start(home.clone())?;
     let task = match service.as_ref().map(|s| s.start(home)).transpose() {

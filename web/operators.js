@@ -16,7 +16,6 @@ window.operators=async(parent,id,request,el,load)=>{
     b.onclick=fn;return b;
   };
   button(top,'×',()=>d.close()).setAttribute('aria-label','Закрыть узлы');
-  el(d,'p','Оператор сам подключается к этому серверу bfg.');
   const alert=el(d,'p');
   alert.setAttribute('role','alert');
   const body=el(d,'article','','prefs-list');
@@ -39,10 +38,10 @@ window.operators=async(parent,id,request,el,load)=>{
     button(row,'Подтвердить',()=>call(op));
     cancel.focus();
   };
-  const display=({listen,nodes,now,invitation,total,limit,offset:start},address,focusList)=>{
+  const display=({listen,failed,nodes,now,invitation,total,limit,offset:start},focusList)=>{
     offset=start;
     body.replaceChildren();
-    alert.textContent='';
+    alert.textContent=failed?'Приём не запущен. Проверьте адрес и свободен ли порт.':'';
     if(invitation){
       secret=invitation;
       clearTimeout(timer);
@@ -52,10 +51,10 @@ window.operators=async(parent,id,request,el,load)=>{
     if(listen){
       el(body,'strong','Приём включён · '+listen);
       const row=controls(body);
-      button(row,'Остановить приём',()=>confirmation(row,'Отключить узлы до следующего запуска приёма?',{action:'stop',listen}));
+      button(row,'Остановить приём',()=>confirmation(row,'Остановить приём до перезапуска bfg?',{action:'stop',listen}));
     }else{
-      const input=bind=field('Адрес и порт агента',address||'0.0.0.0:7744','IP:порт');
-      el(body,'p','0.0.0.0 принимает Операторов на всех интерфейсах IPv4. Веб-интерфейс остаётся локальным.');
+      const input=bind=field('Адрес и порт агента',failed||'0.0.0.0:7744','IP:порт');
+      el(body,'p','0.0.0.0 — все IPv4-интерфейсы. Веб-интерфейс остаётся локальным.');
       const row=controls(body);
       button(row,'Включить приём',()=>{
         const listen=input.value.trim();
@@ -160,7 +159,7 @@ window.operators=async(parent,id,request,el,load)=>{
         if(d.open)tasks({body,alert,controls,button,call,confirmation,el},op.name,op.binding,data);
       }else{
         query=filter;
-        display(data,op.action==='stop'?undefined:op.listen,focusList);
+        display(data,focusList);
       }
     }catch{alert.textContent='Проверьте адрес и порт. Если сеанс изменился, откройте настройки заново.'}
     finally{busy=false;body.inert=false}

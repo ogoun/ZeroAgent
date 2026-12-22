@@ -24,6 +24,84 @@ const FAR: Duration = Duration::from_secs(10 * 365 * 24 * 3600);
 pub struct DirectRunner;
 
 impl DirectRunner {
+    /// Hand off a confirmed, single-host enrollment to the same executable.
+    /// This process belongs to the node user and is stopped with "operator stop".
+    /// No command, tool arguments, SSH streams or job permissions are forwarded.
+    pub fn start_operator(home: &Path) -> std::io::Result<u32> {
+        let mut command = std::process::Command::new(std::env::current_exe()?);
+        command
+            .args(["operator", "run"])
+            .env_clear()
+            .env("ZA_HOME", std::path::absolute(home)?)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        for key in [
+            "HOME",
+            "PATH",
+            "SystemRoot",
+            "WINDIR",
+            "USERPROFILE",
+            "LOCALAPPDATA",
+            "TMP",
+            "TEMP",
+            "TMPDIR",
+            "ZA_LANG",
+        ] {
+            if let Some(value) = std::env::var_os(key) {
+                command.env(key, value);
+            }
+        }
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        #[cfg(not(windows))]
+        {
+            command.spawn().map(|process| process.id())
+        }
+        #[cfg(windows)]
+        {
+            // First build the small, explicit environment above. The short-lived
+            // launcher then creates the worker with handle inheritance disabled.
+            let reply = command
+                .arg("--background")
+                .stdout(Stdio::piped())
+                .output()?;
+            if reply.status.success()
+                && let Ok(pid) = String::from_utf8_lossy(&reply.stdout).trim().parse::<u32>()
+            {
+                return Ok(pid);
+            }
+            Err(std::io::Error::other("Operator startup failed"))
+        }
+    }
+
+    /// Windows OpenSSH waits for all inherited pipe handles, even if the
+    /// child has its own stdio. Start only this executable with fixed arguments.
+    #[cfg(windows)]
+    pub fn operator_without_handles() -> std::io::Result<u32> {
+        let exe = std::env::current_exe()?;
+        let path = exe
+            .to_str()
+            .ok_or_else(|| std::io::Error::other("Invalid executable path"))?;
+        // Explicit null stdio also prevents Windows from duplicating the
+        // launcher's standard handles separately from normal inheritance.
+        let mut startup = winsafe::STARTUPINFO::default();
+        startup.dwFlags = winsafe::co::STARTF::USESTDHANDLES;
+        let child = winsafe::CreateProcess(
+            Some(path),
+            Some("bfg.exe operator run"),
+            None,
+            None,
+            false,
+            winsafe::co::CREATE::NEW_PROCESS_GROUP,
+            &[],
+            None,
+            &mut startup,
+        )
+        .map_err(|_| std::io::Error::other("Cannot start Operator"))?;
+        Ok(child.dwProcessId)
+    }
+
     /// Убивает остатки деревьев, переживших агента (Linux, D84): по записям реестра
     /// групп `dir` (`ZA_HOME/projects/<project_id>/procs`, создаёт вызывающий через
     /// `za_core::paths::home_dir`). Читаются только обычные файлы своего формата; сигнал —

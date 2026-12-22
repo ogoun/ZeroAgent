@@ -110,6 +110,7 @@ nix = { version = "=0.31.3", default-features = false, features = ["signal", "pr
 # Только Windows (`za-jail`): тип флагов создания процесса для `CreationFlags`
 # (`CREATE_NO_WINDOW`). Крейт уже в дереве через `process-wrap` и `sysinfo`, новых крейтов нет.
 windows = { version = "=0.62.2", features = ["Win32_System_Threading"] }
+winsafe = { version = "=0.0.29", features = ["kernel"] }
 # Обход дерева у `search` и `glob` (`za-tools`, R1-C1 D73, D87): `.gitignore`, `.ignore` и
 # `.git/info/exclude` без git в `PATH`, без чтения родительских каталогов, без перехода по
 # ссылкам. Последняя 0.4.x, вышедшая не меньше двух недель назад (2026-10-27); лицензия

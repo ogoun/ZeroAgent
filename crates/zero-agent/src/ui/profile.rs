@@ -6,6 +6,8 @@ pub(crate) struct ProfileFile(&'static str);
 
 pub(crate) const CONTROLLER: ProfileFile = ProfileFile("operator-controller.bin");
 pub(crate) const NODE: ProfileFile = ProfileFile("operator-node.bin");
+pub(crate) const RUNNER: ProfileFile = ProfileFile("operator-run.pid");
+pub(crate) const RUN_LEASE: ProfileFile = ProfileFile("operator-service");
 
 #[cfg(windows)]
 pub(crate) fn protect(input: &[u8], save: bool) -> Result<Vec<u8>, ()> {

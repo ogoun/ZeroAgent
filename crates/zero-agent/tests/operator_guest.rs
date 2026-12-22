@@ -85,6 +85,44 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn join_start_polls_after_join_exits_and_stop_releases_the_profile() {
+    let mut f = Fixture {
+        server: TcpListener::bind("127.0.0.1:0").await.unwrap(),
+        hub: Controller::new().unwrap(),
+        worker: Arc::new(env_in("operator", "start", "")),
+    };
+    let ticket = f.hub.invite("lab", now()).unwrap();
+    let address = f.server.local_addr().unwrap().to_string();
+    let worker = f.worker.clone();
+    let join = tokio::task::spawn_blocking(move || {
+        let out = worker.command_input(
+            &["operator", "join", "--agent", &address, "--start"],
+            &ticket,
+            &[],
+        );
+        out.status.success()
+            && !out.stdout.contains(ticket.as_str())
+            && !out.stderr.contains(ticket.as_str())
+    });
+    // Two contacts for enrollment, then two from the independent runner.
+    let connected = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        for _ in 0..4 {
+            let socket = f.server.accept().await.ok()?.0;
+            let request = f.hub.receive(socket, now()).await.ok()?;
+            f.hub.authorize(request, now()).ok()?.send().await.ok()?;
+        }
+        join.await.ok()
+    })
+    .await;
+    let marker = f.worker.home.join("operator-run.pid");
+    let active = marker.is_file();
+    let stopped = f.worker.run(&["operator", "stop"]);
+    assert_eq!(connected.unwrap(), Some(true));
+    assert!(active && stopped.status.success() && !marker.exists());
+    assert_eq!(f.run(None, false, None).await, (true, 1));
+}
+
+#[tokio::test]
 async fn local_recipe_is_pinned_and_returns_status_only() {
     let mut f = Fixture {
         server: TcpListener::bind("127.0.0.1:0").await.unwrap(),

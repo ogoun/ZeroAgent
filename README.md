@@ -88,21 +88,23 @@ Leave this terminal open. Follow the link it prints and enter the one-time code.
 
 **Install via SSH in the current build.** Open **Settings → Nodes → Install via SSH**. Enter the node IP (default port 22), username and password or an Ed25519 OpenSSH key. You can edit the suggested alias. The first step retrieves the host key without sending credentials. Compare it with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on Debian or `ssh-keygen -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"` in PowerShell on the node. Choose **Trust and install** within five minutes. The agent remembers the host key for that IP and port and blocks changed keys. It does not store passwords or private keys.
 
-Confirmation enables the Operator listener if needed. The default `0.0.0.0:7744` covers all IPv4 interfaces. The web UI stays local. The node connects back to the local IP selected by the SSH route. Restrict inbound TCP access to the node in your firewall. The installer needs SSH and SFTP with a shared home directory. It selects a compatible executable, verifies the transfer and registers the node. Windows builds that include the Linux x86-64 binary can install on Debian x86-64. An existing installation directory will not be overwritten.
+`bfg`, `bfg ui` and `bfg daemon` start the Operator listener on `0.0.0.0:7744` by default. This includes all IPv4 interfaces. The web UI stays local. If the port is busy, check **Settings → Nodes** and choose a free address. Stopping the listener in the UI lasts until restart. Set `ZA_OPERATOR_LISTEN` to `off` or a specific `IP:port` before starting the agent to override the default. The node connects back to the local IP selected by the SSH route. Restrict inbound TCP access to the node in your firewall. The installer needs SSH and SFTP with a shared home directory. It selects a compatible executable, verifies the transfer and registers the node. Windows builds that include the Linux x86-64 binary can install on Debian x86-64. An existing installation directory will not be overwritten.
 
-Start the Operator on the node from your home directory with `~/ZeroAgent-Operator/bfg operator run` on Linux or `.\ZeroAgent-Operator\bfg.exe operator run` in PowerShell. Autostart and job permissions are off by default. After a controller restart, enable the same listener again.
+After registration the installer starts the Operator as the SSH user. The UI confirms startup when the node checks in again after SSH closes. If startup is unconfirmed, check the node before starting it manually. Grant access to a trusted project separately. The installer grants no job permissions and creates no boot service.
+
+To stop the process, run `~/ZeroAgent-Operator/bfg operator stop` on Linux or `.\ZeroAgent-Operator\bfg.exe operator stop` from your home directory in PowerShell. To start it again after a reboot or with [additional permissions](#group-tasks-and-local-commands), use `operator run` in place of `operator stop`. A controller restart alone requires no action on the node.
 
 **Manual installation, including version 0.0.1**
 
 **On the node**, follow [Install the agent](#install-the-agent) for the node's OS up to and including the version check. The same `bfg` binary contains the Operator. You can skip the UI, model and memory token on the node. For example, with a Windows agent and a Debian node, run only the Linux installation block on Debian.
 
-**On the agent machine**, replace `192.168.1.10` in all examples with the agent's IP address reachable from the node. Allow inbound TCP on port `7744` only from the node's address. Start the listener in one terminal and leave it running.
+**On the agent machine**, replace `192.168.1.10` in all examples with the agent's IP address reachable from the node. Allow inbound TCP on port `7744` only from the node's address. If the agent is already listening on this port, skip the next command. Otherwise, start a standalone listener in one terminal and leave it running.
 
 ```sh
 bfg operator serve --listen 192.168.1.10:7744
 ```
 
-Alternatively, enable the listener at the same address under **Settings → Nodes** in `bfg ui`. In a second terminal on the agent machine, use the same account to issue an invitation with a unique node name.
+In `bfg ui`, check the listening address under **Settings → Nodes**. In a second terminal on the agent machine, use the same account to issue an invitation with a unique node name.
 
 ```sh
 bfg operator invite node-1
@@ -138,7 +140,7 @@ bfg operator run
 
 **On the agent machine**, run `bfg operator list`. Look for the last response time next to `node-1`. To allow reports of listening TCP ports, start the worker with `bfg operator run --allow-listeners`. Grant a trusted project access to the node under **Settings → Nodes**.
 
-After a restart, enable the listener at the same address and run `bfg operator run` on the node. Registration survives restarts. To disconnect, stop the worker, run `bfg operator revoke node-1` on the agent machine and `bfg operator forget node-1` on the node.
+If you used a standalone listener, restart it at the same address. After rebooting the node, run `bfg operator run` there. Registration survives restarts. To disconnect, stop the worker, run `bfg operator revoke node-1` on the agent machine and `bfg operator forget node-1` on the node.
 
 ### Connect to a ZeroAIMemory server
 
@@ -615,7 +617,7 @@ bfg schedule add --cron "0 9 * * 1-5" --timezone Europe/Moscow --dry-run "Review
 bfg schedule watch
 ```
 
-To connect a host you administer, enable the Operator listener in settings and create an invitation for a named node. A single-use invitation expires in ten minutes. Transfer it securely outside the project. On the node, pipe the invitation to `bfg operator join --agent HOST:PORT`, then run `bfg operator run --once` to test connectivity. Keep `bfg operator run` running to accept work. Use the node name in tasks. Keep credentials and invitation contents out of prompts. Revoke a node with `bfg operator revoke NAME` on the agent.
+To connect a host you administer manually, check **Settings → Nodes** for the listening address and create an invitation for a named node. A single-use invitation expires in ten minutes. Transfer it securely outside the project. On the node, pipe the invitation to `bfg operator join --agent HOST:PORT`, then run `bfg operator run --once` to test connectivity. Keep `bfg operator run` running to accept work. Use the node name in tasks. Keep credentials and invitation contents out of prompts. Revoke a node with `bfg operator revoke NAME` on the agent.
 
 **Managing many nodes.** The current source version has no fixed limit on registered nodes. In **Settings → Nodes**, search by any part of a name and press Enter. Search ignores case and covers the entire registry. Each page shows up to 50 matches. Run `bfg operator list` for the full list. Names must be unique regardless of case. Grant each trusted project access to the nodes it needs. Use exact names for individual tasks.
 

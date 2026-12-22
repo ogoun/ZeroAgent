@@ -1,4 +1,10 @@
 {
+  "Запустить Оператор в фоне с базовыми правами и вывести номер процесса": "Start the Operator in the background without extra permissions and print its process ID",
+  "Абсолютный путь к локальному TOML с разрешёнными командами этого узла": "Absolute path to the local TOML file of commands allowed on this node",
+  "Проверить имена и синтаксис локальных сценариев без запуска или подключения": "Check local recipe names and syntax without running them or connecting",
+  "Разрешить обновления безопасности Windows, Debian или Ubuntu": "Allow security updates on Windows, Debian or Ubuntu",
+  "Запустить Оператор после регистрации без дополнительных прав на задания": "Start the Operator after registration without granting job permissions",
+  "Остановить Оператор текущего пользователя после завершения задания": "Stop this user's Operator after the current job completes",
   "Парный опыт на синтетическом журнале и локальном ответчике, без исполнения инструментов": "Run a paired trial with a synthetic journal and a local responder without executing tools",
   "Тест (D128): `host=ip:port` — шлюз разрешает имя в этот адрес мимо фильтра; можно повторять. Флага нет без признака `test-hooks`": "Test (D128): resolve `host=ip:port` to a fixture address without applying the gateway filter. Repeatable. Only available with `test-hooks`",
   "Тест (D128): аварийно завершиться — проверка падения подпроцесса": "Test (D128): simulate a subprocess crash",

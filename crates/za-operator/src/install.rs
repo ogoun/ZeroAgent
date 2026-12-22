@@ -200,8 +200,8 @@ async fn upload(
     Ok(())
 }
 
-// Enrollment is the only program launched from the upload. It cannot
-// start a service, change privileges or grant permission to execute jobs.
+// The only remote command enrolls this host and starts the unprivileged
+// Operator under the authenticated account, with no optional job permissions.
 async fn enroll(
     ssh: &client::Handle<Host>,
     target: Target,
@@ -213,9 +213,12 @@ async fn enroll(
         .await
         .map_err(|_| Failure::Join)?;
     let executable = target.executable();
-    ch.exec(true, format!("{executable} operator join --agent {agent}"))
-        .await
-        .map_err(|_| Failure::Join)?;
+    ch.exec(
+        true,
+        format!("{executable} operator join --agent {agent} --start"),
+    )
+    .await
+    .map_err(|_| Failure::Join)?;
     loop {
         match ch.wait().await {
             Some(ChannelMsg::Success) => break,
@@ -293,6 +296,14 @@ pub async fn install(
     // A lost SSH acknowledgement must not remove a working installation.
     // Conversely, exit status alone is not proof of registration.
     if joining && registered() {
+        drop(fs);
+        let _ = tokio::time::timeout(Duration::from_secs(2), async {
+            let _ = ssh
+                .disconnect(russh::Disconnect::ByApplication, "", "")
+                .await;
+            let _ = ssh.await;
+        })
+        .await;
         return Ok(Installed {
             linux: target == Target::Linux,
         });

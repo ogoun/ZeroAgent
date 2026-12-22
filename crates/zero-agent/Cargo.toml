@@ -55,7 +55,7 @@ url.workspace = true
 clap.workspace = true
 # `macros` — `join!` проверок doctor и `select!` команды `run`, `time` — ожидание зондов и
 # `resources --watch`, `signal` — Ctrl+C команды `run` (пауза, второй — выход).
-tokio = { workspace = true, features = ["rt", "macros", "time", "signal", "sync", "net"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "signal", "sync", "net"] }
 axum = { workspace = true, features = ["ws"] }
 getrandom.workspace = true
 futures-util.workspace = true

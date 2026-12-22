@@ -81,7 +81,7 @@ window.operatorInstall=(parent,id,request,el,active,alias,refresh,bind)=>{
       info.textContent=node+' · '+user.value+'@'+remote+'\n'+
         (known?'Ключ SSH уже проверен.':'Сверьте ключ Ed25519 с консолью узла.')+'\n'+fingerprint+'\n\n'+
         (active?'':'Включить приём на '+listen+'\n')+'Адрес для связи с агентом · '+agent+'\n'+
-        'Создастся папка ZeroAgent-Operator. Автозапуск и права на задания останутся выключены.';
+        'Агент создаст папку ZeroAgent-Operator и запустит Оператор под указанной учётной записью. Права на задания останутся выключены.';
       const back=button(actions,'Назад',edit);
       button(actions,known?'Установить':'Доверять и установить',()=>submit(node,remote,agent,fingerprint,proof),true);
       back.focus();
@@ -90,7 +90,7 @@ window.operatorInstall=(parent,id,request,el,active,alias,refresh,bind)=>{
   }
   async function submit(node,remote,agent,fingerprint,proof){
     if(busy)return;
-    busy=true;actions.replaceChildren();info.textContent='Проверяю узел и устанавливаю Оператор… Можно закрыть окно. Установка продолжится.';
+    busy=true;actions.replaceChildren();info.textContent='Устанавливаю Оператор и жду ответа после запуска… Окно можно закрыть.';
     info.focus();
     let credentials;
     try{
@@ -107,8 +107,13 @@ window.operatorInstall=(parent,id,request,el,active,alias,refresh,bind)=>{
       const result=await response;
       if(!d.open)return;
       if(result.error){edit();error(result.error);return}
-      note.textContent='Узел зарегистрирован. Для запуска Оператора выполните на узле из домашней папки';
-      info.textContent=result.linux?'~/ZeroAgent-Operator/bfg operator run':'.\\ZeroAgent-Operator\\bfg.exe operator run';
+      if(result.running){
+        note.textContent=node+' · '+'Оператор запущен, узел на связи.';
+        info.textContent='Для работы агента с узлом выберите «Дать доступ проекту».';
+      }else{
+        note.textContent='Узел зарегистрирован. Запуск не подтверждён. Если узел не отвечает, выполните в домашней папке';
+        info.textContent=result.linux?'~/ZeroAgent-Operator/bfg operator run':'.\\ZeroAgent-Operator\\bfg.exe operator run';
+      }
       button(actions,'Готово',()=>d.close(),true).focus();
     }catch{
       if(d.open){edit();error('Проверьте параметры, сеанс и состояние узла перед повтором.')}

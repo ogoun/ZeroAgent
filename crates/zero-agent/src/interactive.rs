@@ -990,6 +990,7 @@ async fn pick_pause(home: &Path, project: &Path) -> Result<Option<RunId>, RunErr
 /// Без аргументов. По умолчанию ни доверия, ни передачи подсказок.
 pub async fn start(home: &Path) -> Result<ExitCode, RunError> {
     let mut project = run::canonical_project(Path::new("."))?;
+    let _operators = crate::operator::listener::startup(home);
     while let Some(next) = Box::pin(in_project(home, project)).await? {
         project = next.path;
         if let Some(draft) = next.draft
