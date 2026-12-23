@@ -39,6 +39,7 @@ pub(crate) enum Mode {
 enum Sort {
     #[default]
     Name,
+    Address,
     Seen,
     Os,
     Group,
@@ -196,6 +197,10 @@ pub(crate) fn apply(home: &Path, revision: String, edit: Edit) -> Result<()> {
     })
 }
 
+pub(crate) fn rename(home: &Path, name: &str, binding: &str, new_name: &str) -> Result<()> {
+    Registry::open(home, false)?.rename(name, binding, new_name)
+}
+
 pub(crate) fn page(
     home: &Path,
     project: &str,
@@ -223,6 +228,7 @@ pub(crate) fn page(
         let group = policy.group.as_deref().unwrap_or_default();
         let os = details.inventory.platform;
         let name = node.name.to_ascii_lowercase();
+        let address = hub.last_ip(&node.name);
         let state = match node.last_seen {
             None => Connection::Pending,
             Some(seen) if at.saturating_sub(seen) < 45 => Connection::Online,
@@ -248,6 +254,7 @@ pub(crate) fn page(
                     }
             })
             || !(name.contains(&query)
+                || address.is_some_and(|ip| ip.to_string().contains(&query))
                 || group.to_lowercase().contains(&query)
                 || details.tags.iter().any(|t| t.contains(&query)))
         {
@@ -255,6 +262,11 @@ pub(crate) fn page(
         }
         let key = match view.sort {
             Sort::Name => name.clone(),
+            Sort::Address => match address {
+                Some(std::net::IpAddr::V4(v)) => format!("4{:08x}", v.to_bits()),
+                Some(std::net::IpAddr::V6(v)) => format!("6{:032x}", v.to_bits()),
+                None => "unknown".into(),
+            },
             Sort::Seen => format!("{:020}", node.last_seen.unwrap_or_default()),
             Sort::Group => group.to_lowercase(),
             Sort::Mode => policy.automatic().to_string(),
@@ -279,6 +291,7 @@ pub(crate) fn page(
     for (_, _, node, details) in rows.iter().skip(start).take(PAGE) {
         let mut v = serde_json::to_value(node).map_err(|_| Error::Storage)?;
         v["details"] = json!(details);
+        v["address"] = json!(hub.last_ip(&node.name));
         v["automatic"] = details.management.automatic().into();
         if let Some(notice) = hub.overview(&node.name).and_then(|state| state.reboot) {
             v["reboot"] = json!(notice);

@@ -2463,13 +2463,13 @@ impl Live {
             {
                 payload["plan_notice"] = json!(notice);
             }
-            if self.name == "operator_task"
-                && let Some(code) = receipt.out.operator_notice
-            {
-                payload["operator_notice"] = json!(code);
-                if let Some(exit) = receipt.out.nonzero_exit {
-                    payload["command_ok"] = json!(false);
-                    payload["exit_code"] = json!(exit.get());
+            if self.name == "operator_task" {
+                if let Some(code) = receipt.out.operator_notice {
+                    payload["operator_notice"] = json!(code);
+                }
+                if let Some(exit) = receipt.out.exit_code() {
+                    payload["command_ok"] = json!(exit == 0);
+                    payload["exit_code"] = json!(exit);
                 }
             }
             if self.name == "bash" {
@@ -2923,7 +2923,7 @@ impl Live {
         };
         Receipt {
             operator_offline: self.name == "operator_task"
-                && out.operator_notice == Some("offline"),
+                && out.operator_notice == Some(za_core::OperatorNotice::Offline),
             out,
             artifacts,
             project_check,

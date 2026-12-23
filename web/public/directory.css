@@ -14,6 +14,8 @@
 .operators .directory-mode{font-size:13px;background:var(--side);border:1px solid var(--line);border-radius:8px;min-height:32px;padding:4px 9px;margin:6px 0 2px}
 .operators .directory-mode.auto{color:var(--warning);border-color:currentColor}
 .operators .directory-mode:hover{border-color:var(--accent)}
+.operators .node-ip{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums;margin-top:3px;overflow-wrap:anywhere;text-align:start}
+.operators .node-ip span{user-select:all}
 .operators .directory-editor{margin:18px auto;max-width:680px}
 .operators .directory-editor label{margin:16px 0 6px}
 .operators .directory-editor select{background:var(--side)}

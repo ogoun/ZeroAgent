@@ -8,7 +8,11 @@ use crate::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as BASE64};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use std::{collections::BTreeMap, net::SocketAddr, time::Duration};
+use std::{
+    collections::BTreeMap,
+    net::{IpAddr, SocketAddr},
+    time::Duration,
+};
 use tokio::{net::TcpStream, time::timeout};
 use zeroize::Zeroizing;
 
@@ -22,9 +26,15 @@ pub struct Listener {
 
 impl Listener {
     pub async fn receive(&self, socket: TcpStream) -> Result<Request> {
+        let address = socket
+            .peer_addr()
+            .map_err(|_| Error::Offline)?
+            .ip()
+            .to_canonical();
         let (mut channel, peer) = Channel::accept(socket, &self.acceptor, &self.registered).await?;
         let message = channel.recv().await?;
         Ok(Request {
+            address,
             channel,
             peer,
             message,
@@ -48,6 +58,9 @@ struct Invitation {
 #[derive(Serialize, Deserialize)]
 pub struct Record {
     cert: Vec<u8>,
+    // Kept only in the protected record, never in inventory or model-facing status.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_ip: Option<IpAddr>,
     #[serde(default)]
     enrolled_from: Option<String>,
     phase: Phase,
@@ -111,6 +124,7 @@ enum Ack {
 
 /// Validated TLS peer. Authorization is checked again inside the write lock.
 pub struct Request {
+    address: IpAddr,
     channel: Channel,
     peer: Vec<u8>,
     message: Message,
@@ -216,6 +230,42 @@ impl Controller {
 
     pub fn details(&self, name: &str) -> Option<&crate::Details> {
         self.nodes.get(name).map(|r| &r.details)
+    }
+
+    /// Source IP of the last authenticated contact, for the owner's directory only.
+    pub fn last_ip(&self, name: &str) -> Option<IpAddr> {
+        self.nodes.get(name)?.last_ip
+    }
+
+    /// Change the controller alias only. The worker authenticates by certificate.
+    pub fn rename(&mut self, name: &str, binding: &str, new_name: &str) -> Result<()> {
+        self.check_binding(name, binding)
+            .map_err(|_| Error::Changed)?;
+        if !valid_name(new_name)
+            || self.nodes.iter().any(|(alias, record)| {
+                alias != name
+                    && (alias.eq_ignore_ascii_case(new_name)
+                        || record
+                            .details
+                            .tags
+                            .iter()
+                            .any(|tag| tag.eq_ignore_ascii_case(new_name)))
+            })
+        {
+            return Err(Error::Name);
+        }
+        let jobs = self.queue(name)?.overview();
+        if jobs.active.is_some()
+            || jobs
+                .schedules
+                .iter()
+                .any(|job| job.frequency == Frequency::Once && job.batch.is_some())
+        {
+            return Err(Error::Busy);
+        }
+        let record = self.nodes.remove(name).ok_or(Error::Changed)?;
+        self.nodes.insert(new_name.to_owned(), record);
+        Ok(())
     }
 
     /// Only the local administrative interface may configure enrolled nodes.
@@ -441,6 +491,7 @@ impl Controller {
             name.into(),
             Record {
                 cert: invite.ticket.cert.clone(),
+                last_ip: None,
                 enrolled_from: None,
                 phase: Phase::Pending { until },
                 projects: BTreeMap::new(),
@@ -482,6 +533,7 @@ impl Controller {
 
     pub fn authorize(&mut self, request: Request, now: u64) -> Result<Response> {
         let Request {
+            address,
             channel,
             peer,
             message,
@@ -521,8 +573,9 @@ impl Controller {
                 }
                 roots(&[&cert])?;
                 self.nodes.insert(
-                    name,
+                    name.clone(),
                     Record {
+                        last_ip: None,
                         cert,
                         enrolled_from: Some(blake3::hash(&peer).to_hex().to_string()),
                         phase: Phase::Paired { seen: None },
@@ -596,6 +649,7 @@ impl Controller {
                 Ack::Saved
             }
         };
+        self.nodes.get_mut(&name).ok_or(Error::Invitation)?.last_ip = Some(address);
         Ok(Response {
             channel,
             ack,

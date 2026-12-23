@@ -7,6 +7,7 @@ use za_secrets::SecretMasker;
 use za_store::ProjectStore;
 
 use super::dialog::{connected, output};
+mod operator;
 
 pub(super) fn field(masker: &SecretMasker, value: &Value, limit: usize) -> String {
     let Some(s) = value.as_str() else {
@@ -318,11 +319,15 @@ pub(crate) async fn observe(store: &ProjectStore, ev: &AgentEvent, mask: &Secret
         let args = &p["arguments"];
         let detail = match name.as_str() {
             "bash" => field(mask, &args["cmd"], 1024),
-            "operator_task" => field(mask, &args["action"], 48),
+            "operator_task" if args["action"] == "command" => operator::script(mask, args),
             "edit" | "write" | "read" | "glob" | "search" => field(mask, &args["path"], 512),
             _ => String::new(),
         };
-        let row = json!({"name":name,"key":key,"detail":detail,"run":run,"seq":ev.seq.map(|v|v.0)});
+        let mut row =
+            json!({"name":name,"key":key,"detail":detail,"run":run,"seq":ev.seq.map(|v|v.0)});
+        if name == "operator_task" {
+            row["operation"] = operator::description(mask, args).into();
+        }
         output("tool", format_args!("{row}"));
     } else {
         let failed = p["is_error"] != false || p["command_ok"] == false;

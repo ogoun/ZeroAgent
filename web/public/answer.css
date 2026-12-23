@@ -5,7 +5,7 @@
 .badge.waiting{background:var(--paper);border:1px solid currentColor;padding:5px 10px;border-radius:20px;font-weight:700}
 .request{overflow:auto;overscroll-behavior:contain;min-height:44px;scrollbar-width:thin;padding:2px;overflow-wrap:anywhere}
 .answer label{font-weight:600;white-space:pre-wrap}
-.answer .buttons{flex-wrap:wrap;margin:0}
+.answer .buttons{flex-wrap:wrap;justify-content:flex-end}
 .answer .buttons button:first-child{border:1px solid var(--edge);background:var(--paper)}
 .answer :focus{outline:3px solid var(--edge);outline-offset:2px}
 .answer #answer{background:var(--paper);min-width:100px}

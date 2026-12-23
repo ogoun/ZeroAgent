@@ -60,6 +60,11 @@ enum Action {
     Invite {
         name: String,
     },
+    Rename {
+        name: String,
+        binding: String,
+        new_name: String,
+    },
     Revoke {
         name: String,
         binding: String,
@@ -142,6 +147,20 @@ impl Panel {
         match op {
             Action::List {} => (),
             Action::Manage { revision, edit } => operator::directory::apply(home, revision, edit)?,
+            Action::Rename {
+                name,
+                binding,
+                new_name,
+            } => {
+                if let Err(e) = operator::directory::rename(home, &name, &binding, &new_name) {
+                    return Ok(json!({"error":match e {
+                        Error::Name => "name",
+                        Error::Busy => "busy",
+                        Error::Changed => "changed",
+                        _ => "storage",
+                    }}));
+                }
+            }
 
             Action::Tags {
                 name,
@@ -261,6 +280,7 @@ pub(super) async fn settings(
         Action::Assign { .. }
             | Action::DismissReboot { .. }
             | Action::Tags { .. }
+            | Action::Rename { .. }
             | Action::Manage { .. }
             | Action::Fleet { .. }
             | Action::List {}

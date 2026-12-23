@@ -412,6 +412,7 @@
               {:else if item.tool}
                 <details class:failed={item.result?.error || item.unknown}>
                   <summary>{item.tool.name} · {item.result?.summary ?? (item.unknown?'Нет подтверждения':'В работе')}</summary>
+                  {item.tool.operation}
                   {#if item.tool.detail}<code>{item.tool.detail}</code>{/if}
                   {#if item.result?.exit!=null}<p>Код выхода {item.result.exit}</p>{/if}
                   <small>Запуск {item.tool.run} · #{item.tool.seq}{item.result?.seq?' → #'+item.result.seq:''}</small>

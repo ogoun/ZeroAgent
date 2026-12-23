@@ -208,6 +208,26 @@ pub enum PlanNotice {
     Storage,
 }
 
+/// Owner-facing diagnostic. The event stores the stable code only, never
+/// arbitrary worker text. Keep this inline in the common tool result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OperatorNotice {
+    Pending,
+    Busy,
+    Offline,
+    Changed,
+    Storage,
+    Timeout,
+    Unknown,
+    Denied,
+    Unsupported,
+    Protocol,
+    Job,
+    Exit,
+    Failed,
+}
+
 /// Результат вызова инструмента; сериализуется в квитанцию эффекта.
 ///
 /// Поля R1-C1 (D75) необязательны и не пишутся пустыми: квитанции R1-B
@@ -220,7 +240,7 @@ pub struct ToolOutput {
     pub plan_notice: Option<PlanNotice>,
     /// Local diagnostic code only. Never copy a peer's output into the UI event.
     #[serde(skip)]
-    pub operator_notice: Option<&'static str>,
+    pub operator_notice: Option<OperatorNotice>,
     /// Результат запущенного процесса. Ненулевой код не означает сбоя инструмента.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command_ok: Option<bool>,

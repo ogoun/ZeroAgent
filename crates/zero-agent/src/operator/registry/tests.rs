@@ -167,6 +167,77 @@ fn expiry_and_rollback_are_scoped_to_the_right_node() {
     );
 }
 
+#[tokio::test]
+async fn rename_preserves_worker_grants_and_schedules_and_keeps_ip_private() {
+    let temp = Home::new();
+    let dir = &temp.0;
+    let mut db = Registry::open(dir, true).unwrap();
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = socket.local_addr().unwrap();
+    let at = now().unwrap();
+    let (ticket, stale) = db.issue("old", at).unwrap();
+    let _ = db.issue("taken", at).unwrap();
+    let mut worker = Operator::from_invite(address, &ticket, at).unwrap();
+    let service = tokio::spawn({
+        let home = dir.clone();
+        async move { serve(&home, socket).await }
+    });
+    worker.contact(at).await.unwrap();
+    let binding = db.node("old").unwrap().status().remove(0).binding;
+    db.change("old", |hub| {
+        hub.assign("old", "project", Some(("trusted", "grant")))?;
+        hub.tag("old", vec!["local".into()])?;
+        hub.manage(
+            "old",
+            za_operator::Management {
+                group: Some("example".into()),
+                group_auto: true,
+                node_auto: None,
+            },
+        )?;
+        hub.schedule("old", Kind::Listeners, Frequency::Weekly, at)
+    })
+    .unwrap();
+    assert_eq!(db.rename("old", &stale, "new"), Err(Error::Changed));
+    for bad in ["TAKEN", "", "two words", "a.b"] {
+        assert_eq!(db.rename("old", &binding, bad), Err(Error::Name));
+    }
+    db.rename("old", &binding, "OLD").unwrap();
+    db.rename("OLD", &binding, "new").unwrap();
+    assert_eq!(db.rename("OLD", &binding, "other"), Err(Error::Changed));
+    let hub = Registry::open(dir, false)
+        .unwrap()
+        .project("project")
+        .unwrap();
+    assert!(hub.details("old").is_none());
+    hub.check_binding("new", &binding).unwrap();
+    assert_eq!(
+        hub.authorization("new", "project", "trusted"),
+        Some("grant")
+    );
+    let details = hub.details("new").unwrap();
+    assert!(details.management.automatic());
+    assert_eq!(details.tags, ["local"]);
+    assert_eq!(hub.last_ip("new"), Some(address.ip()));
+    assert!(
+        !serde_json::to_string(&(hub.status(), details))
+            .unwrap()
+            .contains("127.0.0.1")
+    );
+    let page = project_nodes(dir, "project", Some("trusted"), "127.0.", 0).unwrap();
+    assert_eq!(page["total"], 1);
+    assert_eq!(page["nodes"][0]["address"], "127.0.0.1");
+    assert_eq!(page["nodes"][0]["enabled"], true);
+    assert_eq!(
+        worker.contact(at).await.unwrap().unwrap().kind,
+        Kind::Listeners
+    );
+    assert_eq!(db.rename("new", &binding, "again"), Err(Error::Busy));
+    service.abort();
+    let _ = service.await;
+    tokio::task::yield_now().await;
+}
+
 async fn contact_all(nodes: Vec<Operator>) -> Vec<Operator> {
     let concurrency = if nodes.len() > 1000 { 96 } else { 12 };
     let mut active = JoinSet::new();
@@ -719,7 +790,7 @@ async fn stale_operator_rejoins_during_a_single_read_after_restart() {
     assert!(result.get("batch").is_none());
     assert_eq!(result["nodes"][0]["result"], "offline");
     let out = tool::outcome(Ok(Ok(result)));
-    assert!(out.is_error && out.operator_notice == Some("offline"));
+    assert!(out.is_error && out.operator_notice == Some(za_core::OperatorNotice::Offline));
     assert!(out.content.contains("Nothing was queued"));
     let service = listener::start(dir, address).unwrap();
     let until = listener::reconnect_until(dir).unwrap();

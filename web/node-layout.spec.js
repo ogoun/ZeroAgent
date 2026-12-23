@@ -37,7 +37,7 @@ test('node dialog adapts to narrow screens, long names, tags and project control
   await withLocalModel(page,info,()=>{},async()=>{
     const now=1500000000;
     const node=(name,seen,enabled,tags)=>({
-      name,last_seen:now-seen,assigned:enabled,enabled,trusted:true,
+      name,last_seen:now-seen,assigned:enabled,enabled,trusted:true,address:'2001:db8:abcd:1234:abcd:1234:abcd:1234',
       details:{tags,inventory:{platform:'debian',recipes:{},listeners:enabled,security_updates:false}}
     });
     const nodes=[node('node-f19a731b',1620,false,['photos','local'])];
@@ -48,6 +48,7 @@ test('node dialog adapts to narrow screens, long names, tags and project control
     await button(page,'Оператор').click();
     const d=page.locator('dialog.operators');
     await expect(d.locator('.node-title')).toContainText('node-f19a731b');
+    await expect(d.locator('.node-ip')).toContainText(nodes[0].address);
     await expect(d.locator('.node-access')).toContainText('обновите bfg на узле');
     const fits=async locator=>{
       const clipped=await locator.evaluate(box=>[box,...box.querySelectorAll('button,label,li,input,.prefs-actions')].filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+1).map(el=>el.className||el.tagName));
@@ -58,6 +59,8 @@ test('node dialog adapts to narrow screens, long names, tags and project control
       await fits(d);
       await expect(d.locator('.node-title')).toHaveCSS('min-width','0px');
       const title=await d.locator('.node-title').boundingBox();
+      const ip=await d.locator('.node-ip span').boundingBox();
+      expect(ip.x-title.x).toBeLessThan(40);
       const check=await d.locator('.directory-check').boundingBox();
       expect(title.x).toBeGreaterThan(check.x+check.width);
       expect(title.width).toBeGreaterThan(170);

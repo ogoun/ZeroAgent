@@ -123,12 +123,12 @@ window.operators=async(parent,id,request,el,load)=>{
     };
     button(tools,'Как подключить Оператор вручную',()=>open('help')).className='node-help';
     button(tools,'Групповое задание',()=>open());
-    const {search,nav,manage}=directory({state,data,body,alert,controls,button,call,field,el,query,open});
+    const {search,nav,manage,rename}=directory({state,data,body,alert,controls,button,call,field,el,query,open});
     const upgrade=version=>{
       const i=controller_version?.findIndex((n,i)=>n!==version[i]);
       return i>=0&&controller_version[i]>version[i]&&controller_version.join('.');
     };
-    render({body,el,controls,button,call,confirmation,open,ask,manage},nodes,now,query,upgrade,data.all>0);
+    render({body,el,controls,button,call,confirmation,open,ask,manage,rename},nodes,now,query,upgrade,data.all>0);
     if(nodes.length>10)button(controls(body),'↑ '+nav.firstChild.textContent,()=>search.focus());
     if(focusList){
       search.focus({preventScroll:true});
@@ -143,6 +143,7 @@ window.operators=async(parent,id,request,el,load)=>{
       const data=await request({id,op,query:filter,offset:skip,view:state.view},abort.signal,'operators');
       if(!d.open)return;
       if(data.error){
+        if(op.action==='rename')return data.error;
         alert.textContent=op.action==='manage'?'Проверьте название группы и обновите список. Состав или настройки могли измениться.':data.error;
         alert.scrollIntoView({block:'center'});return;
       }
@@ -162,6 +163,11 @@ window.operators=async(parent,id,request,el,load)=>{
       }else{
         query=filter;
         display(data,focusList);
+        if(op.action==='rename'){
+          const index=data.nodes.findIndex(n=>n.binding===op.binding);
+          const title=body.querySelectorAll('.node-title strong')[index];
+          if(title){title.tabIndex=-1;title.focus();title.scrollIntoView({block:'center'})}
+        }
       }
     }catch{alert.textContent='Проверьте адрес и порт. Если сеанс изменился, откройте настройки заново.'}
     finally{busy=false;body.inert=false}

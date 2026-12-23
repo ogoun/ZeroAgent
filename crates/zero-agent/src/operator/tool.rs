@@ -25,34 +25,41 @@ const DENIED: &str = "Operator unavailable or access changed. Check project perm
 
 pub(super) fn outcome(result: Result<super::Result<Value>, tokio::task::JoinError>) -> ToolOutput {
     use super::Error;
+    use za_core::OperatorNotice::*;
     let (text, code) = match result {
         Ok(Ok(value)) => {
             let mut out = ToolOutput::ok(value.to_string());
             if let Some(rows) = value["nodes"].as_array() {
+                if rows.len() == 1
+                    && value["total"] == 1
+                    && rows[0]["result"]["command"]["code"] == 0
+                {
+                    out.command_ok = Some(true);
+                }
                 for r in rows {
                     let result = &r["result"];
                     let notice = match result.as_str() {
-                        Some("pending") => Some("pending"),
-                        Some("busy") => Some("busy"),
-                        Some("offline") => Some("offline"),
-                        Some("denied") => Some("denied"),
-                        Some("unsupported") => Some("unsupported"),
-                        Some("expired") => Some("timeout"),
-                        Some("unknown" | "interrupted") => Some("unknown"),
-                        Some("failed") => Some("failed"),
+                        Some("pending") => Some(Pending),
+                        Some("busy") => Some(Busy),
+                        Some("offline") => Some(Offline),
+                        Some("denied") => Some(Denied),
+                        Some("unsupported") => Some(Unsupported),
+                        Some("expired") => Some(Timeout),
+                        Some("unknown" | "interrupted") => Some(Unknown),
+                        Some("failed") => Some(Failed),
                         _ if result["command"]["code"].as_i64().is_some_and(|c| c != 0) => {
                             out.command_ok = Some(false);
                             out.nonzero_exit = result["command"]["code"]
                                 .as_i64()
                                 .and_then(|v| i32::try_from(v).ok())
                                 .and_then(std::num::NonZeroI32::new);
-                            Some("exit")
+                            Some(Exit)
                         }
                         _ => None,
                     };
                     if let Some(msg) = notice {
                         out.operator_notice = Some(msg);
-                        if msg != "pending" {
+                        if msg != Pending {
                             out.is_error = true;
                             break;
                         }
@@ -63,32 +70,31 @@ pub(super) fn outcome(result: Result<super::Result<Value>, tokio::task::JoinErro
         }
         Ok(Err(Error::Busy)) => (
             "Another command is queued or running. Read report. No approval is pending.",
-            "busy",
+            Busy,
         ),
         Ok(Err(Error::Changed)) => (
             "Enrollment, capabilities or access changed. Start a new request.",
-            "changed",
+            Changed,
         ),
         Ok(Err(Error::Offline)) => (
             "No recent Operator contact. No command was queued. Stop and explain that the node is unavailable. Do not try another action or ask for approval. Check the listener and last contact under Settings → Nodes.",
-            "offline",
+            Offline,
         ),
-        Ok(Err(Error::Storage)) => ("Unable to read or save the Operator registry.", "storage"),
+        Ok(Err(Error::Storage)) => ("Unable to read or save the Operator registry.", Storage),
         Ok(Err(Error::Timeout)) => (
             "Timed out waiting for the worker. Check report first.",
-            "timeout",
+            Timeout,
         ),
-        Ok(Err(Error::Untrusted | Error::Protocol)) => (
-            "Operator identity or protocol validation failed.",
-            "protocol",
-        ),
+        Ok(Err(Error::Untrusted | Error::Protocol)) => {
+            ("Operator identity or protocol validation failed.", Protocol)
+        }
         Ok(Err(Error::Job)) => (
             "Invalid job or conflicting schedule. Inspect report. No approval is pending.",
-            "job",
+            Job,
         ),
         _ => (
             "Operator task failed internally. Check report before any new action.",
-            "failed",
+            Failed,
         ),
     };
     ToolOutput {

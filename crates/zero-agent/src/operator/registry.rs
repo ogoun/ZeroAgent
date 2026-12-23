@@ -284,6 +284,21 @@ impl Registry {
         self.select("1", [])
     }
 
+    pub(super) fn rename(&self, name: &str, binding: &str, new_name: &str) -> Result<()> {
+        let tx = rusqlite::Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let mut hub = self.directory()?;
+        hub.rename(name, binding, new_name)?;
+        let record = hub.take_records().remove(new_name).ok_or(Error::Changed)?;
+        // The sealed body authenticates the alias as well. Recreate both the
+        // row and its cascading project index in the same transaction.
+        tx.execute("DELETE FROM nodes WHERE name=?", [name])
+            .map_err(storage)?;
+        write_row(&tx, new_name, &record)?;
+        sync_projects(&tx, new_name, &record)?;
+        tx.commit().map_err(storage)
+    }
+
     /// The UI snapshot must still describe the protected records under the
     /// write lock. Group membership and its inherited mode change together.
     pub(super) fn manage(

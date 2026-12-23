@@ -9,6 +9,7 @@ test('ask which nodes have a service without project trust, but confirm a recipe
   const service=process.platform==='win32'?'EventLog':'systemd-journald';
   const observation=process.platform==='win32'?'Get-Service':'uname -s';
   const script=process.platform==='win32'?"Write-Output 'node-sample'; exit 7":"printf 'node-sample'; exit 7";
+  const multiline=script.replace('; ','\n');
   const actions=[
     {node:'*',action:'service_status',service},
     {node:'*',action:'recipe_once',recipe:'verify'},
@@ -19,8 +20,9 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     // both bind to the exact same script that a well-formed call would use.
     {node:'lab',action:'command">'+script},
     {node:'lab',action:'command">'+script},
+    {node:'lab',action:'command',command:multiline},
     {node:'lab',action:'command',command:script},
-    {node:'lab',action:'command',command:script},
+    {node:'archive',action:'inventory'},
   ];
   const btn=name=>page.getByRole('button',{name,exact:true});
   await withLocalModel(page,info,(messages,res,tools)=>{
@@ -84,6 +86,9 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     },{timeout:18000,intervals:[650,1200]}).toBe(1);
     await expect(btn('Нет (N)')).toHaveCount(0);
     await expect(feed).toContainText('answered-1',{timeout:10000});
+    const lookup=feed.locator('article.tool details').last();
+    await lookup.locator('summary').click();
+    await expect(lookup).toContainText('Состояние службы · '+service+' · Все подходящие узлы');
     await ready();
     for(const name of names)expect(results[0]).toContain(name);
     if(process.platform==='win32')expect(results[0].match(/running/g)).toHaveLength(2);
@@ -123,6 +128,11 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     expect(poll()).toBe(0);
     await ask('Проверь службы на узле lab');
     await finish(5);
+    const observationRow=feed.locator('article.tool details').last();
+    await observationRow.locator('summary').click();
+    await expect(observationRow).toContainText('Команда · Цель lab');
+    await expect(observationRow.locator('code')).toHaveText(observation);
+    await expect(observationRow).toContainText('Код выхода 0');
     expect(calls[4][0].parameters.properties.action.enum).toContain('command');
     expect(results[4]).toContain(process.platform==='win32'?'EventLog':'Linux');
     await expect(btn('Нет (N)')).toHaveCount(0);
@@ -178,6 +188,13 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     expect(poll()).toBe(0);
     await ask('Снова выполни тест на узле lab');
     await finish(8);
+    const executed=feed.locator('article.tool details').last();
+    await executed.locator('summary').click();
+    await expect(executed.locator('code')).toBeVisible();
+    expect(await executed.locator('code').textContent()).toBe(multiline);
+    await expect(executed.locator('code')).toHaveCSS('white-space','pre-wrap');
+    await expect(executed).toContainText('Код выхода 7');
+    await expect(executed).not.toContainText('127.0.0.1');
     expect(results[7]).toContain('node-sample');
     expect(calls[7].find(t=>t.name==='operator_task').description).toContain('Health alone cannot prove data preservation');
     await expect(btn('Нет (N)')).toHaveCount(0);
@@ -197,6 +214,32 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     await btn('Нет (N)').click();
     await ready();
     expect((await tasks()).history).toHaveLength(after.history.length+1);
+    await btn('Оператор').click();
+    await expect(card('second').locator('.node-ip')).toContainText('127.0.0.1');
+    const search=d.getByRole('searchbox');
+    await search.fill('127.0.0.');
+    await search.press('Enter');
+    await expect(d.getByRole('button',{name:'Сбросить'})).toBeVisible();
+    await expect(d.locator('li')).toHaveCount(2);
+    await d.getByLabel('Сортировка').selectOption('address');
+    await card('second').getByRole('button',{name:'Переименовать'}).click();
+    const input=d.getByLabel('Новое имя узла');
+    await expect(input).toHaveValue('second');
+    await input.fill('LAB');
+    await btn('Сохранить').click();
+    await expect(d).toContainText('Имя занято другим узлом');
+    await input.fill('archive');
+    await input.press('Enter');
+    await expect(card('archive')).toContainText('Лаборатория');
+    await expect(card('archive')).toContainText('Индивидуально');
+    expect(tick('second')).toBe(0);
+    await page.keyboard.press('Escape');
+    await ask('Проверь возможности на узле archive');
+    await expect(feed).toContainText('answered-10');
+    await ready();
+    expect(results[9]).toContain('archive');
+    expect(results[9]).not.toContain('127.0.0.1');
+    expect(JSON.stringify(calls[9])).not.toContain('127.0.0.1');
   },{script:true,trusted:null,operatorListen:'127.0.0.1:0'});
 });
 

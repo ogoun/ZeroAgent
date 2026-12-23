@@ -47,7 +47,7 @@ header{height:72px;padding:0 30px;border-bottom:1px solid var(--line)}
 .feed{padding:25px 0}
 .feed details{background:var(--side);border:1px solid var(--line);border-radius:11px;padding:8px 13px;font-size:14px}
 .feed summary{cursor:pointer;font-weight:600}
-.feed details small,.feed details code{display:block;color:var(--muted);margin:7px 0;overflow-wrap:anywhere}
+.feed details small,.feed details code{display:block;color:var(--muted);margin:7px 0}
 .feed .failed summary{color:var(--warning)}
 article{margin:12px 0}
 article>div,article code{white-space:pre-wrap}
@@ -70,7 +70,6 @@ article strong{color:var(--accent);font-size:14px;display:block;margin:20px 0 6p
 .accepted small.failed{color:var(--warning)}
 .info{justify-content:space-between;font-size:12px;margin:12px 0 18px}
 .info button{padding:4px;color:var(--accent);text-align:left}
-.buttons{justify-content:flex-end;margin-top:12px}
 .shortcut{white-space:nowrap;color:var(--muted);background:var(--side);padding:4px 10px;font-size:18px}
 .shortcut kbd{font-size:12px;vertical-align:middle}
 .tools select,.tools button{padding:8px 10px;color:var(--muted)}

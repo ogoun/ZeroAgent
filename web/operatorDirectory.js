@@ -31,6 +31,37 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
     body.closest('dialog').scrollTop=0;
     return box;
   };
+  const rename=({name,binding,address})=>{
+    const box=subpage('Переименовать узел');
+    el(box,'strong',[name,address].filter(Boolean).join(' · '));
+    el(box,'p','Имя изменится в Операторе и в новых запросах. Имя компьютера, права и расписания сохранятся.');
+    const input=field('Новое имя узла',name,'office-1',box);
+    input.maxLength=48;
+    el(box,'small','Используйте латинские буквы, цифры, дефис или подчёркивание.');
+    const issue=el(box,'p');
+    issue.setAttribute('role','alert');
+    const row=controls(box);
+    button(row,'Отмена',()=>refresh(offset));
+    const submit=async()=>{
+      const new_name=input.value.trim();
+      if(new_name===name)return refresh(offset);
+      if(!/^[a-zA-Z0-9_-]{1,48}$/.test(new_name)){
+        issue.textContent='Имя узла может содержать латинские буквы, цифры, дефис и подчёркивание.';
+        input.focus();return;
+      }
+      const error=await call({action:'rename',name,binding,new_name},query||total>limit?new_name:'',0);
+      if(!error||!box.isConnected)return;
+      issue.textContent=error==='name'?'Имя занято другим узлом или совпадает с его меткой.':
+        error==='busy'?'Дождитесь завершения задания на узле и повторите попытку.':
+        error==='changed'?'Узел изменился. Вернитесь к списку и выберите узел заново.':
+        'Не удалось сохранить имя узла.';
+      input.focus();
+    };
+    button(row,'Сохранить',submit,true);
+    input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();submit()}};
+    input.oninput=()=>{issue.textContent=''};
+    input.focus();input.select();
+  };
   const edit=(kind,names=[],group,personal,individual=false)=>{
     const updating=kind==='update',creating=kind==='create',setting=kind==='override';
     const box=subpage(updating?'Настройки группы':creating?'Создать группу':setting?'Режим работы узлов':'Переместить в группу');
@@ -93,8 +124,8 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
   };
   const bar=controls(body);
   bar.classList.add('node-search');
-  const search=field('',query,'Имя, метка или группа',bar);
-  search.setAttribute('aria-label','Поиск по имени узла');
+  const search=field('',query,'Имя, IP, метка или группа',bar);
+  search.setAttribute('aria-label','Поиск по имени узла, IP, метке или группе');
   search.type='search';search.maxLength=96;
   const find=()=>call({action:'list'},search.value.trim(),0,true);
   search.onkeydown=e=>{
@@ -117,7 +148,7 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
   filter('os','Все системы',[['linux','Linux'],['debian','Debian'],['ubuntu','Ubuntu'],['windows','Windows'],['other','Другие'],['unknown','Неизвестно']]);
   filter('group','Все группы',[['','Без группы'],...options]);
   filter('mode','Все режимы',[...modes,['inherit','По умолчанию']]);
-  const order=select(filters,'Сортировка',[['name','По имени'],['seen','По последней связи'],['os','По системе'],['group','По группе'],['mode','По режиму']],view.sort);
+  const order=select(filters,'Сортировка',[['name','По имени'],['address','По IP-адресу'],['seen','По последней связи'],['os','По системе'],['group','По группе'],['mode','По режиму']],view.sort);
   order.onchange=()=>{view.sort=order.value;view.desc=view.sort==='seen';refresh(0,search.value.trim())};
   const direction=button(filters,view.desc?'↓':'↑',()=>{view.desc=!view.desc;refresh(0,search.value.trim())});
   direction.setAttribute('aria-label',view.desc?'По убыванию':'По возрастанию');
@@ -145,6 +176,9 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
   draw();
   const manage=(node,line,main)=>{
     const {name,automatic:auto}=node;
+    const address=el(main,'div',node.address?'IP · ':'IP появится при следующем подключении','node-ip');
+    if(node.address)el(address,'span',node.address);
+    address.title='IP последнего подключения Оператора. За NAT может отображаться адрес шлюза.';
     const {group,node_auto}=node.details.management||{};
     const input=el(line,'input','','directory-check');
     line.firstChild.replaceWith(input);
@@ -158,5 +192,5 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
     if(group)el(main,'small',' · '+group);
     if(node_auto!=null)el(main,'small',' · '+'Индивидуально');
   };
-  return {search,nav,manage};
+  return {search,nav,manage,rename};
 };
