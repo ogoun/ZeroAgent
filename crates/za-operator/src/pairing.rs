@@ -329,10 +329,6 @@ impl Controller {
         self.queue(name)?.cancel(kind)
     }
 
-    pub fn baseline(&mut self, name: &str, id: u64) -> Result<()> {
-        self.queue(name)?.baseline(id)
-    }
-
     pub fn overview(&self, name: &str) -> Option<Overview<'_>> {
         self.nodes.get(name).map(|r| r.queue.overview())
     }

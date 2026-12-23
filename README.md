@@ -647,6 +647,12 @@ To connect a host you administer manually, check **Settings → Nodes** for the 
 
 ### One node from chat
 
+Open **Operator** or **Settings → Nodes** and click **Open chat** on the node. This inserts the node name at the start of your draft. Describe the task in your own words, review the message and send it. Opening chat alone runs nothing.
+
+**Tasks** lists pending jobs, active schedules and recent results. A one-time request creates no schedule. For direct controls, expand **Actions without a model**. Check the interval before confirming a recurring task. The first run starts on the next contact. Cancel future runs from the task list.
+
+For scheduled port checks, the agent compares the last two successful results from the same schedule. One-time checks stay in the history and never trigger change alerts. No manual setup is needed after the first check. The list shows local listening TCP ports. It does not establish whether they are reachable from the internet. Web alerts also cover failed scheduled tasks, remaining updates and required restarts.
+
 In a current source build, open **Settings → Nodes** and check the last response, tags and available actions. From any folder, send a new message in `bfg` or `bfg ui`, for example “Show available actions on node photos.” Use Ask or Auto mode without attachments. You can use the registered name or a unique tag. If more than one node matches, use a unique name. No match or an ambiguous match stops the request before the model runs.
 
 Only the Operator tool for that node is available. Inventory, reports, service status and cached package counts normally require no confirmation. For updates, scripts and schedule changes, check the operation and targets before approving, even in Auto. Declining cancels dispatch. Once approved, a schedule runs on its own. The request grants no project access. Project instructions, local shell tools and SSH discovery are excluded. To disconnect the node itself choose **Revoke**.

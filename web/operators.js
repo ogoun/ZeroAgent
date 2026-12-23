@@ -42,6 +42,10 @@ window.operators=async(parent,id,request,el,load)=>{
     button(row,'Подтвердить',()=>call(op));
     cancel.focus();
   };
+  const ask=async name=>{
+    await load('operatorTasks');
+    if(d.open)window.operatorAsk(name,d,parent);
+  };
   const display=({listen,failed,nodes,now,controller_version,invitation,total,limit,offset:start},focusList)=>{
     offset=start;
     body.replaceChildren();
@@ -138,12 +142,12 @@ window.operators=async(parent,id,request,el,load)=>{
     if(start)button(nav,'Назад',()=>show(start-limit));
     if(start+nodes.length<total)button(nav,'Далее',()=>show(start+limit));
 
-    if(nodes.some(n=>n.last_seen!==null))el(body,'p','В чате укажите имя или уникальную метку узла. Для групп нужен доступ проекта.','node-hint');
+    if(nodes.some(n=>n.last_seen!==null))el(body,'p','Для групп нужен доступ проекта.','node-hint');
     const upgrade=version=>{
       const i=controller_version?.findIndex((n,i)=>n!==version[i]);
       return i>=0&&controller_version[i]>version[i]&&controller_version.join('.');
     };
-    render({body,el,controls,button,call,confirmation,open},nodes,now,query,upgrade);
+    render({body,el,controls,button,call,confirmation,open,ask},nodes,now,query,upgrade);
     if(nodes.length>10)button(controls(body),'↑ '+nav.firstChild.textContent,()=>search.focus());
     if(focusList){
       search.focus({preventScroll:true});
@@ -163,7 +167,7 @@ window.operators=async(parent,id,request,el,load)=>{
       body.inert=false;
       if(data.history){
         const [tasks]=await Promise.all([load('operatorTasks'),load('operatorFleet')]);
-        if(d.open)tasks({body,alert,controls,button,call,confirmation,el},op.name,op.binding,data);
+        if(d.open)tasks({body,alert,controls,button,call,confirmation,el,ask},op.name,op.binding,data);
       }else{
         query=filter;
         display(data,focusList);

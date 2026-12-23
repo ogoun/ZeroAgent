@@ -197,7 +197,12 @@ pub(crate) fn warnings(
     Ok(hub
         .take_records()
         .into_iter()
-        .map(|(name, node)| (name, node.warnings()))
+        // The persisted flag is a search index. Older builds also set it
+        // for successful one-off checks, including on nodes now offline.
+        .filter_map(|(name, node)| {
+            let warnings = node.warnings();
+            (!warnings.is_empty()).then_some((name, warnings))
+        })
         .collect())
 }
 

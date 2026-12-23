@@ -31,6 +31,21 @@ impl Drop for Home {
 }
 
 #[test]
+fn legacy_alert_flag_without_a_current_reason_is_silent() {
+    let dir = Home::new();
+    let _ = invite(&dir.0, "lab").unwrap();
+    let db = Registry::open(&dir.0, false).unwrap();
+    assert_eq!(
+        db.db
+            .execute("UPDATE nodes SET alert=1 WHERE name='lab'", [])
+            .unwrap(),
+        1
+    );
+    assert_eq!(db.alerts().unwrap().status().len(), 1);
+    assert!(super::super::warnings(&dir.0).unwrap().is_empty());
+}
+
+#[test]
 fn ssh_key_trust_is_per_address_and_never_replaced_on_conflict() {
     let dir = Home::new();
     let endpoint = "192.0.2.1:22".parse().unwrap();

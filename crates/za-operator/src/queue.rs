@@ -52,6 +52,10 @@ pub struct Schedule {
     pub kind: Kind,
     pub frequency: Frequency,
     pub due: u64,
+    // Set on the first dispatch of this recurring schedule. Earlier one-off
+    // jobs, cancelled schedules and legacy history cannot seed a comparison.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    first_run: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub batch: Option<u64>,
 }
@@ -145,7 +149,6 @@ pub(crate) struct Queue {
     schedules: Vec<Schedule>,
     active: Option<Job>,
     history: Vec<ResultRow>,
-    baseline: Option<Vec<u16>>,
 }
 
 #[derive(Serialize)]
@@ -153,46 +156,71 @@ pub struct Overview<'a> {
     pub schedules: &'a [Schedule],
     pub active: Option<Job>,
     pub history: &'a [ResultRow],
-    baseline: Option<&'a [u16]>,
     added: Vec<u16>,
     removed: Vec<u16>,
 }
 
-impl Overview<'_> {
-    /// Only the last result of each task matters. A failed check is not
-    /// evidence of an empty TCP list or of a successful update.
-    pub fn warnings(&self) -> Vec<&'static str> {
-        let last = |kind| {
-            self.history
-                .iter()
-                .rev()
-                .find(|r| r.job.kind == kind)
-                .map(|r| &r.report)
+impl Schedule {
+    fn runs(self, history: &[ResultRow]) -> impl Iterator<Item = &ResultRow> {
+        history.iter().rev().filter(move |r| {
+            r.job.kind == self.kind && self.first_run.is_some_and(|id| r.job.id >= id)
+        })
+    }
+
+    fn port_change(self, history: &[ResultRow]) -> Option<(Vec<u16>, Vec<u16>)> {
+        let mut runs = self.runs(history);
+        // A failed check is never an empty set of ports.
+        let Report::Ports { tcp } = &runs.next()?.report else {
+            return None;
         };
+        let prev = runs.find_map(|r| match &r.report {
+            Report::Ports { tcp } => Some(tcp),
+            _ => None,
+        })?;
+        Some((
+            tcp.iter().filter(|p| !prev.contains(p)).copied().collect(),
+            prev.iter().filter(|p| !tcp.contains(p)).copied().collect(),
+        ))
+    }
+}
+
+impl Overview<'_> {
+    pub fn warnings(&self) -> Vec<&'static str> {
         let mut out = vec![];
-        if let Some(report) = last(Kind::Listeners) {
-            if !matches!(report, Report::Ports { .. }) {
-                out.push("listeners_failed");
-            } else if self.baseline.is_none() {
-                out.push("baseline");
-            }
-            if !self.added.is_empty() || !self.removed.is_empty() {
-                out.push("ports_changed");
-            }
+        if !self.added.is_empty() || !self.removed.is_empty() {
+            out.push("ports_changed");
         }
-        if let Some(report) = last(Kind::SecurityUpdates) {
-            if let Report::Updated {
-                reboot, remaining, ..
-            } = report
-            {
-                if *reboot {
-                    out.push("reboot");
-                }
-                if *remaining > 0 {
-                    out.push("remaining");
-                }
-            } else {
-                out.push("updates_failed");
+        // A one-shot failure belongs in the task result. Only recurring
+        // failures need a persistent notification outside the conversation.
+        if self.schedules.iter().any(|plan| {
+            plan.runs(self.history)
+                .next()
+                .is_some_and(|r| match &r.report {
+                    Report::Failed
+                    | Report::Denied
+                    | Report::Unsupported
+                    | Report::Interrupted
+                    | Report::Expired => true,
+                    Report::Exit { code } => *code != 0,
+                    _ => false,
+                })
+        }) {
+            out.push("scheduled_failed");
+        }
+        if let Some(Report::Updated {
+            reboot, remaining, ..
+        }) = self
+            .history
+            .iter()
+            .rev()
+            .find(|r| matches!(r.job.kind, Kind::SecurityUpdates | Kind::PackageUpdates))
+            .map(|r| &r.report)
+        {
+            if *reboot {
+                out.push("reboot");
+            }
+            if *remaining > 0 {
+                out.push("remaining");
             }
         }
         out
@@ -235,48 +263,21 @@ impl Queue {
         let (b, o, r) = self.reply.as_ref()?;
         (*b == batch && o == owner).then_some(r)
     }
+
     pub fn overview(&self) -> Overview<'_> {
-        let mut added = vec![];
-        let mut removed = vec![];
-        if let (Some(base), Some(ports)) = (&self.baseline, self.latest_ports()) {
-            added.extend(ports.iter().filter(|p| !base.contains(p)).copied());
-            removed.extend(base.iter().filter(|p| !ports.contains(p)).copied());
-        }
+        let (added, removed) = self
+            .schedules
+            .iter()
+            .find(|s| s.kind == Kind::Listeners)
+            .and_then(|s| s.port_change(&self.history))
+            .unwrap_or_default();
         Overview {
             schedules: &self.schedules,
             active: self.active,
             history: &self.history,
-            baseline: self.baseline.as_deref(),
             added,
             removed,
         }
-    }
-
-    fn latest_ports(&self) -> Option<&Vec<u16>> {
-        self.history.iter().rev().find_map(|r| {
-            if let Report::Ports { tcp } = &r.report {
-                Some(tcp)
-            } else {
-                None
-            }
-        })
-    }
-
-    pub fn baseline(&mut self, id: u64) -> Result<()> {
-        let row = self
-            .history
-            .iter()
-            .rev()
-            .find(|r| r.job.kind == Kind::Listeners)
-            .ok_or(Error::Job)?;
-        let Report::Ports { tcp } = &row.report else {
-            return Err(Error::Job);
-        };
-        if row.job.id != id {
-            return Err(Error::Job);
-        }
-        self.baseline = Some(tcp.clone());
-        Ok(())
     }
 
     pub fn owns_batch(&self, batch: u64, grant: &str) -> bool {
@@ -346,6 +347,7 @@ impl Queue {
             kind,
             frequency,
             due: now,
+            first_run: None,
             batch: None,
         });
         Ok(())
@@ -394,7 +396,11 @@ impl Queue {
         };
         if let Some(step) = next.frequency.interval() {
             let due = now.saturating_add(step - (now - next.due) % step);
-            self.schedules.push(Schedule { due, ..next });
+            self.schedules.push(Schedule {
+                due,
+                first_run: next.first_run.or(Some(job.id)),
+                ..next
+            });
         } else if let Some(id) = next.batch {
             self.grants.remove(&id);
         }

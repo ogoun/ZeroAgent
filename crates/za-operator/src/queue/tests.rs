@@ -57,10 +57,19 @@ fn retry_and_clock_jump_do_not_duplicate_runs() {
     assert!(q.poll(t + 100 * DAY).unwrap().is_none());
 }
 
+fn finish_next(q: &mut Queue, at: u64, report: Report) {
+    let job = q.poll(at).unwrap().unwrap();
+    q.finish(job.id, report, at).unwrap();
+}
+
+fn ports(tcp: &[u16]) -> Report {
+    Report::Ports { tcp: tcp.to_vec() }
+}
+
 #[test]
-fn baseline_is_accepted_by_id_only_and_compared_until_replaced() {
+fn one_offs_are_history_only_even_with_legacy_state() {
     let mut q = Queue::default();
-    q.schedule(Listeners, Daily, 0).unwrap();
+    q.schedule(Listeners, Once, 0).unwrap();
     let first = q.poll(0).unwrap().unwrap();
     for invalid in [vec![0], vec![443, 80], vec![80, 80], (1..=257).collect()] {
         assert_eq!(
@@ -68,48 +77,86 @@ fn baseline_is_accepted_by_id_only_and_compared_until_replaced() {
             Err(Error::Protocol)
         );
     }
-    q.finish(first.id, Report::Ports { tcp: vec![80, 443] }, 10)
-        .unwrap();
-    assert!(q.overview().baseline.is_none());
-    q.baseline(first.id).unwrap();
-    for i in 1..8 {
-        let task = q.poll(i * DAY).unwrap().unwrap();
-        q.finish(
-            task.id,
-            Report::Ports {
-                tcp: vec![80, 8080],
-            },
-            i * DAY + 1,
-        )
-        .unwrap();
-        assert_eq!(q.overview().added, [8080]);
-        assert_eq!(q.overview().removed, [443]);
+    q.finish(first.id, ports(&[80, 443]), 10).unwrap();
+    let mut old = serde_json::to_value(q).unwrap();
+    old["baseline"] = serde_json::json!([22]);
+    let mut q: Queue = serde_json::from_value(old).unwrap();
+    assert!(q.overview().warnings().is_empty());
+    assert!(
+        serde_json::to_value(q.overview())
+            .unwrap()
+            .get("baseline")
+            .is_none()
+    );
+    for report in [ports(&[80]), Report::Failed, ports(&[])] {
+        q.schedule(Listeners, Once, DAY).unwrap();
+        finish_next(&mut q, DAY, report);
+        assert!(q.overview().warnings().is_empty());
+        assert!(q.schedules.is_empty());
     }
-    assert_eq!(q.baseline(first.id), Err(Error::Job));
+    assert_eq!(q.history.len(), 4);
+}
+
+#[test]
+fn only_runs_from_the_same_live_schedule_are_compared() {
+    let mut q = Queue::default();
+    q.schedule(Listeners, Once, 0).unwrap();
+    finish_next(&mut q, 0, ports(&[22]));
+    q.schedule(Listeners, Weekly, DAY).unwrap();
+    assert!(q.overview().warnings().is_empty());
+    finish_next(&mut q, DAY, ports(&[80, 443]));
+    assert!(q.overview().warnings().is_empty());
+    finish_next(&mut q, 8 * DAY, Report::Failed);
+    assert_eq!(q.overview().warnings(), ["scheduled_failed"]);
+    assert!(q.overview().removed.is_empty());
+    finish_next(&mut q, 15 * DAY, ports(&[80, 8080]));
+    let mut q: Queue = serde_json::from_slice(&serde_json::to_vec(&q).unwrap()).unwrap();
+    assert_eq!(q.overview().added, [8080]);
+    assert_eq!(q.overview().removed, [443]);
+    assert_eq!(q.overview().warnings(), ["ports_changed"]);
+    finish_next(&mut q, 22 * DAY, ports(&[80, 8080]));
+    assert!(q.overview().warnings().is_empty());
+    finish_next(&mut q, 29 * DAY, ports(&[]));
+    assert_eq!(q.overview().removed, [80, 8080]);
+    q.cancel(Listeners).unwrap();
+    assert!(q.overview().warnings().is_empty());
+    q.schedule(Listeners, Daily, 30 * DAY).unwrap();
+    finish_next(&mut q, 30 * DAY, ports(&[443]));
+    assert!(q.overview().warnings().is_empty());
     assert_eq!(q.history.len(), 5);
-    q.baseline(8).unwrap();
-    assert!(q.overview().added.is_empty());
+}
+
+#[test]
+fn legacy_schedules_keep_their_next_run_without_importing_old_comparisons() {
+    let mut q = Queue::default();
+    q.schedule(Listeners, Weekly, 0).unwrap();
+    finish_next(&mut q, 0, ports(&[22]));
+    let mut old = serde_json::to_value(q).unwrap();
+    old["schedules"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("first_run");
+    old["baseline"] = serde_json::json!([80]);
+    let mut q: Queue = serde_json::from_value(old).unwrap();
+    assert!(q.overview().warnings().is_empty());
+    assert_eq!(q.schedules[0].due, 7 * DAY);
+    finish_next(&mut q, 7 * DAY, ports(&[443]));
+    assert!(q.overview().warnings().is_empty());
+    finish_next(&mut q, 14 * DAY, ports(&[80]));
+    assert_eq!(q.overview().warnings(), ["ports_changed"]);
 }
 
 #[test]
 fn daily_updates_cannot_clear_weekly_alerts() {
     let mut q = Queue::default();
-    let run = |q: &mut Queue, at, kind, report| {
-        q.schedule(kind, Once, at).unwrap();
-        let id = q.poll(at).unwrap().unwrap().id;
-        q.finish(id, report, at).unwrap();
-        id
-    };
-    let first = run(&mut q, 0, Listeners, Report::Ports { tcp: vec![80] });
-    assert_eq!(q.overview().warnings(), ["baseline"]);
-    q.baseline(first).unwrap();
-    assert!(q.overview().warnings().is_empty());
-    let second = run(&mut q, DAY, Listeners, Report::Ports { tcp: vec![443] });
-    for day in 2..9 {
-        run(
+    q.schedule(Listeners, Weekly, 0).unwrap();
+    finish_next(&mut q, 0, ports(&[80]));
+    finish_next(&mut q, 7 * DAY, ports(&[443]));
+    q.schedule(SecurityUpdates, Daily, 7 * DAY).unwrap();
+    for day in 7..14 {
+        finish_next(
             &mut q,
             day * DAY,
-            SecurityUpdates,
             Report::Updated {
                 installed: 1,
                 reboot: true,
@@ -123,23 +170,13 @@ fn daily_updates_cannot_clear_weekly_alerts() {
         ["ports_changed", "reboot", "remaining"]
     );
     assert_eq!(q.history.len(), 7);
-    q.baseline(second).unwrap();
-    run(&mut q, 10 * DAY, Listeners, Report::Denied);
-    run(&mut q, 10 * DAY, SecurityUpdates, Report::Failed);
-    assert_eq!(
-        q.overview().warnings(),
-        ["listeners_failed", "updates_failed"]
-    );
-    run(
+    finish_next(&mut q, 14 * DAY, Report::Denied);
+    finish_next(&mut q, 14 * DAY, Report::Failed);
+    assert_eq!(q.overview().warnings(), ["scheduled_failed"]);
+    q.cancel(Listeners).unwrap();
+    finish_next(
         &mut q,
-        11 * DAY,
-        Listeners,
-        Report::Ports { tcp: vec![443] },
-    );
-    run(
-        &mut q,
-        11 * DAY,
-        SecurityUpdates,
+        15 * DAY,
         Report::Updated {
             installed: 2,
             reboot: false,

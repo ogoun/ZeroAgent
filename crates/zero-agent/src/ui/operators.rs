@@ -89,11 +89,6 @@ enum Action {
         binding: String,
         kind: Kind,
     },
-    Baseline {
-        name: String,
-        binding: String,
-        id: u64,
-    },
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -197,10 +192,6 @@ impl Panel {
                 kind,
             } => {
                 operator::change(home, &name, &binding, |hub| hub.cancel(&name, kind))?;
-                return operator::overview(home, &name, &binding);
-            }
-            Action::Baseline { name, binding, id } => {
-                operator::change(home, &name, &binding, |hub| hub.baseline(&name, id))?;
                 return operator::overview(home, &name, &binding);
             }
         }

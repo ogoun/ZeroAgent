@@ -1,9 +1,7 @@
 // Owner-only. This message never enters the conversation, event log or storage.
 const labels={
-  baseline:'выберите образец TCP',
   ports_changed:'изменились TCP-порты',
-  listeners_failed:'проверка портов не удалась',
-  updates_failed:'обновления не проверены',
+  scheduled_failed:'ошибка задания по расписанию',
   remaining:'остались обновления',
   reboot:'требуется перезагрузка'
 };
@@ -49,7 +47,10 @@ async function refresh(){
   try{
     const rows=await request({},AbortSignal.any([controller.signal,AbortSignal.timeout(10000)]),'operator-alerts');
     if(current!==controller)return;
-    const items=Object.entries(rows).map(([name,reasons])=>name+' · '+reasons.map(r=>labels[r]).join(', '));
+    const items=Object.entries(rows).flatMap(([name,reasons])=>{
+      const messages=reasons.map(r=>labels[r]).filter(Boolean);
+      return messages.length?[name+' · '+messages.join(', ')]:[];
+    });
     render(items.length?'⚠ Узлы · '+items.join(' · ')+' ↗':'');
   }catch{
     if(current===controller)render('⚠ Не удалось проверить состояние узлов. Открыть узлы ↗');

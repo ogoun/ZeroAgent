@@ -93,3 +93,54 @@ test('node dialog adapts to narrow screens, long names, tags and project control
     await expect(d).toHaveCount(0);
   });
 });
+
+test('node chat preserves the draft and only actual alerts reach the composer',async({page},info)=>{
+  let calls=0;
+  await withLocalModel(page,info,()=>{calls++},async({ready})=>{
+    const language=async language=>{
+      await page.evaluate(language=>localStorage.setItem('zero.appearance.v1',JSON.stringify({language})),language);
+      await page.reload();
+      await expect(page.locator('html')).toHaveAttribute('lang',language);
+    };
+    await language('en');
+    const now=1500000000;
+    const nodes=[{name:'photos',last_seen:now,details:{tags:[],inventory:{platform:'debian',recipes:{},listeners:true}}}];
+    await page.route('**/api/operators',route=>route.fulfill({json:{
+      nodes,total:1,limit:50,offset:0,now,listen:'0.0.0.0:7744'
+    }}));
+    let reasons=['baseline'];
+    await page.route('**/api/operator-alerts',route=>route.fulfill({json:{photos:reasons}}));
+    const refresh=async()=>{
+      const response=page.waitForResponse(r=>r.url().endsWith('/api/operator-alerts'));
+      await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+      await response;
+    };
+    const field=page.getByLabel('Task',{exact:true});
+    await field.fill('show filesystem usage');
+    const warnings=page.locator('.workspace > footer > button [role=alert]');
+    // The test profile has no registry until the owner opens the node list.
+    await page.getByRole('button',{name:'Operator',exact:true}).click();
+    await page.getByRole('button',{name:'Open chat',exact:true}).click();
+    await page.waitForFunction(()=>!!window.operatorAlerts);
+    await refresh();
+    await expect(warnings).toHaveCount(0);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('On node photos show filesystem usage');
+    await expect(page.getByRole('button',{name:'Send',exact:true})).toBeEnabled();
+    expect(calls).toBe(0);
+    reasons=['ports_changed','scheduled_failed'];
+    await refresh();
+    await expect(warnings).toContainText('photos');
+    await expect(warnings).toContainText('scheduled task failed');
+    await expect(field).toBeFocused();
+    await warnings.click();
+    await expect(page.locator('dialog.operators')).toBeVisible();
+    await page.keyboard.press('Escape');
+    reasons=[];
+    await refresh();
+    await expect(warnings).toHaveCount(0);
+    expect(calls).toBe(0);
+    await language('ru');
+    await ready();
+  });
+});

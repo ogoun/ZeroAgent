@@ -37,6 +37,10 @@
 .operators .node-count{margin-top:18px}
 .node-count strong{margin-right:auto;font-size:17px}
 .operators .node-hint{margin:4px 0 12px}
+.node-actions{margin-block:12px}
+.node-actions summary{cursor:pointer;color:var(--accent);font-weight:550;padding-block:10px}
+.operators .node-actions .prefs-actions{margin-block:8px}
+.node-actions :is(select,button){min-width:0;max-width:100%;flex:1 1 11rem}
 .node-list{display:grid;grid-template-columns:minmax(0,1fr);margin:12px 0 0;list-style:none;padding:0;gap:12px}
 .node-list li,.node-empty{border:1px solid var(--line);padding:16px;border-radius:13px}
 .node-line{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px}

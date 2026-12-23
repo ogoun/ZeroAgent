@@ -1,5 +1,5 @@
 // Build only the current page. Names and tags are text, never markup.
-window.operatorNodes=({body,el,controls,button,call,confirmation,open},nodes,now,query,upgrade)=>{
+window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask},nodes,now,query,upgrade)=>{
     if(!nodes.length)el(body,'p',query?'Нет совпадений. Проверьте имя узла.':'Подключите первый узел по SSH или создайте приглашение.','node-empty');
     const list=el(body,'ul','','node-list');
     for(const node of nodes){
@@ -32,6 +32,7 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open},nodes,now
       }
       const row=controls(card);
       if(connected){
+        button(row,'В чат',()=>ask(name),true);
         button(row,'Задания',()=>call({action:'tasks',name,binding}));
         button(row,'Метки',()=>open(node));
       }
