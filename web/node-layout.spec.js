@@ -1,6 +1,37 @@
 import {test,expect} from '@playwright/test';
 import {withLocalModel} from './test-model.js';
 
+test('service paths show the application components and incomplete evidence on a phone',async({page},info)=>{
+  await page.setViewportSize({width:360,height:800});
+  await withLocalModel(page,info,()=>{},async()=>{
+    const now=1500000000;
+    const details={tags:['photos'],inventory:{platform:'debian',recipes:{},services:true,service_paths:true,version:[1,0,0]}};
+    const nodes=[{name:'photos',last_seen:now,details}];
+    const history=[{
+      at:now,job:{id:5,kind:{service_paths:'photos'}},
+      report:{service_paths:{partial:true,units:[
+        {unit:'photos-web',directories:{MEDIA_ROOT:'/mnt/photos',WorkingDirectory:'/opt/photos/app'}},
+        {unit:'photos-ml',directories:{CACHE_DIRECTORY:'/var/cache/photos'}}
+      ]}}
+    }];
+    await page.route('**/api/operators',route=>route.fulfill({json:
+      route.request().postDataJSON().op?.action==='tasks'
+        ?{history,details,schedules:[],added:[],removed:[]}
+        :{controller_version:[1,0,0],nodes,total:1,limit:50,offset:0,now,listen:'0.0.0.0:7744'}
+    }));
+    const menu=page.getByLabel('Меню',{exact:true});
+    if(await menu.isVisible())await menu.click();
+    await page.getByRole('button',{name:'Оператор',exact:true}).click();
+    const d=page.locator('dialog.operators');
+    await expect(d.locator('.node-access')).toContainText('Каталоги служб');
+    await d.getByRole('button',{name:'Задания',exact:true}).click();
+    for (const token of ['photos-web','MEDIA_ROOT · /mnt/photos','photos-ml','CACHE_DIRECTORY · /var/cache/photos','Часть путей недоступна'])
+      await expect(d).toContainText(token);
+    expect(await d.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    await page.keyboard.press('Escape');
+  });
+});
+
 test('node dialog adapts to narrow screens, long names, tags and project controls',async({page},info)=>{
   test.setTimeout(50000);
   await withLocalModel(page,info,()=>{},async()=>{

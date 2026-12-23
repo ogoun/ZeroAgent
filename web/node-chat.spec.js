@@ -54,7 +54,7 @@ test('route by tag from an untrusted folder without SSH or local tools',async({p
     expect(calls[0].map(t=>t.name)).toEqual(['operator_task']);
     const {properties}=calls[0][0].parameters;
     expect(properties.node.enum).toEqual([name,'photos']);
-    expect(properties.action.enum).toEqual(['inventory','report','service_status','listeners_once']);
+    expect(properties.action.enum).toEqual(['inventory','report','service_status',...(node.details.inventory.service_paths?['service_paths']:[]),'listeners_once']);
     expect(results[0]).toContain('node-abc123');
     await expect(page.locator('.feed')).toContainText('Ответ принят');
     await ready();

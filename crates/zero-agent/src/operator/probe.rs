@@ -64,7 +64,12 @@ pub(super) fn query(
     let mut rows = Vec::new();
     let mut pending = Vec::new();
     // Bound a single reply, not the user's fleet.
-    for (name, node) in selection.into_iter().skip(args.offset).take(80) {
+    let limit = if matches!(kind, Kind::ServicePaths(_)) {
+        3
+    } else {
+        80
+    };
+    for (name, node) in selection.into_iter().skip(args.offset).take(limit) {
         let status = db.change(name, |hub| {
             let seen = verify(hub, name, node, scope)?;
             let at = now()?;

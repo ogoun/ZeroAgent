@@ -1,6 +1,9 @@
 {
   "Обновить пакеты APT": "Upgrade APT packages",
   "Обновить индексы APT и установленные пакеты один раз? Службы могут перезапуститься. Без удаления пакетов и перезагрузки узла.": "Refresh APT and upgrade installed packages once? Services may restart. No package removals or host reboot.",
+  "Каталоги служб": "Service directories",
+  "Часть путей недоступна": "Some paths are unavailable",
+  "Службы не найдены": "No matching services",
   "Проверка служб": "Service lookup",
   "Проверка пакетов": "Package check",
   "Обновление пакетов": "Package upgrade",

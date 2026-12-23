@@ -12,6 +12,7 @@ mod tests;
 pub enum Kind {
     Listeners,
     Service(crate::ServiceName),
+    ServicePaths(crate::ServiceName),
     PackageCheck,
     PackageUpdates,
     SecurityUpdates,
@@ -24,6 +25,15 @@ pub enum Frequency {
     Once,
     Daily,
     Weekly,
+}
+
+impl Kind {
+    fn service_query(self) -> bool {
+        matches!(self, Self::Service(_) | Self::ServicePaths(_))
+    }
+    pub(crate) fn probe(self) -> bool {
+        self.service_query() || self == Self::PackageCheck
+    }
 }
 
 impl Frequency {
@@ -70,6 +80,7 @@ pub enum ServiceState {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Report {
     Service(ServiceState),
+    ServicePaths(crate::ServicePaths),
     Packages {
         available: u32,
     },
@@ -102,6 +113,7 @@ impl Report {
             }
             Self::Updated { .. } => matches!(kind, Kind::SecurityUpdates | Kind::PackageUpdates),
             Self::Service(_) => matches!(kind, Kind::Service(_)),
+            Self::ServicePaths(paths) => matches!(kind, Kind::ServicePaths(id) if paths.valid(id)),
             Self::Packages { .. } => kind == Kind::PackageCheck,
             Self::Exit { .. } => matches!(kind, Kind::Recipe(_)),
             _ => true,
@@ -263,19 +275,10 @@ impl Queue {
     }
 
     pub fn schedule(&mut self, kind: Kind, frequency: Frequency, now: u64) -> Result<()> {
-        if matches!(
-            kind,
-            Kind::Service(_) | Kind::PackageCheck | Kind::PackageUpdates
-        ) && frequency != Frequency::Once
-        {
+        if (kind.probe() || kind == Kind::PackageUpdates) && frequency != Frequency::Once {
             return Err(Error::Job);
         }
-        if matches!(kind, Kind::Service(_))
-            && self
-                .schedules
-                .iter()
-                .any(|s| matches!(s.kind, Kind::Service(_)))
-        {
+        if kind.service_query() && self.schedules.iter().any(|s| s.kind.service_query()) {
             return Err(Error::Job);
         }
         if self.schedules.iter().any(|s| s.kind == kind)
@@ -330,13 +333,7 @@ impl Queue {
             id: self.sequence,
             kind: next.kind,
             batch: next.batch,
-            deadline: now.saturating_add(
-                if matches!(next.kind, Kind::Service(_) | Kind::PackageCheck) {
-                    60
-                } else {
-                    3600
-                },
-            ),
+            deadline: now.saturating_add(if next.kind.probe() { 60 } else { 3600 }),
         };
         if let Some(step) = next.frequency.interval() {
             let due = now.saturating_add(step - (now - next.due) % step);
@@ -345,12 +342,7 @@ impl Queue {
             self.grants.remove(&id);
         }
         if next.frequency == Frequency::Once
-            && now - next.due
-                >= if matches!(next.kind, Kind::Service(_) | Kind::PackageCheck) {
-                    60
-                } else {
-                    DAY
-                }
+            && now - next.due >= if next.kind.probe() { 60 } else { DAY }
         {
             self.active = Some(job);
             self.finish(job.id, Report::Expired, now)?;
@@ -379,12 +371,12 @@ impl Queue {
             report,
         });
         // A service name is caller-selected. Keep a separate bounded history.
-        if matches!(job.kind, Kind::Service(_)) {
+        if job.kind.service_query() {
             let mut rows = self
                 .history
                 .iter()
                 .enumerate()
-                .filter(|(_, r)| matches!(r.job.kind, Kind::Service(_)));
+                .filter(|(_, r)| r.job.kind.service_query());
             if let Some((i, _)) = rows.next()
                 && rows.count() >= 32
             {

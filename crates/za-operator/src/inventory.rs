@@ -1,4 +1,4 @@
-//! Only operator-chosen names and digests cross the wire. No file paths or command text.
+//! Inventory advertises capabilities without file paths or command text.
 use crate::{Error, Kind, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -88,6 +88,8 @@ pub struct Inventory {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub services: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub service_paths: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub packages: bool,
     pub security_updates: bool,
     pub recipes: BTreeMap<String, RecipeId>,
@@ -121,6 +123,7 @@ impl Inventory {
         match kind {
             Kind::Listeners => self.listeners,
             Kind::Service(_) => self.services,
+            Kind::ServicePaths(_) => self.service_paths,
             Kind::PackageCheck => {
                 self.packages && matches!(self.platform, Platform::Debian | Platform::Ubuntu)
             }

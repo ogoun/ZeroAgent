@@ -106,6 +106,7 @@ window.operatorFleet=({body,alert,controls,button,call,field,el,request,id,signa
           line('Последняя связь',new Date(n.seen*1000).toLocaleString('ru-RU'));
           if(n.recipes){
             if(n.security_updates)line('Обновления безопасности');
+            if(n.service_paths)line('Каталоги служб');
             if(n.services)line('Проверка служб');
             if(n.packages_check)line(n.packages_update_once?'Обновления пакетов APT':'Проверка пакетов APT');
             if(n.listeners)line('Слушающие TCP-порты');
@@ -117,6 +118,7 @@ window.operatorFleet=({body,alert,controls,button,call,field,el,request,id,signa
           }
           const r=n.last?.report;
           if(n.last)line(new Date(n.last.at*1000).toLocaleString('ru-RU'));
+          if(r?.service_paths)window.operatorPaths(r.service_paths,line);
           if(r?.service)line(window.operatorServiceState(r.service));
           if(r?.packages)line('Доступно обновлений · ',r.packages.available);
           if(r?.ports)line('TCP',...r.ports.tcp);
@@ -130,4 +132,17 @@ window.operatorFleet=({body,alert,controls,button,call,field,el,request,id,signa
     }catch{alert.textContent='Проверьте доступ проекта, состав группы и действующие задания. Обновите список.'}
     finally{body.inert=false}
   }
+};
+window.operatorUpgrade=({controls,button,confirmation},body,name,binding,info,active,schedules)=>{
+  if(!info.packages||!info.security_updates||active?.kind==='package_updates'||schedules.some(s=>s.kind==='package_updates'))return;
+  const row=controls(body);
+  button(row,'Обновить пакеты APT',()=>confirmation(row,name+' · '+'Обновить индексы APT и установленные пакеты один раз? Службы могут перезапуститься. Без удаления пакетов и перезагрузки узла.',{action:'schedule',name,binding,kind:'package_updates',frequency:'once'}));
+};
+window.operatorPaths=({units,partial},line)=>{
+  for (const {unit,directories} of units){
+    line(unit);
+    for(const [key,path] of Object.entries(directories))line(key+' · '+path);
+  }
+  if(partial)line('Часть путей недоступна');
+  else if(!units.length)line('Службы не найдены');
 };

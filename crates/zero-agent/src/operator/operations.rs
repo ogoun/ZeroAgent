@@ -25,6 +25,7 @@ pub(super) async fn execute(kind: Kind, listeners: bool, updates: bool) -> Repor
         Kind::Listeners if !listeners => Report::Denied,
         Kind::SecurityUpdates | Kind::PackageUpdates if !updates => Report::Denied,
         Kind::Service(name) => super::service::status(name).await.unwrap_or(Report::Failed),
+        Kind::ServicePaths(name) => super::service::paths(name).await.unwrap_or(Report::Failed),
         Kind::PackageCheck | Kind::PackageUpdates => {
             #[cfg(target_os = "linux")]
             return apt(kind).await.unwrap_or(Report::Failed);

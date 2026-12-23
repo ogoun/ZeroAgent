@@ -3,6 +3,30 @@ use Frequency::*;
 use Kind::*;
 
 #[test]
+fn service_paths_are_short_lived_read_only_and_tied_to_the_request() {
+    let mut q = Queue::default();
+    let name = crate::ServiceName::try_from("photos".to_string()).unwrap();
+    let kind = ServicePaths(name);
+    assert!(!crate::Inventory::default().allows(kind));
+    assert!(q.schedule(kind, Daily, 0).is_err());
+    q.schedule(kind, Once, 0).unwrap();
+    let job = q.poll(0).unwrap().unwrap();
+    assert_eq!(job.deadline, 60);
+    assert!(
+        q.finish(job.id, Report::Service(ServiceState::Missing), 1)
+            .is_err()
+    );
+    let mut dirs = crate::ServicePaths::default();
+    dirs.units.push(crate::UnitPaths {
+        unit: name,
+        directories: Default::default(),
+    });
+    let result = Report::ServicePaths(dirs);
+    q.finish(job.id, result.clone(), 1).unwrap();
+    assert_eq!(q.history[0].report, result);
+}
+
+#[test]
 fn retry_and_clock_jump_do_not_duplicate_runs() {
     let mut q = Queue::default();
     q.schedule(Listeners, Weekly, 200).unwrap();

@@ -20,7 +20,7 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open},nodes,now
         if(tags.length)el(meta,'span',tags.join(' · '));
         const access=el(card,'div','','node-access');
         el(access,'span',node.enabled?'Проект подключён':node.assigned?'Доверие изменилось':node.trusted?'Без доступа проекта':'Для групп подтвердите доверие к папке');
-        const available=[inventory.services&&'Проверка служб',inventory.packages&&(inventory.security_updates?'Обновления пакетов APT':'Проверка пакетов APT'),inventory.listeners&&'Слушающие TCP-порты',inventory.security_updates&&'Обновления безопасности',...Object.keys(inventory.recipes)].filter(Boolean);
+        const available=[inventory.service_paths&&'Каталоги служб',inventory.services&&'Проверка служб',inventory.packages&&(inventory.security_updates?'Обновления пакетов APT':'Проверка пакетов APT'),inventory.listeners&&'Слушающие TCP-порты',inventory.security_updates&&'Обновления безопасности',...Object.keys(inventory.recipes)].filter(Boolean);
         el(access,'span',available.join(' · ')||'Разрешён только просмотр сведений');
         if(inventory.version){
           const {version,self_update,update_failed}=inventory;
@@ -43,10 +43,6 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open},nodes,now
       button(row,'Отозвать',()=>confirmation(row,'Отозвать доступ для '+name+'?',{action:'revoke',name,binding})).className='revoke';
     }
  };
-window.operatorJobName=(k,title,recipes)=>k.service?'Служба · '+k.service:k==='package_check'?'Проверка пакетов':k==='package_updates'?'Обновление пакетов':title[k]||recipes.find(([,id])=>id===k.recipe)?.[0]||'Сценарий';
+window.operatorJobName=(k,title,recipes)=>k.service_paths?'Каталоги служб'+' · '+k.service_paths:k.service?'Служба · '+k.service:k==='package_check'?'Проверка пакетов':k==='package_updates'?'Обновление пакетов':title[k]||recipes.find(([,id])=>id===k.recipe)?.[0]||'Сценарий';
 window.operatorServiceState=s=>({running:'Запущена',stopped:'Остановлена',paused:'Приостановлена',missing:'Отсутствует',failed:'Ошибка',transitioning:'Меняет состояние'})[s];
-window.operatorUpgrade=({controls,button,confirmation},body,name,binding,info,active,schedules)=>{
-  if(!info.packages||!info.security_updates||active?.kind==='package_updates'||schedules.some(s=>s.kind==='package_updates'))return;
-  const row=controls(body);
-  button(row,'Обновить пакеты APT',()=>confirmation(row,name+' · '+'Обновить индексы APT и установленные пакеты один раз? Службы могут перезапуститься. Без удаления пакетов и перезагрузки узла.',{action:'schedule',name,binding,kind:'package_updates',frequency:'once'}));
-};
+window.operatorErrors={denied:'Нет разрешения на узле',failed:'Ошибка выполнения',unsupported:'Система не поддерживается',interrupted:'Выполнение прервано. Проверьте узел перед повтором',expired:'Срок истёк. Результат неизвестен'};

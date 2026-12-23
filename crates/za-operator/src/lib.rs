@@ -3,6 +3,8 @@ pub mod install;
 mod inventory;
 pub use inventory::{Details, Inventory, Platform, RecipeId, ServiceName, label};
 mod pairing;
+mod paths;
+pub use paths::{ServicePaths, UnitPaths, location_key, location_path};
 mod queue;
 pub mod release;
 pub use queue::{Frequency, Job, Kind, Overview, Report, ResultRow, Schedule, ServiceState};

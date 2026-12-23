@@ -31,6 +31,7 @@ pub(crate) enum Action {
     Inventory,
     Report,
     ServiceStatus,
+    ServicePaths,
     PackagesCheck,
     PackagesUpdateOnce,
     ListenersOnce,
@@ -123,13 +124,14 @@ impl Args {
     pub(super) fn observation(&self) -> bool {
         matches!(
             self.action,
-            Inventory | Report | ListenersOnce | ServiceStatus | PackagesCheck
+            Inventory | Report | ListenersOnce | ServiceStatus | ServicePaths | PackagesCheck
         )
     }
 
     pub(super) fn probe(&self) -> Option<Kind> {
         match self.action {
             ServiceStatus => Some(Kind::Service(self.service?)),
+            ServicePaths => Some(Kind::ServicePaths(self.service?)),
             PackagesCheck => Some(Kind::PackageCheck),
             _ => None,
         }
@@ -148,7 +150,12 @@ impl Args {
             && self.recipe.is_none()
             && !matches!(
                 self.action,
-                Inventory | CancelBatch | ServiceStatus | PackagesCheck | PackagesUpdateOnce
+                Inventory
+                    | CancelBatch
+                    | ServiceStatus
+                    | ServicePaths
+                    | PackagesCheck
+                    | PackagesUpdateOnce
             )
     }
     fn job(&self, node: &Member) -> Option<(Kind, Frequency)> {
@@ -177,7 +184,7 @@ impl Args {
     pub(super) fn selected<'a>(&self, nodes: &'a Members) -> Result<Vec<(&'a String, &'a Member)>> {
         let recipe = matches!(self.action, RecipeOnce | RecipeDaily | RecipeWeekly);
         if self.recipe.is_some() != recipe
-            || self.service.is_some() != (self.action == ServiceStatus)
+            || self.service.is_some() != matches!(self.action, ServiceStatus | ServicePaths)
             || self.recipe.as_ref().is_some_and(|s| !za_operator::label(s))
             || self.tags.iter().any(|t| !za_operator::label(t))
             || (!self.read() && self.probe().is_none() && self.offset != 0)
@@ -233,6 +240,7 @@ impl Args {
         let ru = crate::ui::dialog::russian();
         let action: String = if !ru {
             match self.action {
+                ServicePaths => format!("Locate directories for service '{}'",String::from(self.service?)),
                 ServiceStatus => format!("Check service '{}'",String::from(self.service?)),
                 PackagesCheck => "Read cached APT updates".into(),
                 PackagesUpdateOnce => "Refresh APT and upgrade installed packages once. Services may restart. No removals, new packages or reboot".into(),
@@ -257,6 +265,7 @@ impl Args {
             }
         } else {
             match self.action {
+                ServicePaths => format!("Найти каталоги службы «{}»",String::from(self.service?)),
                 ServiceStatus => format!("Проверить службу «{}»",String::from(self.service?)),
                 PackagesCheck => "Прочитать кэш APT".into(),
                 PackagesUpdateOnce => "Обновить индексы APT и установленные пакеты один раз. Службы могут перезапуститься. Без удаления, установки новых пакетов и перезагрузки узла".into(),
@@ -406,6 +415,7 @@ impl Args {
                     R::Exit { code: 0 }
                     | R::Ports { .. }
                     | R::Service(_)
+                    | R::ServicePaths(_)
                     | R::Packages { .. }
                     | R::Updated { .. } => "completed",
                     R::Interrupted | R::Expired => "unknown",
@@ -429,6 +439,7 @@ impl Args {
                 item["security_updates"] = info.security_updates.into();
                 item["listeners"] = info.listeners.into();
                 item["services"] = info.services.into();
+                item["service_paths"] = info.service_paths.into();
                 item["packages_check"] = info.packages.into();
                 item["packages_update_once"] = info.allows(Kind::PackageUpdates).into();
             } else {

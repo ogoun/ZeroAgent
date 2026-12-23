@@ -1,4 +1,12 @@
-//! Query one exact service name locally. Never pass it through a shell.
+//! Query services locally. Never pass names through a shell.
+#[cfg(any(target_os = "linux", test))]
+mod locations;
+#[cfg(target_os = "linux")]
+pub(super) use locations::paths;
+#[cfg(not(target_os = "linux"))]
+pub(super) async fn paths(_: ServiceName) -> Option<Report> {
+    Some(Report::Unsupported)
+}
 #[cfg(any(windows, target_os = "linux", test))]
 use za_operator::ServiceState;
 use za_operator::{Report, ServiceName};

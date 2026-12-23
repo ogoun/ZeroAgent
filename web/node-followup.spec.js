@@ -80,7 +80,7 @@ test('a project grant and a short follow-up preserve the original node goal only
     expect(tools.map(t=>t.name)).toEqual(['operator_task']);
     const {properties}=tools[0].parameters;
     expect(properties.node.enum).toEqual(['node-original','photos']);
-    expect(properties.action.enum).toEqual(['inventory','report','service_status','listeners_once']);
+    expect(properties.action.enum).toEqual(['inventory','report','service_status',...(assigned.nodes[0].details.inventory.service_paths?['service_paths']:[]),'listeners_once']);
     await expect(feed).toContainText('done-2');
     await ready();
     await expect(feed).toContainText('Диалог с узлом «photos»');

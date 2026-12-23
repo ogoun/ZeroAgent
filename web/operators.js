@@ -162,7 +162,7 @@ window.operators=async(parent,id,request,el,load)=>{
       if(op.action==='revoke'){secret='';clearTimeout(timer)}
       body.inert=false;
       if(data.history){
-        const tasks=await load('operatorTasks');
+        const [tasks]=await Promise.all([load('operatorTasks'),load('operatorFleet')]);
         if(d.open)tasks({body,alert,controls,button,call,confirmation,el},op.name,op.binding,data);
       }else{
         query=filter;

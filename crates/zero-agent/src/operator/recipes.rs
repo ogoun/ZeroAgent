@@ -83,6 +83,9 @@ impl Recipes {
             update_failed: false,
             listeners,
             services: cfg!(any(windows, target_os = "linux")),
+            service_paths: cfg!(target_os = "linux")
+                && Path::new("/run/systemd/system").is_dir()
+                && Path::new("/usr/bin/systemctl").is_file(),
             packages: matches!(platform, Platform::Debian | Platform::Ubuntu),
             security_updates: updates
                 && matches!(

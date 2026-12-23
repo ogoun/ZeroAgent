@@ -653,6 +653,8 @@ Only the Operator tool for that node is available. Inventory, reports, service s
 
 Continue in the same chat with “Access granted” or “Check again”. The agent keeps the original goal and recent replies for this node during the session. It verifies the registration and available actions again. **Grant project access** enables group tasks. For a current count from the node’s APT cache, ask for a package check. To change nodes, name the new target. For a local task choose **New chat** (`/new`).
 
+**Find a service’s data directory.** Ask “Where does Immich store its data on node photos?” When the node lists **Service directories**, the Operator checks systemd and known directory settings on Linux without an approval prompt. `immich` includes components such as `immich-web` and `immich-ml`. Use `immich-web.service` for one exact unit. The report shows existing directories with their setting names. `IMMICH_MEDIA_LOCATION` identifies media storage. `WorkingDirectory` alone does not establish where data is stored. The Operator sends no file contents or full environment. Limited permissions or an inactive service can leave the answer incomplete. This check requires a current build on both sides.
+
 **Find a service across registered nodes.** Ask “Which nodes run the nginx service?” from any folder in a new chat. Use the exact systemd unit or Windows service name. This checks service status only. It cannot identify a Docker container by its name. Offline, pending, failed and unsupported checks leave the answer unknown. For group changes or schedules, use a trusted project with access to the intended nodes.
 
 ### Group tasks and local commands

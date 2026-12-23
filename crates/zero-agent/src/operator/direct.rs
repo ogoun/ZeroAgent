@@ -237,6 +237,9 @@ pub(crate) async fn register(
         if info.services {
             actions.push("service_status")
         }
+        if info.service_paths {
+            actions.push("service_paths")
+        }
         if info.packages {
             actions.push("packages_check")
         }
@@ -286,17 +289,22 @@ pub(crate) async fn register(
     if selection.name != selection.target {
         names.push(&selection.target);
     }
+    let locations = if actions.contains(&"service_paths") {
+        super::tool::PATH_HELP
+    } else {
+        ""
+    };
     let spec = ToolSpec {
         schema: ToolSchema {
             name: NAME.into(),
             description: format!(
-                "Use only this Operator for the requested node '{}', resolved to '{}'. Follow-ups refer to the same node. Recheck inventory for OS and permitted actions, even after an access change. Use service_status with an exact service id. packages_check reads cached APT counts only. packages_update_once refreshes APT and upgrades installed packages after UI confirmation. Services may restart. For security-only requests never substitute a full upgrade. Missing actions: project grants cannot add them. For old workers (services absent on Windows/Linux), update bfg on the node and restart with the same profile. For APT use python3-apt, default startup and root for installs. Inventory/report do not check pending packages. Never use SSH or ask for secrets. Request the action directly, the UI handles approval. Queued is not completed.",
+                "Use only this Operator for the requested node '{}', resolved to '{}'. Follow-ups refer to the same node. Recheck inventory for OS and permitted actions, even after an access change. Use service_status with an exact service id. {locations}packages_check reads cached APT counts only. packages_update_once refreshes APT and upgrades installed packages after UI confirmation. Services may restart. For security-only requests never substitute a full upgrade. Missing actions: project grants cannot add them. For old workers (services absent on Windows/Linux), update bfg on the node and restart with the same profile. For APT use python3-apt, default startup and root for installs. Inventory/report do not check pending packages. Never use SSH or ask for secrets. Request the action directly, the UI handles approval. Queued is not completed.",
                 selection.target, selection.name
             ),
             parameters: json!({"type":"object","properties":{
                 "node":{"type":"string","enum":names},
                 "action":{"type":"string","enum":actions},
-                "service":{"type":"string","description":"Exact systemd or Windows service id, only for service_status"},
+                "service":{"type":"string","description":"Service name for service_status or service_paths only"},
                 "recipe":{"type":"string","description":"Exact advertised name, only for recipe_once"}
             },"required":["node","action"],"additionalProperties":false}),
         },
@@ -337,6 +345,78 @@ pub(crate) fn restrict(deps: &mut za_agent::LoopDeps) {
     deps.skills = None;
 }
 
+#[cfg(test)]
+pub(super) async fn ask_locations(home: &Path, tag: &str, service: &str) -> Value {
+    use za_protocol::{EffectKey, RunId};
+    let task = format!("Где лежат данные для сервиса {service} на узле {tag}?");
+    let Some(Route::One(target)) = route(&task) else {
+        panic!("no direct route")
+    };
+    let mut reg = ToolRegistry::default();
+    register(home, &target, &task, None, &mut reg)
+        .await
+        .unwrap();
+    let tool = reg.get(NAME).unwrap();
+    let schema = &tool.spec().schema;
+    assert!(
+        schema.parameters["properties"]["action"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a == "service_paths")
+    );
+    assert!(schema.description.contains("service_paths"));
+    let args = json!({"node":tag, "action":"service_paths", "service":service});
+    assert!(tool.remote_observation(&args) && tool.scope_denial(&args).is_none());
+    for bad in [
+        json!({"service":"*"}),
+        json!({"node":"*"}),
+        json!({"path":"/"}),
+        json!({"recipe":"run"}),
+        json!({"service":null}),
+    ] {
+        let mut wrong = args.clone();
+        wrong
+            .as_object_mut()
+            .unwrap()
+            .extend(bad.as_object().unwrap().clone());
+        assert!(!tool.remote_observation(&wrong) && tool.scope_denial(&wrong).is_some());
+    }
+    let run = RunId::new();
+    let cx = ToolCx {
+        run,
+        project_dir: home.into(),
+        call_id: "location".into(),
+        effect_key: EffectKey::derive(run, 1, 1),
+        paths: vec![],
+        roots: Arc::new(za_core::paths::Roots::boundary(home).unwrap()),
+        deadline: None,
+        output_budget: None,
+    };
+    let answer = tool.call(args, cx).await;
+    assert!(!answer.is_error);
+    let response: Value = serde_json::from_str(&answer.content).unwrap();
+    response["nodes"][0]["result"]["service_paths"].clone()
+}
+
+#[tokio::test]
+#[ignore = "Requires an explicitly selected enrolled systemd test service and a running listener"]
+async fn live_service_paths() {
+    let get = |key| std::env::var(key).unwrap();
+    let home = PathBuf::from(get("BFG_CHECK_PROFILE"));
+    let service = get("BFG_CHECK_SERVICE");
+    let answer = ask_locations(&home, &get("BFG_CHECK_NODE"), &service).await;
+    let key = get("BFG_CHECK_DIRECTORY_KEY");
+    let expected = get("BFG_CHECK_DIRECTORY");
+    let units = answer["units"].as_array().expect("No service report");
+    assert!(units.iter().any(|u| u["directories"][&key] == expected));
+    println!(
+        "Verified configured directory. Matched {} units, partial={}",
+        units.len(),
+        answer["partial"]
+    );
+}
+
 #[test]
 fn explicit_targets_only() {
     for task in [
@@ -365,6 +445,10 @@ fn explicit_targets_only() {
     assert_eq!(
         route("На каких узлах находится служба nginx?"),
         Some(Route::Lookup)
+    );
+    assert_eq!(
+        route("Где лежат данные для сервиса immich на узле immich?"),
+        Some(Route::One("immich".into()))
     );
     assert_eq!(route("Which nodes run nginx?"), Some(Route::Lookup));
     assert_eq!(route("На всех узлах с меткой office"), Some(Route::Project));

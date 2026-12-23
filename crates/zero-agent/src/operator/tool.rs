@@ -18,6 +18,7 @@ use za_protocol::{EffectClass, RunRole, Tier};
 use za_store::ProjectStore;
 
 pub(crate) const NAME: &str = "operator_task";
+pub(super) const PATH_HELP: &str = "For storage, data or directory questions call service_paths with the application name (e.g. immich) first. It finds related systemd units. Use name.service for exact lookup. Cite returned directory keys. WorkingDirectory is code, not proof of data. Partial or empty results do not prove absence. ";
 const DENIED: &str = "Operator unavailable or access changed. Check project permissions in Settings. Do not retry automatically.";
 
 #[derive(Clone)]
@@ -148,6 +149,7 @@ pub(crate) fn register(
         "inventory",
         "report",
         "service_status",
+        "service_paths",
         "packages_check",
         "packages_update_once",
         "recipe_once",
@@ -165,7 +167,7 @@ pub(crate) fn register(
             "node":alias_schema(&nodes),
             "os":{"type":"string","enum":["debian","ubuntu","windows","linux","other","unknown"]},
             "tags":{"type":"array","items":{"type":"string"},"description":"Match ALL owner tags"},
-            "service":{"type":"string","description":"Exact systemd or Windows service id, only for service_status"},
+            "service":{"type":"string","description":"Service name for service_status or service_paths only"},
             "recipe":{"type":"string","description":"Exact advertised local name for recipe_* only"},
             "batch":{"type":"integer","description":"For group report or cancel_batch (future runs only)"},
             "offset":{"type":"integer","minimum":0,"description":"next_offset from inventory/report"},
@@ -182,6 +184,10 @@ pub(crate) fn register(
             )
         });
         props.insert(
+            "service".into(),
+            json!({"type":"string","description":"Exact service id"}),
+        );
+        props.insert(
             "node".into(),
             json!({"type":"string","description":"Use * for all enrolled nodes"}),
         );
@@ -197,13 +203,16 @@ pub(crate) fn register(
             description: if lookup {
                 "Check an exact systemd or Windows service name on enrolled nodes, using * and next_offset. Missing means absent. Offline, pending, unsupported and failed checks are unknown. No project, shell, or container access.".into()
             } else {
-                concat!(
-                "Manage project nodes. inventory lists names, OS, tags and available local recipes. ",
-            "Use exact recipe names only. Never send shell text. Security updates: Windows, Debian, Ubuntu. ",
-            "Listeners means local TCP. Linux includes Debian and Ubuntu. ",
-            "Use * only for explicit group requests. Queueing is not success. Check report by batch for results. ",
-            "service_status needs an exact service id. packages_check reads cached APT counts. packages_update_once refreshes APT and upgrades installed packages, services may restart. Request changes directly, UI confirms them. Never treat unsupported or pending as absent."
-            ).into()
+                format!(
+                    concat!(
+                        "Manage project nodes. {} inventory lists names, OS, tags and available local recipes. ",
+                        "Use exact recipe names only. Never send shell text. Security updates: Windows, Debian, Ubuntu. ",
+                        "Listeners means local TCP. Linux includes Debian and Ubuntu. ",
+                        "Use * only for explicit group requests. Queueing is not success. Check report by batch for results. ",
+                        "service_status needs an exact service id. packages_check reads cached APT counts. packages_update_once refreshes APT and upgrades installed packages, services may restart. Request changes directly, UI confirms them. Never treat unsupported or pending as absent."
+                    ),
+                    PATH_HELP
+                )
             },
             parameters,
         },

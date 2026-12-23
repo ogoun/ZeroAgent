@@ -246,6 +246,67 @@ async fn exercise_fleet(count: usize) {
     tokio::task::yield_now().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn query_service_locations_on_an_enrolled_node_by_tag() {
+    use za_operator::{Inventory, Platform, Report, ServicePaths, UnitPaths};
+    let temp = Home::new();
+    let dir = &temp.0;
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = socket.local_addr().unwrap();
+    let mut db = Registry::open(dir, true).unwrap();
+    let at = now().unwrap();
+    let token = db.issue("lab", at).unwrap().0;
+    let mut node = Operator::from_invite(address, &token, at).unwrap();
+    let server = tokio::spawn({
+        let home = dir.clone();
+        async move { serve(&home, socket).await }
+    });
+    let info = Inventory {
+        platform: Platform::Debian,
+        services: true,
+        service_paths: true,
+        ..Default::default()
+    };
+    node.check_in(at, info.clone()).await.unwrap();
+    db.change("lab", |hub| hub.tag("lab", vec!["photos".into()]))
+        .unwrap();
+    let poll = async {
+        let job = loop {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            if let Some(job) = node.check_in(now().unwrap(), info.clone()).await.unwrap() {
+                break job;
+            }
+        };
+        assert_eq!(
+            job.kind,
+            Kind::ServicePaths("photos".to_string().try_into().unwrap())
+        );
+        let report = ServicePaths {
+            units: vec![UnitPaths {
+                unit: "photos-web".to_string().try_into().unwrap(),
+                directories: [("MEDIA_ROOT".into(), "/mnt/gallery".into())].into(),
+            }],
+            partial: false,
+        };
+        node.complete(job, Report::ServicePaths(report)).unwrap();
+        node.deliver().await.unwrap();
+    };
+    let (answer, _) = tokio::time::timeout(std::time::Duration::from_secs(12), async {
+        tokio::join!(
+            super::super::direct::ask_locations(dir, "photos", "photos"),
+            poll
+        )
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        answer["units"][0]["directories"]["MEDIA_ROOT"],
+        "/mnt/gallery"
+    );
+    server.abort();
+    let _ = server.await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn over_sixty_four_real_enrollments() {
     exercise_fleet(101).await;
@@ -288,6 +349,7 @@ async fn group_review_is_atomic_and_tracks_mixed_os_results() {
             listeners: true,
             security_updates: true,
             services: true,
+            service_paths: true,
             packages: true,
             version: None,
             self_update: false,
@@ -332,9 +394,10 @@ async fn group_review_is_atomic_and_tracks_mixed_os_results() {
         "listeners_once",
         "packages_check",
         "service_status",
+        "service_paths",
     ] {
         let mut input = json!({"node":"lab-00","action":action});
-        if action == "service_status" {
+        if matches!(action, "service_status" | "service_paths") {
             input["service"] = "sshd".into()
         }
         let parsed: Args = serde_json::from_value(input.clone()).unwrap();

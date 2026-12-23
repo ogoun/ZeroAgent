@@ -260,9 +260,7 @@ impl Controller {
         receipt: u64,
         grant: Option<&str>,
     ) -> Result<()> {
-        if !matches!(kind, Kind::Service(_) | Kind::PackageCheck)
-            || !self.details(name).is_some_and(|d| d.inventory.allows(kind))
-        {
+        if !kind.probe() || !self.details(name).is_some_and(|d| d.inventory.allows(kind)) {
             return Err(Error::Job);
         }
         if let Some(grant) = grant {

@@ -47,12 +47,12 @@ window.operatorTasks=(ui,name,binding,{schedules,active,history,baseline,added,r
   }
   const last=history.findLast(r=>r.job.kind==='listeners');
   el(body,'strong','Последние результаты');
-  const errors={denied:'Нет разрешения на узле',failed:'Ошибка выполнения',unsupported:'Система не поддерживается',interrupted:'Выполнение прервано. Проверьте узел перед повтором',expired:'Срок истёк. Результат неизвестен'};
   for(const row of history.reverse()){
     const {job,at,report}=row;
     el(body,'p','№'+job.id+' · '+labelOf(job.kind)+' · '+date(at));
     const update=report.updated;
-    if(report.service)el(body,'strong',window.operatorServiceState(report.service));
+    if(report.service_paths)window.operatorPaths(report.service_paths,line=>el(body,'p',line));
+    else if(report.service)el(body,'strong',window.operatorServiceState(report.service));
     else if(report.packages)el(body,'strong','Доступно обновлений · '+report.packages.available);
     else if(report.exit)el(body,'strong','Код завершения · '+report.exit.code);
     else if(update)el(body,'strong','Установлено '+update.installed+', осталось '+update.remaining+(update.reboot?'. Требуется перезагрузка':''));
@@ -64,6 +64,6 @@ window.operatorTasks=(ui,name,binding,{schedules,active,history,baseline,added,r
           button(nav,'Принять за образец',()=>confirmation(nav,'Сравнивать с результатом №'+job.id+'?',{action:'baseline',name,binding,id:job.id}));
         }else el(body,'p','Совпадает с образцом');
       }
-    }else el(body,'strong',errors[report]||'Проверьте узел');
+    }else el(body,'strong',window.operatorErrors[report]||'Проверьте узел');
   }
 };
