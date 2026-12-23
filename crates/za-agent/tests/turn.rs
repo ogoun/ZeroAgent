@@ -974,6 +974,97 @@ fn reject_text(v: &CallVerdict) -> &str {
     }
 }
 
+fn operator_schema() -> ToolSchema {
+    schema(
+        "operator_task",
+        json!({
+            "action":{"type":"string","enum":["inventory","command"]},
+            "node":{"type":"string","enum":["lab"]},
+            "command":{"type":"string"}
+        }),
+        &["node", "action"],
+    )
+}
+
+#[test]
+fn operator_split_is_lossless_and_visible_in_assistant_history() {
+    let cmd = "  printf '%s\\n' \"пример > 'a'\"\ncat <<EOF\nvalue\nEOF\n";
+    let args = json!({"node":"lab","action":format!("command\">{cmd}")});
+    let raw = args.to_string();
+    let joined = native("join", "operator_task", args, Some(&raw));
+    let out = output(vec![joined.clone()], FinishReason::ToolCalls);
+    let r = review(&out, &[operator_schema()], &classes(), 3);
+    assert_eq!((r.repairs, r.rejected, r.calls.len()), (1, 0, 1));
+    let call = &r.calls[0];
+    assert_eq!(call.verdict, CallVerdict::Run);
+    assert_eq!(call.source, CallSource::Native);
+    assert_eq!(call.call.id, "join");
+    assert_eq!(
+        call.call.arguments,
+        json!({"node":"lab","action":"command","command":cmd})
+    );
+    assert_eq!(call.call.raw_arguments, None);
+    assert_eq!(r.assistant.parts, vec![Part::ToolCall(call.call.clone())]);
+    assert_eq!(out.message.parts, vec![joined]);
+}
+
+#[test]
+fn operator_split_requires_a_complete_unambiguous_scoped_native_call() {
+    let joined = json!({"node":"lab","action":"command\">uname -s"});
+    let check = |args, finish, tool| {
+        let out = output(vec![native("a", "operator_task", args, None)], finish);
+        let r = review(&out, &[tool], &classes(), 2);
+        assert_eq!(r.repairs, 0);
+        reject_text(&r.calls[0].verdict).to_owned()
+    };
+    for bad in [
+        json!({"action":"command\">uname -s","node":"lab","command":"other"}),
+        json!({"action":"command\">uname -s","node":"lab","batch":1}),
+        json!({"action":"command\">uname -s</parameter>","node":"lab"}),
+        json!({"action":"command\">  ","node":"lab"}),
+        json!({"action":"command\">uname -s","node":"*"}),
+        json!({"action":"command\">uname -s","node":"lab,second"}),
+    ] {
+        let mut project = operator_schema();
+        project.parameters["properties"]["node"] = json!({"type":"string"});
+        let hint = check(bad, FinishReason::ToolCalls, project);
+        assert!(hint.contains("separate JSON fields") && !hint.contains("uname"));
+    }
+    check(joined.clone(), FinishReason::Length, operator_schema());
+    let mut restricted = operator_schema();
+    restricted.parameters["properties"]["action"]["enum"] = json!(["inventory"]);
+    check(joined.clone(), FinishReason::ToolCalls, restricted);
+    let wrong = json!({"node":"another","action":"command\">uname -s"});
+    check(wrong, FinishReason::ToolCalls, operator_schema());
+    let markup =
+        format!(r#"<tool_call>{{"name":"operator_task","arguments":{joined}}}</tool_call>"#);
+    let out = output(vec![Part::Text(markup)], FinishReason::ToolCalls);
+    let r = review(&out, &[operator_schema()], &classes(), 2);
+    assert!(r.calls.is_empty());
+    assert_eq!(r.rejected, 1);
+}
+
+#[test]
+fn operator_split_does_not_duplicate_a_native_operation_in_the_batch() {
+    let joined = native(
+        "a",
+        "operator_task",
+        json!({"node":"lab","action":"command\">pwd"}),
+        None,
+    );
+    let normal = native(
+        "b",
+        "operator_task",
+        json!({"node":"lab","action":"command","command":"pwd"}),
+        None,
+    );
+    let out = output(vec![joined, normal], FinishReason::ToolCalls);
+    let r = review(&out, &[operator_schema()], &classes(), 3);
+    assert_eq!((r.repairs, r.rejected, r.calls.len()), (0, 1, 2));
+    reject_text(&r.calls[0].verdict);
+    assert_eq!(r.calls[1].verdict, CallVerdict::Run);
+}
+
 #[test]
 fn review_blocks_extracted_mutation_and_records_ids() {
     let text = "Читаю.\n<tool_call>\n{\"name\": \"read_file\", \"arguments\": {\"path\": \"a\"}}\n</tool_call>\n\

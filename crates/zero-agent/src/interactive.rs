@@ -809,6 +809,13 @@ impl Dialog {
                 status: RunStatus::Done | RunStatus::Partial,
                 ..
             } => {}
+            LoopOutcome::Finished {
+                status: RunStatus::Blocked,
+                ..
+            } => {
+                let reason = run::blocked_reason(store, run).await;
+                notice!("Task stopped. {reason}", "Задача остановлена. {reason}");
+            }
             LoopOutcome::Finished { status, .. } => notice!(
                 "Task stopped ({status:?}).",
                 "Задача остановлена ({status:?})."

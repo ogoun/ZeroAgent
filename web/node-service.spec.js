@@ -14,7 +14,11 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     {node:'*',action:'recipe_once',recipe:'verify'},
     {node:'lab',action:'recipe_once',recipe:'verify'},
     {node:'lab',action:'recipe_once',recipe:'verify'},
-    ...[observation,script,script].map(command=>({node:'lab',action:'command',command})),
+    {node:'lab',action:'command',command:observation},
+    // The local parser joined the two fields. Refusal and acceptance must
+    // both bind to the exact same script that a well-formed call would use.
+    {node:'lab',action:'command">'+script},
+    {node:'lab',action:'command">'+script},
   ];
   const btn=name=>page.getByRole('button',{name,exact:true});
   await withLocalModel(page,info,(messages,res,tools)=>{
@@ -22,6 +26,10 @@ test('ask which nodes have a service without project trust, but confirm a recipe
       const index=calls.length;
       calls.push(tools.map(t=>t.function));
       return {index:0,id:'case'+index,type:'function',function:{name:'operator_task',arguments:JSON.stringify(actions[index])}};
+    }
+    if(calls.length===6||calls.length===7){
+      const last=messages.findLast(m=>m.role==='assistant'&&m.tool_calls?.length);
+      expect(JSON.parse(last.tool_calls[0].function.arguments)).toEqual({node:'lab',action:'command',command:script});
     }
     results.push(messages.at(-1).content);
     res.writeHead(200,{'Content-Type':'text/event-stream'});
@@ -137,5 +145,50 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     const after=await tasks();
     expect(after.history.at(-1).report.exit.code).toBe(7);
     expect(JSON.stringify(after)).not.toContain('node-sample');
+  },{script:true,trusted:null,operatorListen:'127.0.0.1:0'});
+});
+
+test('conflicting command fields explain the stall without sending anything to the Operator',async({page},info)=>{
+  test.setTimeout(50000);
+  const feed=page.locator('.feed');
+  const btn=name=>page.getByRole('button',{name,exact:true});
+  const replies=[];
+  let turns=0;
+  await withLocalModel(page,info,(messages)=>{
+    if(messages.at(-1).role==='tool')replies.push(messages.at(-1).content);
+    return {index:0,id:'bad'+(++turns),type:'function',function:{
+      name:'operator_task',arguments:JSON.stringify({node:'lab',action:'command">echo first',command:'echo second'})
+    }};
+  },async({cwd,ready})=>{
+    const command=(args,input)=>spawnSync(process.env.BFG_TEST_BIN||'bfg',['operator',...args],{
+      input,cwd,timeout:15000,windowsHide:true,env:{...process.env,ZA_HOME:info.outputPath('lab')}
+    }).status;
+    const open=async()=>{
+      const opening=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
+      await btn('Оператор').click();
+      const id=(await opening).postDataJSON().id;
+      await expect(page.getByRole('dialog',{name:'Узлы',exact:true})).toBeVisible();
+      return op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{
+        method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify({id,op})
+      })).json(),{id,op});
+    };
+    const api=await open();
+    const addr=(await page.getByText(/Приём включён/).textContent()).split(' · ')[1];
+    const {invitation}=await api({action:'invite',name:'lab'});
+    expect(command(['join','--agent',addr],invitation)).toBe(0);
+    expect(command(['run','--once'])).toBe(0);
+    const {binding}=(await api({action:'list'})).nodes.find(n=>n.name==='lab');
+    await page.keyboard.press('Escape');
+    await page.getByLabel('Задача',{exact:true}).fill('Проверь службы на узле lab');
+    await btn('Отправить').click();
+    await expect(feed).toContainText('не дошёл до узла',{timeout:20000});
+    await ready();
+    expect(turns).toBe(8);
+    expect(replies[0]).toContain('separate JSON fields');
+    await expect(btn('Нет (N)')).toHaveCount(0);
+    const tasks=await (await open())({action:'tasks',name:'lab',binding});
+    expect(tasks.history).toHaveLength(0);
+    expect(tasks.schedules).toHaveLength(0);
+    await page.keyboard.press('Escape');
   },{script:true,trusted:null,operatorListen:'127.0.0.1:0'});
 });

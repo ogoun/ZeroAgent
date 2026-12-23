@@ -4672,6 +4672,20 @@ async fn turn_finished_with(
         "repairs": repairs,
         "rejected": rejected,
     });
+    // Distinguish invalid model arguments from a failure on the node.
+    // Never put command text or provider error messages in this event.
+    if calls > 0
+        && calls == rejected as usize
+        && rev.is_some_and(|r| {
+            r.calls.iter().all(|c| {
+                c.call.name == "operator_task"
+                    && c.source == za_llm::normalize::CallSource::Native
+                    && matches!(c.verdict, CallVerdict::Reject(_))
+            })
+        })
+    {
+        payload["rejected_tool"] = json!("operator_task");
+    }
     if let Some(d) = detector {
         payload["detector"] = Value::String(d.to_owned());
     }

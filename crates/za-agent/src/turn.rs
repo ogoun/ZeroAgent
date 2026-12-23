@@ -1319,6 +1319,89 @@ pub(crate) const LENGTH_CUT: &str = "not executed: response cut by output limit 
 /// Сколько символов исходной разметки показывается модели.
 const RAW_SHOWN: usize = 200;
 
+// Some local tool parsers merge the enum value and the following argument
+// into the native action string. Only split this exact framing for a single
+// named target. Keep the command byte-for-byte, including quotes and newlines.
+// Scope, command validation, approvals and repeat detection still run normally.
+const JOINED_COMMAND: &str = "command\">";
+const COMMAND_HINT: &str = r#"Invalid operator_task arguments. This call was not sent to the node. Use separate JSON fields {"node":"<target>","action":"command","command":"<exact script>"}. Do not repeat the malformed call."#;
+
+fn split_operator_commands(msg: &mut Message, tools: &[ToolSchema]) -> HashSet<String> {
+    let mut repaired = HashSet::new();
+    if !tools.iter().any(|tool| {
+        let props = &tool.parameters["properties"];
+        tool.name == "operator_task"
+            && props["command"]["type"] == "string"
+            && props["action"]["enum"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|v| v == "command"))
+    }) {
+        return repaired;
+    }
+    // A native call can also be emitted correctly in the same response.
+    // Avoid turning such a pair into two identical remote operations.
+    let mut seen = HashSet::new();
+    let mut duplicates = HashSet::new();
+    for p in &msg.parts {
+        if let Part::ToolCall(c) = p
+            && c.name == "operator_task"
+            && let Some(cmd) = c.arguments["command"]
+                .as_str()
+                .or_else(|| c.arguments["action"].as_str()?.strip_prefix(JOINED_COMMAND))
+            && !seen.insert(cmd)
+        {
+            duplicates.insert(cmd.to_owned());
+        }
+    }
+    for p in &mut msg.parts {
+        let Part::ToolCall(c) = p else { continue };
+        if c.name != "operator_task" {
+            continue;
+        }
+        let Some(args) = c.arguments.as_object_mut() else {
+            continue;
+        };
+        if args.len() != 2
+            || !args.get("node").and_then(Value::as_str).is_some_and(|n| {
+                !n.is_empty()
+                    && n.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            })
+        {
+            continue;
+        }
+        let Some(cmd) = args
+            .get("action")
+            .and_then(Value::as_str)
+            .and_then(|a| a.strip_prefix(JOINED_COMMAND))
+        else {
+            continue;
+        };
+        if cmd.trim().is_empty()
+            || duplicates.contains(cmd)
+            || [
+                JOINED_COMMAND,
+                "<parameter",
+                "</parameter",
+                "<tool_call",
+                "</tool_call",
+                "<|",
+            ]
+            .iter()
+            .any(|m| cmd.contains(m))
+        {
+            continue;
+        }
+        args.insert("command".into(), Value::String(cmd.to_owned()));
+        args.insert("action".into(), Value::String("command".into()));
+        // The original wire data stays in the model receipt. Future requests
+        // must see the same arguments as the approval and the executor.
+        c.raw_arguments = None;
+        repaired.insert(c.id.clone());
+    }
+    repaired
+}
+
 /// D27. `classes` — класс эффекта по имени инструмента. Нативные с пустым id получают `nc-{turn}-{i}` до normalize.
 /// `calls`: нативные в порядке сообщения (принятые и отвергнутые), затем извлечённые из текста и рассуждения.
 ///
@@ -1358,6 +1441,11 @@ pub fn review(
     }
     let length = out.finish == FinishReason::Length;
 
+    let split = if out.finish == FinishReason::ToolCalls {
+        split_operator_commands(&mut msg, tools)
+    } else {
+        HashSet::new()
+    };
     let norm = normalize(&msg, tools, &[]);
     let accepted: HashMap<&str, &NormalizedCall> = norm
         .calls
@@ -1375,7 +1463,7 @@ pub fn review(
     for p in &msg.parts {
         let Part::ToolCall(c) = p else { continue };
         if let Some(nc) = accepted.get(c.id.as_str()) {
-            repairs += count(nc.repairs.len());
+            repairs += count(nc.repairs.len()) + u32::from(split.contains(&c.id));
             calls.push(PlannedCall {
                 call: nc.call.clone(),
                 source: CallSource::Native,
@@ -1388,7 +1476,20 @@ pub fn review(
                 if !length && matches!(r, CallRejection::Unparseable { .. }) {
                     parse_errors += 1;
                 }
-                rejection_text(r)
+                if c.name == "operator_task"
+                    && matches!(r, CallRejection::InvalidArgs { .. })
+                    && c.arguments["action"]
+                        .as_str()
+                        .is_some_and(|a| a.starts_with(JOINED_COMMAND))
+                    && tools.iter().any(|t| {
+                        t.name == c.name
+                            && t.parameters["properties"]["command"]["type"] == "string"
+                    })
+                {
+                    COMMAND_HINT.to_owned()
+                } else {
+                    rejection_text(r)
+                }
             }
             None => {
                 tracing::warn!(id = %c.id, "нативный вызов не принят, но отказа для него нет");

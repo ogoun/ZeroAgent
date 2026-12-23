@@ -3314,6 +3314,75 @@ async fn failed_reason(store: &ProjectStore, run: RunId) -> Result<Option<String
     Ok(Some(reason))
 }
 
+/// Only use runtime facts from the final turn. A blocked run can have
+/// successful earlier actions, so avoid implying that nothing ran.
+pub(crate) async fn blocked_reason(store: &ProjectStore, run: RunId) -> &'static str {
+    let last = store
+        .latest_event(run, EventKind::TurnFinished)
+        .await
+        .ok()
+        .flatten();
+    let cause = store
+        .latest_event(run, EventKind::LoopDetected)
+        .await
+        .ok()
+        .flatten();
+    let trusted = |e: &za_protocol::Event| e.actor == Actor::Runtime && !e.tainted;
+    let last = last.as_ref().filter(|e| trusted(e)).map(|e| &e.payload);
+    let cause = cause.as_ref().filter(|e| trusted(e)).map(|e| &e.payload);
+    block_message(last, cause)
+}
+
+fn block_message(last: Option<&Value>, cause: Option<&Value>) -> &'static str {
+    use crate::interactive::copy;
+    use za_protocol::{detector, detector_action};
+    let detector = cause
+        .filter(|e| {
+            e["action"] == detector_action::BLOCK
+                && e["turn"].is_u64()
+                && last.is_some_and(|t| t["turn"] == e["turn"])
+        })
+        .and_then(|e| e["detector"].as_str());
+    match detector {
+        Some(detector::STALL) if last.is_some_and(|t| t["rejected_tool"] == "operator_task") => {
+            copy(
+                "The model made no further progress. Its last Operator request had invalid arguments and never reached the node. Check earlier actions before retrying.",
+                "Последний запрос модели к Оператору содержал неверные аргументы и не дошёл до узла. Перед повтором проверьте историю заданий узла.",
+            )
+        }
+        Some(detector::STALL)
+            if last.is_some_and(|t| {
+                t["rejected"].as_u64().is_some_and(|n| n > 0) && t["calls"] == t["rejected"]
+            }) =>
+        {
+            copy(
+                "The task stalled. Tool calls on the last turn failed validation before execution.",
+                "Вызовы инструментов на последнем шаге не прошли проверку и не выполнялись.",
+            )
+        }
+        Some(detector::REPEAT) => copy(
+            "The model kept repeating the same tool call. The last attempt was stopped before execution.",
+            "Модель повторяла один и тот же вызов инструмента. Последнюю попытку остановили до выполнения.",
+        ),
+        Some(detector::CYCLE) => copy(
+            "The model kept repeating a sequence of actions without new results.",
+            "Модель повторяла одни и те же действия без новых результатов.",
+        ),
+        Some(detector::STALL) => copy(
+            "The model made no progress for several turns. Check the last completed actions before retrying.",
+            "Несколько шагов подряд не дали новых результатов. Перед повтором проверьте последние выполненные действия.",
+        ),
+        _ if last.is_some_and(|t| t["outcome"] == "empty") => copy(
+            "The model returned empty responses.",
+            "Модель вернула несколько пустых ответов подряд.",
+        ),
+        _ => copy(
+            "The task could not continue. Check the last steps in the run history.",
+            "Не удалось продолжить задачу. Проверьте последние шаги в истории запуска.",
+        ),
+    }
+}
+
 /// Итог run: сообщения в stderr и код выхода (D28).
 async fn report(
     store: &ProjectStore,
@@ -3366,7 +3435,7 @@ async fn report(
         LoopOutcome::Finished { status, .. } => match status {
             RunStatus::Done | RunStatus::Partial => EXIT_DONE,
             RunStatus::Blocked => {
-                eprintln!("bfg: run заблокирован (blocked): задача не продвигается");
+                eprintln!("bfg (blocked) · {}", blocked_reason(store, run).await);
                 EXIT_BLOCKED
             }
             other => {
@@ -3748,6 +3817,27 @@ async fn reask_trust(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn block_message_only_reports_a_matching_final_turn() {
+        let turn = json!({"turn":39,"calls":1,"rejected":1,"rejected_tool":"operator_task"});
+        let mut cause = json!({"turn":39,"action":"block","detector":"stall"});
+        let msg = |ru, cause: &Value| {
+            crate::ui::dialog::with_language(ru, || block_message(Some(&turn), Some(cause)))
+        };
+        assert!(msg(true, &cause).contains("не дошёл до узла"));
+        assert!(msg(false, &cause).contains("never reached the node"));
+        cause["turn"] = json!(38);
+        assert!(!msg(false, &cause).contains("node"));
+        cause["turn"] = json!(39);
+        cause["action"] = json!("nudge");
+        assert!(!msg(false, &cause).contains("node"));
+        cause["action"] = json!("block");
+        cause["detector"] = json!("repeat");
+        assert!(msg(false, &cause).contains("same tool call"));
+        cause["detector"] = json!("cycle");
+        assert!(msg(true, &cause).contains("одни и те же действия"));
+    }
 
     fn revealed(scope: &str) -> Revealed {
         Revealed {
