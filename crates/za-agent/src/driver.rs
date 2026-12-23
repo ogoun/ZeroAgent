@@ -2468,8 +2468,19 @@ async fn state_effect(deps: &LoopDeps, st: &mut LoopState) -> Result<String, Loo
 
 // ---- Контекст (R1-B2) ----
 
+fn direct_offline(st: &LoopState) -> bool {
+    st.counters.operator_offline
+        && st
+            .operator_scope
+            .as_deref()
+            .is_some_and(|s| s.starts_with("direct:"))
+}
+
 fn answer_only(st: &LoopState) -> bool {
-    st.memory.answer_only || crate::select_task::end_retries(st) || crate::transfer::report_due(st)
+    direct_offline(st)
+        || st.memory.answer_only
+        || crate::select_task::end_retries(st)
+        || crate::transfer::report_due(st)
 }
 
 /// Параметры хода: `Required` после второго пустого хода (D18), лимит вывода и
@@ -2526,6 +2537,7 @@ async fn push_input(
     st.memory.note_review = None;
     st.memory.resume_rejections = None;
     st.counters.transfer_checks = None;
+    st.counters.operator_offline = false;
     st.user_inputs.push(UserInput {
         text: hash,
         correct,
@@ -3363,7 +3375,13 @@ async fn model_output(
     // the tool executor, including calls normalized from model text.
     if answer_only(st) && !rev.calls.is_empty() {
         turn_finished(deps, st, "refusal", None).await?;
-        st.answer = Some(if st.memory.answer_only {
+        st.answer = Some(if direct_offline(st) {
+            if st.task.contains(|c: char| ('\u{0400}'..='\u{04ff}').contains(&c)) {
+                "Нет связи с Оператором. Проверьте приём и время последнего ответа в «Настройки → Узлы». Повторных действий на узле не было."
+            } else {
+                "No recent Operator contact. Check the listener and last contact under Settings → Nodes. No action was retried."
+            }
+        } else if st.memory.answer_only {
             "Инструменты отключены для этой задачи. Вызов модели отклонён, действий не выполнено."
         } else if crate::transfer::report_due(st) {
             if st.task.starts_with("Transfer") {
@@ -3781,6 +3799,7 @@ async fn tools_node(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopE
         st.conv.recheck_hints(hints);
     }
     if matches!(verdict, ToolsVerdict::Next { aborted: false }) {
+        st.counters.operator_offline = out.operator_offline;
         crate::transfer::observe(st, &out, &rev.calls);
     } else {
         st.counters.transfer_checks = None;
@@ -5034,6 +5053,23 @@ mod tests {
             ..Default::default()
         };
         crate::transfer::observe(st, &out, &[call]);
+    }
+
+    #[tokio::test]
+    async fn offline_limits_only_the_direct_exchange_until_the_next_user_message() {
+        let (_, store, _, _, _, mut st) = unit_state("node-offline").await;
+        st.counters.operator_offline = true;
+        for scope in [None, Some("group:test"), Some("lookup:test")] {
+            st.operator_scope = scope.map(str::to_owned);
+            assert_eq!(turn_options(&st).tool_choice, ToolChoice::Auto);
+        }
+        st.operator_scope = Some("direct:test".into());
+        st.counters = serde_json::from_value(serde_json::to_value(&st.counters).unwrap()).unwrap();
+        assert_eq!(turn_options(&st).tool_choice, ToolChoice::None);
+        push_input(&store, &mut st, "Check again", false)
+            .await
+            .unwrap();
+        assert_eq!(turn_options(&st).tool_choice, ToolChoice::Auto);
     }
 
     #[tokio::test]

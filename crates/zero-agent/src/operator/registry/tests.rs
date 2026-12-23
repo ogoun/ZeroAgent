@@ -644,3 +644,123 @@ async fn group_review_is_atomic_and_tracks_mixed_os_results() {
     server.abort();
     let _ = server.await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stale_operator_rejoins_during_a_single_read_after_restart() {
+    use super::super::{direct, fleet, listener, probe, tool};
+    use serde_json::json;
+    use za_operator::{ConsoleMode, ConsoleResult, Inventory, Platform, Report};
+    let temp = Home::new();
+    let dir = &temp.0;
+    let info = Inventory {
+        platform: Platform::Debian,
+        listeners: true,
+        console: Some(ConsoleMode::Confirm),
+        ..Default::default()
+    };
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = socket.local_addr().unwrap();
+    // Simulate the last successful contact with an earlier agent, without a
+    // real two-minute sleep or editing protected rows in the SQLite index.
+    let at = now().unwrap() - 900;
+    let mut profile = Profile::open(dir, CONTROLLER, Controller::new).unwrap();
+    let token = profile.data.invite("lab", at).unwrap();
+    let mut node = Operator::from_invite(address, &token, at).unwrap();
+    let accept = async {
+        for _ in 0..2 {
+            let req = profile
+                .data
+                .receive(socket.accept().await.unwrap().0, at)
+                .await
+                .unwrap();
+            profile
+                .data
+                .authorize(req, at)
+                .unwrap()
+                .send()
+                .await
+                .unwrap();
+        }
+    };
+    let (_, joined) = tokio::join!(accept, node.check_in(at, info.clone()));
+    assert!(joined.unwrap().is_none());
+    profile.data.tag("lab", vec!["photos".into()]).unwrap();
+    profile.save(dir).unwrap();
+    drop(socket);
+    let db = Registry::open(dir, false).unwrap();
+    let nodes = fleet::direct_member(&db.node("lab").unwrap(), "lab").unwrap();
+    let args: fleet::Args =
+        serde_json::from_value(json!({"node":"lab","action":"listeners_once"})).unwrap();
+    let result = probe::query(&db, &args, &nodes, None, Kind::Listeners).unwrap();
+    assert!(result.get("batch").is_none());
+    assert_eq!(result["nodes"][0]["result"], "offline");
+    let out = tool::outcome(Ok(Ok(result)));
+    assert!(out.is_error && out.operator_notice == Some("offline"));
+    assert!(out.content.contains("Nothing was queued"));
+    let service = listener::start(dir, address).unwrap();
+    let until = listener::reconnect_until(dir).unwrap();
+    assert!(listener::reconnect_until(&dir.join("other")).is_none());
+    // Cancellation while waiting must not dispatch later.
+    assert!(
+        tokio::time::timeout(
+            std::time::Duration::from_millis(250),
+            direct::ask_services(dir, "photos")
+        )
+        .await
+        .is_err()
+    );
+    let poll = async {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        assert_eq!(listener::reconnect_until(dir), Some(until));
+        assert!(
+            db.node("lab")
+                .unwrap()
+                .overview("lab")
+                .unwrap()
+                .schedules
+                .is_empty()
+        );
+        assert!(
+            node.check_in(now().unwrap(), info.clone())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let job = loop {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            if let Some(job) = node.check_in(now().unwrap(), info.clone()).await.unwrap() {
+                break job;
+            }
+        };
+        let cmd = node.take_command().unwrap();
+        assert_eq!(cmd.observation(), Some(za_operator::Observation::Services));
+        node.complete(
+            job,
+            Report::Command(ConsoleResult {
+                code: 0,
+                stdout: "demo.service loaded active running".into(),
+                stderr: String::new(),
+                truncated: false,
+            }),
+        )
+        .unwrap();
+        node.deliver().await.unwrap();
+    };
+    let (answer, _) = tokio::time::timeout(std::time::Duration::from_secs(12), async {
+        tokio::join!(direct::ask_services(dir, "photos"), poll)
+    })
+    .await
+    .unwrap();
+    assert_eq!(answer["stdout"], "demo.service loaded active running");
+    assert_eq!(
+        db.node("lab")
+            .unwrap()
+            .overview("lab")
+            .unwrap()
+            .history
+            .len(),
+        1
+    );
+    drop(service);
+    assert!(listener::reconnect_until(dir).is_none());
+}

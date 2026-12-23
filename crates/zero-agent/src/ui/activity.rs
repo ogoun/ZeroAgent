@@ -152,8 +152,8 @@ fn operator_notice(p: &Value) -> Option<&'static str> {
             "В очереди уже есть пересекающееся задание. Подтверждение не требуется.",
         ),
         Some("offline") => (
-            "The node has not checked in recently.",
-            "Узел давно не выходил на связь.",
+            "No recent Operator contact. Nothing was queued for offline nodes. Check the listener and last contact in Settings → Nodes.",
+            "Нет связи с Оператором. На недоступные узлы задание не отправлено. Проверьте приём и время последнего ответа в «Настройки → Узлы».",
         ),
         Some("changed") => (
             "The node or its permissions changed. Submit a new request.",

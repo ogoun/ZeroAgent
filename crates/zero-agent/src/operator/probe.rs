@@ -24,7 +24,9 @@ pub(super) fn registered(hub: &Controller) -> Members {
         .collect()
 }
 
-fn verify(
+pub(super) const FRESH_SECS: u64 = 45;
+
+pub(super) fn verify(
     hub: &Controller,
     name: &str,
     expected: &Member,
@@ -78,7 +80,7 @@ pub(super) fn query(
             if !node.details.inventory.allows(kind) {
                 return Ok("unsupported");
             }
-            if at.saturating_sub(seen) >= 45 {
+            if at.saturating_sub(seen) >= FRESH_SECS {
                 return Ok("offline");
             }
             match hub.observe(name, kind, at, receipt, scope.map(|_| node.grant.as_str())) {
@@ -92,6 +94,7 @@ pub(super) fn query(
         }
         rows.push(json!({"name":name,"result":status}));
     }
+    let submitted = !pending.is_empty();
     while !pending.is_empty() && start.elapsed() < Duration::from_secs(32) {
         std::thread::sleep(Duration::from_millis(450));
         let mut rest = Vec::new();
@@ -113,10 +116,12 @@ pub(super) fn query(
         pending = rest;
     }
     let offset = args.offset.saturating_add(rows.len());
-    // Include a receipt for later project reports on pending checks.
-    Ok(explain(
-        json!({"check":kind,"batch":receipt,"total":total,"nodes":rows,"next_offset":(offset<total).then_some(offset)}),
-    ))
+    // A report for a check that never entered the queue would say "unknown".
+    let mut reply = json!({"check":kind,"total":total,"nodes":rows,"next_offset":(offset<total).then_some(offset)});
+    if submitted {
+        reply["batch"] = json!(receipt);
+    }
+    Ok(explain(reply))
 }
 
 fn explain(mut reply: Value) -> Value {
@@ -128,6 +133,10 @@ fn explain(mut reply: Value) -> Value {
     } else if rows.iter().any(|r| r["result"] == "busy") {
         reply["note"] = json!(
             "The queue already contains a conflicting check or schedule. Use report. No user approval is pending. Do not enqueue again."
+        );
+    } else if rows.iter().any(|r| r["result"] == "offline") {
+        reply["note"] = json!(
+            "No recent Operator contact. Nothing was queued for offline nodes. Report those nodes as unavailable. Do not retry them or infer missing services."
         );
     }
     reply
@@ -178,7 +187,7 @@ pub(super) fn command(
             let mut changed = Vec::new();
             let at = now()?;
             for &(name, m) in &selected {
-                if at.saturating_sub(verify(hub, name, m, scope)?) >= 45 {
+                if at.saturating_sub(verify(hub, name, m, scope)?) >= FRESH_SECS {
                     return Err(Error::Offline);
                 }
                 let mut local = cmd.clone();

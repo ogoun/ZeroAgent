@@ -332,6 +332,10 @@ pub struct Counters {
     /// Consecutive verification searches since a confirmed project import write.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transfer_checks: Option<u8>,
+    /// A disconnected single-node chat can report findings but cannot retry
+    /// via another action until new user input arrives.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub operator_offline: bool,
     /// Пустых ходов подряд (D18).
     pub empty_turns: u32,
     /// Начатых ходов модели (D19, бюджет `steps`).

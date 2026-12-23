@@ -68,7 +68,10 @@ pub(super) fn outcome(result: Result<super::Result<Value>, tokio::task::JoinErro
             "Enrollment, capabilities or access changed. Start a new request.",
             "changed",
         ),
-        Ok(Err(Error::Offline)) => ("No recent worker check-in. Check connectivity.", "offline"),
+        Ok(Err(Error::Offline)) => (
+            "No recent Operator contact. No command was queued. Stop and explain that the node is unavailable. Do not try another action or ask for approval. Check the listener and last contact under Settings → Nodes.",
+            "offline",
+        ),
         Ok(Err(Error::Storage)) => ("Unable to read or save the Operator registry.", "storage"),
         Ok(Err(Error::Timeout)) => (
             "Timed out waiting for the worker. Check report first.",

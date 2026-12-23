@@ -1,8 +1,31 @@
 //! The agent owns the listener. Short-lived commands and node processes never bind it.
 use super::{Error, Result};
-use std::net::SocketAddr;
-use std::path::Path;
-use tokio::{net::TcpListener, task::JoinHandle};
+use std::{
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::Duration,
+};
+use tokio::{
+    net::TcpListener,
+    task::{AbortHandle, JoinHandle},
+    time::Instant,
+};
+
+// Already deployed Operators may sleep 120 s after a failed connection.
+// Share one grace period per live listener, never one per model request.
+pub(super) const RECONNECT: Duration = Duration::from_secs(130);
+static STARTS: Mutex<Vec<(PathBuf, Instant, AbortHandle)>> = Mutex::new(Vec::new());
+
+pub(super) fn reconnect_until(home: &Path) -> Option<Instant> {
+    STARTS
+        .lock()
+        .ok()?
+        .iter()
+        .filter(|(dir, until, task)| dir == home && *until > Instant::now() && !task.is_finished())
+        .map(|(_, until, _)| *until)
+        .max()
+}
 
 pub(crate) struct Service {
     pub address: SocketAddr,
@@ -11,6 +34,9 @@ pub(crate) struct Service {
 impl Drop for Service {
     fn drop(&mut self) {
         self.worker.abort();
+        if let Ok(mut starts) = STARTS.lock() {
+            starts.retain(|(_, _, task)| task.id() != self.worker.id());
+        }
     }
 }
 
@@ -64,6 +90,13 @@ pub(crate) fn start(home: &Path, listen: SocketAddr) -> Result<Service> {
             tracing::warn!(%address, "Operator listener stopped");
         }
     });
+    if let Ok(mut starts) = STARTS.lock() {
+        starts.push((
+            home.to_owned(),
+            Instant::now() + RECONNECT,
+            worker.abort_handle(),
+        ));
+    }
     Ok(Service { address, worker })
 }
 

@@ -649,6 +649,8 @@ To connect a host you administer manually, check **Settings → Nodes** for the 
 
 Open **Operator** or **Settings → Nodes** and click **Open chat** on the node. This inserts the node name at the start of your draft. Describe the task in your own words, review the message and send it. Opening chat alone runs nothing.
 
+You can ask about a single node as soon as you restart `bfg ui`. If the last contact is stale, the agent waits for the Operator to reconnect and runs the read-only check automatically. This wait is limited to the first 130 seconds after the listener starts. You can cancel while waiting without queuing a job. If the node stays offline, check the listener and the last contact time in **Settings → Nodes**.
+
 **Tasks** lists pending jobs, active schedules and recent results. A one-time request creates no schedule. For direct controls, expand **Actions without a model**. Check the interval before confirming a recurring task. The first run starts on the next contact. Cancel future runs from the task list.
 
 For scheduled port checks, the agent compares the last two successful results from the same schedule. One-time checks stay in the history and never trigger change alerts. No manual setup is needed after the first check. The list shows local listening TCP ports. It does not establish whether they are reachable from the internet. Web alerts also cover failed scheduled tasks, remaining updates and required restarts.

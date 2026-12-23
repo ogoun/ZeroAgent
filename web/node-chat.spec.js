@@ -122,3 +122,74 @@ test('a nested profile warns once for local chat and never for node requests',as
     await expect(warnings).toHaveCount(1);
   },{home});
 });
+
+test('a stale node reconnects during the same chat request, with no phantom receipt or model retry',async({page},info)=>{
+  test.setTimeout(110000);
+  const results=[],choices=[],calls=[];
+  await withLocalModel(page,info,(messages,res,tools,choice)=>{
+    if(messages.at(-1).role==='tool'){
+      results.push(String(messages.at(-1).content));
+      choices.push({choice,count:tools?.length??0});
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content:'Ответ '+results.length},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+      return;
+    }
+    calls.push(messages.length);
+    return {index:0,id:'probe'+calls.length,type:'function',function:{
+      name:'operator_task',arguments:JSON.stringify({node:'lab',action:'listeners_once'})
+    }};
+  },async({cwd,ready})=>{
+    const button=name=>page.getByRole('button',{name,exact:true});
+    const command=(args,input)=>spawnSync(process.env.BFG_TEST_BIN||'bfg',['operator',...args],{
+      input,cwd,timeout:15000,windowsHide:true,env:{...process.env,ZA_HOME:info.outputPath('node')}
+    });
+    const tick=()=>expect(command(['run','--once','--allow-listeners']).status).toBe(0);
+    const open=async()=>{
+      const first=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
+      await button('Оператор').click();
+      const {id}=(await first).postDataJSON();
+      await expect(page.getByRole('dialog',{name:'Узлы',exact:true})).toBeVisible();
+      return op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{
+        method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify({id,op})
+      })).json(),{id,op});
+    };
+    const ask=async()=>{
+      await page.getByLabel('Задача',{exact:true}).fill('Покажи порты на узле lab');
+      await button('Отправить').click();
+    };
+    let api=await open();
+    const name='lab';
+    const {invitation,listen}=await api({action:'invite',name});
+    expect(command(['join','--agent',listen],invitation).status).toBe(0);
+    tick();
+    const {nodes:[{binding}],listen:stopped}=await api({action:'stop',listen});
+    expect(stopped).toBeNull();
+    await page.keyboard.press('Escape');
+    // Let the real controller clock pass the 45 second freshness threshold.
+    await new Promise(resolve=>setTimeout(resolve,46000));
+    await ask();
+    await expect.poll(()=>results.length,{timeout:10000}).toBe(1);
+    await ready();
+    expect(results[0]).toContain('"offline"');
+    expect(results[0]).not.toContain('"batch"');
+    expect(choices[0].choice==='none'||choices[0].count===0).toBe(true);
+    api=await open();
+    expect((await api({action:'tasks',name,binding})).schedules).toEqual([]);
+    expect((await api({action:'start',listen})).listen).toBe(listen);
+    await page.keyboard.press('Escape');
+    await ask();
+    await expect(page.locator('.feed')).toContainText('ждём подключения Оператора',{timeout:10000});
+    await expect.poll(()=>{
+      if(results.length<2)tick();
+      return results.length;
+    },{timeout:14000,intervals:[500,1000]}).toBe(2);
+    expect(results[1]).toContain('"ports"');
+    expect(calls).toHaveLength(2);
+    await ready();
+    api=await open();
+    expect((await api({action:'tasks',name,binding})).history).toHaveLength(1);
+    await page.keyboard.press('Escape');
+  },{script:true,operatorListen:'127.0.0.1:0',trusted:null});
+});

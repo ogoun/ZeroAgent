@@ -141,6 +141,8 @@ const FINISH_STATUSES: [&str; 3] = ["done", "partial", "blocked"];
 pub struct ToolsOutcome {
     /// В пакете сработал запрет D158. Аргументы команды не передаются.
     pub memory_client_denied: bool,
+    /// Trusted receipt metadata, never parsed from the remote command output.
+    pub(crate) operator_offline: bool,
     pub(crate) read_stamps: Vec<(String, String)>,
     /// Расхождения с индексом. Не являются правками агента.
     pub(crate) index_changes: Vec<(String, String, String)>,
@@ -361,6 +363,8 @@ struct ReadStamp {
 struct Receipt {
     #[serde(flatten)]
     out: ToolOutput,
+    #[serde(default, skip_serializing_if = "is_false")]
+    operator_offline: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     artifacts: Option<Vec<crate::quality::artifacts::Artifact>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2065,6 +2069,8 @@ fn finish_part(
         Ok(v) => Ok(match serde_json::from_value::<Receipt>(v.clone()) {
             Ok(r) => {
                 note_exposure(call, &r, st, out);
+                out.operator_offline |=
+                    call.name == "operator_task" && r.operator_offline && r.out.is_error;
                 if call.name == "read"
                     && !r.out.is_error
                     && let Some(s) = &r.read_stamp
@@ -2901,6 +2907,8 @@ impl Live {
             None
         };
         Receipt {
+            operator_offline: self.name == "operator_task"
+                && out.operator_notice == Some("offline"),
             out,
             artifacts,
             project_check,

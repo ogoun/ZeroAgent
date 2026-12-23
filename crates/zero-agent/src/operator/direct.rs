@@ -141,6 +141,51 @@ impl Selection {
         None
     }
 
+    // Wait only before a live observation. A cancelled wait cannot leave a
+    // job behind. History, inventory, approvals and writes never wait here.
+    async fn wait_for_poll(&self, args: &Args) -> Result<(), Error> {
+        if args.read() || !args.read_only(&self.nodes) {
+            return Ok(());
+        }
+        let Some(until) = super::listener::reconnect_until(&self.home) else {
+            return Ok(());
+        };
+        let mut announced = false;
+        while super::listener::reconnect_until(&self.home) == Some(until) {
+            let this = self.clone();
+            let fresh = tokio::task::spawn_blocking(move || {
+                let db = Registry::open(&this.home, false)?;
+                let hub = db.node(&this.name)?;
+                let seen = super::probe::verify(&hub, &this.name, &this.nodes[&this.name], None)?;
+                Ok::<_, Error>(super::now()?.saturating_sub(seen) < super::probe::FRESH_SECS)
+            })
+            .await
+            .map_err(|_| Error::Storage)??;
+            if fresh {
+                break;
+            }
+            if !announced {
+                let left = until
+                    .saturating_duration_since(tokio::time::Instant::now())
+                    .as_secs()
+                    + 1;
+                crate::ui::dialog::note(format_args!(
+                    "{}",
+                    crate::interactive::message!(
+                        "Waiting up to {left} s for the Operator to reconnect after startup. The check will run automatically.",
+                        "После запуска bfg ждём подключения Оператора до {left} с. Проверка начнётся автоматически."
+                    )
+                ));
+                announced = true;
+            }
+            tokio::time::sleep_until(
+                until.min(tokio::time::Instant::now() + Duration::from_secs(1)),
+            )
+            .await;
+        }
+        Ok(())
+    }
+
     fn perform(&self, args: Args, owner: &str) -> Result<Value, Error> {
         let db = Registry::open(&self.home, false)?;
         if args.command.is_some() || args.batch.is_some() {
@@ -201,11 +246,15 @@ impl Tool for Direct {
     fn call(&self, args: Value, cx: ToolCx) -> BoxFuture<'static, ToolOutput> {
         let selection = self.selection.clone();
         Box::pin(async move {
-            let result = tokio::task::spawn_blocking(move || {
-                let args = selection.parse(&args).ok_or(Error::Job)?;
-                selection.perform(args, &cx.run.to_string())
-            })
-            .await;
+            let Some(args) = selection.parse(&args) else {
+                return super::tool::outcome(Ok(Err(Error::Job)));
+            };
+            if let Err(e) = selection.wait_for_poll(&args).await {
+                return super::tool::outcome(Ok(Err(e)));
+            }
+            let result =
+                tokio::task::spawn_blocking(move || selection.perform(args, &cx.run.to_string()))
+                    .await;
             super::tool::outcome(result)
         })
     }
@@ -312,7 +361,7 @@ pub(crate) async fn register(
         schema: ToolSchema {
             name: NAME.into(),
             description: format!(
-                "Use only this Operator for the requested node '{}', resolved to '{}'. Follow-ups refer to the same node. {commands}Use service_status with an exact service id. {locations}packages_check reads cached APT counts only. packages_update_once refreshes APT and upgrades installed packages after UI confirmation. Services may restart. For security-only requests never substitute a full upgrade. Missing actions: check worker version and startup mode. Never use SSH or ask for secrets. Pending or queued means waiting for the worker, never for human approval in Settings. Read report by batch instead of repeating.",
+                "Use only this Operator for the requested node '{}', resolved to '{}'. Follow-ups refer to the same node. {commands}Use service_status with an exact service id. {locations}packages_check reads cached APT counts only. packages_update_once refreshes APT and upgrades installed packages after UI confirmation. Services may restart. For security-only requests never substitute a full upgrade. Missing actions: check worker version and startup mode. Never use SSH or ask for secrets. Pending or queued means waiting for the worker, never for human approval in Settings. Read report by batch instead of repeating. Offline means nothing was queued. Stop and report the connectivity issue without trying other actions.",
                 selection.target, selection.name
             ),
             parameters: json!({"type":"object","properties":{
@@ -330,7 +379,7 @@ pub(crate) async fn register(
         risk: RiskClass::Irreversible,
         roles: vec![RunRole::Top],
         min_tier: Tier::Small,
-        timeout: Duration::from_secs(45),
+        timeout: Duration::from_secs(45) + super::listener::RECONNECT,
         output_limit: Some(16384),
         tainted: true,
     };
