@@ -222,6 +222,9 @@ pub(crate) fn project_nodes(
     for node in hub.status() {
         let mut v = serde_json::to_value(&node).map_err(|_| Error::Storage)?;
         v["details"] = serde_json::json!(hub.details(&node.name));
+        if let Some(notice) = hub.overview(&node.name).and_then(|state| state.reboot) {
+            v["reboot"] = serde_json::json!(notice);
+        }
         v["assigned"] = hub.assigned(&node.name, project).into();
         v["trusted"] = trust.is_some().into();
         v["enabled"] = trust
@@ -258,7 +261,8 @@ pub(crate) fn overview(home: &Path, name: &str, binding: &str) -> Result<serde_j
     let hub = Registry::open(home, false)?.node(name)?;
     hub.check_binding(name, binding)?;
     let state = hub.overview(name).ok_or(Error::Job)?;
-    let mut body = serde_json::to_value(state).map_err(|_| Error::Storage)?;
+    let mut body = serde_json::to_value(&state).map_err(|_| Error::Storage)?;
+    body["reboot"] = serde_json::json!(state.reboot);
     body["details"] = serde_json::json!(hub.details(name));
     Ok(body)
 }

@@ -6,7 +6,7 @@ const labels={
   reboot:'требуется перезагрузка'
 };
 let timer,current,button,request,observer;
-function render(message){
+function render(message,target){
   const footer=document.querySelector('.workspace > footer');
   if(!footer || !message){
     observer?.disconnect();
@@ -31,9 +31,10 @@ function render(message){
     observer=new MutationObserver(sync);
     observer.observe(nodes,{attributes:true,attributeFilter:['disabled']});
     sync();
-    button.onclick=()=>nodes.click();
+    button.onclick=()=>{window.operatorTarget=button.node;nodes.click()};
     footer.prepend(button);
   }
+  button.node=target;
   if(button.textContent!==message)button.firstChild.textContent=message;
 }
 async function refresh(){
@@ -47,11 +48,17 @@ async function refresh(){
   try{
     const rows=await request({},AbortSignal.any([controller.signal,AbortSignal.timeout(10000)]),'operator-alerts');
     if(current!==controller)return;
+    let target;
     const items=Object.entries(rows).flatMap(([name,reasons])=>{
       const messages=reasons.map(r=>labels[r]).filter(Boolean);
-      return messages.length?[name+' · '+messages.join(', ')]:[];
+      if(!messages.length)return [];
+      target=name;
+      return [name+' · '+messages.join(', ')];
     });
-    render(items.length?'⚠ Узлы · '+items.join(' · ')+' ↗':'');
+    for(const card of document.querySelectorAll('.node-reboot')){
+      if(!rows[card.dataset.name]?.includes('reboot'))card.remove();
+    }
+    render(items.length?'⚠ Узлы · '+items.join(' · ')+' ↗':'',items.length===1?target:'');
   }catch{
     if(current===controller)render('⚠ Не удалось проверить состояние узлов. Открыть узлы ↗');
   }finally{
@@ -62,4 +69,18 @@ window.operatorAlerts=read=>{
   if(!request)document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
   request=read;
   refresh();
+};
+
+// Display the update that actually raised the notice. Dismissal is scoped to
+// this enrollment and receipt, even if another update finishes mid-dialog.
+window.operatorReboot=(card,{name,binding,reboot:r,details:{inventory}},el,button,call,focus)=>{
+  if(!r||r.dismissed||r.status==='clear')return;
+  const box=el(card,'div','','node-reboot');
+  box.dataset.name=name;
+  el(box,'strong','Обновление №'+r.id+' · '+new Date(r.at*1000).toLocaleString('ru-RU'));
+  el(box,'p',r.status==='required'?'Система запрашивает перезагрузку.':r.status==='unknown'?'Не удалось проверить, нужна ли ещё перезагрузка.':'При установке требовалась перезагрузка');
+  if(['debian','ubuntu','windows'].includes(inventory.platform)&&inventory.console==='confirm')
+    el(box,'p','Когда система перестанет требовать перезагрузку, предупреждение исчезнет автоматически.');
+  button(box,'Скрыть уведомление',()=>call({action:'dismiss_reboot',name,binding,update:r.id}));
+  if(focus)box.scrollIntoView({block:'center'});
 };

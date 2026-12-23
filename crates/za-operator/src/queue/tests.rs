@@ -172,7 +172,8 @@ fn daily_updates_cannot_clear_weekly_alerts() {
     assert_eq!(q.history.len(), 7);
     finish_next(&mut q, 14 * DAY, Report::Denied);
     finish_next(&mut q, 14 * DAY, Report::Failed);
-    assert_eq!(q.overview().warnings(), ["scheduled_failed"]);
+    // A failed update says nothing about a pending restart.
+    assert_eq!(q.overview().warnings(), ["scheduled_failed", "reboot"]);
     q.cancel(Listeners).unwrap();
     finish_next(
         &mut q,
@@ -198,4 +199,147 @@ fn expired_once_and_cancel_future_keep_the_current_result() {
     q.finish(job.id, Report::Denied, DAY + 1).unwrap();
     assert!(q.poll(10 * DAY).unwrap().is_none());
     assert_eq!(q.history[1].report, Report::Denied);
+}
+
+fn restart_inv() -> crate::Inventory {
+    crate::Inventory {
+        platform: crate::Platform::Debian,
+        console: Some(crate::ConsoleMode::Confirm),
+        ..Default::default()
+    }
+}
+
+fn update(q: &mut Queue, at: u64) {
+    q.schedule(PackageUpdates, Once, at).unwrap();
+    finish_next(
+        q,
+        at,
+        Report::Updated {
+            installed: 63,
+            remaining: 1,
+            reboot: true,
+        },
+    );
+}
+
+fn output(text: &str) -> Report {
+    Report::Command(crate::ConsoleResult {
+        code: 0,
+        stdout: text.into(),
+        stderr: String::new(),
+        truncated: false,
+    })
+}
+
+#[test]
+fn old_update_receipt_is_not_current_reboot_state_or_user_command_output() {
+    let inv = restart_inv();
+    let mut q = Queue::default();
+    update(&mut q, 10);
+    let mut q: Queue = serde_json::from_slice(&serde_json::to_vec(&q).unwrap()).unwrap();
+    let (probe, cmd) = q.check_reboot(&inv, 12, false).unwrap().unwrap();
+    assert!(cmd.text.contains("/run/reboot-required"));
+    q.finish(probe.id, output("1\n"), 13).unwrap();
+    assert!(q.check_reboot(&inv, 27, false).unwrap().is_none());
+    q.console(
+        crate::Console {
+            platform: inv.platform,
+            text: "reboot".into(),
+        },
+        30,
+        40,
+        "scope",
+        "user",
+    )
+    .unwrap();
+    finish_next(&mut q, 31, output("ok"));
+    assert!(q.check_reboot(&inv, 32, false).unwrap().is_none());
+    assert_eq!(q.overview().warnings(), ["reboot", "remaining"]);
+    let (second, _) = q.check_reboot(&inv, 47, false).unwrap().unwrap();
+    assert!(q.overview().active.is_none());
+    let mut q: Queue = serde_json::from_slice(&serde_json::to_vec(&q).unwrap()).unwrap();
+    q.finish(second.id, output("0\n"), 49).unwrap();
+    q.finish(second.id, output("0\n"), 50).unwrap();
+    assert_eq!(q.overview().warnings(), ["remaining"]);
+    assert_eq!(q.history.len(), 2);
+    assert!(matches!(
+        q.history[0].report,
+        Report::Updated { reboot: true, .. }
+    ));
+    assert_eq!(q.reply(40, "user").unwrap().stdout, "ok");
+    assert!(q.check_reboot(&inv, 700, true).unwrap().is_none());
+    assert!(
+        serde_json::to_value(q.overview())
+            .unwrap()
+            .get("reboot")
+            .is_none()
+    );
+    update(&mut q, 701);
+    assert_eq!(q.overview().warnings(), ["reboot", "remaining"]);
+    assert_eq!(q.dismiss_reboot(1), Err(Error::Changed));
+    q.dismiss_reboot(q.sequence).unwrap();
+    let mut q: Queue = serde_json::from_slice(&serde_json::to_vec(&q).unwrap()).unwrap();
+    assert_eq!(q.overview().warnings(), ["remaining"]);
+    assert!(q.check_reboot(&inv, 710, true).unwrap().is_none());
+    update(&mut q, 712);
+    assert_eq!(q.overview().warnings(), ["reboot", "remaining"]);
+}
+
+#[test]
+fn failed_late_or_untrusted_observations_cannot_resolve_a_reboot() {
+    let mut inv = restart_inv();
+    inv.platform = crate::Platform::Windows;
+    let mut q = Queue::default();
+    update(&mut q, 10);
+    for console in [None, Some(crate::ConsoleMode::Read)] {
+        assert!(
+            q.check_reboot(
+                &crate::Inventory {
+                    console,
+                    ..inv.clone()
+                },
+                12,
+                true
+            )
+            .unwrap()
+            .is_none()
+        );
+    }
+    for (i, bad) in [
+        Report::Interrupted,
+        output(""),
+        output("0\n1"),
+        output("0"),
+        output("0"),
+        output("0"),
+        output("0"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut bad = bad;
+        if let Report::Command(out) = &mut bad {
+            match i {
+                3 => out.truncated = true,
+                4 => out.code = 1,
+                5 => out.stderr = "failed".into(),
+                _ => (),
+            }
+        }
+        let t = 100 * (1 + i as u64);
+        let (job, cmd) = q.check_reboot(&inv, t, true).unwrap().unwrap();
+        assert!(cmd.text.contains("Microsoft.Update.SystemInfo"));
+        q.finish(job.id, bad, t + if i == 6 { 61 } else { 1 })
+            .unwrap();
+        assert_eq!(q.overview().warnings(), ["reboot", "remaining"]);
+        assert_eq!(
+            serde_json::to_value(q.overview().reboot).unwrap()["status"],
+            "unknown"
+        );
+    }
+    assert!(q.check_reboot(&inv, 999, false).unwrap().is_none());
+    let (probe, _) = q.check_reboot(&inv, 1000, false).unwrap().unwrap();
+    update(&mut q, 1001);
+    q.finish(probe.id, output("0"), 1002).unwrap();
+    assert_eq!(q.overview().warnings(), ["reboot", "remaining"]);
 }

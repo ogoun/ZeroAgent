@@ -235,3 +235,38 @@ async fn recover_saved_report_on_next_process() {
             .success()
     );
 }
+
+// Import a prior controller receipt. Never schedule an actual installation.
+#[tokio::test]
+#[ignore = "Reads the local Debian/Ubuntu or Windows Update restart indicator"]
+async fn real_reboot_check_after_controller_upgrade_survives_lost_ack() {
+    let mut f = Fixture {
+        server: TcpListener::bind("127.0.0.1:0").await.unwrap(),
+        hub: Controller::new().unwrap(),
+        worker: Arc::new(env_in("operator", "reboot-flag", "")),
+    };
+    let ticket = f.hub.invite("lab", now()).unwrap();
+    assert_eq!(f.run(Some(ticket), false, None).await, (true, 2));
+    let mut seed = serde_json::to_value(&f.hub).unwrap();
+    let queue = &mut seed["nodes"]["lab"]["queue"];
+    queue["sequence"] = 17.into();
+    queue["history"] = serde_json::json!([{
+        "at":now()-300,
+        "job":{"id":17,"kind":"security_updates","deadline":now()-5},
+        "report":{"updated":{"installed":63,"remaining":0,"reboot":true}}
+    }]);
+    f.hub = serde_json::from_value(seed).unwrap();
+    let state = |f: &Fixture| serde_json::to_value(f.hub.overview("lab").unwrap().reboot).unwrap();
+    let history = f.history();
+    assert_eq!(state(&f)["status"], "pending");
+    assert_eq!(f.run(None, false, Some(2)).await, (false, 2));
+    let result = state(&f);
+    assert!(matches!(
+        result["status"].as_str(),
+        Some("clear" | "required")
+    ));
+    assert_eq!(f.run(None, false, None).await, (true, 2));
+    assert_eq!(state(&f), result);
+    assert_eq!(f.history(), history);
+    println!("Restart flag checked, status {}", result["status"]);
+}

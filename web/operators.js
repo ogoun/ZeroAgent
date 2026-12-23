@@ -3,14 +3,15 @@ window.operators=async(parent,id,request,el,load)=>{
   if(parent&&!parent.open||document.querySelector('.operators'))return;
   if(!document.querySelector('link[href="/operators.css"]'))
     document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href:'/operators.css'}));
-  const render=await load('operatorNodes');
+  const [render,alerts]=await Promise.all([load('operatorNodes'),load('operatorAlerts')]);
   if(parent&&!parent.open||document.querySelector('.operators'))return;
-  load('operatorAlerts').then(show=>show(request)).catch(()=>{});
+  alerts(request);
   const abort=new AbortController();
   const d=el(document.body,'dialog','','palette prefs operators');
   d.setAttribute('aria-label','Узлы');
   d.onkeydown=e=>e.stopPropagation();
-  let query='',offset=0;
+  let query=window.operatorTarget||'',offset=0;
+  window.operatorTarget='';
   let secret='',timer,busy=false;
   d.onclose=()=>{abort.abort();secret='';clearTimeout(timer);d.remove()};
   const top=el(d,'header');

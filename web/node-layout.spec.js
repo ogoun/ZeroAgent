@@ -144,3 +144,64 @@ test('node chat preserves the draft and only actual alerts reach the composer',a
     await ready();
   });
 });
+
+test('a reboot notification opens the right card, clears on a fresh check and can be dismissed per update',async({page},info)=>{
+  let calls=0;
+  await withLocalModel(page,info,()=>{calls++},async()=>{
+    const now=1500000000;
+    const name='lab-02',binding='pin-for-lab-02',actions=[];
+    const details={tags:['photos'],inventory:{platform:'debian',recipes:{},console:'confirm',version:[0,0,1]}};
+    const reboot={id:17,at:now-600,status:'required',dismissed:false};
+    const node={name,binding,last_seen:now,details,reboot};
+    const visible=()=>!reboot.dismissed&&reboot.status!=='clear';
+    await page.route('**/api/operator-alerts',route=>route.fulfill({json:visible()?{[name]:['reboot']}:{}}));
+    await page.route('**/api/operators',route=>{
+      const {op,query}=route.request().postDataJSON();
+      actions.push({op,query});
+      if(op.action==='dismiss_reboot')reboot.dismissed=true;
+      if(op.action==='tasks')return route.fulfill({json:{
+        details,reboot,schedules:[],added:[],removed:[],
+        history:[{at:reboot.at,job:{kind:'package_updates',id:17},report:{updated:{installed:63,remaining:0,reboot:true}}}]
+      }});
+      return route.fulfill({json:{nodes:[node],total:1,limit:50,offset:0,now,listen:'0.0.0.0:7744'}});
+    });
+    const button=(box,name)=>box.getByRole('button',{name,exact:true});
+    const banner=page.locator('.workspace > footer > button [role=alert]');
+    const dialog=page.locator('dialog.operators');
+    const card=dialog.locator('.node-reboot');
+    const refresh=async()=>{
+      const next=page.waitForResponse(r=>r.url().endsWith('/api/operator-alerts'));
+      await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+      await next;
+    };
+    await button(page,'Оператор').click();
+    await expect(card).toContainText('Обновление №17');
+    await page.keyboard.press('Escape');
+    await expect(banner).toContainText(name);
+    await page.setViewportSize({width:360,height:720});
+    await banner.click();
+    await expect(card).toContainText('Система запрашивает перезагрузку');
+    await expect(button(card,'Скрыть уведомление')).toBeInViewport();
+    expect(actions.at(-1).query).toBe(name);
+    expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    await dialog.screenshot({path:info.outputPath('reboot.png')});
+    reboot.status='clear';
+    await refresh();
+    await expect(banner).toHaveCount(0);
+    await expect(card).toHaveCount(0);
+    await button(dialog,'Задания').click();
+    await expect(dialog).toContainText('Перезагрузка больше не требуется');
+    await page.keyboard.press('Escape');
+    reboot.id=23;reboot.status='unknown';
+    await refresh();
+    await banner.click();
+    await expect(card).toContainText('Не удалось проверить');
+    await button(card,'Скрыть уведомление').click();
+    await expect(card).toHaveCount(0);
+    await expect(banner).toHaveCount(0);
+    expect(actions.filter(a=>a.op.action!=='list'&&a.op.action!=='tasks').map(a=>a.op))
+      .toEqual([{action:'dismiss_reboot',name,binding,update:23}]);
+    expect(calls).toBe(0);
+    await page.keyboard.press('Escape');
+  });
+});

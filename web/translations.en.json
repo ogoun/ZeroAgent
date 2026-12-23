@@ -1,4 +1,12 @@
 {
+  "Когда система перестанет требовать перезагрузку, предупреждение исчезнет автоматически.": "The notice clears automatically once the system no longer requests a reboot.",
+  "Система запрашивает перезагрузку.": "The system is requesting a reboot.",
+  "При установке требовалась перезагрузка": "A reboot was requested at installation time",
+  ". При установке требовалась перезагрузка": ". A reboot was requested at installation time",
+  ". Перезагрузка больше не требуется": ". A reboot is no longer required",
+  "Скрыть уведомление": "Dismiss notification",
+  "Обновление №": "Update #",
+  "Не удалось проверить, нужна ли ещё перезагрузка.": "Could not check whether a reboot is still required.",
   "В чат": "Open chat",
   "На узле": "On node",
   "Отменить задание": "Cancel task",

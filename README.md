@@ -655,6 +655,10 @@ You can ask about a single node as soon as you restart `bfg ui`. If the last con
 
 For scheduled port checks, the agent compares the last two successful results from the same schedule. One-time checks stay in the history and never trigger change alerts. No manual setup is needed after the first check. The list shows local listening TCP ports. It does not establish whether they are reachable from the internet. Web alerts also cover failed scheduled tasks, remaining updates and required restarts.
 
+**Reboot notices.** Click the warning above the message box to find the update number and time on the node card. With the default Operator settings, the agent checks `/run/reboot-required` on Debian and Ubuntu or the Windows Update reboot flag when the node is idle. It checks again after a command or reconnection and every five minutes while the notice is active. The notice disappears when the OS clears the flag. The browser refreshes alerts every 30 seconds.
+
+If the node is offline or does not allow the check, **Dismiss notification** hides only this update’s notice. It leaves the host and the history in **Tasks** unchanged. A future update can raise a new notice.
+
 In a current source build, open **Settings → Nodes** and check the last response, tags and available actions. From any folder, send a new message in `bfg` or `bfg ui`, for example “Show available actions on node photos.” Use Ask or Auto mode without attachments. You can use the registered name or a unique tag. If more than one node matches, use a unique name. No match or an ambiguous match stops the request before the model runs.
 
 Only the Operator tool for that node is available. Inventory, reports, service status and cached package counts normally require no confirmation. For updates, scripts and schedule changes, check the operation and targets before approving, even in Auto. Declining cancels dispatch. Once approved, a schedule runs on its own. The request grants no project access. Project instructions, local shell tools and SSH discovery are excluded. To disconnect the node itself choose **Revoke**.

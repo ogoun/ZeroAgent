@@ -306,8 +306,8 @@ impl Registry {
             self.select("1 ORDER BY name LIMIT ? OFFSET ?", params![size, skip])?
         } else {
             self.select(
-                "instr(lower(name),?)>0 ORDER BY name LIMIT ? OFFSET ?",
-                params![query, size, skip],
+                "instr(lower(name),?)>0 ORDER BY lower(name)=? DESC, name LIMIT ? OFFSET ?",
+                params![query, query, size, skip],
             )?
         };
         tx.commit().map_err(storage)?;

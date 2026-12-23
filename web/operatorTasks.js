@@ -1,4 +1,5 @@
-window.operatorTasks=(ui,name,binding,{schedules,active,history,added,removed,details})=>{
+window.operatorErrors={denied:'Нет разрешения на узле',failed:'Ошибка выполнения',unsupported:'Система не поддерживается',interrupted:'Выполнение прервано. Проверьте узел перед повтором',expired:'Срок истёк. Результат неизвестен'};
+window.operatorTasks=(ui,name,binding,{schedules,active,history,added,removed,details,reboot})=>{
   const {body,alert,controls,button,call,confirmation,el,ask}=ui;
   body.replaceChildren();
   alert.textContent='';
@@ -53,7 +54,7 @@ window.operatorTasks=(ui,name,binding,{schedules,active,history,added,removed,de
     else if(report.service)el(body,'strong',window.operatorServiceState(report.service));
     else if(report.packages)el(body,'strong','Доступно обновлений · '+report.packages.available);
     else if(report.exit)el(body,'strong','Код завершения · '+report.exit.code);
-    else if(update)el(body,'strong','Установлено '+update.installed+', осталось '+update.remaining+(update.reboot?'. Требуется перезагрузка':''));
+    else if(update)el(body,'strong','Установлено '+update.installed+', осталось '+update.remaining+(update.reboot?(job.id===reboot?.id&&reboot.status==='clear'?'. Перезагрузка больше не требуется':'. При установке требовалась перезагрузка'):''));
     else if(report.ports){
       el(body,'strong','TCP · '+(report.ports.tcp.join(', ')||'нет портов'));
     }else el(body,'strong',window.operatorErrors[report]||'Проверьте узел');

@@ -123,7 +123,7 @@ window.operatorFleet=({body,alert,controls,button,call,field,el,request,id,signa
           if(r?.packages)line('Доступно обновлений · ',r.packages.available);
           if(r?.ports)line('TCP',...r.ports.tcp);
           if(r?.exit)line('Код завершения',r.exit.code);
-          if(r?.updated)line('Установлено',r.updated.installed,'Осталось',r.updated.remaining,r.updated.reboot?'Требуется перезагрузка':'');
+          if(r?.updated)line('Установлено',r.updated.installed,'Осталось',r.updated.remaining,r.updated.reboot?'При установке требовалась перезагрузка':'');
         }
         if(data.next_offset!=null)button(controls(output),'Далее',()=>submit(data.next_offset));
         title.focus();

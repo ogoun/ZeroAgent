@@ -329,6 +329,10 @@ impl Controller {
         self.queue(name)?.cancel(kind)
     }
 
+    pub fn dismiss_reboot(&mut self, name: &str, update: u64) -> Result<()> {
+        self.queue(name)?.dismiss_reboot(update)
+    }
+
     pub fn overview(&self, name: &str) -> Option<Overview<'_>> {
         self.nodes.get(name).map(|r| r.queue.overview())
     }
@@ -526,6 +530,7 @@ impl Controller {
                 let Phase::Paired { seen } = &mut node.phase else {
                     return Err(Error::Invitation);
                 };
+                let reconnected = seen.is_some_and(|t| now.saturating_sub(t) >= 45);
                 *seen = Some(now);
                 node.details.inventory = inventory;
                 let mut next = node.queue.poll(now)?;
@@ -563,6 +568,11 @@ impl Controller {
                     && node.queue.overview().active.is_none()
                 {
                     Ack::Available
+                } else if next.is_none()
+                    && let Some((job, cmd)) =
+                        node.queue.check_reboot(inventory, now, reconnected)?
+                {
+                    Ack::Command(job, cmd)
                 } else {
                     Ack::Ready(next)
                 }

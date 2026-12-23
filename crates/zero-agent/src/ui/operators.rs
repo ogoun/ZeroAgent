@@ -69,6 +69,11 @@ enum Action {
         args: operator::fleet::Args,
         proof: Option<String>,
     },
+    DismissReboot {
+        name: String,
+        binding: String,
+        update: u64,
+    },
     Tasks {
         name: String,
         binding: String,
@@ -171,6 +176,15 @@ impl Panel {
             Action::Revoke { name, binding } => {
                 operator::change(home, &name, &binding, |hub| hub.revoke(&name))?
             }
+            Action::DismissReboot {
+                name,
+                binding,
+                update,
+            } => {
+                operator::change(home, &name, &binding, |hub| {
+                    hub.dismiss_reboot(&name, update)
+                })?;
+            }
             Action::Tasks { name, binding } => return operator::overview(home, &name, &binding),
             Action::Schedule {
                 name,
@@ -235,6 +249,7 @@ pub(super) async fn settings(
     let trust = if matches!(
         op,
         Action::Assign { .. }
+            | Action::DismissReboot { .. }
             | Action::Tags { .. }
             | Action::Fleet { .. }
             | Action::List {}

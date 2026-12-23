@@ -2,6 +2,7 @@
 //! side effect. Losing a reply may leave a result unknown, never rerun a change.
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
+mod reboot;
 const DAY: u64 = 86400;
 const MAX_PORTS: usize = 256;
 #[cfg(test)]
@@ -138,6 +139,10 @@ pub struct ResultRow {
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Queue {
     sequence: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reboot_check: Option<reboot::Check>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dismissed_reboot: Option<u64>,
     // Controller only. A scheduled batch must still belong to its original grant.
     #[serde(default)]
     grants: std::collections::BTreeMap<u64, String>,
@@ -153,6 +158,8 @@ pub(crate) struct Queue {
 
 #[derive(Serialize)]
 pub struct Overview<'a> {
+    #[serde(skip)]
+    pub reboot: Option<reboot::Notice>,
     pub schedules: &'a [Schedule],
     pub active: Option<Job>,
     pub history: &'a [ResultRow],
@@ -207,21 +214,18 @@ impl Overview<'_> {
         }) {
             out.push("scheduled_failed");
         }
-        if let Some(Report::Updated {
-            reboot, remaining, ..
-        }) = self
+        if self.reboot.is_some_and(reboot::Notice::visible) {
+            out.push("reboot");
+        }
+        if let Some(Report::Updated { remaining, .. }) = self
             .history
             .iter()
             .rev()
             .find(|r| matches!(r.job.kind, Kind::SecurityUpdates | Kind::PackageUpdates))
             .map(|r| &r.report)
+            && *remaining > 0
         {
-            if *reboot {
-                out.push("reboot");
-            }
-            if *remaining > 0 {
-                out.push("remaining");
-            }
+            out.push("remaining");
         }
         out
     }
@@ -272,6 +276,7 @@ impl Queue {
             .and_then(|s| s.port_change(&self.history))
             .unwrap_or_default();
         Overview {
+            reboot: self.reboot_notice(),
             schedules: &self.schedules,
             active: self.active,
             history: &self.history,
@@ -424,6 +429,9 @@ impl Queue {
     }
 
     pub fn finish(&mut self, id: u64, report: Report, now: u64) -> Result<()> {
+        if self.finish_reboot(id, &report, now) {
+            return Ok(());
+        }
         if self
             .history
             .iter()

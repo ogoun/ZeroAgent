@@ -764,3 +764,98 @@ async fn stale_operator_rejoins_during_a_single_read_after_restart() {
     drop(service);
     assert!(listener::reconnect_until(dir).is_none());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reboot_notice_reconciles_on_contact_and_dismissal_checks_the_receipt() {
+    use za_operator::{ConsoleMode, ConsoleResult, Inventory, Platform, Report};
+    let temp = Home::new();
+    let dir = &temp.0;
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut db = Registry::open(dir, true).unwrap();
+    let t = now().unwrap();
+    let ticket = db.issue("lab", t).unwrap().0;
+    let mut worker = Operator::from_invite(socket.local_addr().unwrap(), &ticket, t).unwrap();
+    let service = tokio::spawn({
+        let home = dir.clone();
+        async move { serve(&home, socket).await }
+    });
+    let inv = Inventory {
+        platform: Platform::Debian,
+        security_updates: true,
+        console: Some(ConsoleMode::Confirm),
+        ..Default::default()
+    };
+    worker.check_in(t, inv.clone()).await.unwrap();
+    let binding = db.list().unwrap()[0].binding.clone();
+    let page = || project_nodes(dir, "p", None, "lab", 0).unwrap()["nodes"][0].clone();
+    for iteration in 0..2 {
+        db.change("lab", |hub| {
+            hub.schedule("lab", Kind::SecurityUpdates, Frequency::Once, t)
+        })
+        .unwrap();
+        let update = worker.check_in(t, inv.clone()).await.unwrap().unwrap();
+        assert_eq!(update.kind, Kind::SecurityUpdates);
+        worker
+            .complete(
+                update,
+                Report::Updated {
+                    installed: 63,
+                    remaining: 0,
+                    reboot: true,
+                },
+            )
+            .unwrap();
+        worker.deliver().await.unwrap();
+        assert_eq!(super::super::warnings(dir).unwrap()["lab"], ["reboot"]);
+        let card = page();
+        assert_eq!(card["reboot"]["id"], update.id);
+        assert!(
+            change(dir, "lab", "wrong", |hub| hub
+                .dismiss_reboot("lab", update.id))
+            .is_err()
+        );
+        assert!(
+            change(dir, "lab", &binding, |hub| hub
+                .dismiss_reboot("lab", update.id + 1))
+            .is_err()
+        );
+        if iteration == 0 {
+            let probe = worker.check_in(t, inv.clone()).await.unwrap().unwrap();
+            let command = worker.take_command().unwrap();
+            assert!(command.text.contains("/run/reboot-required"));
+            assert_eq!(probe.kind, Kind::Command(command.id()));
+            worker
+                .complete(
+                    probe,
+                    Report::Command(ConsoleResult {
+                        code: 0,
+                        stdout: "0\n".into(),
+                        stderr: String::new(),
+                        truncated: false,
+                    }),
+                )
+                .unwrap();
+            worker.deliver().await.unwrap();
+            assert_eq!(page()["reboot"]["status"], "clear");
+        } else {
+            change(dir, "lab", &binding, |hub| {
+                hub.dismiss_reboot("lab", update.id)
+            })
+            .unwrap();
+            assert_eq!(page()["reboot"]["dismissed"], true);
+        }
+        assert!(worker.check_in(t, inv.clone()).await.unwrap().is_none());
+        assert!(super::super::warnings(dir).unwrap().is_empty());
+        assert!(db.alerts().unwrap().status().is_empty());
+        let tasks = super::super::overview(dir, "lab", &binding).unwrap();
+        assert_eq!(tasks["reboot"], page()["reboot"]);
+        assert_eq!(tasks["history"].as_array().unwrap().len(), iteration + 1);
+        assert_eq!(
+            tasks["history"][iteration]["report"]["updated"]["reboot"],
+            true
+        );
+    }
+    service.abort();
+    let _ = service.await;
+    tokio::task::yield_now().await;
+}

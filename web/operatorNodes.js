@@ -18,6 +18,7 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask},nodes
         const meta=el(main,'div','','node-meta');
         el(meta,'span',inventory.platform);
         if(tags.length)el(meta,'span',tags.join(' · '));
+        window.operatorReboot(card,node,el,button,call,query===name);
         const access=el(card,'div','','node-access');
         el(access,'span',node.enabled?'Проект подключён':node.assigned?'Доверие изменилось':node.trusted?'Без доступа проекта':'Для групп подтвердите доверие к папке');
         const available=[inventory.console==='confirm'?'Команды с подтверждением':inventory.console==='read'&&'Команды чтения',inventory.service_paths&&'Каталоги служб',inventory.services&&'Проверка служб',inventory.packages&&(inventory.security_updates?'Обновления пакетов APT':'Проверка пакетов APT'),inventory.listeners&&'Слушающие TCP-порты',inventory.security_updates&&'Обновления безопасности',...Object.keys(inventory.recipes)].filter(Boolean);
@@ -46,4 +47,3 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask},nodes
  };
 window.operatorJobName=(k,title,recipes)=>k.command?'Команда на узле':k.service_paths?'Каталоги служб'+' · '+k.service_paths:k.service?'Служба · '+k.service:k==='package_check'?'Проверка пакетов':k==='package_updates'?'Обновление пакетов':title[k]||recipes.find(([,id])=>id===k.recipe)?.[0]||'Сценарий';
 window.operatorServiceState=s=>({running:'Запущена',stopped:'Остановлена',paused:'Приостановлена',missing:'Отсутствует',failed:'Ошибка',transitioning:'Меняет состояние'})[s];
-window.operatorErrors={denied:'Нет разрешения на узле',failed:'Ошибка выполнения',unsupported:'Система не поддерживается',interrupted:'Выполнение прервано. Проверьте узел перед повтором',expired:'Срок истёк. Результат неизвестен'};
