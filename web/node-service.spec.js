@@ -5,7 +5,7 @@ import {withLocalModel} from './test-model.js';
 
 test('ask which nodes have a service without project trust, but confirm a recipe even in auto',async({page},info)=>{
   test.setTimeout(80000);
-  const calls=[],results=[],feed=page.locator('.feed');
+  const calls=[],results=[],requests=[],feed=page.locator('.feed');
   const service=process.platform==='win32'?'EventLog':'systemd-journald';
   const observation=process.platform==='win32'?'Get-Service':'uname -s';
   const script=process.platform==='win32'?"Write-Output 'node-sample'; exit 7":"printf 'node-sample'; exit 7";
@@ -29,6 +29,7 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     if(messages.at(-1).role!=='tool'){
       const index=calls.length;
       calls.push(tools.map(t=>t.function));
+      requests.push(messages.at(-1).content);
       return {index:0,id:'case'+index,type:'function',function:{name:'operator_task',arguments:JSON.stringify(actions[index])}};
     }
     if(calls.length===6||calls.length===7){
@@ -186,8 +187,22 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     await page.getByLabel('Режим работы').selectOption('ask');
     await expect(page.getByLabel('Режим работы')).toHaveValue('ask');
     expect(poll()).toBe(0);
-    await ask('Снова выполни тест на узле lab');
+    // Local shell remains in Ask. The app label can coincide with a managed
+    // node, so a reinstall without an explicit destination requires a choice.
+    const reinstall='Всё, узел переустановлен на нужный сервер, начинай проверку lab и связанных с ним пакетов.';
+    await ask(reinstall);
+    await expect(page.locator('#request')).toContainText('На каком узле выполнить задачу');
+    await expect(btn('second')).toBeVisible();
+    expect(calls).toHaveLength(7);
+    await page.keyboard.press('Escape');
+    await ready();
+    expect(calls).toHaveLength(7);
+    await ask(reinstall);
+    await btn('lab').click();
     await finish(8);
+    expect(requests[7]).toContain(reinstall);
+    expect(calls[7].map(t=>t.name)).toEqual(['operator_task']);
+    expect(calls[7][0].parameters.properties.node.enum).toEqual(['lab']);
     const executed=feed.locator('article.tool details').last();
     await executed.locator('summary').click();
     await expect(executed.locator('code')).toBeVisible();

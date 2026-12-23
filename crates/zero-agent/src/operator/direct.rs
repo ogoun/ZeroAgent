@@ -20,11 +20,17 @@ use za_core::{
 };
 use za_protocol::{EffectClass, RunRole, Tier};
 
+mod select;
+pub(crate) use select::{choose, replacement};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Route {
     One(String),
     Project,
     Lookup,
+    // A reference to a single managed node without a selector. Only an
+    // existing single-node conversation can supply the missing identity.
+    Missing,
     Unclear,
 }
 
@@ -35,9 +41,10 @@ pub(crate) fn route(task: &str) -> Option<Route> {
         Regex::new(
             r#"(?ix)\b(?:
                 на\s+(?:узле|сервере|хосте)
-                |узел|узла
+                |узел|узла|узлу|узлом
                 |(?:сервер|сервера|хост|хоста)\s+(?:с\s+меткой|по\s+метке)
                 |(?:on|to|of)\s+(?:the\s+)?(?:node|host|server)
+                |with\s+(?:the\s+)?node
                 |(?:check|update|upgrade|restart|reboot|inspect)\s+(?:the\s+)?node
                 |node:
             ):?\s+(?:(?:с\s+(?:меткой|именем)|по\s+метке|tagged|named|with\s+tag)\s+)?[«"'“\x60@]?([a-z0-9_-]+)\b"#,
@@ -67,6 +74,9 @@ pub(crate) fn route(task: &str) -> Option<Route> {
     let group = named_group || GROUP.is_match(task);
     let mut found = ONE.captures_iter(task);
     let Some(first) = found.next() else {
+        if !group {
+            return select::implicit(task).then_some(Route::Missing);
+        }
         let lower = task.to_lowercase();
         let lookup = ["на каких ", "which ", "what "]
             .iter()
@@ -83,7 +93,7 @@ pub(crate) fn route(task: &str) -> Option<Route> {
             ]
             .iter()
             .any(|q| lower.contains(q));
-        return group.then_some(if lookup && !named_group {
+        return Some(if lookup && !named_group {
             Route::Lookup
         } else {
             Route::Project
@@ -576,6 +586,9 @@ fn explicit_targets_only() {
         "On node named office-1",
         "Run on the host tagged OFFICE-1",
         "Узла с меткой office-1 нет в списке",
+        "Нужно разобраться с узлом Office-1, почему не отвечает сервис?",
+        "Подключись к узлу с именем office-1",
+        "Investigate the problem with node office-1",
     ] {
         assert_eq!(route(task), Some(Route::One("office-1".into())));
     }
@@ -587,9 +600,20 @@ fn explicit_targets_only() {
         "Перезапусти сервер bfg",
         "Fix server.rs",
         "Прочитай src/node.rs",
+        "Исправь обход узла дерева в библиотеке",
         "Покажи историю Git",
     ] {
         assert_eq!(route(task), None);
+    }
+    for task in [
+        "Всё, узел переустановлен на нужный сервер, начинай обновление системы и photos.",
+        "Продолжай, я проверял чтобы на узле стоял режим без запроса подтверждений",
+        "Какие сервисы есть на этом узле?",
+        "Проверь узел",
+        "The node has been reinstalled. Continue the system update.",
+        "Check the packages on this node",
+    ] {
+        assert_eq!(route(task), Some(Route::Missing), "{task}");
     }
     assert_eq!(
         route("На каких узлах находится служба nginx?"),

@@ -2591,6 +2591,18 @@ async fn in_project(
                         continue;
                     }
                 }
+                let text = if !text.starts_with('/')
+                    && attachment.is_none()
+                    && !matches!(dialog.mode, RunMode::ReadOnly | RunMode::Plan)
+                    && dialog.history.route(&text) == Some(crate::operator::direct::Route::Missing)
+                {
+                    let Some(task) = crate::operator::direct::choose(home, &text)? else {
+                        continue;
+                    };
+                    task
+                } else {
+                    text
+                };
                 if !checked && dialog.history.route(&text).is_none() {
                     let Some(_) = trust(home, &project, false, &mut dialog.history).await? else {
                         break;

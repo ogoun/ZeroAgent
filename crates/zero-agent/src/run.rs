@@ -1460,7 +1460,7 @@ pub(crate) async fn run_checked(
                     } else {
                         Some(Route::Project)
                     };
-                    if matches!(route, None | Some(Route::Unclear))
+                    if matches!(route, None | Some(Route::Unclear | Route::Missing))
                         || one != matches!(route, Some(Route::One(_)))
                         || frozen_tools(snap)
                             != BTreeSet::from([crate::operator::tool::NAME.to_owned()])
@@ -1468,7 +1468,6 @@ pub(crate) async fn run_checked(
                         return Err(RunError::Operator(direct::changed()));
                     }
                 } else if interactive_owner
-                    && scope.is_empty()
                     && snap["task"].as_str().and_then(direct::route).is_some()
                     && frozen_tools(snap).contains("bash")
                 {
@@ -1502,7 +1501,7 @@ pub(crate) async fn run_checked(
                 } else {
                     direct::route(&n.task)
                 };
-                if route == Some(Route::Unclear) {
+                if matches!(route, Some(Route::Unclear | Route::Missing)) {
                     return Err(RunError::Operator(crate::interactive::copy(
                         "Specify a single node by name or unique tag, or request a project group.",
                         "Укажите один узел по имени или уникальной метке либо выберите группу проекта.",
@@ -1986,7 +1985,9 @@ async fn launch(
                     })?;
                     operator_scope = Some(format!("group:{version}"));
                 }
-                Some(Route::Unclear) => return Err(RunError::Operator(direct::changed())),
+                Some(Route::Unclear | Route::Missing) => {
+                    return Err(RunError::Operator(direct::changed()));
+                }
                 None => register(&mut tools, &wiring),
             }
             // Бюджет нового run: `[budgets.run]`, поверх него флаги.

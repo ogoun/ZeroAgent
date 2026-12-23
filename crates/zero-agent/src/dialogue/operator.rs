@@ -19,7 +19,15 @@ pub(super) struct Thread {
 
 impl History {
     pub fn route(&self, task: &str) -> Option<Route> {
-        direct::route(task).or_else(|| self.operator.as_ref().map(|t| t.route.clone()))
+        match (direct::route(task), self.operator.as_ref()) {
+            (None, Some(t)) => Some(t.route.clone()),
+            (Some(Route::Missing), Some(t))
+                if matches!(t.route, Route::One(_)) && !direct::replacement(task) =>
+            {
+                Some(t.route.clone())
+            }
+            (route, _) => route,
+        }
     }
 
     pub fn in_operator(&self) -> bool {
@@ -68,7 +76,10 @@ impl History {
         // must see the worker's current permissions. Groups additionally
         // pin membership, per-project grant nonces and inventory.
         let scope = format!("{}:{binding}", cx.scope(matches!(route, Route::Project)));
-        let explicit = direct::route(task).is_some();
+        let explicit = matches!(
+            direct::route(task),
+            Some(Route::One(_) | Route::Project | Route::Lookup)
+        );
         if self
             .operator
             .as_ref()
@@ -190,8 +201,20 @@ mod tests {
                 .sum::<usize>()
                 <= 1024
         );
+        assert_eq!(
+            history.route("Какие сервисы на этом узле?"),
+            Some(route.clone())
+        );
+        assert_eq!(
+            history.route("Узел переустановлен, продолжай"),
+            Some(Route::Missing)
+        );
         assert_eq!(history.route("Access granted"), Some(route));
         history.clear();
+        assert_eq!(
+            history.route("Какие сервисы на этом узле?"),
+            Some(Route::Missing)
+        );
         assert_eq!(history.route("Access granted"), None);
     }
 }
