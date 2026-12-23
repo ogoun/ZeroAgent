@@ -520,6 +520,7 @@ fn routes(app: Shared) -> Router {
         "operatorAlerts.js",
         "operatorInstall.js",
         "operatorNodes.js",
+        "operatorDirectory.js",
         "operatorTasks.js",
         "operatorFleet.js",
         "operators.js",
@@ -792,14 +793,18 @@ fn routes(app: Shared) -> Router {
         )
         .route(
             "/api/operators",
-            post(operators::settings).layer(DefaultBodyLimit::max(16384)),
+            post(operators::settings).layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
         )
         .route(
             "/operators.css",
             get(|| async {
                 asset(
                     "text/css; charset=utf-8",
-                    include_str!("ui/assets/operators.css"),
+                    concat!(
+                        include_str!("ui/assets/operators.css"),
+                        "\n",
+                        include_str!("ui/assets/directory.css")
+                    ),
                 )
             }),
         )

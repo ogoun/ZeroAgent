@@ -280,38 +280,26 @@ impl Registry {
         .map_err(storage)
     }
 
-    pub fn page(
-        &mut self,
-        query: &str,
-        offset: usize,
-        limit: usize,
-    ) -> Result<(Controller, usize, usize)> {
-        let tx = self.db.unchecked_transaction().map_err(storage)?;
-        let query = query.to_ascii_lowercase();
-        let count: i64 = if query.is_empty() {
-            tx.query_row("SELECT count(*) FROM nodes", [], |r| r.get(0))
-        } else {
-            tx.query_row(
-                "SELECT count(*) FROM nodes WHERE instr(lower(name),?)>0",
-                [&query],
-                |r| r.get(0),
-            )
+    pub(super) fn directory(&self) -> Result<Controller> {
+        self.select("1", [])
+    }
+
+    /// The UI snapshot must still describe the protected records under the
+    /// write lock. Group membership and its inherited mode change together.
+    pub(super) fn manage(
+        &self,
+        edit: impl FnOnce(&mut Controller) -> Result<Vec<String>>,
+    ) -> Result<()> {
+        let tx = rusqlite::Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let mut hub = self.enrolled()?;
+        let names = edit(&mut hub)?;
+        let mut records = hub.take_records();
+        for name in names {
+            let record = records.remove(&name).ok_or(Error::Changed)?;
+            write_row(&tx, &name, &record)?;
         }
-        .map_err(storage)?;
-        let count = usize::try_from(count).map_err(storage)?;
-        let start = offset.min(count.saturating_sub(1)) / limit * limit;
-        let size = i64::try_from(limit).map_err(storage)?;
-        let skip = i64::try_from(start).map_err(storage)?;
-        let hub = if query.is_empty() {
-            self.select("1 ORDER BY name LIMIT ? OFFSET ?", params![size, skip])?
-        } else {
-            self.select(
-                "instr(lower(name),?)>0 ORDER BY lower(name)=? DESC, name LIMIT ? OFFSET ?",
-                params![query, query, size, skip],
-            )?
-        };
-        tx.commit().map_err(storage)?;
-        Ok((hub, count, start))
+        tx.commit().map_err(storage)
     }
 
     pub fn issue(&mut self, name: &str, at: u64) -> Result<(Zeroizing<String>, String)> {

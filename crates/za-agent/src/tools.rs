@@ -1052,6 +1052,18 @@ async fn prepare(
                 tool.spec()
             };
             let mut d = decide(&cx, policy_spec, &subjects, &planned);
+            // Keep a remote write a write. In particular, Plan/ReadOnly, deny,
+            // explicit ask rules, scope and path checks always take precedence.
+            let operator_auto = call.name == "operator_task"
+                && policy_spec.kind == ToolKind::Remote
+                && subjects.irreversible.is_empty()
+                && subjects.segments.is_empty()
+                && matches!(&d, Decision::Ask { reasons } if reasons.iter().all(|r|
+                    matches!(*r, approval_reason::MODE | approval_reason::IRREVERSIBLE)))
+                && tool.remote_preapproved(&call.arguments);
+            if operator_auto {
+                d = Decision::Allow;
+            }
             if impact::required(&subjects) {
                 d = with_reason(d, approval_reason::IRREVERSIBLE);
             }
@@ -1092,6 +1104,9 @@ async fn prepare(
             match d {
                 Decision::Allow => {
                     let mut decision = json!({"action": "allow"});
+                    if operator_auto {
+                        decision["operator_auto"] = true.into();
+                    }
                     if let Some(basis) = basis {
                         decision["read_basis"] = json!(basis);
                     }

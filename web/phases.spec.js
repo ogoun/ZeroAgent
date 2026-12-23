@@ -37,10 +37,10 @@ test('phases require explicit consent and stay linked to the recorded verificati
       await answer('Название фазы 2','Проверка');
       await answer('Шаги фазы','Запустить команду');
       await answer('Название фазы 3','');
-      await expect(button('Нет (N)')).toBeFocused();
+      await expect(page.locator('#prompt')).toBeFocused();
       await page.reload();
       await expect(page.locator('.answer')).toContainText('Утвердить план');
-      await expect(button('Нет (N)')).toBeFocused();
+      await expect(page.locator('#prompt')).toBeFocused();
       await expect(page.locator('.feed')).toContainText(hash);
       await expect(page.locator('.feed')).toContainText('echo VERIFIED');
       expect(n).toBe(0);

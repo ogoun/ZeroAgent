@@ -29,7 +29,7 @@ test('a project grant and a short follow-up preserve the original node goal only
       await button(page,'Отправить').click();
     };
     const approve=async()=>{
-      await expect(button(page,'Нет (N)')).toBeFocused({timeout:10000});
+      await expect(page.locator('#prompt')).toBeFocused({timeout:10000});
       await button(page,'Да (y)').click();
     };
     let id;

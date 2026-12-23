@@ -111,7 +111,7 @@ for(const live of [false,true])test('only one due job runs, after permission and
         await run.click();
         await expect(dialog).toHaveCount(0);
         await expect(page.locator('.answer')).toContainText('[y/N]');
-        await expect(page.getByText('Нет (N)',{exact:true})).toBeFocused();
+        await expect(page.locator('#prompt')).toBeFocused();
       };
       const count=()=>db.prepare('SELECT count(*) n FROM history').get().n;
       await start();

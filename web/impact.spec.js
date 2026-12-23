@@ -58,11 +58,11 @@ test('restore names only selected files and rechecks the approved preview',async
     await expect(warning).toContainText(files[0]);
     await expect(warning).toContainText(files[1]);
     await expect(warning).not.toContainText(files[2]);
-    await expect(page.getByText('Отмена (N)')).toBeFocused();
+    await expect(page.locator('#prompt')).toBeFocused();
     await page.reload();
     await expect(warning).toContainText('Путей затронуто 2');
     await expect(warning.getByRole('alert')).toBeInViewport();
-    await expect(page.getByText('Отмена (N)')).toBeFocused();
+    await expect(page.locator('#prompt')).toBeFocused();
     writeFileSync(resolve(cwd,files[1]),'newest');
     await page.getByText('Продолжить (y)').click();
     await ready();
@@ -83,6 +83,8 @@ test('reject with a reason and keep approval disabled while typing',async({page}
     await page.getByLabel('Причина отказа').fill(note);
     await expect(page.getByText('Продолжить (y)')).toBeDisabled();
     await page.getByLabel('Причина отказа').press('Enter');
+    await expect(page.getByLabel('Причина отказа')).toHaveValue(note);
+    await page.getByRole('button',{name:'Отмена (N)'}).click();
     await ready();
     await expect(page.locator('.decision')).toHaveText(['Отказ записан в журнал.']);
     await page.reload();
@@ -99,7 +101,7 @@ test('reject with a reason and keep approval disabled while typing',async({page}
   });
 });
 
-test('an irreversible operation defaults to cancellation, even in auto',async({page},info)=>{
+test('an irreversible operation waits for explicit cancellation even after Enter in auto',async({page},info)=>{
   test.setTimeout(50000);
   const cmd=process.platform==='win32'?'Remove-Item -LiteralPath sample.txt -Force':'rm -f -- sample.txt';
   const tool={index:0,id:'preview',type:'function',function:{name:'bash',arguments:JSON.stringify({cmd})}};
@@ -109,9 +111,11 @@ test('an irreversible operation defaults to cancellation, even in auto',async({p
     await page.getByLabel('Задача',{exact:true}).fill('Удали sample.txt');
     await page.getByLabel('Отправить',{exact:true}).click();
     await expect(page.locator('.warning')).toContainText('Объём файлов 5 байт',{timeout:15000});
-    await expect(page.getByText('Отмена (N)')).toBeFocused();
+    await expect(page.locator('#prompt')).toBeFocused();
     await page.screenshot({path:info.outputPath('consequences.png')});
     await page.keyboard.press('Enter');
+    await expect(page.locator('.warning')).toBeVisible();
+    await page.getByRole('button',{name:'Отмена (N)'}).click();
     await expect(page.locator('.delta').last()).toContainText('Ответ принят');
     await ready();
     expect(readFileSync(file,'utf8')).toBe('alpha');

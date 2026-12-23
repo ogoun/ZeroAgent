@@ -53,7 +53,18 @@ pub(crate) fn route(task: &str) -> Option<Route> {
             )\b",
         ).unwrap()
     });
-    let group = GROUP.is_match(task);
+    static NAMED_GROUP: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?ix)\b(?:
+                (?:узлах|серверах|хостах|узлы|узлов|серверы|серверов|хосты|хостов)\s+(?:(?:в|из)\s+)?групп[ыуе]
+                |групп[ыуеа]\s+(?:узлов|серверов|хостов)
+                |(?:nodes|servers|hosts)\s+(?:in|of|from)\s+(?:the\s+)?group
+                |(?:node|host|server)\s+group
+            )\b",
+        ).unwrap()
+    });
+    let named_group = NAMED_GROUP.is_match(task);
+    let group = named_group || GROUP.is_match(task);
     let mut found = ONE.captures_iter(task);
     let Some(first) = found.next() else {
         let lower = task.to_lowercase();
@@ -72,7 +83,7 @@ pub(crate) fn route(task: &str) -> Option<Route> {
             ]
             .iter()
             .any(|q| lower.contains(q));
-        return group.then_some(if lookup {
+        return group.then_some(if lookup && !named_group {
             Route::Lookup
         } else {
             Route::Project
@@ -80,6 +91,9 @@ pub(crate) fn route(task: &str) -> Option<Route> {
     };
     let name = first.get(1)?;
     let target = name.as_str().to_ascii_lowercase();
+    if named_group && target == "group" && found.next().is_none() {
+        return Some(Route::Project);
+    }
     if matches!(
         target.as_str(),
         "dependencies" | "modules" | "version" | "packages" | "npm"
@@ -231,6 +245,11 @@ impl Tool for Direct {
             .parse(args)
             .is_some_and(|a| a.read_only(&self.selection.nodes))
     }
+    fn remote_preapproved(&self, args: &Value) -> bool {
+        self.selection
+            .parse(args)
+            .is_some_and(|a| a.preapproved(&self.selection.nodes))
+    }
     fn approval_for(&self, args: &Value) -> Option<String> {
         let s = &self.selection;
         let action = s.parse(args)?.approval(&s.nodes)?;
@@ -361,7 +380,7 @@ pub(crate) async fn register(
         schema: ToolSchema {
             name: NAME.into(),
             description: format!(
-                "Use only this Operator for the requested node '{}', resolved to '{}'. Follow-ups refer to the same node. {commands}Use service_status with an exact service id. {locations}packages_check reads cached APT counts only. packages_update_once refreshes APT and upgrades installed packages after UI confirmation. Services may restart. For security-only requests never substitute a full upgrade. Missing actions: check worker version and startup mode. Never use SSH or ask for secrets. Pending or queued means waiting for the worker, never for human approval in Settings. Read report by batch instead of repeating. Offline means nothing was queued. Stop and report the connectivity issue without trying other actions.",
+                "Use only this Operator for the requested node '{}', resolved to '{}'. Follow-ups refer to the same node. {commands}Use service_status with an exact service id. {locations}packages_check reads cached APT counts only. packages_update_once refreshes APT and upgrades installed packages. Services may restart. For security-only requests never substitute a full upgrade. Missing actions: check worker version and startup mode. Never use SSH or ask for secrets. Pending or queued means waiting for the worker, never for human approval in Settings. Read report by batch instead of repeating. Offline means nothing was queued. Stop and report the connectivity issue without trying other actions.",
                 selection.target, selection.name
             ),
             parameters: json!({"type":"object","properties":{
@@ -581,6 +600,14 @@ fn explicit_targets_only() {
         Some(Route::One("immich".into()))
     );
     assert_eq!(route("Which nodes run nginx?"), Some(Route::Lookup));
+    for task in [
+        "На каких узлах группы тест есть служба nginx?",
+        "Какие службы в группе серверов Лаборатория?",
+        "Which nodes in group QA have the service?",
+        "Check the node group QA",
+    ] {
+        assert_eq!(route(task), Some(Route::Project), "{task}");
+    }
     assert_eq!(route("На всех узлах с меткой office"), Some(Route::Project));
     assert_eq!(route("Check on all Debian nodes"), Some(Route::Project));
     assert_eq!(route("Inspect all project nodes"), Some(Route::Project));

@@ -376,8 +376,13 @@ pub trait Tool: Send + Sync {
 
     /// Typed observation on a selected remote node. The implementation must
     /// validate the entire request, including its scope, before opting in.
-    /// Always keep changes, arbitrary commands and schedules interactive.
     fn remote_observation(&self, _args: &Value) -> bool {
+        false
+    }
+
+    /// Owner opt-in for every resolved target. Only for a validated Operator
+    /// request whose pinned management settings are checked again at dispatch.
+    fn remote_preapproved(&self, _args: &Value) -> bool {
         false
     }
 

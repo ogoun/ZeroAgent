@@ -16,6 +16,8 @@ pub(crate) struct Args {
     pub os: Option<Platform>,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     #[serde(default)]
     pub recipe: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -166,6 +168,15 @@ impl Args {
                 .is_some_and(|c| c.observation().is_some())
     }
 
+    pub(super) fn preapproved(&self, nodes: &Members) -> bool {
+        self.selected(nodes).is_ok_and(|selected| {
+            !selected.is_empty()
+                && selected
+                    .iter()
+                    .all(|(_, n)| n.details.management.automatic())
+        })
+    }
+
     pub(super) fn probe(&self) -> Option<Kind> {
         match self.action {
             ServiceStatus => Some(Kind::Service(self.service?)),
@@ -180,7 +191,11 @@ impl Args {
         matches!(self.action, Inventory | Report)
     }
     fn single(&self) -> bool {
-        self.node != "*" && !self.node.contains(',') && self.os.is_none() && self.tags.is_empty()
+        self.node != "*"
+            && !self.node.contains(',')
+            && self.os.is_none()
+            && self.tags.is_empty()
+            && self.group.is_none()
     }
     fn legacy(&self) -> bool {
         !self.grouped
@@ -246,6 +261,10 @@ impl Args {
             .filter(|(name, m)| {
                 let os = m.details.inventory.platform;
                 (self.node == "*" || names.contains(name.as_str()))
+                    && self
+                        .group
+                        .as_ref()
+                        .is_none_or(|g| m.details.management.group.as_ref() == Some(g))
                     && self.os.is_none_or(|want| {
                         want == os
                             || (want == Platform::Linux
@@ -394,13 +413,16 @@ impl Args {
             .filter(|(_, n)| now().unwrap_or(u64::MAX).saturating_sub(n.seen) >= 45)
             .count();
         let tags = self.tags.join(", ");
+        let group = self.group.as_ref().map_or_else(String::new, |name| {
+            format!(" · {} [{name}]", if ru { "Группа" } else { "Group" })
+        });
         Some(if ru {
             format!(
-                "{action}? Узлов {count}, без свежей связи {offline}. ОС {os}, метки [{tags}]. {names}{extra}"
+                "{action}? Узлов {count}, без свежей связи {offline}. ОС {os}, метки [{tags}]{group}. {names}{extra}"
             )
         } else {
             format!(
-                "{action}? Nodes {count}, last seen ≥45 s ago {offline}. OS {os}, tags [{tags}]. {names}{extra}"
+                "{action}? Nodes {count}, last seen ≥45 s ago {offline}. OS {os}, tags [{tags}]{group}. {names}{extra}"
             )
         })
     }
@@ -499,6 +521,9 @@ impl Args {
                 continue;
             }
             let mut item = json!({"name":name,"os":info.platform,"tags":node.details.tags,"seen":node.seen,"state":status});
+            if let Some(group) = &node.details.management.group {
+                item["group"] = json!(group);
+            }
             if self.action == Inventory {
                 item["recipes"] = json!(info.recipes.keys().collect::<Vec<_>>());
                 item["security_updates"] = info.security_updates.into();

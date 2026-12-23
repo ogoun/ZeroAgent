@@ -14,7 +14,7 @@
   let pictures=$derived(file?.some(f=>f.image));
   let canSubmit=$derived(taskReady && (!!draft.trim() || pictures));
   let canSave = $derived(!file && !reading && !!project && !!draft.trim() && !sending && drafts.length<20 && draft.length<=32768);
-  let impact = $state(''), decline = $state();
+  let impact = $state('');
   let choices = $state(null), approval = $state(false), reason = $state('');
   let feed = $state([]), question = $state(null), active = $state(0), menu = $state(false);
   let acceptsInput = $state(false), correction = $state(false);
@@ -136,6 +136,7 @@
     if (e.isComposing || e.repeat || e.defaultPrevented || find('dialog[open]')) return;
     if (e.key==='Escape') {
       if(menu) menu=false;
+      else if(e.target===field && question?.kind==='confirm')return;
       else if(form) send('','dismiss');
       else if(!busy && question?.kind==='confirm') reject();
       else if(!busy && choices){
@@ -166,7 +167,8 @@
     if(waiting && !busy){
       sheet('answer');
       menu=false;
-      const target=question.kind==='confirm'?decline:find('#answer');
+      if(question.hold && document.activeElement===field)return;
+      const target=question.kind==='confirm'?find('#prompt'):find('#answer');
       target?.focus({preventScroll:true});
     }
   });
@@ -200,6 +202,7 @@
     } else if (kind==='choices') choices=JSON.parse(text);
     else if (kind==='approval') approval=text==='edit'?'edit':true;
     else if (['ready','question','confirm','form'].includes(kind)) {
+      item.hold=kind==='confirm' && field && (document.activeElement===field || !!draft);
       reply=''; question=item;
       if (kind==='ready' && session.picker) tick().then(()=>question?.id===id && projectMemory());
       else if (kind==='ready' && focusInput) tick().then(()=>field?.focus());
@@ -306,7 +309,7 @@
   }
   function submit(e) {
     e.preventDefault();
-    if(question?.kind==='confirm') return reject();
+    if(question?.kind==='confirm')return;
     if (ready && canSubmit) {
       if(!general && session.bind && !/^[/@]/.test(draft.trim()))return projectMemory();
       if(file && /^[/@]/.test(draft.trim())){error='Файл можно приложить только к обычной задаче.';return;}
@@ -468,7 +471,7 @@
       {/if}
       {#if question && !ready}
         <form class="answer" class:warning={!!impact} aria-labelledby="prompt" onsubmit={submit}>
-          <strong role="alert" id="prompt">{promptTitle}</strong>
+          <strong role="alert" id="prompt" tabindex="-1">{promptTitle}</strong>
           {#key question.id}
           <div class="request">
           {#if impact}
@@ -492,7 +495,7 @@
               <input id="answer" aria-label="Причина отказа" placeholder="Причина отказа (необязательно)" maxlength="1024" autocomplete="off" disabled={busy} bind:value={reason}/>
             {/if}
             <div class="buttons">
-              <button bind:this={decline} aria-describedby="request" type="button" disabled={busy} onclick={reject}>{impact?'Отмена (N)':'Нет (N)'}</button>
+              <button aria-describedby="request" type="button" disabled={busy} onclick={reject}>{impact?'Отмена (N)':'Нет (N)'}</button>
               {#if approval==='edit'}
                 <button type="button" disabled={blockApproval} onclick={()=>send('/rule')}>Создать правило</button>
               {/if}
@@ -506,8 +509,9 @@
             </div>
           {/if}
         </form>
-      {:else if connection!=='exit'}
-        {#if saved.length}
+      {/if}
+      {#if connection!=='exit' && (!question || ready || question.hold)}
+        {#if saved.length && !question?.hold}
           <div class="drafts" aria-label="Черновики в этой вкладке">
             {#each saved as item}
               <div><button type="button" disabled={sending || !!file || reading} title={draft.trim()?'Обменять с черновиком':'Открыть черновик'} onclick={()=>restore(item)}>{item.text}</button><button type="button" aria-label="Удалить черновик" onclick={()=>drafts=drafts.filter(d=>d!==item)}>×</button></div>

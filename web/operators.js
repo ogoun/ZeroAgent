@@ -3,19 +3,20 @@ window.operators=async(parent,id,request,el,load)=>{
   if(parent&&!parent.open||document.querySelector('.operators'))return;
   if(!document.querySelector('link[href="/operators.css"]'))
     document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href:'/operators.css'}));
-  const [render,alerts]=await Promise.all([load('operatorNodes'),load('operatorAlerts')]);
+  const [render,alerts,directory]=await Promise.all([load('operatorNodes'),load('operatorAlerts'),load('operatorDirectory')]);
   if(parent&&!parent.open||document.querySelector('.operators'))return;
   alerts(request);
   const abort=new AbortController();
   const d=el(document.body,'dialog','','palette prefs operators');
   d.setAttribute('aria-label','Узлы');
   d.onkeydown=e=>e.stopPropagation();
+  const state={view:{},selected:new Set()};
   let query=window.operatorTarget||'',offset=0;
   window.operatorTarget='';
   let secret='',timer,busy=false;
   d.onclose=()=>{abort.abort();secret='';clearTimeout(timer);d.remove()};
   const top=el(d,'header');
-  el(top,'h2','Узлы');
+  el(top,'h2','Оператор');
   const button=(row,label,fn,primary=false)=>{
     const b=el(row,'button',label,primary?'primary':'');
     b.onclick=fn;return b;
@@ -47,7 +48,8 @@ window.operators=async(parent,id,request,el,load)=>{
     await load('operatorTasks');
     if(d.open)window.operatorAsk(name,d,parent);
   };
-  const display=({listen,failed,nodes,now,controller_version,invitation,total,limit,offset:start},focusList)=>{
+  const display=(data,focusList)=>{
+    const {listen,failed,nodes,now,controller_version,invitation,total,limit,offset:start}=data;
     offset=start;
     body.replaceChildren();
     alert.textContent=failed?'Приём не запущен. Проверьте адрес и свободен ли порт.':'';
@@ -105,7 +107,7 @@ window.operators=async(parent,id,request,el,load)=>{
     }
     const tools=controls(body);
     tools.classList.add('node-links');
-    if(total&&!secret){
+    if((data.all??total)&&!secret){
       const more=button(tools,'Добавить узел',()=>{
         const show=more.getAttribute('aria-expanded')==='false';
         more.setAttribute('aria-expanded',String(show));
@@ -117,38 +119,16 @@ window.operators=async(parent,id,request,el,load)=>{
     }
     const open=async mode=>{
       const fleet=await load('operatorFleet');
-      if(d.open)fleet({body,alert,controls,button,call,field,el,request,id,signal:abort.signal},mode);
+      if(d.open)fleet({body,alert,controls,button,call,field,el,request,id,signal:abort.signal,groups:data.groups,group:state.view.group},mode);
     };
     button(tools,'Как подключить Оператор вручную',()=>open('help')).className='node-help';
     button(tools,'Групповое задание',()=>open());
-    const bar=controls(body);
-    bar.classList.add('node-search');
-    const search=field('',query,'Поиск по имени узла',bar);
-    search.setAttribute('aria-label','Поиск по имени узла');
-    search.type='search';search.maxLength=48;
-    const show=(skip,value=query)=>call({action:'list'},value,skip,true);
-    const find=()=>show(0,search.value.trim());
-
-    search.onkeydown=e=>{
-      if(e.key==='Escape'){e.preventDefault();d.close()}
-      if(e.key==='Enter'){e.preventDefault();find()}
-    };
-    search.onsearch=()=>{if(!search.value&&query)show(0,'')};
-    button(bar,'Найти',find);
-    if(query)button(bar,'Сбросить',()=>show(0,''));
-    button(bar,'Обновить',()=>call());
-    const nav=controls(body);
-    nav.classList.add('node-count');
-    el(nav,'strong','Узлы · '+(total>limit?(start+1)+'–'+(start+nodes.length)+' / ':'')+total).setAttribute('role','status');
-    if(start)button(nav,'Назад',()=>show(start-limit));
-    if(start+nodes.length<total)button(nav,'Далее',()=>show(start+limit));
-
-    if(nodes.some(n=>n.last_seen!==null))el(body,'p','Для групп нужен доступ проекта.','node-hint');
+    const {search,nav,manage}=directory({state,data,body,alert,controls,button,call,field,el,query,open});
     const upgrade=version=>{
       const i=controller_version?.findIndex((n,i)=>n!==version[i]);
       return i>=0&&controller_version[i]>version[i]&&controller_version.join('.');
     };
-    render({body,el,controls,button,call,confirmation,open,ask},nodes,now,query,upgrade);
+    render({body,el,controls,button,call,confirmation,open,ask,manage},nodes,now,query,upgrade,data.all>0);
     if(nodes.length>10)button(controls(body),'↑ '+nav.firstChild.textContent,()=>search.focus());
     if(focusList){
       search.focus({preventScroll:true});
@@ -160,9 +140,19 @@ window.operators=async(parent,id,request,el,load)=>{
     if(busy)return;
     busy=true;body.inert=true;
     try{
-      const data=await request({id,op,query:filter,offset:skip},abort.signal,'operators');
+      const data=await request({id,op,query:filter,offset:skip,view:state.view},abort.signal,'operators');
       if(!d.open)return;
-      if(data.error){alert.textContent=data.error;return;}
+      if(data.error){
+        alert.textContent=op.action==='manage'?'Проверьте название группы и обновите список. Состав или настройки могли измениться.':data.error;
+        alert.scrollIntoView({block:'center'});return;
+      }
+      if(op.action==='manage'){
+        state.selected.clear();
+        if(state.view.group && !Object.hasOwn(data.groups,state.view.group)){
+          delete state.view.group;
+          busy=false;return await call({action:'list'},filter,0);
+        }
+      }
       window.operatorAlerts?.(request);
       if(op.action==='revoke'){secret='';clearTimeout(timer)}
       body.inert=false;

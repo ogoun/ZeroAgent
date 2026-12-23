@@ -72,7 +72,7 @@ if(process.env.BFG_TEST_SQLX) test('SQLx CLI applies a real local migration afte
     await expect(warning).not.toContainText('by_private_label');
     await page.reload();
     await expect(warning).toContainText('Новых таблиц — 2, индексов — 2');
-    await expect(page.getByText('Отмена (N)')).toBeFocused();
+    await expect(page.locator('#prompt')).toBeFocused();
     await page.getByText('Продолжить (y)').click();
     await ready();
     const verified=new DatabaseSync(file,{readOnly:true});
@@ -110,7 +110,7 @@ for(const scenario of ['accept','cancel','db','script','wal','program']){
       const warning=page.locator('.warning');
       await expect(warning).toContainText('Ожидают применения (1) — 1',{timeout:10000});
       await expect(warning).toContainText('23 Б');
-      await expect(page.getByText('Отмена (N)')).toBeFocused();
+      await expect(page.locator('#prompt')).toBeFocused();
       await page.reload();
       await expect(warning).toContainText('Ожидают применения (1) — 1');
       await expect(page.locator('body')).not.toContainText('private_details');

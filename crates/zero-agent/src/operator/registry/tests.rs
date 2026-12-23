@@ -239,6 +239,30 @@ async fn exercise_fleet(count: usize) {
         t.elapsed(),
         fs::metadata(CONTROLLER.path(home)).unwrap().len()
     );
+    {
+        use super::super::directory::{Edit, Mode, apply};
+        let t = Instant::now();
+        let names: Vec<String> = serde_json::from_value(page["matches"].clone()).unwrap();
+        assert_eq!(names.len(), count);
+        apply(
+            home,
+            page["revision"].as_str().unwrap().into(),
+            Edit::Create {
+                names,
+                group: "Staging".into(),
+                mode: Mode::Auto,
+            },
+        )
+        .unwrap();
+        eprintln!("{count} grouped in {:?}", t.elapsed());
+        let t = Instant::now();
+        let end = project_nodes(home, "p", None, "STAGING", usize::MAX).unwrap();
+        assert_eq!(end["total"], count);
+        assert_eq!(end["groups"]["Staging"]["count"], count);
+        assert_eq!(end["nodes"][0]["automatic"], true);
+        assert_ne!(end["revision"], page["revision"]);
+        eprintln!("group search + last page {:?}", t.elapsed());
+    }
     change(home, &last.name, &last.binding, |hub| {
         hub.assign(&last.name, "p", Some(("trusted", "v1")))
     })
@@ -858,4 +882,207 @@ async fn reboot_notice_reconciles_on_contact_and_dismissal_checks_the_receipt() 
     service.abort();
     let _ = service.await;
     tokio::task::yield_now().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn management_follows_enrollment_and_mixed_groups_still_ask() {
+    use super::super::{
+        directory::{Edit, Mode, View, apply, page},
+        fleet::{Args, members},
+        probe,
+    };
+    use serde_json::json;
+    use za_operator::{ConsoleMode, Inventory, Platform};
+    let temp = Home::new();
+    let dir = &temp.0;
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = socket.local_addr().unwrap();
+    let mut db = Registry::open(dir, true).unwrap();
+    let server = tokio::spawn({
+        let home = dir.clone();
+        async move { serve(&home, socket).await }
+    });
+    let info = Inventory {
+        platform: Platform::Debian,
+        console: Some(ConsoleMode::Confirm),
+        ..Default::default()
+    };
+    let mut workers = Vec::new();
+    for name in ["lab", "stage", "prod"] {
+        let t = now().unwrap();
+        let ticket = db.issue(name, t).unwrap().0;
+        let mut worker = Operator::from_invite(addr, &ticket, t).unwrap();
+        worker.check_in(t, info.clone()).await.unwrap();
+        db.change(name, |hub| {
+            hub.tag(name, vec!["site".to_owned()])?;
+            hub.assign(name, "p", Some(("trust", name)))
+        })
+        .unwrap();
+        workers.push(worker);
+    }
+    let list = || page(dir, "p", Some("trust"), "", 0, &View::default()).unwrap();
+    let proof = || list()["revision"].as_str().unwrap().to_string();
+    let select = || members(&db.project("p").unwrap(), "p", "trust");
+    let script = |name: &str| {
+        serde_json::from_value::<Args>(
+            json!({"node":name,"action":"command","command":"echo test"}),
+        )
+        .unwrap()
+    };
+    let group: Args = serde_json::from_value(
+        json!({"node":"*","group":"Лаб","action":"command","command":"echo test"}),
+    )
+    .unwrap();
+    let first = proof();
+    assert!(!script("lab").preapproved(&select()));
+    assert!(!group.preapproved(&select()));
+    apply(
+        dir,
+        first.clone(),
+        Edit::Create {
+            names: vec!["stage".into(), "lab".into()],
+            group: "Лаб".into(),
+            mode: Mode::Auto,
+        },
+    )
+    .unwrap();
+    assert!(group.preapproved(&select()));
+    assert!(!script("*").preapproved(&select()));
+    assert!(!script("lab,prod").preapproved(&select()));
+    assert!(script("lab,stage").preapproved(&select()));
+    let old = select();
+    let view = serde_json::from_value(
+        json!({"os":"linux","sort":"name","desc":true,"mode":"auto","group":"Лаб"}),
+    )
+    .unwrap();
+    assert_eq!(
+        page(dir, "p", None, "SITE", 0, &view).unwrap()["matches"],
+        json!(["stage", "lab"])
+    );
+    assert_eq!(page(dir, "p", None, "лаб", 0, &view).unwrap()["total"], 2);
+    assert_eq!(
+        apply(
+            dir,
+            first,
+            Edit::Disband {
+                group: "Лаб".into()
+            }
+        ),
+        Err(Error::Changed)
+    );
+    let before = proof();
+    assert!(
+        apply(
+            dir,
+            before.clone(),
+            Edit::Override {
+                names: vec!["lab".into(), "unknown".into()],
+                mode: Mode::Confirm
+            }
+        )
+        .is_err()
+    );
+    assert_eq!(proof(), before);
+    workers[0]
+        .check_in(now().unwrap(), info.clone())
+        .await
+        .unwrap();
+    assert_eq!(proof(), before);
+    apply(
+        dir,
+        before,
+        Edit::Override {
+            names: vec!["lab".into()],
+            mode: Mode::Confirm,
+        },
+    )
+    .unwrap();
+    assert!(!group.preapproved(&select()));
+    assert_eq!(
+        probe::verify(&db.node("lab").unwrap(), "lab", &old["lab"], None),
+        Err(Error::Changed)
+    );
+    assert_eq!(
+        probe::command(&db, &group, &old, Some(("p", "trust")), "owner"),
+        Err(Error::Changed)
+    );
+    assert!(
+        db.node("stage")
+            .unwrap()
+            .overview("stage")
+            .unwrap()
+            .active
+            .is_none()
+    );
+    apply(
+        dir,
+        proof(),
+        Edit::Update {
+            group: "Лаб".into(),
+            name: "Test".into(),
+            mode: Mode::Confirm,
+        },
+    )
+    .unwrap();
+    assert!(!script("stage").preapproved(&select()));
+    apply(
+        dir,
+        proof(),
+        Edit::Move {
+            names: vec!["prod".into()],
+            group: Some("Test".into()),
+        },
+    )
+    .unwrap();
+    apply(
+        dir,
+        proof(),
+        Edit::Update {
+            group: "Test".into(),
+            name: "Test".into(),
+            mode: Mode::Auto,
+        },
+    )
+    .unwrap();
+    assert!(script("prod,stage").preapproved(&select()));
+    assert!(!script("lab").preapproved(&select()));
+    apply(
+        dir,
+        proof(),
+        Edit::Override {
+            names: vec!["lab".into()],
+            mode: Mode::Inherit,
+        },
+    )
+    .unwrap();
+    assert!(script("*").preapproved(&select()));
+    revoke(dir, "prod").unwrap();
+    let t = now().unwrap();
+    let token = Registry::open(dir, false)
+        .unwrap()
+        .issue("prod", t)
+        .unwrap()
+        .0;
+    let mut replacement = Operator::from_invite(addr, &token, t).unwrap();
+    replacement.check_in(t, info).await.unwrap();
+    assert!(
+        !db.node("prod")
+            .unwrap()
+            .details("prod")
+            .unwrap()
+            .management
+            .automatic()
+    );
+    apply(
+        dir,
+        proof(),
+        Edit::Disband {
+            group: "Test".into(),
+        },
+    )
+    .unwrap();
+    assert!(!script("stage").preapproved(&select()));
+    assert_eq!(list()["groups"], json!({}));
+    server.abort();
+    let _ = server.await;
 }

@@ -30,3 +30,42 @@ for(const colorScheme of ['light','dark'])test('prompt focus stays visible over 
     await expect(page).toHaveTitle('ZeroAgent');
   });
 });
+
+test('an incoming approval leaves the draft and caret intact until an explicit decision',async({page},info)=>{
+  let respond;
+  await withLocalModel(page,info,(messages,res)=>{
+    respond=()=>{
+      const tool={index:0,id:'edit',type:'function',function:{name:'bash',arguments:JSON.stringify({cmd:'echo test'})}};
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content:null},null],[{tool_calls:[tool]},null],[{},'tool_calls']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    };
+  },async({ready})=>{
+    await page.getByLabel('Режим работы').selectOption('ask');
+    await expect(page.getByLabel('Режим работы')).toHaveValue('ask');
+    const draft=page.getByLabel('Задача',{exact:true});
+    await draft.fill('Проверь команду');
+    await page.getByLabel('Отправить',{exact:true}).click();
+    await expect.poll(()=>!!respond).toBe(true);
+    await draft.fill('только чтение');
+    await draft.evaluate(el=>el.setSelectionRange(6,6));
+    respond();
+    const card=page.locator('.answer');
+    await expect(card).toContainText('Требуется подтверждение');
+    await expect(draft).toBeFocused();
+    await page.keyboard.press('Space');
+    await page.keyboard.type('x');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Enter');
+    await expect(draft).toHaveValue('только x\n чтение');
+    await expect(card).toBeVisible();
+    const reason=card.getByLabel('Причина отказа');
+    await reason.fill('позже');
+    await reason.press('Enter');
+    await expect(card).toBeVisible();
+    await card.getByRole('button',{name:'Нет (N)'}).click();
+    await ready();
+    await expect(draft).toHaveValue('только x\n чтение');
+  });
+});

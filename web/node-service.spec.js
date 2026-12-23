@@ -19,6 +19,8 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     // both bind to the exact same script that a well-formed call would use.
     {node:'lab',action:'command">'+script},
     {node:'lab',action:'command">'+script},
+    {node:'lab',action:'command',command:script},
+    {node:'lab',action:'command',command:script},
   ];
   const btn=name=>page.getByRole('button',{name,exact:true});
   await withLocalModel(page,info,(messages,res,tools)=>{
@@ -91,7 +93,7 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     await ready();
     await page.getByLabel('Режим работы').selectOption('auto');
     await ask('Выполни сценарий verify на узле lab');
-    await expect(btn('Нет (N)')).toBeFocused();
+    await expect(page.locator('#prompt')).toBeFocused();
     await expect(feed).toContainText('Узел «lab». Запустить локальный сценарий «verify» один раз');
     expect(tick('lab')).toBe(0);
     await btn('Нет (N)').click();
@@ -102,7 +104,7 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     expect(afterDenial.history).toHaveLength(1);
     expect(afterDenial.history[0].job.kind.service).toBe(service);
     await ask('Запусти verify ещё раз на узле lab');
-    await expect(btn('Нет (N)')).toBeFocused();
+    await expect(page.locator('#prompt')).toBeFocused();
     await btn('Да (y)').click();
     await expect(feed).toContainText('answered-4');
     await ready();
@@ -126,7 +128,7 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     await expect(btn('Нет (N)')).toHaveCount(0);
     const before=(await tasks()).history.length;
     await ask('Выполни тест на узле lab');
-    await expect(btn('Нет (N)')).toBeFocused();
+    await expect(page.locator('#prompt')).toBeFocused();
     await expect(feed).toContainText('[lab]');
     await expect(feed).toContainText(script);
     expect(poll()).toBe(0);
@@ -136,7 +138,7 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     expect((await tasks()).history).toHaveLength(before);
     expect((await tasks()).schedules).toHaveLength(0);
     await ask('Запусти тест ещё раз на узле lab');
-    await expect(btn('Нет (N)')).toBeFocused();
+    await expect(page.locator('#prompt')).toBeFocused();
     await btn('Да (y)').click();
     await finish(7);
     expect(results[6]).toContain('node-sample');
@@ -145,6 +147,56 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     const after=await tasks();
     expect(after.history.at(-1).report.exit.code).toBe(7);
     expect(JSON.stringify(after)).not.toContain('node-sample');
+
+    // Both workers belong to an auto group. A node override takes precedence.
+    const d=page.locator('dialog.operators');
+    const card=name=>d.locator('li').filter({hasText:name});
+    await btn('Оператор').click();
+    await d.getByLabel('Выбрать узел lab',{exact:true}).check();
+    await d.getByLabel('Выбрать узел second',{exact:true}).check();
+    await btn('Создать группу').click();
+    await d.getByLabel('Название группы').fill('Лаборатория');
+    await d.getByLabel('Режим группы').selectOption('auto');
+    await expect(d.locator('.directory-warning')).toBeVisible();
+    await btn('Сохранить').click();
+    await expect(d.getByRole('button',{name:'Без подтверждений',exact:true})).toHaveCount(2);
+    await d.getByLabel('Сортировка').selectOption('name');
+    await d.getByLabel('По возрастанию').click();
+    await expect(d.locator('li').first()).toContainText('second');
+    await card('second').getByRole('button',{name:'Без подтверждений'}).click();
+    await d.getByLabel('Режим узла').selectOption('confirm');
+    await btn('Сохранить').click();
+    await expect(card('second')).toContainText('Индивидуально');
+    await d.getByLabel('Все режимы').selectOption('auto');
+    await expect(d.locator('li')).toHaveCount(1);
+    await expect(card('lab')).toContainText('Лаборатория');
+    await btn('Сбросить').click();
+    await expect(d.locator('li')).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await page.getByLabel('Режим работы').selectOption('ask');
+    await expect(page.getByLabel('Режим работы')).toHaveValue('ask');
+    expect(poll()).toBe(0);
+    await ask('Снова выполни тест на узле lab');
+    await finish(8);
+    expect(results[7]).toContain('node-sample');
+    expect(calls[7].find(t=>t.name==='operator_task').description).toContain('Health alone cannot prove data preservation');
+    await expect(btn('Нет (N)')).toHaveCount(0);
+    await btn('Оператор').click();
+    await d.getByLabel('Все группы').selectOption({label:'Лаборатория'});
+    await btn('Настройки группы').click();
+    await expect(d).toContainText('Индивидуальные настройки сохранятся · 1');
+    await d.getByLabel('Режим группы').selectOption('confirm');
+    await btn('Сохранить').click();
+    await expect(card('lab')).toContainText('С подтверждением');
+    await page.keyboard.press('Escape');
+    await ask('Проведи тест на узле lab');
+    await expect(page.locator('#prompt')).toBeFocused();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Enter');
+    await expect(btn('Нет (N)')).toBeVisible();
+    await btn('Нет (N)').click();
+    await ready();
+    expect((await tasks()).history).toHaveLength(after.history.length+1);
   },{script:true,trusted:null,operatorListen:'127.0.0.1:0'});
 });
 

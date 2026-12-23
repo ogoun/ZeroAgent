@@ -3,6 +3,7 @@
 mod autostart;
 mod console;
 pub(crate) mod direct;
+pub(crate) mod directory;
 pub(crate) mod fleet;
 pub(crate) mod listener;
 mod operations;
@@ -206,35 +207,21 @@ pub(crate) fn warnings(
         .collect())
 }
 
-pub(crate) fn project_nodes(
+#[cfg(test)]
+fn project_nodes(
     home: &Path,
     project: &str,
     trust: Option<&str>,
     query: &str,
     offset: usize,
 ) -> Result<serde_json::Value> {
-    const PAGE: usize = 50;
-    if !CONTROLLER.exists(home) {
-        return Ok(serde_json::json!({"nodes":[],"total":0,"offset":0,"limit":PAGE}));
-    }
-    let (hub, total, start) = Registry::open(home, false)?.page(query, offset, PAGE)?;
-    let mut nodes = Vec::new();
-    for node in hub.status() {
-        let mut v = serde_json::to_value(&node).map_err(|_| Error::Storage)?;
-        v["details"] = serde_json::json!(hub.details(&node.name));
-        if let Some(notice) = hub.overview(&node.name).and_then(|state| state.reboot) {
-            v["reboot"] = serde_json::json!(notice);
-        }
-        v["assigned"] = hub.assigned(&node.name, project).into();
-        v["trusted"] = trust.is_some().into();
-        v["enabled"] = trust
-            .and_then(|t| hub.authorization(&node.name, project, t))
-            .is_some()
-            .into();
-        nodes.push(v);
-    }
-    Ok(
-        serde_json::json!({"controller_version":za_operator::release::current(),"nodes":nodes,"total":total,"offset":start,"limit":PAGE}),
+    directory::page(
+        home,
+        project,
+        trust,
+        query,
+        offset,
+        &directory::View::default(),
     )
 }
 

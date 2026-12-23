@@ -57,6 +57,7 @@ if(read('fileChecks.js').length>3*1024) throw Error('Project commands exceed the
 if(read('policyView.js').length>4*1024) throw Error('Policy details exceed their lazy budget');
 if(read('auditView.js').length>4*1024) throw Error('Access log exceeds its lazy budget');
 if(read('operators.js').length>6*1024) throw Error('Operator settings exceed their lazy budget');
+if(read('operatorDirectory.js').length>10*1024 || gzipSync(read('directory.css'),{level:9}).length>2*1024) throw Error('Operator directory exceeds its lazy budget');
 if(read('operatorNodes.js').length>4*1024 || gzipSync(read('operators.css'),{level:9}).length>2800) throw Error('Node list exceeds its lazy budget');
 if(read('operatorFleet.js').length>8*1024) throw Error('Operator groups exceed their lazy budget');
 if(read('operatorTasks.js').length>4*1024) throw Error('Operator tasks exceed their lazy budget');

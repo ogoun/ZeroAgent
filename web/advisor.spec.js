@@ -52,7 +52,7 @@ test('advisor asks before sharing a single question and can be disabled again',a
     await expect(request).toContainText(question,{timeout:15000});
     await expect(request).toContainText('second · '+new URL(endpointUrl).origin);
     await expect(request).toContainText('[y/N]');
-    await expect(page.getByText('Нет (N)',{exact:true})).toBeFocused();
+    await expect(page.locator('#prompt')).toBeFocused();
     await expect(page.locator('.feed')).toContainText(question);
     expect(consultations).toHaveLength(0);
     await page.getByText('Нет (N)',{exact:true}).click();

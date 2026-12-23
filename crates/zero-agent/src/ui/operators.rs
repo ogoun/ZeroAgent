@@ -47,6 +47,10 @@ pub(super) struct Panel {
 #[serde(deny_unknown_fields, rename_all = "snake_case", tag = "action")]
 enum Action {
     List {},
+    Manage {
+        revision: String,
+        edit: operator::directory::Edit,
+    },
     Start {
         listen: SocketAddr,
     },
@@ -104,6 +108,8 @@ struct Form {
     query: String,
     #[serde(default)]
     offset: usize,
+    #[serde(default)]
+    view: operator::directory::View,
 }
 
 impl Panel {
@@ -127,6 +133,7 @@ impl Panel {
         trust: Option<&str>,
         query: &str,
         offset: usize,
+        view: &operator::directory::View,
     ) -> Result<Value, Error> {
         let home = &self.home;
         let mut current = self.serving.lock().map_err(|_| Error::Storage)?;
@@ -134,6 +141,8 @@ impl Panel {
         let mut code = None;
         match op {
             Action::List {} => (),
+            Action::Manage { revision, edit } => operator::directory::apply(home, revision, edit)?,
+
             Action::Tags {
                 name,
                 binding,
@@ -209,7 +218,7 @@ impl Panel {
                 return operator::overview(home, &name, &binding);
             }
         }
-        let mut page = operator::project_nodes(home, project, trust, query, offset)?;
+        let mut page = operator::directory::page(home, project, trust, query, offset, view)?;
         page["now"] = operator::now()?.into();
         page["listen"] = json!(current.active.as_ref().map(|s| s.address));
         page["failed"] = json!(current.failed);
@@ -243,6 +252,7 @@ pub(super) async fn settings(
         op,
         query,
         offset,
+        view,
     } = serde_json::from_str(&input).map_err(|_| Code::BAD_REQUEST)?;
     let path = app.session.with_ready(id, |p| (p.to_path_buf(), false))?;
     let project = crate::home::project_id(&path).map_err(|_| Code::CONFLICT)?;
@@ -251,6 +261,7 @@ pub(super) async fn settings(
         Action::Assign { .. }
             | Action::DismissReboot { .. }
             | Action::Tags { .. }
+            | Action::Manage { .. }
             | Action::Fleet { .. }
             | Action::List {}
             | Action::Start { .. }
@@ -272,7 +283,7 @@ pub(super) async fn settings(
         }
         let body = app
             .operators
-            .apply(op, &project, trust.as_deref(), &query, offset)
+            .apply(op, &project, trust.as_deref(), &query, offset, &view)
             .unwrap_or_else(|e| json!({"error":e.to_string()}));
         (
             (

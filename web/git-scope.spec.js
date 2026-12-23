@@ -33,7 +33,7 @@ for(const scenario of ['names','directory','index','nested','cwd']){
       await expect(warning).not.toContainText(files[2]);
       if(directory)await expect(warning).toContainText(files[1]);
       else await expect(warning).not.toContainText(files[1]);
-      await expect(page.getByText('Отмена (N)')).toBeFocused();
+      await expect(page.locator('#prompt')).toBeFocused();
       await page.reload();
       await expect(warning).toContainText(files[0]);
       if(scenario==='index'||scenario==='nested'){

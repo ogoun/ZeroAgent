@@ -57,6 +57,11 @@ test('node dialog adapts to narrow screens, long names, tags and project control
       await page.setViewportSize({width,height});
       await fits(d);
       await expect(d.locator('.node-title')).toHaveCSS('min-width','0px');
+      const title=await d.locator('.node-title').boundingBox();
+      const check=await d.locator('.directory-check').boundingBox();
+      expect(title.x).toBeGreaterThan(check.x+check.width);
+      expect(title.width).toBeGreaterThan(170);
+      if(width>850)expect((await d.locator('.directory-filters').boundingBox()).height).toBeLessThan(60);
       if(width===1440||width===390||width===760)await d.screenshot({path:info.outputPath('dialog-'+width+'.png')});
     }
     nodes.push(node('db-archive-'.padEnd(48,'w'),0,true,['production','k'.repeat(48)]));
@@ -204,4 +209,43 @@ test('a reboot notification opens the right card, clears on a fresh check and ca
     expect(calls).toBe(0);
     await page.keyboard.press('Escape');
   });
+});
+
+test('English directory keeps a multi-page selection and names the scope of automatic approvals',async({page},info)=>{
+  await withLocalModel(page,info,()=>{},async()=>{
+    await page.evaluate(()=>localStorage.setItem('zero.appearance.v1',JSON.stringify({language:'en'})));
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang','en');
+    const names=['server-a','server-b'];
+    const now=1500000000;
+    await page.route('**/api/operators',route=>{
+      const {offset=0}=route.request().postDataJSON();
+      const details={tags:['web'],inventory:{platform:'ubuntu',recipes:{},console:'confirm'}};
+      const nodes=[{name:names[offset],last_seen:now,details,trusted:true}];
+      return route.fulfill({json:{total:2,all:2,nodes,limit:1,offset,now,revision:'same',matches:names,listen:'0.0.0.0:7744'}});
+    });
+    const button=(box,name)=>box.getByRole('button',{name,exact:true});
+    await button(page,'Operator').click();
+    const d=page.locator('dialog.operators');
+    await d.getByLabel('Select node server-a').check();
+    await button(d,'Next').click();
+    await d.getByLabel('Select node server-b').check();
+    await button(d,'Node approval mode').click();
+    await expect(d).toContainText('server-a, server-b');
+    await expect(d.locator('.directory-warning')).toBeHidden();
+    await d.getByLabel('Node mode').selectOption('auto');
+    await expect(d.locator('.directory-warning')).toContainText('all connected projects');
+    await expect(d).not.toContainText(/[а-яё]/i);
+    await page.setViewportSize({width:360,height:720});
+    expect(await d.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+    await d.screenshot({path:info.outputPath('mode-en.png')});
+    await button(d,'Cancel').click();
+    await expect(d.getByLabel('Select node server-b')).toBeChecked();
+    await button(d,'Clear selection · 2').click();
+    await expect(d.getByLabel('Select node server-b')).not.toBeChecked();
+    await page.keyboard.press('Escape');
+    await page.evaluate(()=>localStorage.setItem('zero.appearance.v1',JSON.stringify({language:'ru'})));
+    await page.reload();
+    await expect(page.getByLabel('Задача',{exact:true})).toBeVisible();
+  },{trusted:null});
 });

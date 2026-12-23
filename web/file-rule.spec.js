@@ -33,7 +33,7 @@ test('an edit rule survives a page reload but stays within one file and task',as
     await send('Измени два файла');
     const button=name=>page.getByRole('button',{name,exact:true});
     const no=button('Нет (N)'),rule=button('Создать правило'),once=button('Один раз (y)');
-    await expect(no).toBeFocused();
+    await expect(page.locator('#prompt')).toBeFocused();
     const reason=page.getByLabel('Причина отказа');
     await reason.fill('передумал');
     await expect(rule).toBeDisabled();
@@ -43,13 +43,13 @@ test('an edit rule survives a page reload but stays within one file and task',as
     await expect(page.locator('.answer')).toContainText('файла note.txt');
     await page.reload();
     await expect(page.locator('.answer')).toContainText('до паузы или конца задачи');
-    await expect(no).toBeFocused();
+    await expect(page.locator('#prompt')).toBeFocused();
     await expect(rule).toHaveCount(0);
     expect(contents()).toEqual(['before','before']);
     await button('Да (y)').click();
     await expect.poll(()=>n,{timeout:15000}).toBe(6);
     await expect(rule).toBeVisible();
-    await expect(no).toBeFocused();
+    await expect(page.locator('#prompt')).toBeFocused();
     expect(contents()).toEqual(['after','before']);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
     await no.click();

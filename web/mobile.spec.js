@@ -51,7 +51,7 @@ test.describe('touch chat', () => {
       await page.setViewportSize({width:360,height:740});
       await send.tap();
       const reject=page.locator('.answer .buttons button').first();
-      await expect(reject).toBeFocused();
+      await expect(page.locator('#prompt')).toBeFocused();
       await within(reject,0,740);
       await expect(page.locator('#prompt')).toHaveText('Требуется подтверждение');
       await snap('approval');

@@ -490,7 +490,8 @@ for(const mode of ['file','external','chat','compare'])test('live screenshot '+m
     await expect(state).toHaveText(/^(Готов к работе|Нужен ответ)$/,{timeout:145000});
     if(external){
       await expect(state).toHaveText('Нужен ответ');
-      await expect(page.getByText('Нет (N)',{exact:true})).toBeFocused();
+      await expect(page.locator('#prompt')).toBeVisible();
+      await expect(page.locator('#prompt:focus, .composer textarea:focus')).toHaveCount(1);
       const folder=resolve(home,'projects');
       const db=new DatabaseSync(resolve(folder,readdirSync(folder)[0],'journal.db'),{readOnly:true});
       try{
@@ -534,7 +535,9 @@ for(const approve of [false,true])test('external image '+(approve?'allow':'deny'
     await task(page).fill('Прочитай «'+path+'».');
     await task(page).press('Enter');
     const no=page.getByText('Нет (N)',{exact:true});
-    await expect(no).toBeFocused({timeout:15000});
+    await expect(no).toBeVisible({timeout:15000});
+    await expect(no).not.toBeFocused();
+    await expect(page.locator('#prompt:focus, .composer textarea:focus')).toHaveCount(1);
     const prompt=page.locator('.feed article').filter({hasText:'вне проекта'}).last();
     await expect(prompt).toContainText('Внешний снимок.png');
     expect(calls).toHaveLength(1);

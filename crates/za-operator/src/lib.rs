@@ -3,7 +3,7 @@ mod console;
 pub use console::{Console, ConsoleMode, ConsoleResult, Observation};
 pub mod install;
 mod inventory;
-pub use inventory::{Details, Inventory, Platform, RecipeId, ServiceName, label};
+pub use inventory::{Details, Inventory, Management, Platform, RecipeId, ServiceName, label};
 mod pairing;
 mod paths;
 pub use paths::{ServicePaths, UnitPaths, location_key, location_path};

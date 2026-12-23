@@ -193,7 +193,7 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     };
     await ask(1);
     expect(calls[0]).toContain('Known names: lab');
-    await expect(button(page,'Нет (N)')).toBeFocused();
+    await expect(page.locator('#prompt')).toBeFocused();
     await expect(page.locator('.feed')).toContainText('Запустить локальный сценарий «verify» один раз');
     await expect(page.locator('.feed')).toContainText('метки [office]');
     await button(page,'Да (y)').click();
@@ -275,7 +275,7 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     await accept();
     await expect(button(d,'Убрать доступ проекта')).toBeVisible();
     await ask(4);
-    await expect(button(page,'Нет (N)')).toBeFocused();
+    await expect(page.locator('#prompt')).toBeFocused();
     expect(command(['revoke','lab'],undefined,home)).toBe(0);
     await button(page,'Да (y)').click();
     await expect.poll(()=>results).toEqual(['queued','ports','changed']);

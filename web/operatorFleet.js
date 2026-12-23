@@ -1,5 +1,5 @@
 // The same selector, authorization checks and batch receipts serve chat and the UI.
-window.operatorFleet=({body,alert,controls,button,call,field,el,request,id,signal},mode)=>{
+window.operatorFleet=({body,alert,controls,button,call,field,el,request,id,signal,groups={},group},mode)=>{
   body.replaceChildren(); alert.textContent='';
   const bar=controls(body);
   const back=button(bar,'← Узлы',()=>call());
@@ -36,6 +36,9 @@ window.operatorFleet=({body,alert,controls,button,call,field,el,request,id,signa
   };
   const names=field('Имена через запятую или * для всех','*','office-1, office-2');
   const os=select('Операционная система',{'':'Все системы',linux:'Linux',debian:'Debian',ubuntu:'Ubuntu',windows:'Windows'});
+  const filter=select('Группа',{'':'Все группы'});
+  for(const name of Object.keys(groups))el(filter,'option',name).value=name;
+  filter.value=group||'';
   const tags=field('Все указанные метки','','office, web');
   const action=select('Действие',{inventory:'Доступные действия',report:'Результаты',listeners_once:'Проверить порты',
     listeners_weekly:'Проверять порты еженедельно',security_updates_once:'Установить обновления безопасности',
@@ -56,11 +59,12 @@ window.operatorFleet=({body,alert,controls,button,call,field,el,request,id,signa
     send.textContent=read()?'Показать':action.value==='listeners_once'?'Проверить порты':'Проверить состав';
     output.replaceChildren();alert.textContent='';
   };
-  for(const control of [names,os,tags,action,recipe,batch])control.oninput=reset;
+  for(const control of [names,os,filter,tags,action,recipe,batch])control.oninput=reset;
   reset();
   async function submit(offset=0,proof){
     const args={node:names.value.trim(),action:action.value,tags:split(tags.value),offset};
     if(os.value)args.os=os.value;
+    if(filter.value)args.group=filter.value;
     if(!recipe.parentElement.hidden)args.recipe=recipe.value.trim();
     if(!batch.parentElement.hidden&&batch.value)args.batch=Number(batch.value);
     if(!args.node)return names.focus();

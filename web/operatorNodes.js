@@ -1,6 +1,6 @@
 // Build only the current page. Names and tags are text, never markup.
-window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask},nodes,now,query,upgrade)=>{
-    if(!nodes.length)el(body,'p',query?'Нет совпадений. Проверьте имя узла.':'Подключите первый узел по SSH или создайте приглашение.','node-empty');
+window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask,manage},nodes,now,query,upgrade,filtered)=>{
+    if(!nodes.length)el(body,'p',query||filtered?'Нет совпадений. Проверьте поиск и фильтры.':'Подключите первый узел по SSH или создайте приглашение.','node-empty');
     const list=el(body,'ul','','node-list');
     for(const node of nodes){
       const name=node.name,binding=node.binding;
@@ -14,6 +14,7 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask},nodes
         !connected?'Ожидает ответа':live?'На связи':seconds<60?'Ответ менее минуты назад':'Ответ '+Math.floor(seconds/60)+' мин назад',live?'node-state live':'node-state');
       if(connected)status.title=new Date(node.last_seen*1000).toLocaleString('ru-RU');
       if(connected){
+        manage(node,line,main);
         const {inventory,tags}=node.details;
         const meta=el(main,'div','','node-meta');
         el(meta,'span',inventory.platform);
@@ -21,7 +22,7 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask},nodes
         window.operatorReboot(card,node,el,button,call,query===name);
         const access=el(card,'div','','node-access');
         el(access,'span',node.enabled?'Проект подключён':node.assigned?'Доверие изменилось':node.trusted?'Без доступа проекта':'Для групп подтвердите доверие к папке');
-        const available=[inventory.console==='confirm'?'Команды с подтверждением':inventory.console==='read'&&'Команды чтения',inventory.service_paths&&'Каталоги служб',inventory.services&&'Проверка служб',inventory.packages&&(inventory.security_updates?'Обновления пакетов APT':'Проверка пакетов APT'),inventory.listeners&&'Слушающие TCP-порты',inventory.security_updates&&'Обновления безопасности',...Object.keys(inventory.recipes)].filter(Boolean);
+        const available=[inventory.console==='read'?'Команды чтения':inventory.console&&'Консольные команды',inventory.service_paths&&'Каталоги служб',inventory.services&&'Проверка служб',inventory.packages&&(inventory.security_updates?'Обновления пакетов APT':'Проверка пакетов APT'),inventory.listeners&&'Слушающие TCP-порты',inventory.security_updates&&'Обновления безопасности',...Object.keys(inventory.recipes)].filter(Boolean);
         el(access,'span',available.join(' · ')||'Разрешён только просмотр сведений');
         if(inventory.version){
           const {version,self_update,update_failed}=inventory;
@@ -40,7 +41,7 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask},nodes
       if(connected&&(node.trusted||node.assigned)){
         const enabled=!node.assigned;
         const label=enabled?'Дать доступ проекту':'Убрать доступ проекта';
-        button(row,label,()=>confirmation(row,label+' · '+name+'? '+(enabled?'Проект увидит узел и метки. Изменения и расписания требуют подтверждения.':'Групповые расписания проекта будут отменены.'),{action:'assign',name,binding,enabled}));
+        button(row,label,()=>confirmation(row,label+' · '+name+'? '+(enabled?node.automatic?'Проект сможет выполнять команды без подтверждений с правами Оператора.':'Проект увидит узел и метки. Для команд действует режим узла.':'Групповые расписания проекта будут отменены.'),{action:'assign',name,binding,enabled}));
       }
       button(row,'Отозвать',()=>confirmation(row,'Отозвать доступ для '+name+'?',{action:'revoke',name,binding})).className='revoke';
     }

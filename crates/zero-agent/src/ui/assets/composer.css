@@ -10,3 +10,6 @@
 .attachments{max-height:28dvh;overflow:auto;display:grid;gap:4px}
 .attachment img{max-width:92px;max-height:62px;vertical-align:middle;border-radius:6px;margin-right:8px;object-fit:contain}
 .attachments small{color:var(--muted);padding:0 6px}
+.controls{margin-bottom:10px}
+.controls span{margin-right:auto}
+.controls button[aria-expanded=true]{background:var(--tint);color:var(--accent);border-color:var(--accent)}

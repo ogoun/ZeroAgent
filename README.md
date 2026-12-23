@@ -641,7 +641,7 @@ bfg schedule watch
 
 To connect a host you administer manually, check **Settings → Nodes** for the listening address and create an invitation for a named node. A single-use invitation expires in ten minutes. Transfer it securely outside the project. On the node, pipe the invitation to `bfg operator join --agent HOST:PORT`, then run `bfg operator run --once` to test connectivity. Keep `bfg operator run` running to accept work. Use the node name in tasks. Keep credentials and invitation contents out of prompts. Revoke a node with `bfg operator revoke NAME` on the agent.
 
-**Managing many nodes.** The current source version has no fixed limit on registered nodes. In **Settings → Nodes**, search by any part of a name and press Enter. Search ignores case and covers the entire registry. Each page shows up to 50 matches. Run `bfg operator list` for the full list. Names must be unique regardless of case. Grant each trusted project access to the nodes it needs. For a single node use its name or a unique tag.
+**Managing many nodes.** The current source version has no fixed limit on registered nodes. In **Operator**, search by name, tag or group and press Enter. Filter by connection, OS, group or mode. Sort by last contact to find stale nodes. Search ignores case and covers the entire registry. Each page shows up to 50 matches. Run `bfg operator list` for the full list. Names must be unique regardless of case. Grant each trusted project access to the nodes it needs. For a single node use its name or a unique tag.
 
 **Upgrading the controller from 0.0.1.** Stop older controller processes and back up `ZA_HOME/operator-controller.bin` before using the new build. The first access automatically converts this file to a SQLite registry in place. Keys, project permissions, schedules, reports and unexpired invitations carry over. Existing workers can reconnect without a new invitation. The old controller cannot read the converted file. To revert, stop the new controller and restore the backup. Changes made after the backup, including revocations, must then be reapplied before starting the listener.
 
@@ -661,7 +661,7 @@ If the node is offline or does not allow the check, **Dismiss notification** hid
 
 In a current source build, open **Settings → Nodes** and check the last response, tags and available actions. From any folder, send a new message in `bfg` or `bfg ui`, for example “Show available actions on node photos.” Use Ask or Auto mode without attachments. You can use the registered name or a unique tag. If more than one node matches, use a unique name. No match or an ambiguous match stops the request before the model runs.
 
-Only the Operator tool for that node is available. Inventory, reports, service status and cached package counts normally require no confirmation. For updates, scripts and schedule changes, check the operation and targets before approving, even in Auto. Declining cancels dispatch. Once approved, a schedule runs on its own. The request grants no project access. Project instructions, local shell tools and SSH discovery are excluded. To disconnect the node itself choose **Revoke**.
+Only the Operator tool for that node is available. Inventory, reports, service status and cached package counts normally require no confirmation. By default, updates, scripts and schedule changes require your approval even in Auto. Check the operation and targets before approving. Declining cancels dispatch. Once approved, a schedule runs on its own. The request grants no project access. Project instructions, local shell tools and SSH discovery are excluded. To disconnect the node itself choose **Revoke**.
 
 Continue in the same chat with “Access granted” or “Check again”. The agent keeps the original goal and recent replies for this node during the session. It verifies the registration and available actions again. **Grant project access** enables group tasks. For a current count from the node’s APT cache, ask for a package check. To change nodes, name the new target. For a local task choose **New chat** (`/new`).
 
@@ -669,12 +669,20 @@ Continue in the same chat with “Access granted” or “Check again”. The ag
 
 **Find a service across registered nodes.** Ask “Which nodes run the nginx service?” from any folder in a new chat. Use the exact systemd unit or Windows service name. This checks service status only. It cannot identify a Docker container by its name. Offline, pending, failed and unsupported checks leave the answer unknown. For group changes or schedules, use a trusted project with access to the intended nodes.
 
+### Node and group approvals
+
+1. Open **Operator**. Click **Ask for confirmation** on a node card to change its mode. For multiple nodes, tick their checkboxes and choose **Node approval mode**. **Select all** includes all matching paired nodes across pages. Clear your selection before switching to an unrelated set.
+2. To share a mode, select nodes, choose **Create group**, give it a name and save. Use **Groups → Group settings** to rename or disband a group or change its mode. A node belongs to one group and can have multiple tags. An individual mode takes precedence. Choose **Inherit** to follow the group. Ungrouped nodes then ask by default.
+3. Choose **No confirmation → Save** only for nodes where the agent may run commands, change files and set schedules with the Operator account’s permissions. This setting applies to direct requests and every project that has access. A mixed batch still prompts if any target requires confirmation. Project grants, explicit rules and worker restrictions still apply. Manual group tasks keep the review step.
+
+While you type in chat, a new approval request leaves the draft and cursor in place. Enter in the draft or refusal reason does not decide the request. Use the **Yes** or **No** button.
+
 ### Group tasks and local commands
 
 Group tasks require the current source build on both sides. Upgrade the controller first and then the workers. The 0.0.1 download predates these features. To build from source run `cargo build --release --locked -p zero-agent --bin bfg`. Keep the existing profiles and pairings.
 
 1. In **Settings → Nodes** select **Tags**, for example `office, web`. The worker reports its OS. Grant your trusted project access to each intended node.
-2. Select **Group task** and enter comma-separated names or `*` for all authorized nodes in this project. OS and all tags must match. Linux includes Debian and Ubuntu.
+2. Select **Group task** and enter comma-separated names or `*` for all authorized nodes in this project. If you select a group, only its authorized members are included. OS and all tags must match. Linux includes Debian and Ubuntu.
 3. Choose **Available actions → Show**. Check the worker version, OS, account privileges and startup flags if an action is missing. Older workers may appear as `unknown`.
 4. Choose an action and click **Review nodes**. Review offline and unsupported nodes before confirming. Narrow the filter if a member lacks permission. The controller queues the group in one transaction. Each worker then executes independently. Use the batch number to look up results or cancel future runs.
 5. Under **Results**, wait for the outcome on each node. An issued task still needs a result. A failure on one node does not roll back actions on the others.
@@ -689,7 +697,7 @@ Try these prompts in a trusted project
 
 With an updated controller and a normal `bfg operator run`, ask “Which services are running on the node tagged photos?” or “Show the installed version of ffmpeg on photos”. A one-time command requires no recipe. The Operator uses its own account and a noninteractive shell (`/bin/sh` on Linux, Windows PowerShell on Windows). Select one OS family per command.
 
-ZeroAgent can verify some reads, including a service listing, without asking. For other commands, including pipelines it cannot classify, review the exact text and target names before approving, even in Auto. The output goes to the model. Keep secrets out of both the command and its output. Declining sends nothing to the worker.
+ZeroAgent can verify some reads, including a service listing, without asking. By default, other commands, including pipelines it cannot classify, prompt for approval even in Auto. Review the exact text and targets. The output goes to the model. Keep secrets out of both the command and its output. Declining sends nothing to the worker.
 
 Commands accept up to 4096 UTF-8 bytes and run for up to 15 minutes. Results include the exit code and bounded stdout and stderr. Check `truncated` before assuming a list is complete. A pending result means the worker has yet to reply. Check the batch report in the same run before sending another command. The shared job history records only the exit status.
 

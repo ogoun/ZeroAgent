@@ -46,7 +46,7 @@ for(const prefix of ['', '/team ']) test(prefix+'a top agent can ask for specifi
       expect(catalogs.flat()).not.toContain('edit');
     }
     await send('Прочитай отчёт ещё раз');
-    await expect(page.getByText('Нет (N)',{exact:true})).toBeFocused();
+    await expect(page.locator('#prompt')).toBeFocused();
     const folder=resolve(home,'projects');
     const db=new DatabaseSync(resolve(folder,readdirSync(folder)[0],'journal.db'),{readOnly:true});
     try {
@@ -92,9 +92,9 @@ test('external write consent survives reconnect and stays within the approved fi
     const no=button('Нет (N)');
     const pending=async (step,detail)=>{
       await expect.poll(()=>n,{timeout:15000}).toBe(step);
-      await expect(no).toBeFocused();
+      await expect(page.locator('#prompt')).toBeFocused();
       await page.reload();
-      await expect(no).toBeFocused();
+      await expect(page.locator('#prompt')).toBeFocused();
       await expect(page.locator('.feed')).toContainText(detail);
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
       expect(n).toBe(step);
@@ -157,7 +157,7 @@ test('100 outside reads require consent and appear in both UI and journal',async
       await page.getByLabel('Задача',{exact:true}).fill('Проверь чтение '+i);
       await page.getByLabel('Отправить',{exact:true}).click();
       const no=page.getByText('Нет (N)',{exact:true});
-      await expect(no).toBeFocused({timeout:15000});
+      await expect(page.locator('#prompt')).toBeFocused({timeout:15000});
       const prompt=page.locator('.feed article').filter({hasText:'вне проекта'}).last();
       await expect(prompt).toContainText(files[i]);
       // Both outcomes are checked, using only disposable, synthetic data.

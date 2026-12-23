@@ -147,4 +147,25 @@ impl Inventory {
 pub struct Details {
     pub tags: Vec<String>,
     pub inventory: Inventory,
+    // Controller-owned. A worker advertises only Inventory, never this policy.
+    #[serde(default, skip_serializing_if = "Management::is_default")]
+    pub management: Management,
+}
+
+#[derive(Default, Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Management {
+    pub group: Option<String>,
+    pub group_auto: bool,
+    pub node_auto: Option<bool>,
+}
+
+impl Management {
+    fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+    pub fn automatic(&self) -> bool {
+        self.node_auto
+            .unwrap_or(self.group.is_some() && self.group_auto)
+    }
 }

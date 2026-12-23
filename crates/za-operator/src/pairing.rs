@@ -218,6 +218,20 @@ impl Controller {
         self.nodes.get(name).map(|r| &r.details)
     }
 
+    /// Only the local administrative interface may configure enrolled nodes.
+    pub fn manage(&mut self, name: &str, settings: crate::Management) -> Result<()> {
+        self.queue(name)?;
+        if settings.group.is_none() && settings.group_auto {
+            return Err(Error::Job);
+        }
+        self.nodes
+            .get_mut(name)
+            .ok_or(Error::Job)?
+            .details
+            .management = settings;
+        Ok(())
+    }
+
     pub fn tag(&mut self, name: &str, mut tags: Vec<String>) -> Result<()> {
         self.queue(name)?;
         if tags.len() > 32 || !tags.iter().all(|t| crate::label(t)) {
