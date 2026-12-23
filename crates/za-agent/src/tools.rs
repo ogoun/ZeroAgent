@@ -2442,6 +2442,15 @@ impl Live {
             {
                 payload["plan_notice"] = json!(notice);
             }
+            if self.name == "operator_task"
+                && let Some(code) = receipt.out.operator_notice
+            {
+                payload["operator_notice"] = json!(code);
+                if let Some(exit) = receipt.out.nonzero_exit {
+                    payload["command_ok"] = json!(false);
+                    payload["exit_code"] = json!(exit.get());
+                }
+            }
             if self.name == "bash" {
                 payload["command_ok"] = json!(receipt.out.command_ok);
                 payload["exit_code"] = json!(receipt.out.exit_code());
@@ -3071,6 +3080,7 @@ async fn shorten(out: ToolOutput, cut: Cut) -> ToolOutput {
         content,
         is_error,
         plan_notice,
+        operator_notice,
         command_ok,
         nonzero_exit,
         taint,
@@ -3084,6 +3094,7 @@ async fn shorten(out: ToolOutput, cut: Cut) -> ToolOutput {
             content,
             is_error,
             plan_notice,
+            operator_notice,
             command_ok,
             nonzero_exit,
             taint,

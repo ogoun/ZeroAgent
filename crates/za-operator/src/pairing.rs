@@ -102,6 +102,7 @@ enum Message {
 enum Ack {
     Enrolled,
     Ready(Option<Job>),
+    Command(Job, crate::Console),
     Available,
     Current,
     Upgrade(crate::release::Version),
@@ -260,7 +261,9 @@ impl Controller {
         receipt: u64,
         grant: Option<&str>,
     ) -> Result<()> {
-        if !kind.probe() || !self.details(name).is_some_and(|d| d.inventory.allows(kind)) {
+        if (!kind.probe() && kind != Kind::Listeners)
+            || !self.details(name).is_some_and(|d| d.inventory.allows(kind))
+        {
             return Err(Error::Job);
         }
         if let Some(grant) = grant {
@@ -268,6 +271,33 @@ impl Controller {
         }
         self.queue(name)?
             .batch(kind, Frequency::Once, now, receipt, "")
+    }
+
+    pub fn console(
+        &mut self,
+        name: &str,
+        cmd: crate::Console,
+        now: u64,
+        batch: u64,
+        grant: Option<&str>,
+        owner: &str,
+    ) -> Result<()> {
+        let node = self.nodes.get(name).ok_or(Error::Changed)?;
+        if !cmd.permitted(&node.details.inventory)
+            || grant.is_some_and(|g| !node.projects.values().any(|p| p.version == g))
+        {
+            return Err(Error::Changed);
+        }
+        self.queue(name)?
+            .console(cmd, now, batch, grant.unwrap_or_default(), owner)
+    }
+    pub fn command_result(
+        &self,
+        name: &str,
+        batch: u64,
+        owner: &str,
+    ) -> Option<&crate::ConsoleResult> {
+        self.nodes.get(name)?.queue.reply(batch, owner)
     }
 
     pub fn owns_batch(&self, name: &str, batch: u64, grant: &str) -> bool {
@@ -516,7 +546,20 @@ impl Controller {
                     }
                 }
                 let inventory = &node.details.inventory;
-                if next.is_none()
+                if let Some(
+                    job @ Job {
+                        kind: Kind::Command(id),
+                        ..
+                    },
+                ) = next
+                {
+                    if let Some(cmd) = node.queue.payload(id).filter(|c| c.permitted(inventory)) {
+                        Ack::Command(job, cmd.clone())
+                    } else {
+                        node.queue.finish(job.id, Report::Denied, now)?;
+                        Ack::Ready(None)
+                    }
+                } else if next.is_none()
                     && inventory.self_update
                     && inventory
                         .version
@@ -557,6 +600,8 @@ pub struct Operator {
     last_id: u64,
     #[serde(skip)]
     available: bool,
+    #[serde(skip)]
+    command: Option<crate::Console>,
 }
 
 impl Operator {
@@ -587,6 +632,7 @@ impl Operator {
             receipt: None,
             last_id: 0,
             available: false,
+            command: None,
         })
     }
 
@@ -606,6 +652,10 @@ impl Operator {
 
     pub fn update_available(&self) -> bool {
         self.available
+    }
+
+    pub fn take_command(&mut self) -> Option<crate::Console> {
+        self.command.take()
     }
 
     pub async fn update(&self) -> Result<Option<crate::release::Verified>> {
@@ -697,7 +747,19 @@ impl Operator {
         }
         self.deliver().await?;
         self.available = false;
+        self.command = None;
+        let permissions = match &poll {
+            Message::CheckIn(inv) => Some(inv.clone()),
+            _ => None,
+        };
         let job = match self.call(&self.auth, poll).await? {
+            Ack::Command(job, cmd)
+                if job.kind == Kind::Command(cmd.id())
+                    && permissions.is_some_and(|inv| cmd.permitted(&inv)) =>
+            {
+                self.command = Some(cmd);
+                Some(job)
+            }
             Ack::Ready(job) => job,
             Ack::Available => {
                 self.available = true;

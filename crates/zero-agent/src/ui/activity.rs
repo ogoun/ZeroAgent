@@ -136,6 +136,69 @@ async fn opening_memory(store: &ProjectStore, run: RunId) {
     }
 }
 
+fn operator_notice(p: &Value) -> Option<&'static str> {
+    if p["name"] != "operator_task" {
+        return None;
+    }
+    let failed = p["is_error"] == true || p["command_ok"] == false;
+    let (en, ru) = match p["operator_notice"].as_str() {
+        Some("pending") if !failed => (
+            "Waiting for the node. No approval needed.",
+            "Ждём ответ узла. Подтверждение не требуется.",
+        ),
+        _ if !failed => return None,
+        Some("busy") => (
+            "The queue already contains a conflicting task. No approval is pending.",
+            "В очереди уже есть пересекающееся задание. Подтверждение не требуется.",
+        ),
+        Some("offline") => (
+            "The node has not checked in recently.",
+            "Узел давно не выходил на связь.",
+        ),
+        Some("changed") => (
+            "The node or its permissions changed. Submit a new request.",
+            "Узел или его права изменились. Отправьте новый запрос.",
+        ),
+        Some("storage") => (
+            "Could not read or save the Operator registry.",
+            "Не удалось прочитать или сохранить реестр Оператора.",
+        ),
+        Some("timeout") => (
+            "The task timed out. Check the report before retrying.",
+            "Истекло время ожидания. Перед повтором проверьте отчёт.",
+        ),
+        Some("unknown") => (
+            "No confirmed result. Check the task history.",
+            "Результат неизвестен. Проверьте историю заданий.",
+        ),
+        Some("denied") => (
+            "The worker rejected this operation.",
+            "Оператор отклонил действие на узле.",
+        ),
+        Some("unsupported") => (
+            "This action is unavailable on the node.",
+            "Это действие на узле недоступно.",
+        ),
+        Some("protocol") => (
+            "Operator identity or protocol check failed.",
+            "Не прошла проверка подлинности или протокола Оператора.",
+        ),
+        Some("job") => (
+            "Invalid job or conflicting schedule. Check the report.",
+            "Некорректное задание или конфликт расписаний. Проверьте отчёт.",
+        ),
+        Some("exit") => (
+            "The command returned a nonzero exit code.",
+            "Команда на узле вернула ненулевой код выхода.",
+        ),
+        _ => (
+            "The Operator failed to complete the task. Check the report.",
+            "Оператор не смог выполнить задание. Проверьте отчёт.",
+        ),
+    };
+    Some(crate::interactive::copy(en, ru))
+}
+
 fn plan_notice(p: &Value) -> Option<&'static str> {
     use za_core::PlanNotice::*;
     if p["name"] != "plan_update" {
@@ -255,6 +318,7 @@ pub(crate) async fn observe(store: &ProjectStore, ev: &AgentEvent, mask: &Secret
         let args = &p["arguments"];
         let detail = match name.as_str() {
             "bash" => field(mask, &args["cmd"], 1024),
+            "operator_task" => field(mask, &args["action"], 48),
             "edit" | "write" | "read" | "glob" | "search" => field(mask, &args["path"], 512),
             _ => String::new(),
         };
@@ -263,16 +327,22 @@ pub(crate) async fn observe(store: &ProjectStore, ev: &AgentEvent, mask: &Secret
     } else {
         let failed = p["is_error"] != false || p["command_ok"] == false;
         let ms = p["duration_ms"].as_u64();
-        let mut summary = if failed {
-            "Ошибка"
+        let pending = name == "operator_task" && p["operator_notice"] == "pending" && !failed;
+        let mut summary = if pending {
+            crate::interactive::copy("Pending", "Ожидание")
+        } else if failed {
+            crate::interactive::copy("Error", "Ошибка")
         } else {
-            "Завершено"
+            crate::interactive::copy("Completed", "Завершено")
         }
         .to_owned();
         if let Some(duration) = ms {
-            summary.push_str(&format!(" · {duration} мс"));
+            summary.push_str(&format!(
+                " · {duration} {}",
+                crate::interactive::copy("ms", "мс")
+            ));
         }
-        if let Some(notice) = plan_notice(p) {
+        if let Some(notice) = plan_notice(p).or_else(|| operator_notice(p)) {
             summary.push_str(" · ");
             summary.push_str(notice);
         }

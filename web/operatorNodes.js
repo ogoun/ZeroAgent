@@ -20,7 +20,7 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open},nodes,now
         if(tags.length)el(meta,'span',tags.join(' · '));
         const access=el(card,'div','','node-access');
         el(access,'span',node.enabled?'Проект подключён':node.assigned?'Доверие изменилось':node.trusted?'Без доступа проекта':'Для групп подтвердите доверие к папке');
-        const available=[inventory.service_paths&&'Каталоги служб',inventory.services&&'Проверка служб',inventory.packages&&(inventory.security_updates?'Обновления пакетов APT':'Проверка пакетов APT'),inventory.listeners&&'Слушающие TCP-порты',inventory.security_updates&&'Обновления безопасности',...Object.keys(inventory.recipes)].filter(Boolean);
+        const available=[inventory.console==='confirm'?'Команды с подтверждением':inventory.console==='read'&&'Команды чтения',inventory.service_paths&&'Каталоги служб',inventory.services&&'Проверка служб',inventory.packages&&(inventory.security_updates?'Обновления пакетов APT':'Проверка пакетов APT'),inventory.listeners&&'Слушающие TCP-порты',inventory.security_updates&&'Обновления безопасности',...Object.keys(inventory.recipes)].filter(Boolean);
         el(access,'span',available.join(' · ')||'Разрешён только просмотр сведений');
         if(inventory.version){
           const {version,self_update,update_failed}=inventory;
@@ -35,14 +35,14 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open},nodes,now
         button(row,'Задания',()=>call({action:'tasks',name,binding}));
         button(row,'Метки',()=>open(node));
       }
-      if(node.last_seen!==null&&(node.trusted||node.assigned)){
+      if(connected&&(node.trusted||node.assigned)){
         const enabled=!node.assigned;
         const label=enabled?'Дать доступ проекту':'Убрать доступ проекта';
-        button(row,label,()=>confirmation(row,label+' · '+name+'? '+(enabled?'Проект увидит имена, ОС, метки и доступные действия. Проверки выполняются сразу. Для изменений и расписаний потребуется подтверждение.':'Групповые расписания проекта будут отменены.'),{action:'assign',name,binding,enabled}));
+        button(row,label,()=>confirmation(row,label+' · '+name+'? '+(enabled?'Проект увидит узел и метки. Изменения и расписания требуют подтверждения.':'Групповые расписания проекта будут отменены.'),{action:'assign',name,binding,enabled}));
       }
       button(row,'Отозвать',()=>confirmation(row,'Отозвать доступ для '+name+'?',{action:'revoke',name,binding})).className='revoke';
     }
  };
-window.operatorJobName=(k,title,recipes)=>k.service_paths?'Каталоги служб'+' · '+k.service_paths:k.service?'Служба · '+k.service:k==='package_check'?'Проверка пакетов':k==='package_updates'?'Обновление пакетов':title[k]||recipes.find(([,id])=>id===k.recipe)?.[0]||'Сценарий';
+window.operatorJobName=(k,title,recipes)=>k.command?'Команда на узле':k.service_paths?'Каталоги служб'+' · '+k.service_paths:k.service?'Служба · '+k.service:k==='package_check'?'Проверка пакетов':k==='package_updates'?'Обновление пакетов':title[k]||recipes.find(([,id])=>id===k.recipe)?.[0]||'Сценарий';
 window.operatorServiceState=s=>({running:'Запущена',stopped:'Остановлена',paused:'Приостановлена',missing:'Отсутствует',failed:'Ошибка',transitioning:'Меняет состояние'})[s];
 window.operatorErrors={denied:'Нет разрешения на узле',failed:'Ошибка выполнения',unsupported:'Система не поддерживается',interrupted:'Выполнение прервано. Проверьте узел перед повтором',expired:'Срок истёк. Результат неизвестен'};

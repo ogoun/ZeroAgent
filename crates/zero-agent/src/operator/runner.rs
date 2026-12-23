@@ -70,6 +70,7 @@ pub(super) async fn run(
     packages: bool,
     recipes: Option<&Path>,
     can_update: bool,
+    console: Option<za_operator::ConsoleMode>,
 ) -> Result<()> {
     let mut runner = Runner::enter(home)?;
     let mut failure = None::<std::time::Instant>;
@@ -85,10 +86,10 @@ pub(super) async fn run(
             Mode::On
         };
         let available = tokio::select! {
-            result=contact(home,listeners,updates,packages,recipes,mode)=>match result {
+            result=contact(home,listeners,updates,packages,recipes,mode,console)=>match result {
                 // A second poll lets the installer verify that we outlived SSH.
                 Ok(_) if first => { first=false; retry=2; false },
-                Ok(available) => { rejected=false; retry=15; if !available {failure=None;} available },
+                Ok((available,completed)) => { rejected=false; retry=if completed {1}else{15}; if !available {failure=None;} available },
                 Err(Error::Offline | Error::Timeout)=> {retry=(retry*2).clamp(10,120); false},
                 // A listener can disappear during TLS negotiation when bfg exits.
                 // Keep both pins and refuse work until a fresh handshake succeeds.

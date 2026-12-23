@@ -218,6 +218,9 @@ pub struct ToolOutput {
     pub is_error: bool,
     #[serde(skip)]
     pub plan_notice: Option<PlanNotice>,
+    /// Local diagnostic code only. Never copy a peer's output into the UI event.
+    #[serde(skip)]
+    pub operator_notice: Option<&'static str>,
     /// Результат запущенного процесса. Ненулевой код не означает сбоя инструмента.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command_ok: Option<bool>,

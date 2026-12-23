@@ -673,7 +673,17 @@ Try these prompts in a trusted project
 - “Install security updates once on all Debian nodes tagged web.”
 - “Run the verify recipe on all project nodes and show the batch number.”
 
-#### Authorize console commands on a node
+#### Run a command once
+
+With an updated controller and a normal `bfg operator run`, ask “Which services are running on the node tagged photos?” or “Show the installed version of ffmpeg on photos”. A one-time command requires no recipe. The Operator uses its own account and a noninteractive shell (`/bin/sh` on Linux, Windows PowerShell on Windows). Select one OS family per command.
+
+ZeroAgent can verify some reads, including a service listing, without asking. For other commands, including pipelines it cannot classify, review the exact text and target names before approving, even in Auto. The output goes to the model. Keep secrets out of both the command and its output. Declining sends nothing to the worker.
+
+Commands accept up to 4096 UTF-8 bytes and run for up to 15 minutes. Results include the exit code and bounded stdout and stderr. Check `truncated` before assuming a list is complete. A pending result means the worker has yet to reply. Check the batch report in the same run before sending another command. The shared job history records only the exit status.
+
+Use `--read-only` to allow verified checks only. The explicit compatibility flags and `--recipes` disable free-form commands.
+
+#### Define a reusable local recipe
 
 Define exact commands in a local UTF-8 TOML file. The same recipe name can map to different commands on each OS. Linux runs Bash with `-e -o pipefail`. Windows runs noninteractive Windows PowerShell without profiles. Keep this file outside the project in a directory writable only by the administrator or worker account. Keep secrets out of commands.
 
@@ -707,7 +717,7 @@ bfg operator run --recipes C:\ProgramData\bfg\recipes.toml
 
 Update the controller first. Replace `bfg` on each node and restart the Operator with the same profile to enable the new actions. A controller upgrade alone leaves existing workers unchanged.
 
-`bfg operator run` and automatic startup enable built-in actions within the account’s OS permissions. A regular user service cannot install system updates. On Windows, security updates require an elevated administrator account. Use `bfg operator run --read-only` for checks only. The compatibility flags `--allow-listeners` and `--allow-security-updates` select narrower sets of actions. Custom commands still need a named recipe and confirmation.
+`bfg operator run` and automatic startup enable built-in actions within the account’s OS permissions. A regular user service cannot install system updates. On Windows, security updates require an elevated administrator account. Use `bfg operator run --read-only` for checks only. The compatibility flags `--allow-listeners` and `--allow-security-updates` select narrower sets of actions. Use a named recipe for recurring scripts.
 
 On Debian and Ubuntu, install the system package `python3-apt`. A package check counts available upgrades in the local APT cache without refreshing it. That count can be stale. Installation requires root and confirmation. Choose security patches from the configured distribution security repository or a one-time upgrade of installed packages from trusted APT sources. Both actions refresh indexes, skip held packages and stop if removals, new installations or dependency repair are required. Services may restart during installation. The Operator reports installed and remaining counts and the presence of `/run/reboot-required` without rebooting the node. For application health checks, use a local recipe.
 

@@ -1,4 +1,6 @@
-//! Outbound connections from explicitly paired hosts. No shell protocol.
+//! Outbound connections from explicitly paired hosts.
+mod console;
+pub use console::{Console, ConsoleMode, ConsoleResult, Observation};
 pub mod install;
 mod inventory;
 pub use inventory::{Details, Inventory, Platform, RecipeId, ServiceName, label};
@@ -13,6 +15,8 @@ pub use pairing::{Controller, Listener, Operator, Record, Request, Response, Sta
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Error {
+    #[error("Такое задание уже ожидает выполнения или исполняется")]
+    Busy,
     #[error("Не удалось настроить автозапуск Оператора при загрузке узла")]
     Autostart,
     #[error("Проверьте файл разрешённых сценариев на узле")]

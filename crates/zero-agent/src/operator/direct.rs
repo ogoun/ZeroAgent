@@ -141,8 +141,11 @@ impl Selection {
         None
     }
 
-    fn perform(&self, args: Args) -> Result<Value, Error> {
+    fn perform(&self, args: Args, owner: &str) -> Result<Value, Error> {
         let db = Registry::open(&self.home, false)?;
+        if args.command.is_some() || args.batch.is_some() {
+            return super::probe::command(&db, &args, &self.nodes, None, owner);
+        }
         if let Some(kind) = args.probe() {
             return super::probe::query(&db, &args, &self.nodes, None, kind);
         }
@@ -179,7 +182,9 @@ impl Tool for Direct {
         &self.spec
     }
     fn remote_observation(&self, args: &Value) -> bool {
-        self.selection.parse(args).is_some_and(|a| a.observation())
+        self.selection
+            .parse(args)
+            .is_some_and(|a| a.read_only(&self.selection.nodes))
     }
     fn approval_for(&self, args: &Value) -> Option<String> {
         let s = &self.selection;
@@ -193,20 +198,15 @@ impl Tool for Direct {
     fn scope_denial(&self, args: &Value) -> Option<&'static str> {
         self.selection.parse(args).is_none().then_some("Outside the selected node or its allowed actions. Explain the limitation. Never switch to SSH.")
     }
-    fn call(&self, args: Value, _cx: ToolCx) -> BoxFuture<'static, ToolOutput> {
+    fn call(&self, args: Value, cx: ToolCx) -> BoxFuture<'static, ToolOutput> {
         let selection = self.selection.clone();
         Box::pin(async move {
             let result = tokio::task::spawn_blocking(move || {
                 let args = selection.parse(&args).ok_or(Error::Job)?;
-                selection.perform(args)
+                selection.perform(args, &cx.run.to_string())
             })
             .await;
-            match result {
-                Ok(Ok(value)) => ToolOutput::ok(value.to_string()),
-                _ => ToolOutput::error(
-                    "Operator request not confirmed. Check the node in Settings. Do not retry automatically.",
-                ),
-            }
+            super::tool::outcome(result)
         })
     }
 }
@@ -239,6 +239,9 @@ pub(crate) async fn register(
         }
         if info.service_paths {
             actions.push("service_paths")
+        }
+        if info.console.is_some() {
+            actions.push("command")
         }
         if info.packages {
             actions.push("packages_check")
@@ -294,16 +297,29 @@ pub(crate) async fn register(
     } else {
         ""
     };
+    let inv = &selection.nodes[&selection.name].details.inventory;
+    let commands = if actions.contains(&"command") {
+        format!(
+            "Target OS {:?}, console mode {:?}. {}",
+            inv.platform,
+            inv.console.unwrap(),
+            super::tool::COMMAND_HELP
+        )
+    } else {
+        String::new()
+    };
     let spec = ToolSpec {
         schema: ToolSchema {
             name: NAME.into(),
             description: format!(
-                "Use only this Operator for the requested node '{}', resolved to '{}'. Follow-ups refer to the same node. Recheck inventory for OS and permitted actions, even after an access change. Use service_status with an exact service id. {locations}packages_check reads cached APT counts only. packages_update_once refreshes APT and upgrades installed packages after UI confirmation. Services may restart. For security-only requests never substitute a full upgrade. Missing actions: project grants cannot add them. For old workers (services absent on Windows/Linux), update bfg on the node and restart with the same profile. For APT use python3-apt, default startup and root for installs. Inventory/report do not check pending packages. Never use SSH or ask for secrets. Request the action directly, the UI handles approval. Queued is not completed.",
+                "Use only this Operator for the requested node '{}', resolved to '{}'. Follow-ups refer to the same node. {commands}Use service_status with an exact service id. {locations}packages_check reads cached APT counts only. packages_update_once refreshes APT and upgrades installed packages after UI confirmation. Services may restart. For security-only requests never substitute a full upgrade. Missing actions: check worker version and startup mode. Never use SSH or ask for secrets. Pending or queued means waiting for the worker, never for human approval in Settings. Read report by batch instead of repeating.",
                 selection.target, selection.name
             ),
             parameters: json!({"type":"object","properties":{
                 "node":{"type":"string","enum":names},
                 "action":{"type":"string","enum":actions},
+                "command":{"type":"string","description":"Exact text for action command only"},
+                "batch":{"type":"integer","description":"Use with report to retrieve a pending result without repeating it"},
                 "service":{"type":"string","description":"Service name for service_status or service_paths only"},
                 "recipe":{"type":"string","description":"Exact advertised name, only for recipe_once"}
             },"required":["node","action"],"additionalProperties":false}),
@@ -314,7 +330,7 @@ pub(crate) async fn register(
         risk: RiskClass::Irreversible,
         roles: vec![RunRole::Top],
         min_tier: Tier::Small,
-        timeout: Duration::from_secs(35),
+        timeout: Duration::from_secs(45),
         output_limit: Some(16384),
         tainted: true,
     };
@@ -343,6 +359,71 @@ pub(crate) fn restrict(deps: &mut za_agent::LoopDeps) {
     deps.capabilities.clear();
     deps.checkpointer = None;
     deps.skills = None;
+}
+
+#[cfg(test)]
+pub(super) async fn ask_services(home: &Path, tag: &str) -> Value {
+    use za_protocol::{EffectKey, RunId};
+    let task = "Какие сервисы кроме immich есть на этом узле, которые не являются системными?";
+    let mut reg = ToolRegistry::default();
+    register(home, tag, task, None, &mut reg).await.unwrap();
+    let tool = reg.get(NAME).unwrap();
+    let cmd = "systemctl list-units --type=service --all";
+    let args = json!({"node":tag,"action":"command","command":cmd});
+    assert!(tool.remote_observation(&args) && tool.scope_denial(&args).is_none());
+    for bad in [
+        json!({"node":"*"}),
+        json!({"service":"foo"}),
+        json!({"batch":2}),
+        json!({"action":"inventory"}),
+        json!({"read_only":true}),
+    ] {
+        let mut wrong = args.clone();
+        wrong
+            .as_object_mut()
+            .unwrap()
+            .extend(bad.as_object().unwrap().clone());
+        assert!(tool.scope_denial(&wrong).is_some());
+        assert!(!tool.remote_observation(&wrong));
+    }
+    let mut change = args.clone();
+    change["command"] = json!("echo test");
+    assert!(!tool.remote_observation(&change));
+    assert!(tool.approval_for(&change).unwrap().contains("echo test"));
+    let run = RunId::new();
+    let cx = ToolCx {
+        run,
+        project_dir: home.into(),
+        call_id: "services".into(),
+        effect_key: EffectKey::derive(run, 1, 1),
+        paths: vec![],
+        roots: Arc::new(za_core::paths::Roots::boundary(home).unwrap()),
+        deadline: None,
+        output_budget: None,
+    };
+    let answer = tool.call(args, cx).await;
+    assert!(!answer.is_error, "{:?}", answer.operator_notice);
+    let response: Value = serde_json::from_str(&answer.content).unwrap();
+    response["nodes"][0]["result"]["command"].clone()
+}
+
+#[tokio::test]
+#[ignore = "Requires an explicitly selected systemd Operator and a running listener"]
+async fn live_services() {
+    let home = PathBuf::from(std::env::var("BFG_CHECK_PROFILE").unwrap());
+    let tag = std::env::var("BFG_CHECK_NODE").unwrap();
+    let response = ask_services(&home, &tag).await;
+    assert_eq!(response["code"], 0);
+    println!("SERVICE LIST truncated={}", response["truncated"]);
+    for line in response["stdout"].as_str().unwrap().lines() {
+        if line.len() <= 160
+            && line
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"@_-. ".contains(&c))
+        {
+            println!("UNIT {line}");
+        }
+    }
 }
 
 #[cfg(test)]

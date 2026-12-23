@@ -82,6 +82,7 @@ impl Recipes {
             self_update: false,
             update_failed: false,
             listeners,
+            console: None,
             services: cfg!(any(windows, target_os = "linux")),
             service_paths: cfg!(target_os = "linux")
                 && Path::new("/run/systemd/system").is_dir()

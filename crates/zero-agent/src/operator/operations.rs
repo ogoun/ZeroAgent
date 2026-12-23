@@ -1,5 +1,4 @@
-//! Fixed local operations. Never accept a command, address or path
-//! from the controller. No stdout, stderr or host identity leaves the worker.
+//! Fixed local operations. Console jobs use their separate checked dispatcher.
 use za_operator::{Kind, Report};
 
 pub(super) async fn administrator() -> bool {
@@ -21,7 +20,7 @@ pub(super) async fn administrator() -> bool {
 
 pub(super) async fn execute(kind: Kind, listeners: bool, updates: bool) -> Report {
     match kind {
-        Kind::Recipe(_) => Report::Denied,
+        Kind::Recipe(_) | Kind::Command(_) => Report::Denied,
         Kind::Listeners if !listeners => Report::Denied,
         Kind::SecurityUpdates | Kind::PackageUpdates if !updates => Report::Denied,
         Kind::Service(name) => super::service::status(name).await.unwrap_or(Report::Failed),

@@ -18,6 +18,8 @@ pub(crate) struct Args {
     pub tags: Vec<String>,
     #[serde(default)]
     pub recipe: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
     #[serde(default)]
     pub service: Option<za_operator::ServiceName>,
     #[serde(default)]
@@ -32,6 +34,7 @@ pub(crate) enum Action {
     Report,
     ServiceStatus,
     ServicePaths,
+    Command,
     PackagesCheck,
     PackagesUpdateOnce,
     ListenersOnce,
@@ -93,9 +96,10 @@ pub(super) fn digest(project: &str, trust: &str, nodes: &Members) -> Result<Stri
 impl Args {
     pub(super) fn direct_allowed(&self, nodes: &Members) -> bool {
         self.single()
-            && self.batch.is_none()
+            && (self.batch.is_none() || self.action == Report)
             && self.offset == 0
             && (self.read()
+                || self.console(nodes).is_some()
                 || self.probe().is_some()
                 || nodes.get(&self.node).is_some_and(|node| {
                     self.job(node).is_some_and(|(kind, frequency)| {
@@ -128,11 +132,46 @@ impl Args {
         )
     }
 
+    pub(super) fn console(&self, nodes: &Members) -> Option<za_operator::Console> {
+        if self.action != Command {
+            return None;
+        }
+        let selected = self.selected(nodes).ok()?;
+        let cmd = za_operator::Console {
+            platform: selected.first()?.1.details.inventory.platform,
+            text: self.command.clone()?,
+        };
+        if za_secrets::SecretMasker::default().mask(&cmd.text) != cmd.text {
+            return None;
+        }
+        selected
+            .iter()
+            .all(|(_, n)| {
+                let inv = &n.details.inventory;
+                (cmd.platform == za_operator::Platform::Windows)
+                    == (inv.platform == za_operator::Platform::Windows)
+                    && za_operator::Console {
+                        platform: inv.platform,
+                        text: cmd.text.clone(),
+                    }
+                    .permitted(inv)
+            })
+            .then_some(cmd)
+    }
+
+    pub(super) fn read_only(&self, nodes: &Members) -> bool {
+        self.observation()
+            || self
+                .console(nodes)
+                .is_some_and(|c| c.observation().is_some())
+    }
+
     pub(super) fn probe(&self) -> Option<Kind> {
         match self.action {
             ServiceStatus => Some(Kind::Service(self.service?)),
             ServicePaths => Some(Kind::ServicePaths(self.service?)),
             PackagesCheck => Some(Kind::PackageCheck),
+            ListenersOnce => Some(Kind::Listeners),
             _ => None,
         }
     }
@@ -184,6 +223,7 @@ impl Args {
     pub(super) fn selected<'a>(&self, nodes: &'a Members) -> Result<Vec<(&'a String, &'a Member)>> {
         let recipe = matches!(self.action, RecipeOnce | RecipeDaily | RecipeWeekly);
         if self.recipe.is_some() != recipe
+            || self.command.is_some() != (self.action == Command)
             || self.service.is_some() != matches!(self.action, ServiceStatus | ServicePaths)
             || self.recipe.as_ref().is_some_and(|s| !za_operator::label(s))
             || self.tags.iter().any(|t| !za_operator::label(t))
@@ -234,12 +274,36 @@ impl Args {
 
     pub(super) fn approval(&self, nodes: &Members) -> Option<String> {
         let selected = self.selected(nodes).ok()?;
-        if !selected.iter().all(|(_, n)| self.supported(n)) {
+        if self.action != Command && !selected.iter().all(|(_, n)| self.supported(n)) {
             return None;
         }
         let ru = crate::ui::dialog::russian();
+        if self.action == Command {
+            let cmd = self.console(nodes)?;
+            let shell = if cmd.platform == za_operator::Platform::Windows {
+                "PowerShell"
+            } else {
+                "/bin/sh"
+            };
+            let names = selected
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let line = cmd.text;
+            return Some(if ru {
+                format!(
+                    "Выполнить один раз на узлах [{names}] через {shell}? Права учётной записи Оператора. Вывод получит модель.\n{line}"
+                )
+            } else {
+                format!(
+                    "Run once on [{names}] via {shell}? Uses the Operator account. Output goes to the model.\n{line}"
+                )
+            });
+        }
         let action: String = if !ru {
             match self.action {
+                Command=>unreachable!(),
                 ServicePaths => format!("Locate directories for service '{}'",String::from(self.service?)),
                 ServiceStatus => format!("Check service '{}'",String::from(self.service?)),
                 PackagesCheck => "Read cached APT updates".into(),
@@ -265,6 +329,7 @@ impl Args {
             }
         } else {
             match self.action {
+                Command=>unreachable!(),
                 ServicePaths => format!("Найти каталоги службы «{}»",String::from(self.service?)),
                 ServiceStatus => format!("Проверить службу «{}»",String::from(self.service?)),
                 PackagesCheck => "Прочитать кэш APT".into(),
@@ -341,7 +406,7 @@ impl Args {
     }
     // Do not expose local content fingerprints in tool results. The owner
     // sees the current friendly name, or a marker for a retired revision.
-    fn report(&self, hub: &Controller, nodes: &Members) -> Result<Value> {
+    pub(super) fn report(&self, hub: &Controller, nodes: &Members) -> Result<Value> {
         fn display(v: &mut Value, info: &za_operator::Inventory) {
             match v {
                 Value::Array(values) => {
@@ -439,6 +504,7 @@ impl Args {
                 item["security_updates"] = info.security_updates.into();
                 item["listeners"] = info.listeners.into();
                 item["services"] = info.services.into();
+                item["console"] = json!(info.console);
                 item["service_paths"] = info.service_paths.into();
                 item["packages_check"] = info.packages.into();
                 item["packages_update_once"] = info.allows(Kind::PackageUpdates).into();
@@ -529,7 +595,7 @@ pub(crate) fn panel(
     args: &Args,
     expected: Option<&str>,
 ) -> Result<Value> {
-    if args.probe().is_some() {
+    if args.action == Command || (args.probe().is_some() && args.action != ListenersOnce) {
         return Err(Error::Job);
     }
     let db = Registry::open(home, false)?;

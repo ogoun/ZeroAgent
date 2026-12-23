@@ -59,17 +59,19 @@ test('route by tag from an untrusted folder without SSH or local tools',async({p
     await expect(page.locator('.feed')).toContainText('Ответ принят');
     await ready();
     await ask('Проверь порты на узле photos один раз');
-    await expect.poll(()=>results.length).toBe(2);
+    await expect.poll(()=>{
+      if(results.length<2)expect(tick().status).toBe(0);
+      return results.length;
+    },{timeout:13000,intervals:[500,1000]}).toBe(2);
     await expect(button(page,'Нет (N)')).toHaveCount(0);
     expect(calls[1].map(t=>t.name)).toEqual(['operator_task']);
-    expect(results[1]).toContain('queued');
+    expect(results[1]).toContain('"ports"');
     await ready();
     const refresh=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
     await button(page,'Оператор').click();
     id=(await refresh).postDataJSON().id;
     const tasks=()=>api({action:'tasks',name,binding});
-    expect((await tasks()).schedules[0].kind).toBe('listeners');
-    expect(tick().status).toBe(0);
+    expect((await tasks()).schedules).toEqual([]);
     expect((await tasks()).history.at(-1).report.ports).toBeTruthy();
     const other='node-second';
     const invite=await api({action:'invite',name:other});

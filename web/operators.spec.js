@@ -14,7 +14,8 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     const data=JSON.stringify([messages,tools]);
     exposed ||= data.includes('bfg1.')||data.includes(agent)||data.includes('disabled-node')||data.includes('exit 7')||data.includes('recipes.toml');
     const last=messages.at(-1);
-    if(last.role==='tool')results.push(String(last.content).includes('queued')?'queued':
+    if(last.role==='tool')results.push(String(last.content).includes('"ports"')?'ports':
+      String(last.content).includes('queued')?'queued':
       String(last.content).includes('Operator access must be checked')?'changed':'unknown');
     else {
       calls.push(schema?.properties.node.description||[]);
@@ -200,10 +201,16 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     await reopen();
     await ask(2);
     await expect(button(page,'Нет (N)')).toHaveCount(0);
-    await expect.poll(()=>results).toEqual(['queued','queued']);
+    await expect.poll(()=>{
+      if(results.length<2)expect(tick()).toBe(0);
+      return results;
+    },{timeout:13000,intervals:[500,1000]}).toEqual(['queued','ports']);
     await ready();
     await reopen();
     await button(d,'Задания').click();
+    await expect(button(d,'Отменить расписание')).toHaveCount(0);
+    await d.getByLabel('Период · Слушающие TCP-порты').selectOption('once');
+    await button(d,'Проверять порты').click();
     await expect(button(d,'Отменить расписание')).toBeVisible();
     await close();
     await page.getByLabel('Задача',{exact:true}).focus();
@@ -265,7 +272,7 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     await expect(button(page,'Нет (N)')).toBeFocused();
     expect(command(['revoke','lab'],undefined,home)).toBe(0);
     await button(page,'Да (y)').click();
-    await expect.poll(()=>results).toEqual(['queued','queued','changed']);
+    await expect.poll(()=>results).toEqual(['queued','ports','changed']);
     await ready();
     expect(exposed).toBe(false);
     await reopen();

@@ -7,11 +7,14 @@ test('ask which nodes have a service without project trust, but confirm a recipe
   test.setTimeout(80000);
   const calls=[],results=[],feed=page.locator('.feed');
   const service=process.platform==='win32'?'EventLog':'systemd-journald';
+  const observation=process.platform==='win32'?'Get-Service':'uname -s';
+  const script=process.platform==='win32'?"Write-Output 'node-sample'; exit 7":"printf 'node-sample'; exit 7";
   const actions=[
     {node:'*',action:'service_status',service},
     {node:'*',action:'recipe_once',recipe:'verify'},
     {node:'lab',action:'recipe_once',recipe:'verify'},
     {node:'lab',action:'recipe_once',recipe:'verify'},
+    ...[observation,script,script].map(command=>({node:'lab',action:'command',command})),
   ];
   const btn=name=>page.getByRole('button',{name,exact:true});
   await withLocalModel(page,info,(messages,res,tools)=>{
@@ -98,5 +101,41 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     expect((await tasks()).schedules).toHaveLength(1);
     expect(tick('lab')).toBe(0);
     expect((await tasks()).history.at(-1).report.exit.code).toBe(7);
+    const poll=()=>command('lab',['run','--once']);
+    const finish=async count=>{
+      await expect.poll(()=>{
+        if(results.length<count)expect(poll()).toBe(0);
+        return results.length;
+      },{timeout:17000,intervals:[600,1200]}).toBe(count);
+      await expect(feed).toContainText('answered-'+count);
+      await ready();
+    };
+    expect(poll()).toBe(0);
+    await ask('Проверь службы на узле lab');
+    await finish(5);
+    expect(calls[4][0].parameters.properties.action.enum).toContain('command');
+    expect(results[4]).toContain(process.platform==='win32'?'EventLog':'Linux');
+    await expect(btn('Нет (N)')).toHaveCount(0);
+    const before=(await tasks()).history.length;
+    await ask('Выполни тест на узле lab');
+    await expect(btn('Нет (N)')).toBeFocused();
+    await expect(feed).toContainText('[lab]');
+    await expect(feed).toContainText(script);
+    expect(poll()).toBe(0);
+    await btn('Нет (N)').click();
+    await expect(feed).toContainText('answered-6');
+    await ready();
+    expect((await tasks()).history).toHaveLength(before);
+    expect((await tasks()).schedules).toHaveLength(0);
+    await ask('Запусти тест ещё раз на узле lab');
+    await expect(btn('Нет (N)')).toBeFocused();
+    await btn('Да (y)').click();
+    await finish(7);
+    expect(results[6]).toContain('node-sample');
+    await expect(feed).toContainText('ненулевой код выхода');
+    await expect(feed).toContainText('Код выхода 7');
+    const after=await tasks();
+    expect(after.history.at(-1).report.exit.code).toBe(7);
+    expect(JSON.stringify(after)).not.toContain('node-sample');
   },{script:true,trusted:null,operatorListen:'127.0.0.1:0'});
 });

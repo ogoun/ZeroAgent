@@ -13,6 +13,7 @@ pub enum Kind {
     Listeners,
     Service(crate::ServiceName),
     ServicePaths(crate::ServiceName),
+    Command(crate::RecipeId),
     PackageCheck,
     PackageUpdates,
     SecurityUpdates,
@@ -81,6 +82,7 @@ pub enum ServiceState {
 pub enum Report {
     Service(ServiceState),
     ServicePaths(crate::ServicePaths),
+    Command(crate::ConsoleResult),
     Packages {
         available: u32,
     },
@@ -114,6 +116,7 @@ impl Report {
             Self::Updated { .. } => matches!(kind, Kind::SecurityUpdates | Kind::PackageUpdates),
             Self::Service(_) => matches!(kind, Kind::Service(_)),
             Self::ServicePaths(paths) => matches!(kind, Kind::ServicePaths(id) if paths.valid(id)),
+            Self::Command(output) => matches!(kind, Kind::Command(_)) && output.fits(),
             Self::Packages { .. } => kind == Kind::PackageCheck,
             Self::Exit { .. } => matches!(kind, Kind::Recipe(_)),
             _ => true,
@@ -134,6 +137,11 @@ pub(crate) struct Queue {
     // Controller only. A scheduled batch must still belong to its original grant.
     #[serde(default)]
     grants: std::collections::BTreeMap<u64, String>,
+    // Keep the command and its output out of the administrative overview.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    command: Option<(u64, String, crate::Console)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reply: Option<(u64, String, crate::ConsoleResult)>,
     schedules: Vec<Schedule>,
     active: Option<Job>,
     history: Vec<ResultRow>,
@@ -192,6 +200,41 @@ impl Overview<'_> {
 }
 
 impl Queue {
+    pub fn console(
+        &mut self,
+        cmd: crate::Console,
+        now: u64,
+        batch: u64,
+        grant: &str,
+        owner: &str,
+    ) -> Result<()> {
+        if self
+            .active
+            .is_some_and(|j| matches!(j.kind, Kind::Command(_)))
+            || self
+                .schedules
+                .iter()
+                .any(|s| matches!(s.kind, Kind::Command(_)))
+        {
+            return Err(Error::Busy);
+        }
+        if owner.is_empty() || owner.len() > 64 || !cmd.valid() {
+            return Err(Error::Job);
+        }
+        self.batch(Kind::Command(cmd.id()), Frequency::Once, now, batch, grant)?;
+        self.command = Some((batch, owner.into(), cmd));
+        Ok(())
+    }
+
+    pub fn payload(&self, id: crate::RecipeId) -> Option<&crate::Console> {
+        let (batch, _, cmd) = self.command.as_ref()?;
+        (self.active?.batch == Some(*batch) && cmd.id() == id).then_some(cmd)
+    }
+
+    pub fn reply(&self, batch: u64, owner: &str) -> Option<&crate::ConsoleResult> {
+        let (b, o, r) = self.reply.as_ref()?;
+        (*b == batch && o == owner).then_some(r)
+    }
     pub fn overview(&self) -> Overview<'_> {
         let mut added = vec![];
         let mut removed = vec![];
@@ -246,6 +289,7 @@ impl Queue {
         }
         self.grants.remove(&batch);
         self.schedules.retain(|s| s.batch != Some(batch));
+        self.discard_cancelled();
         true
     }
 
@@ -255,6 +299,16 @@ impl Queue {
                 .is_some_and(|id| self.grants.get(&id).is_some_and(|x| x == version))
         });
         self.grants.retain(|_, g| g != version);
+        self.discard_cancelled();
+    }
+
+    fn discard_cancelled(&mut self) {
+        if self.command.as_ref().is_some_and(|(batch, _, _)| {
+            !self.schedules.iter().any(|s| s.batch == Some(*batch))
+                && !self.active.is_some_and(|j| j.batch == Some(*batch))
+        }) {
+            self.command = None;
+        }
     }
 
     pub fn batch(
@@ -275,7 +329,9 @@ impl Queue {
     }
 
     pub fn schedule(&mut self, kind: Kind, frequency: Frequency, now: u64) -> Result<()> {
-        if (kind.probe() || kind == Kind::PackageUpdates) && frequency != Frequency::Once {
+        if (kind.probe() || kind == Kind::PackageUpdates || matches!(kind, Kind::Command(_)))
+            && frequency != Frequency::Once
+        {
             return Err(Error::Job);
         }
         if kind.service_query() && self.schedules.iter().any(|s| s.kind.service_query()) {
@@ -308,6 +364,7 @@ impl Queue {
         if self.schedules.len() == before {
             return Err(Error::Job);
         }
+        self.discard_cancelled();
         Ok(())
     }
 
@@ -342,7 +399,15 @@ impl Queue {
             self.grants.remove(&id);
         }
         if next.frequency == Frequency::Once
-            && now - next.due >= if next.kind.probe() { 60 } else { DAY }
+            && now - next.due
+                >= if next.kind.probe()
+                    || matches!(next.kind, Kind::Command(_))
+                    || (next.kind == Kind::Listeners && next.batch.is_some())
+                {
+                    60
+                } else {
+                    DAY
+                }
         {
             self.active = Some(job);
             self.finish(job.id, Report::Expired, now)?;
@@ -356,13 +421,26 @@ impl Queue {
         if self
             .history
             .iter()
-            .any(|r| r.job.id == id && (r.report == report || r.report == Report::Expired))
+            .any(|r| r.job.id == id && (r.report == report || r.report == Report::Expired ||
+                matches!((&r.report,&report), (Report::Exit{code},Report::Command(out)) if matches!(r.job.kind,Kind::Command(_)) && *code==out.code)))
         {
             return Ok(());
         }
         let job = self.active.filter(|j| j.id == id).ok_or(Error::Job)?;
         if !report.valid(job.kind) {
             return Err(Error::Protocol);
+        }
+        let mut report = report;
+        if let Kind::Command(key) = job.kind {
+            if let Report::Command(output) = report {
+                self.payload(key).ok_or(Error::Protocol)?;
+                let (batch, owner, _) = self.command.take().ok_or(Error::Protocol)?;
+                let code = output.code;
+                self.reply = Some((batch, owner, output));
+                report = Report::Exit { code };
+            } else {
+                self.command = None;
+            }
         }
         self.active = None;
         self.history.push(ResultRow {
@@ -384,17 +462,17 @@ impl Queue {
             }
         }
         // Rotating local recipes must not grow the record indefinitely.
-        if matches!(job.kind, Kind::Recipe(_))
+        if matches!(job.kind, Kind::Recipe(_) | Kind::Command(_))
             && self
                 .history
                 .iter()
-                .filter(|r| matches!(r.job.kind, Kind::Recipe(_)))
+                .filter(|r| matches!(r.job.kind, Kind::Recipe(_) | Kind::Command(_)))
                 .count()
                 > 64
             && let Some(i) = self
                 .history
                 .iter()
-                .position(|r| matches!(r.job.kind, Kind::Recipe(_)))
+                .position(|r| matches!(r.job.kind, Kind::Recipe(_) | Kind::Command(_)))
         {
             self.history.remove(i);
         }
@@ -410,5 +488,66 @@ impl Queue {
             self.history.remove(index);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod console_tests {
+    use super::*;
+
+    #[test]
+    fn cancelling_or_revoking_discards_the_queued_command() {
+        let mut q = Queue::default();
+        let cmd = crate::Console {
+            platform: crate::Platform::Linux,
+            text: "echo sample".into(),
+        };
+        q.console(cmd.clone(), 50, 1, "scope", "run").unwrap();
+        assert!(q.console(cmd.clone(), 51, 2, "scope", "run").is_err());
+        assert!(!q.cancel_batch(1, "other"));
+        assert!(q.cancel_batch(1, "scope"));
+        assert!(q.command.is_none());
+        q.console(cmd.clone(), 53, 3, "scope", "run").unwrap();
+        q.revoke_grant("scope");
+        assert!(q.command.is_none());
+        assert!(q.poll(54).unwrap().is_none());
+        q.console(cmd.clone(), 55, 4, "scope", "run").unwrap();
+        assert!(q.poll(116).unwrap().is_none());
+        assert!(q.command.is_none());
+        assert_eq!(q.history.last().unwrap().report, Report::Expired);
+    }
+
+    #[test]
+    fn a_replayed_receipt_never_reissues_the_command_or_shares_output() {
+        let mut q = Queue::default();
+        let cmd = crate::Console {
+            platform: crate::Platform::Linux,
+            text: "echo sample".into(),
+        };
+        q.console(cmd.clone(), 10, 1, "scope", "run").unwrap();
+        let job = q.poll(10).unwrap().unwrap();
+        let output = crate::ConsoleResult {
+            code: 7,
+            stdout: "sample".into(),
+            stderr: String::new(),
+            truncated: false,
+        };
+        let report = Report::Command(output.clone());
+        let body = q.command.take();
+        assert!(q.finish(job.id, report.clone(), 11).is_err());
+        q.command = body;
+        q.finish(job.id, report.clone(), 12).unwrap();
+        q.finish(job.id, report, 13).unwrap();
+        assert!(q.poll(15).unwrap().is_none());
+        assert_eq!(q.history.len(), 1);
+        assert!(q.command.is_none());
+        assert_eq!(q.reply(1, "run"), Some(&output));
+        assert!(q.reply(1, "other").is_none());
+        assert!(q.reply(2, "run").is_none());
+        assert!(
+            !serde_json::to_string(&q.overview())
+                .unwrap()
+                .contains("sample")
+        );
     }
 }

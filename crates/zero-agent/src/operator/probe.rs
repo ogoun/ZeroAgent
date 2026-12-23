@@ -1,5 +1,5 @@
-//! Short-lived, exact-name observations. No project data, raw OS output
-//! or credentials are part of the response. A timeout is never "missing".
+//! Short-lived observations and single-use console jobs. Only the originating
+//! run can retrieve command output. A timeout is never "missing".
 use super::{
     Controller, Error, Registry, Result,
     fleet::{Args, Member, Members},
@@ -66,6 +66,8 @@ pub(super) fn query(
     // Bound a single reply, not the user's fleet.
     let limit = if matches!(kind, Kind::ServicePaths(_)) {
         3
+    } else if kind == Kind::Listeners {
+        8
     } else {
         80
     };
@@ -90,7 +92,7 @@ pub(super) fn query(
         }
         rows.push(json!({"name":name,"result":status}));
     }
-    while !pending.is_empty() && start.elapsed() < Duration::from_secs(22) {
+    while !pending.is_empty() && start.elapsed() < Duration::from_secs(32) {
         std::thread::sleep(Duration::from_millis(450));
         let mut rest = Vec::new();
         for (i, name, node) in pending {
@@ -112,7 +114,143 @@ pub(super) fn query(
     }
     let offset = args.offset.saturating_add(rows.len());
     // Include a receipt for later project reports on pending checks.
-    Ok(
+    Ok(explain(
         json!({"check":kind,"batch":receipt,"total":total,"nodes":rows,"next_offset":(offset<total).then_some(offset)}),
-    )
+    ))
+}
+
+fn explain(mut reply: Value) -> Value {
+    let rows = reply["nodes"].as_array().unwrap();
+    if rows.iter().any(|r| r["result"] == "pending") {
+        reply["note"] = json!(
+            "The worker has not returned the result yet. No user approval is pending. Use report with this batch to check progress. Do not enqueue again."
+        );
+    } else if rows.iter().any(|r| r["result"] == "busy") {
+        reply["note"] = json!(
+            "The queue already contains a conflicting check or schedule. Use report. No user approval is pending. Do not enqueue again."
+        );
+    }
+    reply
+}
+
+/// A report with the same receipt is safe to repeat. It never schedules a job.
+pub(super) fn command(
+    db: &Registry,
+    args: &Args,
+    nodes: &Members,
+    scope: Option<(&str, &str)>,
+    owner: &str,
+) -> Result<Value> {
+    let start = Instant::now();
+    let selected = args.selected(nodes)?;
+    let batch = if let Some(batch) = args.batch {
+        if let Some((project, trust)) = scope {
+            let hub = db.project(project)?;
+            let current = super::fleet::members(&hub, project, trust);
+            if super::fleet::digest(project, trust, &current)?
+                != super::fleet::digest(project, trust, nodes)?
+            {
+                return Err(Error::Changed);
+            }
+            // Keep the existing group report (including schedules and counts)
+            // for every batch except single-use console jobs.
+            let matches = |id, kind| id == Some(batch) && matches!(kind, Kind::Command(_));
+            if !selected.iter().any(|(name, _)| {
+                hub.overview(name).is_some_and(|state| {
+                    state.schedules.iter().any(|s| matches(s.batch, s.kind))
+                        || state.active.is_some_and(|j| matches(j.batch, j.kind))
+                        || state
+                            .history
+                            .iter()
+                            .any(|r| matches(r.job.batch, r.job.kind))
+                })
+            }) {
+                return args.report(&hub, &current);
+            }
+        }
+        batch
+    } else {
+        let cmd = args.console(nodes).ok_or(Error::Job)?;
+        let hash = blake3::hash(za_protocol::RunId::new().to_string().as_bytes());
+        let batch =
+            u64::from_str_radix(&hash.to_hex().as_str()[..13], 16).map_err(|_| Error::Job)?;
+        let enqueue = |hub: &mut Controller| {
+            let mut changed = Vec::new();
+            let at = now()?;
+            for &(name, m) in &selected {
+                if at.saturating_sub(verify(hub, name, m, scope)?) >= 45 {
+                    return Err(Error::Offline);
+                }
+                let mut local = cmd.clone();
+                local.platform = m.details.inventory.platform;
+                hub.console(
+                    name,
+                    local,
+                    at,
+                    batch,
+                    scope.map(|_| m.grant.as_str()),
+                    owner,
+                )?;
+                changed.push(name.clone());
+            }
+            Ok(((), changed))
+        };
+        if let Some((project, trust)) = scope {
+            db.group(project, |hub| {
+                let current = super::fleet::members(hub, project, trust);
+                if super::fleet::digest(project, trust, &current)?
+                    != super::fleet::digest(project, trust, nodes)?
+                {
+                    return Err(Error::Changed);
+                }
+                enqueue(hub)
+            })?;
+        } else {
+            if selected.len() != 1 {
+                return Err(Error::Job);
+            }
+            db.change(&args.node, |hub| enqueue(hub).map(|_| ()))?;
+        }
+        batch
+    };
+    let total = selected.len();
+    let mut rows = Vec::new();
+    let mut size = 0;
+    for (name, node) in selected.into_iter().skip(args.offset).take(80) {
+        let result = loop {
+            let hub = db.node(name)?;
+            verify(&hub, name, node, scope)?;
+            let overview = hub.overview(name).ok_or(Error::Changed)?;
+            if let Some(r) = overview
+                .history
+                .iter()
+                .rev()
+                .find(|r| r.job.batch == Some(batch))
+            {
+                if let Some(out) = hub.command_result(name, batch, owner) {
+                    break json!({"command":out});
+                }
+                break json!(r.report);
+            }
+            if !overview.schedules.iter().any(|s| s.batch == Some(batch))
+                && !overview.active.is_some_and(|j| j.batch == Some(batch))
+            {
+                break json!("unknown");
+            }
+            if start.elapsed() >= Duration::from_secs(if args.batch.is_some() { 12 } else { 32 }) {
+                break json!("pending");
+            }
+            std::thread::sleep(Duration::from_millis(350));
+        };
+        let row = json!({"name":name,"result":result});
+        size += row.to_string().len() + 1;
+        if size > 12288 && !rows.is_empty() {
+            break;
+        }
+        rows.push(row);
+    }
+    let offset = args.offset.saturating_add(rows.len());
+    Ok(explain(
+        json!({"batch":batch,"nodes":rows,"total":total,"next_offset":(offset<total).then_some(offset)}),
+    ))
 }

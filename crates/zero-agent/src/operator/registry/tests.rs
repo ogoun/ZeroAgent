@@ -265,6 +265,7 @@ async fn query_service_locations_on_an_enrolled_node_by_tag() {
         platform: Platform::Debian,
         services: true,
         service_paths: true,
+        console: Some(za_operator::ConsoleMode::Confirm),
         ..Default::default()
     };
     node.check_in(at, info.clone()).await.unwrap();
@@ -302,6 +303,48 @@ async fn query_service_locations_on_an_enrolled_node_by_tag() {
     assert_eq!(
         answer["units"][0]["directories"]["MEDIA_ROOT"],
         "/mnt/gallery"
+    );
+    let poll = async {
+        let job = loop {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            if let Some(job) = node.check_in(now().unwrap(), info.clone()).await.unwrap() {
+                break job;
+            }
+        };
+        let cmd = node.take_command().unwrap();
+        assert_eq!(job.kind, Kind::Command(cmd.id()));
+        assert_eq!(cmd.observation(), Some(za_operator::Observation::Services));
+        node.complete(
+            job,
+            Report::Command(za_operator::ConsoleResult {
+                code: 0,
+                stdout: "demo-web.service loaded active running".into(),
+                stderr: String::new(),
+                truncated: false,
+            }),
+        )
+        .unwrap();
+        node.deliver().await.unwrap();
+    };
+    let (answer, _) = tokio::time::timeout(std::time::Duration::from_secs(12), async {
+        tokio::join!(super::super::direct::ask_services(dir, "photos"), poll)
+    })
+    .await
+    .unwrap();
+    assert_eq!(answer["stdout"], "demo-web.service loaded active running");
+    let snapshot = db.node("lab").unwrap();
+    let history = snapshot.overview("lab").unwrap();
+    let last = history.history.last().unwrap();
+    assert_eq!(last.report, Report::Exit { code: 0 });
+    assert!(
+        snapshot
+            .command_result("lab", last.job.batch.unwrap(), "other-run")
+            .is_none()
+    );
+    assert!(
+        !serde_json::to_string(&history)
+            .unwrap()
+            .contains("demo-web")
     );
     server.abort();
     let _ = server.await;
@@ -351,6 +394,7 @@ async fn group_review_is_atomic_and_tracks_mixed_os_results() {
             services: true,
             service_paths: true,
             packages: true,
+            console: Some(za_operator::ConsoleMode::Confirm),
             version: None,
             self_update: false,
             update_failed: false,
@@ -384,6 +428,29 @@ async fn group_review_is_atomic_and_tracks_mixed_os_results() {
     };
     let request = json!({"node":"*","action":"recipe_daily","recipe":"verify","os":"linux","tags":["office","WEB"]});
     let members = super::super::fleet::members(&db.project("p").unwrap(), "p", "trust");
+    let shell = json!({"node":"*", "action":"command","command":"echo sample"});
+    let mixed: Args = serde_json::from_value(shell.clone()).unwrap();
+    assert!(mixed.approval(&members).is_none());
+    let mut linux = shell;
+    linux["os"] = json!("linux");
+    linux["tags"] = json!(["web"]);
+    let command: Args = serde_json::from_value(linux.clone()).unwrap();
+    assert!(!command.read_only(&members));
+    let review = command.approval(&members).unwrap();
+    assert!(review.contains("/bin/sh") && review.ends_with("echo sample"));
+    for i in 0..31 {
+        assert_eq!(
+            review.contains(&format!("lab-{i:02}")),
+            i < 20 && i % 2 == 0
+        );
+    }
+    assert_eq!(ask(linux.clone(), None), Err(Error::Job));
+    linux["command"] = json!("systemctl list-units --type=service --all");
+    assert!(
+        serde_json::from_value::<Args>(linux)
+            .unwrap()
+            .read_only(&members)
+    );
     let args: Args = serde_json::from_value(request.clone()).unwrap();
     let approval = |ru| crate::ui::dialog::with_language(ru, || args.approval(&members).unwrap());
     assert!(approval(false).contains("Run local recipe 'verify' daily until cancelled? Nodes 10"));
@@ -510,6 +577,12 @@ async fn group_review_is_atomic_and_tracks_mixed_os_results() {
     let batch = &queued["batch"];
     let report = json!({"node":"*","action":"report","batch":batch});
     assert_eq!(ask(report.clone(), None).unwrap()["counts"]["queued"], 10);
+    let report_args: Args = serde_json::from_value(report.clone()).unwrap();
+    let roster = super::super::fleet::members(&db.project("p").unwrap(), "p", "trust");
+    let queried =
+        super::super::probe::command(&db, &report_args, &roster, Some(("p", "trust")), "run")
+            .unwrap();
+    assert_eq!(queried["counts"]["queued"], 10);
     db.change("lab-06", |hub| hub.assign("lab-06", "p", None))
         .unwrap();
     for (i, (op, info)) in hosts.iter_mut().enumerate() {

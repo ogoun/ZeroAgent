@@ -89,6 +89,8 @@ pub struct Inventory {
     pub services: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub service_paths: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub console: Option<crate::ConsoleMode>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub packages: bool,
     pub security_updates: bool,
@@ -124,6 +126,7 @@ impl Inventory {
             Kind::Listeners => self.listeners,
             Kind::Service(_) => self.services,
             Kind::ServicePaths(_) => self.service_paths,
+            Kind::Command(_) => self.console.is_some(),
             Kind::PackageCheck => {
                 self.packages && matches!(self.platform, Platform::Debian | Platform::Ubuntu)
             }

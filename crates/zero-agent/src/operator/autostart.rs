@@ -120,6 +120,7 @@ pub(super) async fn join(
         true,
         None,
         super::update::Mode::Off,
+        None,
     )
     .await
     {

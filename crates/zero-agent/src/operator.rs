@@ -1,6 +1,7 @@
 //! Trusted operator management. No credentials in CLI arguments, project
 //! journals, model requests or the agent's interactive output.
 mod autostart;
+mod console;
 pub(crate) mod direct;
 pub(crate) mod fleet;
 pub(crate) mod listener;
@@ -381,7 +382,8 @@ async fn contact(
     packages: bool,
     path: Option<&Path>,
     mode: update::Mode,
-) -> Result<bool> {
+    console: Option<za_operator::ConsoleMode>,
+) -> Result<(bool, bool)> {
     let _guard = exclusive(home)?;
     let mut profile: Profile<Operator> = Profile::open(home, NODE, || Err(Error::Storage))?;
     let recipes = recipes::Recipes::load(path)?;
@@ -389,6 +391,7 @@ async fn contact(
     inventory.packages &= packages;
     inventory.self_update = mode != update::Mode::Off;
     inventory.update_failed = mode == update::Mode::Failed;
+    inventory.console = console;
     let job = profile.data.check_in(now()?, inventory).await?;
     profile.save(home)?;
     if let Some(job) = job {
@@ -396,6 +399,17 @@ async fn contact(
             za_operator::Report::Expired
         } else {
             match job.kind {
+                za_operator::Kind::Command(id) => match profile.data.take_command() {
+                    Some(cmd)
+                        if cmd.id() == id
+                            && (console == Some(za_operator::ConsoleMode::Confirm)
+                                || (console == Some(za_operator::ConsoleMode::Read)
+                                    && cmd.observation().is_some())) =>
+                    {
+                        console::execute(cmd).await
+                    }
+                    _ => za_operator::Report::Denied,
+                },
                 za_operator::Kind::PackageUpdates | za_operator::Kind::PackageCheck
                     if !packages =>
                 {
@@ -410,7 +424,10 @@ async fn contact(
         profile.data.deliver().await?;
         profile.save(home)?;
     }
-    Ok(job.is_none() && profile.data.update_available())
+    Ok((
+        job.is_none() && profile.data.update_available(),
+        job.is_some(),
+    ))
 }
 
 pub async fn command(home: &Path, action: Command) -> Result<()> {
@@ -482,6 +499,13 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
             // Legacy explicit flags keep their narrow meaning. Plain startup
             // advertises supported actions with this account's actual rights.
             let automatic = !allow_listeners && !allow_security_updates;
+            let console =
+                (automatic && recipes.is_none() && cfg!(any(windows, target_os = "linux")))
+                    .then_some(if read_only {
+                        za_operator::ConsoleMode::Read
+                    } else {
+                        za_operator::ConsoleMode::Confirm
+                    });
             let allow_listeners = automatic || allow_listeners;
             let allow_security_updates = !read_only
                 && (automatic || allow_security_updates)
@@ -494,6 +518,7 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
                     automatic,
                     recipes.as_deref(),
                     update::Mode::Off,
+                    console,
                 )
                 .await
                 .map(|_| ());
@@ -505,6 +530,7 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
                 automatic,
                 recipes.as_deref(),
                 automatic && !read_only && recipes.is_none(),
+                console,
             )
             .await?;
         }
