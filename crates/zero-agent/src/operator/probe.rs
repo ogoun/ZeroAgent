@@ -6,7 +6,11 @@ use super::{
     now,
 };
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
+use tokio::time::Instant as Clock;
 use za_operator::Kind;
 
 pub(super) fn registered(hub: &Controller) -> Members {
@@ -25,6 +29,114 @@ pub(super) fn registered(hub: &Controller) -> Members {
 }
 
 pub(super) const FRESH_SECS: u64 = 45;
+pub(super) const TOOL_TIMEOUT: Duration =
+    super::listener::RECONNECT.saturating_add(Duration::from_secs(45));
+
+// Bound one reply, not the fleet. Only wait for the page that will run.
+fn page_size(kind: Kind) -> usize {
+    match kind {
+        Kind::ServicePaths(_) => 3,
+        Kind::Listeners => 8,
+        _ => 80,
+    }
+}
+
+// A worker can be asleep for 120 s when the listener starts or after a
+// connection failure. Neither retries nor a long list get a new window.
+fn grace(age: u64, startup: Duration) -> Duration {
+    if age < FRESH_SECS {
+        return Duration::ZERO;
+    }
+    startup.max(super::listener::RECONNECT.saturating_sub(Duration::from_secs(age)))
+}
+
+#[test]
+fn contact_grace_is_shared_and_expires() {
+    let remaining = Duration::from_secs(61);
+    assert_eq!(grace(44, remaining), Duration::ZERO);
+    assert_eq!(grace(900, remaining), remaining);
+    assert_eq!(grace(60, Duration::ZERO), Duration::from_secs(70));
+    assert_eq!(grace(130, Duration::ZERO), Duration::ZERO);
+}
+
+/// Shared by direct, project and service lookup tools. Only inspect the
+/// registry here: dropping this future must never dispatch a delayed job.
+pub(super) async fn wait_for_poll(home: &Path, args: &Args, nodes: &Members) -> Result<()> {
+    let kind = args.probe();
+    if kind.is_none() && args.command.is_none() {
+        return Ok(());
+    }
+    let Some(startup) = super::listener::startup_deadline(home) else {
+        return Ok(());
+    };
+    let targets: Vec<_> = args
+        .selected(nodes)?
+        .into_iter()
+        .skip(args.offset)
+        .take(kind.map_or(usize::MAX, page_size))
+        .filter(|(_, m)| kind.is_none_or(|k| m.details.inventory.allows(k)))
+        .map(|(name, m)| (name.clone(), m.binding.clone()))
+        .collect();
+    if targets.is_empty() {
+        return Ok(());
+    }
+    let limit = Clock::now() + super::listener::RECONNECT;
+    let mut announced = false;
+    let mut waiting = targets;
+    while Clock::now() < limit && super::listener::startup_deadline(home) == Some(startup) {
+        let dir = home.to_owned();
+        let (targets, contacts) = tokio::task::spawn_blocking(move || {
+            let times = Registry::open(&dir, false)?.contacts(&waiting)?;
+            Ok::<_, Error>((waiting, times))
+        })
+        .await
+        .map_err(|_| Error::Storage)??;
+        let at = now()?;
+        let tick = Clock::now();
+        let mut until = tick;
+        waiting = targets
+            .into_iter()
+            .zip(contacts)
+            .filter_map(|(target, seen)| {
+                let delay = grace(
+                    at.saturating_sub(seen),
+                    startup.saturating_duration_since(tick),
+                );
+                until = until.max(tick + delay);
+                (!delay.is_zero()).then_some(target)
+            })
+            .collect();
+        if waiting.is_empty() {
+            break;
+        }
+        if !announced {
+            let left = until
+                .min(limit)
+                .saturating_duration_since(tick)
+                .as_secs_f64()
+                .ceil() as u64;
+            let mut names = waiting
+                .iter()
+                .take(3)
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            if waiting.len() > 3 {
+                names.push_str(&format!(" +{}", waiting.len() - 3));
+            }
+            crate::ui::dialog::note(format_args!(
+                "{}",
+                crate::interactive::message!(
+                    "Waiting up to {left} s for Operator contact on {names}. The request will continue automatically.",
+                    "Узлы · {names} · ждём подключения Оператора до {left} с. Запрос продолжится автоматически."
+                )
+            ));
+            announced = true;
+        }
+        tokio::time::sleep_until(until.min(limit).min(tick + Duration::from_secs(1))).await;
+    }
+    Ok(())
+}
 
 pub(super) fn verify(
     hub: &Controller,
@@ -48,6 +160,20 @@ pub(super) fn verify(
     s.last_seen.ok_or(Error::Changed)
 }
 
+// Operators poll between jobs. A long-running action can outlive the
+// freshness window, so an outstanding delivery is not a network diagnosis.
+fn missed_contact(hub: &Controller, name: &str, at: u64, seen: u64) -> Option<Value> {
+    let age = at.saturating_sub(seen);
+    if age < FRESH_SECS {
+        return None;
+    }
+    let issued = hub
+        .overview(name)
+        .and_then(|s| s.active)
+        .is_some_and(|job| at < job.deadline);
+    Some(json!({"name":name, "result":if issued {"busy"} else {"offline"}, "contact_age_s":age}))
+}
+
 pub(super) fn query(
     db: &Registry,
     args: &Args,
@@ -65,35 +191,27 @@ pub(super) fn query(
     let total = selection.len();
     let mut rows = Vec::new();
     let mut pending = Vec::new();
-    // Bound a single reply, not the user's fleet.
-    let limit = if matches!(kind, Kind::ServicePaths(_)) {
-        3
-    } else if kind == Kind::Listeners {
-        8
-    } else {
-        80
-    };
+    let limit = page_size(kind);
     for (name, node) in selection.into_iter().skip(args.offset).take(limit) {
-        let status = db.change(name, |hub| {
+        let mut row = db.change(name, |hub| {
             let seen = verify(hub, name, node, scope)?;
             let at = now()?;
             if !node.details.inventory.allows(kind) {
-                return Ok("unsupported");
+                return Ok(json!({"name":name,"result":"unsupported"}));
             }
-            if at.saturating_sub(seen) >= FRESH_SECS {
-                return Ok("offline");
+            if let Some(issue) = missed_contact(hub, name, at, seen) {
+                return Ok(issue);
             }
             match hub.observe(name, kind, at, receipt, scope.map(|_| node.grant.as_str())) {
-                Ok(()) => Ok("pending"),
-                Err(Error::Job) => Ok("busy"),
+                Ok(()) => Ok(json!({"name":name,"result":"pending"})),
+                Err(Error::Job) => Ok(json!({"name":name,"result":"busy"})),
                 Err(e) => Err(e),
             }
         })?;
-        if status == "pending" {
+        if row["result"] == "pending" {
             pending.push((rows.len(), name, node));
         }
-        let mut row = json!({"name":name,"result":status});
-        if status == "unsupported" {
+        if row["result"] == "unsupported" {
             row["reason"] = if kind == Kind::PackageCheck {
                 json!("apt_unavailable")
             } else {
@@ -181,7 +299,7 @@ fn explain(mut reply: Value) -> Value {
         );
     } else if rows.iter().any(|r| r["result"] == "offline") {
         reply["note"] = json!(
-            "No recent Operator contact. Nothing was queued for offline nodes. Report those nodes as unavailable. Do not retry them or infer missing services."
+            "No recent Operator poll. Nothing was queued for offline nodes. contact_age_s is the age in seconds at dispatch. Host status is unknown. Do not retry automatically or infer missing services."
         );
     }
     reply
@@ -229,11 +347,14 @@ pub(super) fn command(
         let hash = blake3::hash(za_protocol::RunId::new().to_string().as_bytes());
         let batch =
             u64::from_str_radix(&hash.to_hex().as_str()[..13], 16).map_err(|_| Error::Job)?;
-        let enqueue = |hub: &mut Controller| {
+        let mut blocker = None;
+        let mut enqueue = |hub: &mut Controller| {
             let mut changed = Vec::new();
             let at = now()?;
             for &(name, m) in &selected {
-                if at.saturating_sub(verify(hub, name, m, scope)?) >= FRESH_SECS {
+                let seen = verify(hub, name, m, scope)?;
+                if let Some(issue) = missed_contact(hub, name, at, seen) {
+                    blocker = Some(issue);
                     return Err(Error::Offline);
                 }
                 let mut local = cmd.clone();
@@ -250,7 +371,7 @@ pub(super) fn command(
             }
             Ok(((), changed))
         };
-        if let Some((project, trust)) = scope {
+        let result = if let Some((project, trust)) = scope {
             db.group(project, |hub| {
                 checked_members(
                     hub,
@@ -260,13 +381,20 @@ pub(super) fn command(
                     Some(nodes),
                 )?;
                 enqueue(hub)
-            })?;
+            })
         } else {
             if selected.len() != 1 {
                 return Err(Error::Job);
             }
-            db.change(&args.node, |hub| enqueue(hub).map(|_| ()))?;
+            db.change(&args.node, |hub| enqueue(hub).map(|_| ()))
+        };
+        // The entire transaction rolled back. Identify the first blocking
+        // node without implying success on the rest or inventing a receipt.
+        if let (Err(Error::Offline), Some(issue)) = (&result, blocker) {
+            return Ok(json!({"nodes":[issue], "total":selected.len(), "queued":0,
+                "note":"First blocker only. No command was queued on ANY selected node. The last Operator contact age is in seconds. A busy node has an outstanding job. Check report. Host status is unknown. Do not retry automatically."}));
         }
+        result?;
         batch
     };
     let total = selected.len();

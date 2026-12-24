@@ -851,6 +851,223 @@ async fn package_check_diagnoses_a_legacy_debian_worker_and_recovers_the_cached_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn group_checks_wait_for_selected_workers_and_never_resubmit() {
+    use super::super::{fleet, listener, probe, tool};
+    use serde_json::json;
+    use tokio::time::{sleep, timeout};
+    use za_operator::{ConsoleMode, Inventory, Platform, Report};
+
+    let temp = Home::new();
+    let dir = &temp.0;
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = socket.local_addr().unwrap();
+    let at = now().unwrap() - 900;
+    let mut profile = Profile::open(dir, CONTROLLER, Controller::new).unwrap();
+    let info = Inventory {
+        platform: Platform::Debian,
+        packages: true,
+        services: true,
+        listeners: true,
+        console: Some(ConsoleMode::Confirm),
+        ..Default::default()
+    };
+    let mut workers = Vec::new();
+    for name in ["first", "later", "unrelated"] {
+        let token = profile.data.invite(name, at).unwrap();
+        let mut node = Operator::from_invite(addr, &token, at).unwrap();
+        let accept = async {
+            for _ in 0..2 {
+                let req = profile
+                    .data
+                    .receive(socket.accept().await.unwrap().0, at)
+                    .await
+                    .unwrap();
+                profile
+                    .data
+                    .authorize(req, at)
+                    .unwrap()
+                    .send()
+                    .await
+                    .unwrap();
+            }
+        };
+        let (_, joined) = tokio::join!(accept, node.check_in(at, info.clone()));
+        assert!(joined.unwrap().is_none());
+        profile
+            .data
+            .assign(name, "p", Some(("trusted", "original")))
+            .unwrap();
+        workers.push(node);
+    }
+    // A worker sent a poll and was issued a job before shutdown. Until its
+    // deadline a missing result is not proof of a disconnected server.
+    profile
+        .data
+        .schedule("unrelated", Kind::Listeners, Frequency::Once, at)
+        .unwrap();
+    let accept = async {
+        let req = profile
+            .data
+            .receive(socket.accept().await.unwrap().0, at)
+            .await
+            .unwrap();
+        profile
+            .data
+            .authorize(req, at)
+            .unwrap()
+            .send()
+            .await
+            .unwrap();
+    };
+    let (_, issued) = tokio::join!(accept, workers[2].check_in(at, info.clone()));
+    assert_eq!(issued.unwrap().unwrap().kind, Kind::Listeners);
+    profile.save(dir).unwrap();
+    drop(socket);
+    let db = Registry::open(dir, false).unwrap();
+    let nodes = fleet::members(&db.project("p").unwrap(), "p", "trusted");
+    let scope = Some(("p", "trusted"));
+    let busy =
+        serde_json::from_value(json!({"node":"unrelated","action":"packages_check"})).unwrap();
+    let report = probe::query(&db, &busy, &nodes, scope, Kind::PackageCheck).unwrap();
+    assert_eq!(report["nodes"][0]["result"], "busy");
+    assert!(report["nodes"][0]["contact_age_s"].as_u64().unwrap() >= 900);
+    assert!(report.get("batch").is_none());
+
+    let service = listener::start(dir, addr).unwrap();
+    workers[0]
+        .check_in(now().unwrap(), info.clone())
+        .await
+        .unwrap();
+    let pair = "first,later";
+    let args = serde_json::from_value(json!({"node":pair,"action":"packages_check"})).unwrap();
+    let cmd =
+        serde_json::from_value(json!({"node":pair,"action":"command","command":"pwd"})).unwrap();
+    // Simulate expiry of the wait. Atomic command rollback must retain the
+    // actual blocker, not mark the first node as successful.
+    let stopped = probe::command(&db, &cmd, &nodes, scope, "owner").unwrap();
+    assert_eq!(stopped["nodes"][0]["name"], "later");
+    assert_eq!(stopped["nodes"][0]["result"], "offline");
+    assert!(stopped.get("batch").is_none());
+    let out = tool::outcome(Ok(Ok(stopped)));
+    let summary = out.operator_summary.unwrap();
+    assert!(out.is_error && summary.none_queued && summary.total == 2);
+    assert!(summary.issues[0].contact_age_s.unwrap() >= 900);
+    for value in [
+        json!({"node":"*", "action":"report"}),
+        json!({"node":"*", "action":"inventory"}),
+        json!({"node":"*", "action":"security_updates_daily"}),
+        json!({"node":"first", "action":"packages_check"}),
+        json!({"node":"*", "action":"packages_check", "offset":3}),
+    ] {
+        let local = serde_json::from_value(value).unwrap();
+        timeout(
+            Duration::from_secs(2),
+            probe::wait_for_poll(dir, &local, &nodes),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    }
+    let lookup =
+        serde_json::from_value(json!({"node":"*","action":"service_status","service":"example"}))
+            .unwrap();
+    for pending in [&cmd, &lookup] {
+        assert!(
+            timeout(
+                Duration::from_millis(100),
+                probe::wait_for_poll(dir, pending, &nodes)
+            )
+            .await
+            .is_err()
+        );
+    }
+    for name in ["first", "later"] {
+        assert!(
+            db.node(name)
+                .unwrap()
+                .overview(name)
+                .unwrap()
+                .schedules
+                .is_empty()
+        );
+    }
+    let request = async {
+        probe::wait_for_poll(dir, &args, &nodes).await.unwrap();
+        let home = dir.clone();
+        let nodes = nodes.clone();
+        tokio::task::spawn_blocking(move || {
+            probe::query(
+                &Registry::open(&home, false).unwrap(),
+                &args,
+                &nodes,
+                scope,
+                Kind::PackageCheck,
+            )
+        })
+        .await
+        .unwrap()
+        .unwrap()
+    };
+    let respond = async {
+        sleep(Duration::from_millis(240)).await;
+        assert!(
+            workers[1]
+                .check_in(now().unwrap(), info.clone())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        for (i, node) in workers.iter_mut().take(2).enumerate() {
+            let job = loop {
+                sleep(Duration::from_millis(100)).await;
+                if let Some(job) = node.check_in(now().unwrap(), info.clone()).await.unwrap() {
+                    break job;
+                }
+            };
+            assert_eq!(job.kind, Kind::PackageCheck);
+            node.complete(
+                job,
+                Report::Packages {
+                    available: i as u32 + 3,
+                },
+            )
+            .unwrap();
+            node.deliver().await.unwrap();
+        }
+    };
+    let (result, _) = timeout(Duration::from_secs(10), async {
+        tokio::join!(request, respond)
+    })
+    .await
+    .unwrap();
+    assert_eq!(result["nodes"][0]["result"]["packages"]["available"], 3);
+    assert_eq!(result["nodes"][1]["result"]["packages"]["available"], 4);
+    let batch = result["batch"].as_u64().unwrap();
+    for name in ["first", "later"] {
+        let hub = db.node(name).unwrap();
+        let state = hub.overview(name).unwrap();
+        assert_eq!(state.history.len(), 1);
+        assert!(state.schedules.is_empty());
+        assert_eq!(state.history[0].job.batch, Some(batch));
+    }
+    db.change("later", |hub| hub.assign("later", "p", None))
+        .unwrap();
+    assert_eq!(
+        probe::command(&db, &cmd, &nodes, scope, "owner"),
+        Err(Error::Changed)
+    );
+    assert!(
+        db.node("first")
+            .unwrap()
+            .overview("first")
+            .unwrap()
+            .schedules
+            .is_empty()
+    );
+    drop(service);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stale_operator_rejoins_during_a_single_read_after_restart() {
     use super::super::{direct, fleet, listener, probe, tool};
     use serde_json::json;
@@ -903,8 +1120,8 @@ async fn stale_operator_rejoins_during_a_single_read_after_restart() {
     assert!(out.is_error && out.operator_notice == Some(za_core::OperatorNotice::Offline));
     assert!(out.content.contains("Nothing was queued"));
     let service = listener::start(dir, address).unwrap();
-    let until = listener::reconnect_until(dir).unwrap();
-    assert!(listener::reconnect_until(&dir.join("other")).is_none());
+    let until = listener::startup_deadline(dir).unwrap();
+    assert!(listener::startup_deadline(&dir.join("other")).is_none());
     // Cancellation while waiting must not dispatch later.
     assert!(
         tokio::time::timeout(
@@ -916,7 +1133,7 @@ async fn stale_operator_rejoins_during_a_single_read_after_restart() {
     );
     let poll = async {
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-        assert_eq!(listener::reconnect_until(dir), Some(until));
+        assert_eq!(listener::startup_deadline(dir), Some(until));
         assert!(
             db.node("lab")
                 .unwrap()
@@ -967,7 +1184,7 @@ async fn stale_operator_rejoins_during_a_single_read_after_restart() {
         1
     );
     drop(service);
-    assert!(listener::reconnect_until(dir).is_none());
+    assert!(listener::startup_deadline(dir).is_none());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

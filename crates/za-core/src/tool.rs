@@ -239,6 +239,8 @@ pub enum OperatorNotice {
 pub struct OperatorSummary {
     pub received: usize,
     pub total: usize,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub none_queued: bool,
     pub issues: Vec<OperatorIssue>,
 }
 
@@ -247,6 +249,8 @@ pub struct OperatorIssue {
     pub node: String,
     pub code: OperatorNotice,
     pub exit: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contact_age_s: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub apt: Option<OperatorApt>,
 }

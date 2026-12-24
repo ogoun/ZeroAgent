@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
 };
 use za_core::{
     Approval, BoxFuture, RiskClass, Tool, ToolCx, ToolKind, ToolOutput, ToolRegistry, ToolSchema,
@@ -38,6 +37,7 @@ pub(super) fn outcome(result: Result<super::Result<Value>, tokio::task::JoinErro
             {
                 let mut summary = za_core::OperatorSummary {
                     received: rows.len(),
+                    none_queued: value["queued"] == 0,
                     total: value["total"].as_u64().unwrap_or(rows.len() as u64) as usize,
                     issues: Vec::new(),
                 };
@@ -98,6 +98,7 @@ pub(super) fn outcome(result: Result<super::Result<Value>, tokio::task::JoinErro
                                 node: name.to_owned(),
                                 code: msg,
                                 apt,
+                                contact_age_s: r["contact_age_s"].as_u64(),
                                 exit: result["command"]["code"]
                                     .as_i64()
                                     .and_then(|n| i32::try_from(n).ok()),
@@ -120,7 +121,7 @@ pub(super) fn outcome(result: Result<super::Result<Value>, tokio::task::JoinErro
             Changed,
         ),
         Ok(Err(Error::Offline)) => (
-            "No recent Operator contact. No command was queued. Stop and explain that the node is unavailable. Do not try another action or ask for approval. Check the listener and last contact under Settings → Nodes.",
+            "No recent Operator contact. No command was queued. Host status is unknown. Do not try another action or ask for approval. The Operator panel shows the listener and last contact time.",
             Offline,
         ),
         Ok(Err(Error::Storage)) => ("Unable to read or save the Operator registry.", Storage),
@@ -202,6 +203,11 @@ impl Tool for Task {
             let Some(args) = scope.parse(&args) else {
                 return ToolOutput::error(DENIED);
             };
+            // Wait before the final trust check. The wait never enqueues a
+            // job or carries an old authorization into a new transaction.
+            if let Err(e) = super::probe::wait_for_poll(&scope.home, &args, &scope.nodes).await {
+                return outcome(Ok(Err(e)));
+            }
             if !scope.lookup
                 && (scope.dir != cx.project_dir
                     || !crate::home::project_id(&scope.dir).is_ok_and(|id| id == scope.project)
@@ -391,7 +397,7 @@ pub(crate) fn register(
         } else {
             Tier::Standard
         },
-        timeout: Duration::from_secs(45),
+        timeout: super::probe::TOOL_TIMEOUT,
         output_limit: Some(16384),
         tainted: true,
     };

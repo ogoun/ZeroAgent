@@ -17,12 +17,13 @@ use tokio::{
 pub(super) const RECONNECT: Duration = Duration::from_secs(130);
 static STARTS: Mutex<Vec<(PathBuf, Instant, AbortHandle)>> = Mutex::new(Vec::new());
 
-pub(super) fn reconnect_until(home: &Path) -> Option<Instant> {
+// A past deadline distinguishes a live listener from a stopped one.
+pub(super) fn startup_deadline(home: &Path) -> Option<Instant> {
     STARTS
         .lock()
         .ok()?
         .iter()
-        .filter(|(dir, until, task)| dir == home && *until > Instant::now() && !task.is_finished())
+        .filter(|(dir, _, task)| dir == home && !task.is_finished())
         .map(|(_, until, _)| *until)
         .max()
 }

@@ -109,10 +109,16 @@ pub(super) fn page(mask: &SecretMasker, p: &Value) -> Option<Page> {
             })
             .count() as u64;
     let mut parts = Vec::new();
-    if total > 1 {
+    let none_queued = result["none_queued"] == true;
+    if none_queued && total > 1 {
+        parts.push(crate::interactive::message!(
+            "Command queued on 0/{total} nodes",
+            "Команда не отправлена ни на один из {total} узлов"
+        ));
+    } else if total > 1 {
         parts.push(format!("{} {ok}/{count}", copy("Successful", "Успешно")));
     }
-    if total > count {
+    if total > count && !none_queued {
         parts.push(format!(
             "{} {total}",
             copy("Nodes in selection", "Всего в выборке")
@@ -122,7 +128,22 @@ pub(super) fn page(mask: &SecretMasker, p: &Value) -> Option<Page> {
     for issue in issues {
         let name = field(mask, &issue["node"], 48);
         let code = issue["code"].as_str()?;
-        let message = if code == "apt_prerequisites" && !issue["apt"].is_null() {
+        let message = if matches!(code, "offline" | "busy")
+            && let Some(age) = issue["contact_age_s"].as_u64()
+        {
+            let reason = if code == "busy" {
+                copy(
+                    "A previous job is still awaiting a result.",
+                    "Ещё нет результата предыдущего задания.",
+                )
+            } else {
+                copy("No recent contact.", "Нет свежего ответа.")
+            };
+            crate::interactive::message!(
+                "{reason} Last Operator contact was {age} s before this request. No job was queued.",
+                "{reason} На момент запроса последний сеанс Оператора был {age} с назад. Задание не отправлено."
+            )
+        } else if code == "apt_prerequisites" && !issue["apt"].is_null() {
             apt_message(serde_json::from_value(issue["apt"].clone()).ok()?)
         } else {
             super::operator_message(Some(code), code != "pending")?.to_owned()
@@ -200,6 +221,33 @@ fn apt_message(facts: za_core::OperatorApt) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn last_contact_belongs_to_the_request_and_a_rolled_back_command_has_no_successes() {
+        let mask = SecretMasker::default();
+        let mut receipt = json!({"name":"operator_task","operator_summary":{
+            "received":2,"total":2,"issues":[{"node":"delayed","code":"offline","contact_age_s":137}]
+        }});
+        let render = |ru, value: &Value| {
+            crate::ui::dialog::with_language(ru, || page(&mask, value).unwrap())
+        };
+        let checks = render(true, &receipt);
+        assert!(checks.partial && checks.summary.contains("1/2"));
+        assert!(checks.summary.contains("delayed") && checks.summary.contains("137 с"));
+        receipt["operator_summary"]["received"] = json!(1);
+        receipt["operator_summary"]["none_queued"] = json!(true);
+        receipt["operator_summary"]["issues"][0]["code"] = json!("busy");
+        let command = render(false, &receipt);
+        assert!(!command.partial && command.summary.contains("0/2"));
+        assert!(command.summary.contains("previous job") && command.summary.contains("137 s"));
+        assert!(!command.summary.contains("Successful"));
+        // Old journal events have no historical timestamp. Never fill it in
+        // from the current registry when the conversation is reopened.
+        receipt["operator_summary"]["issues"][0] = json!({"node":"delayed","code":"offline"});
+        let old = render(false, &receipt);
+        assert!(!old.summary.contains("before this request"));
+        assert!(old.summary.contains("No recent Operator contact"));
+    }
 
     #[test]
     fn diagnosed_package_check_shows_the_cause_and_counts_only_known_results() {

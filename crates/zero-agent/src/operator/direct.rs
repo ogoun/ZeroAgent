@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, LazyLock},
-    time::Duration,
 };
 use za_core::{
     Approval, BoxFuture, RiskClass, Tool, ToolCx, ToolKind, ToolOutput, ToolRegistry, ToolSchema,
@@ -161,51 +160,6 @@ impl Selection {
         None
     }
 
-    // Wait only before a live observation. A cancelled wait cannot leave a
-    // job behind. History, inventory, approvals and writes never wait here.
-    async fn wait_for_poll(&self, args: &Args) -> Result<(), Error> {
-        if args.read() || !args.read_only(&self.nodes) {
-            return Ok(());
-        }
-        let Some(until) = super::listener::reconnect_until(&self.home) else {
-            return Ok(());
-        };
-        let mut announced = false;
-        while super::listener::reconnect_until(&self.home) == Some(until) {
-            let this = self.clone();
-            let fresh = tokio::task::spawn_blocking(move || {
-                let db = Registry::open(&this.home, false)?;
-                let hub = db.node(&this.name)?;
-                let seen = super::probe::verify(&hub, &this.name, &this.nodes[&this.name], None)?;
-                Ok::<_, Error>(super::now()?.saturating_sub(seen) < super::probe::FRESH_SECS)
-            })
-            .await
-            .map_err(|_| Error::Storage)??;
-            if fresh {
-                break;
-            }
-            if !announced {
-                let left = until
-                    .saturating_duration_since(tokio::time::Instant::now())
-                    .as_secs()
-                    + 1;
-                crate::ui::dialog::note(format_args!(
-                    "{}",
-                    crate::interactive::message!(
-                        "Waiting up to {left} s for the Operator to reconnect after startup. The check will run automatically.",
-                        "После запуска bfg ждём подключения Оператора до {left} с. Проверка начнётся автоматически."
-                    )
-                ));
-                announced = true;
-            }
-            tokio::time::sleep_until(
-                until.min(tokio::time::Instant::now() + Duration::from_secs(1)),
-            )
-            .await;
-        }
-        Ok(())
-    }
-
     fn perform(&self, args: Args, owner: &str) -> Result<Value, Error> {
         let db = Registry::open(&self.home, false)?;
         if args.command.is_some() || args.batch.is_some() {
@@ -272,7 +226,9 @@ impl Tool for Direct {
             let Some(args) = selection.parse(&args) else {
                 return super::tool::outcome(Ok(Err(Error::Job)));
             };
-            if let Err(e) = selection.wait_for_poll(&args).await {
+            if let Err(e) =
+                super::probe::wait_for_poll(&selection.home, &args, &selection.nodes).await
+            {
                 return super::tool::outcome(Ok(Err(e)));
             }
             let result =
@@ -404,7 +360,7 @@ pub(crate) async fn register(
         risk: RiskClass::Irreversible,
         roles: vec![RunRole::Top],
         min_tier: Tier::Small,
-        timeout: Duration::from_secs(45) + super::listener::RECONNECT,
+        timeout: super::probe::TOOL_TIMEOUT,
         output_limit: Some(16384),
         tainted: true,
     };

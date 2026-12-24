@@ -658,7 +658,9 @@ To connect a host you administer manually, check **Settings → Nodes** for the 
 
 Open **Operator** or **Settings → Nodes** and click **Open chat** on the node. This inserts the node name at the start of your draft. Describe the task in your own words, review the message and send it. Opening chat alone runs nothing.
 
-You can ask about a single node as soon as you restart `bfg ui`. If the last contact is stale, the agent waits for the Operator to reconnect and runs the read-only check automatically. This wait is limited to the first 130 seconds after the listener starts. You can cancel while waiting without queuing a job. If the node stays offline, check the listener and the last contact time in **Settings → Nodes**.
+You can submit a request for one node or a group as soon as `bfg ui` starts. Operators contact the agent periodically. A gap of 45 seconds does not tell you whether the server is running. For live checks and console commands, bfg shows which Operators it is waiting for. They share a single reconnection window of up to 130 seconds from listener startup or the last contact after an interruption. Cancelling during this wait queues nothing. Inventory and past results are available immediately.
+
+If some Operators still have not responded, checks return results for the reachable nodes. A group console command is queued only if all selected Operators are reachable. The activity card shows the age of the last contact at the time of the request. If a previous job is still awaiting a result, check its history in **Operator** before issuing it again.
 
 **Tasks** lists pending jobs, active schedules and recent results. A one-time request creates no schedule. For direct controls, expand **Actions without a model**. Check the interval before confirming a recurring task. The first run starts on the next contact. Cancel future runs from the task list.
 

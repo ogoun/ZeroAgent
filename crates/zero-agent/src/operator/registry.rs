@@ -243,6 +243,28 @@ impl Registry {
     pub fn node(&self, name: &str) -> Result<Controller> {
         self.select("name=?", [name])
     }
+
+    // A timing hint only. The queue checks the sealed identity, permissions
+    // and contact time under its write lock. Don't open every protected row
+    // in the fleet once per second while waiting for a few workers.
+    pub(super) fn contacts(&self, targets: &[(String, String)]) -> Result<Vec<u64>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT seen FROM nodes WHERE name=? AND binding=? AND seen IS NOT NULL")
+            .map_err(storage)?;
+        targets
+            .iter()
+            .map(|(name, binding)| {
+                let seen: i64 = stmt
+                    .query_row([name, binding], |row| row.get(0))
+                    .optional()
+                    .map_err(storage)?
+                    .ok_or(Error::Changed)?;
+                u64::try_from(seen).map_err(storage)
+            })
+            .collect()
+    }
+
     // Tags are protected with the record. Only open the enrolled rows on an
     // explicit operator request. Never send the directory to the model.
     pub(super) fn enrolled(&self) -> Result<Controller> {

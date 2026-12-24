@@ -3459,9 +3459,9 @@ async fn model_output(
         turn_finished(deps, st, "refusal", None).await?;
         st.answer = Some(if direct_offline(st) {
             if st.task.contains(|c: char| ('\u{0400}'..='\u{04ff}').contains(&c)) {
-                "Нет связи с Оператором. Проверьте приём и время последнего ответа в «Настройки → Узлы». Повторных действий на узле не было."
+                "Нет свежего ответа Оператора. Состояние сервера неизвестно. Время последнего сеанса есть в разделе «Оператор». Повторных действий на узле не было."
             } else {
-                "No recent Operator contact. Check the listener and last contact under Settings → Nodes. No action was retried."
+                "No recent Operator contact. Host status is unknown. The Operator panel shows the last contact time. No action was retried."
             }
         } else if st.memory.answer_only {
             "Инструменты отключены для этой задачи. Вызов модели отклонён, действий не выполнено."
