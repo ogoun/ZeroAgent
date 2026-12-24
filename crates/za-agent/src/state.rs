@@ -336,6 +336,12 @@ pub struct Counters {
     /// via another action until new user input arrives.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub operator_offline: bool,
+    /// At most one clarification of local vs. remote permissions per run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub operator_access_reminded: bool,
+    /// Any real denial, failed call or uncertain receipt disables clarification.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub operator_unresolved: bool,
     /// Пустых ходов подряд (D18).
     pub empty_turns: u32,
     /// Начатых ходов модели (D19, бюджет `steps`).

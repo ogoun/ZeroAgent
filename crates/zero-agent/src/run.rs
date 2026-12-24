@@ -2086,7 +2086,12 @@ async fn launch(
             let env = if route.is_some() {
                 EnvInfo {
                     os: "Operator".into(),
-                    shell: "unavailable".into(),
+                    shell: if matches!(route, Some(Route::Lookup)) {
+                        "service lookup only"
+                    } else {
+                        "via operator_task if enabled on node"
+                    }
+                    .into(),
                     project_dir: "remote".into(),
                     date: today_utc(),
                     tier: Tier::Small,

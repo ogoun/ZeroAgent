@@ -64,6 +64,31 @@ fn freeze(
 }
 
 #[test]
+fn operator_chat_separates_node_paths_from_controller_files() {
+    for tier in [Tier::Small, Tier::Standard, Tier::Full] {
+        let s = setup(RunRole::Top, tier, Some(WorkMode::Operator));
+        let node = freeze(&s, &[tool("operator_task")], &[], None);
+        assert!(
+            node.system
+                .starts_with(include_str!("../prompts/top_operator.txt"))
+        );
+        assert!(node.system.contains("Operator account"));
+        assert!(!node.system.contains("request_grant"));
+        assert!(!node.system.contains("<grants>"));
+        let mixed = freeze(
+            &s,
+            &[tool("operator_task"), tool("read")],
+            &[],
+            Some("project rules"),
+        );
+        assert!(mixed.system.contains("For local files"));
+        assert!(mixed.system.contains("request_grant"));
+        assert!(mixed.system.contains("project rules"));
+        assert_ne!(mixed.prefix_hash, node.prefix_hash);
+    }
+}
+
+#[test]
 fn tool_reference_is_frozen_but_not_in_model_prefix() {
     let mut s = setup(RunRole::Top, Tier::Standard, None);
     s.n_ctx = 32768;

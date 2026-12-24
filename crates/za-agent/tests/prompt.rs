@@ -75,7 +75,7 @@ fn texts_match_appendix() {
             );
         }
     }
-    assert_eq!(PROMPT_VERSION, "r1d.15");
+    assert_eq!(PROMPT_VERSION, "r1d.16");
 }
 
 /// Окно байтов «4 ASCII-цифры, '-', 2 ASCII-цифры» (дата вида 2026-11).
@@ -769,10 +769,11 @@ fn texts_equal_appendix_blocks() {
         blocks.push(&body[..end]);
         rest = &body[end + "\n```".len()..];
     }
-    assert_eq!(blocks.len(), 8);
+    assert_eq!(blocks.len(), 9);
     let text = |name: &str| prompt_files().iter().find(|(n, _)| *n == name).unwrap().1;
     let names = [
         "top_core.txt",
+        "top_operator.txt",
         "env.txt",
         "orchestrator.txt",
         "worker.txt",
@@ -783,7 +784,7 @@ fn texts_equal_appendix_blocks() {
     for (name, block) in names.iter().zip(&blocks) {
         assert_eq!(text(name), *block, "{name}");
     }
-    let modes: Vec<&str> = blocks[7].split("\n\n").collect();
+    let modes: Vec<&str> = blocks[names.len()].split("\n\n").collect();
     assert_eq!(modes.len(), 4);
     for (m, block) in MODES.iter().zip([modes[0], modes[1], modes[2], modes[3]]) {
         assert_eq!(mode_overlay(*m), block);
@@ -950,6 +951,7 @@ fn cases_cover_roles_tiers_modes() {
     let c = budget_cases();
     let has = |n: &str, l: u32| c.iter().any(|x| x.name == n && x.limit == l);
     assert!(has("top/small/core", 800));
+    assert!(has("top/small/operator", 800));
     assert!(has("top/small/project", 400));
     let project = c.iter().find(|x| x.name == "top/small/project").unwrap();
     assert!(approx_tokens(&project.text) <= project.limit);
@@ -970,10 +972,10 @@ fn cases_cover_roles_tiers_modes() {
             .text
             .contains("<env>")
     );
-    // Полный набор: два Core top small, env/max, 4 overlay, top standard и full по 5,
+    // Полный набор: три Core top small, env/max, 4 overlay, top standard и full по 5,
     // orchestrator и worker по 5 и скиллы поставки (D120) — случаи с разными
     // именами.
-    assert_eq!(c.len(), 27 + za_skills::PACK.len());
+    assert_eq!(c.len(), 28 + za_skills::PACK.len());
     let mut names: Vec<&str> = c.iter().map(|x| x.name.as_str()).collect();
     names.sort_unstable();
     names.dedup();

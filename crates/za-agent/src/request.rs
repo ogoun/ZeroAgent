@@ -49,6 +49,20 @@ pub struct RunSetup {
     pub context: ContextConfig,
 }
 
+impl RunSetup {
+    // The operator overlay alone can also be selected for local work. Only
+    // the isolated node registry has no local workspace or file tools.
+    pub(crate) fn operator_only(&self, tools: &[ToolSchema]) -> bool {
+        self.role == RunRole::Top
+            && self.work_mode == Some(WorkMode::Operator)
+            && matches!(tools, [t] if t.name == "operator_task")
+    }
+
+    pub(crate) fn show_local_grants(&self, frozen: &FrozenPrefix) -> bool {
+        self.role == RunRole::Top && !self.operator_only(&frozen.tools)
+    }
+}
+
 /// BLAKE3 hex каждого блока префикса: `tools` — от [`render_tools`], остальные — от
 /// текста блока (OPS-003: какой блок изменился).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -287,7 +301,9 @@ pub fn freeze(
     let limit = role_limit(role, tier);
     // Полный Core почти исчерпывает 800 токенов. При наличии правил
     // доверенного проекта оставляем им место, не меняя остальные префиксы.
-    let (base, core_reserve) = if role == RunRole::Top
+    let (base, core_reserve) = if setup.operator_only(&tools) {
+        (crate::prompt::TOP_OPERATOR, 0)
+    } else if role == RunRole::Top
         && tier == Tier::Small
         && agents_md.is_some_and(|s| !s.trim_end().is_empty())
     {

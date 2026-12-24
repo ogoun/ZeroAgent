@@ -16,7 +16,7 @@ use za_llm::{Effort, ReasoningMode};
 use za_protocol::{RunId, RunRole, Tier};
 
 /// Версия набора промптов; входит в `FrozenPrefix` и `model.request` (PRM-010).
-pub const PROMPT_VERSION: &str = "r1d.15";
+pub const PROMPT_VERSION: &str = "r1d.16";
 
 /// Лимит блока `<env>`, токены (PRM-002: «top small ≤ 800 + `<env>` ≤ 200»).
 pub const ENV_LIMIT: u32 = 200;
@@ -24,6 +24,7 @@ pub const ENV_LIMIT: u32 = 200;
 pub const MODE_LIMIT: u32 = 500;
 
 const TOP_CORE: &str = include_str!("../prompts/top_core.txt");
+pub(crate) const TOP_OPERATOR: &str = include_str!("../prompts/top_operator.txt");
 /// В малом окне с правилами проекта резервируем половину лимита для Core.
 pub(crate) const TOP_PROJECT: &str = include_str!("../prompts/top_project.txt");
 pub(crate) const TOP_PROJECT_LIMIT: u32 = 400;
@@ -49,6 +50,7 @@ const PROMPT_FILES: &[(&str, &str)] = &[
     ("orchestrator.txt", ORCHESTRATOR),
     ("task.txt", TASK),
     ("top_core.txt", TOP_CORE),
+    ("top_operator.txt", TOP_OPERATOR),
     ("top_project.txt", TOP_PROJECT),
     ("utility_rules.txt", UTILITY_RULES),
     ("worker.txt", WORKER),
@@ -130,6 +132,10 @@ const RUNTIME_TEXTS: &[(&str, &str)] = &[
     (
         "runtime/driver.empty_nudge_top",
         crate::driver::EMPTY_NUDGE_TOP,
+    ),
+    (
+        "runtime/driver.operator_access",
+        crate::driver::OPERATOR_ACCESS,
     ),
     ("runtime/driver.transfer_report", crate::transfer::REPORT),
     (
@@ -644,6 +650,11 @@ pub fn budget_cases() -> Vec<BudgetCase> {
         case(
             "top/small/core".into(),
             role_core(RunRole::Top).to_owned(),
+            role_limit(RunRole::Top, Tier::Small),
+        ),
+        case(
+            "top/small/operator".into(),
+            TOP_OPERATOR.to_owned(),
             role_limit(RunRole::Top, Tier::Small),
         ),
         case(

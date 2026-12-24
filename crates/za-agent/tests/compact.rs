@@ -697,6 +697,49 @@ async fn summary_without_next_step_retried_once() {
 }
 
 #[tokio::test]
+async fn isolated_operator_does_not_recite_local_grants_or_loop_on_a_stale_answer() {
+    let mut f = fx("operator_recap", scripted(8192));
+    let mut tool = tool_spec("operator_task");
+    tool.schema.parameters = json!({"properties":{"action":{"enum":["command"]}}});
+    let mut registry = ToolRegistry::default();
+    registry.register(Arc::new(Note { spec: tool })).unwrap();
+    f.deps.tools = Arc::new(registry);
+    let mut run = spec();
+    run.work_mode = Some(za_agent::WorkMode::Operator);
+    run.operator_scope = Some("group:test".into());
+    run.dialogue.turns.push((
+        "Create a backup directory".into(),
+        "Please grant access in the UI".into(),
+    ));
+    let stale = "Инструмент самостоятельного запроса файловых разрешений недоступен.";
+    f.model.push(overflow());
+    f.model.push(summary("n"));
+    f.model.push(answer(stale));
+    f.model.push(answer(stale));
+    let (_ctl, rx) = control_channel(f.store.clone(), f.run);
+    let result = within("start_run", start_run(&f.deps, f.run, run, rx))
+        .await
+        .unwrap();
+    assert!(matches!(result, LoopOutcome::Finished {
+        status: RunStatus::Blocked, answer: Some(ref t), ..
+    } if t.contains("не управляют файлами узла") && !t.contains(stale)));
+    assert_eq!(compactions(&f.model), 1);
+    let turns = turn_requests(&f.model);
+    assert_eq!(turns.len(), 3);
+    for req in &turns {
+        assert!(!req.system.contains("request_grant"));
+        assert!(
+            req.messages
+                .iter()
+                .all(|m| !text_of(m).contains("<grants>"))
+        );
+    }
+    let reminder = text_of(turns.last().unwrap().messages.last().unwrap());
+    assert!(reminder.contains("Local filesystem grants do not control node paths"));
+    assert!(reminder.contains("grants no permission"));
+}
+
+#[tokio::test]
 async fn context_overflow_compacts_and_retries_once() {
     // Отказ — аварийная компакция, затем один повтор хода в том же шаге.
     let f = fx("overflow", scripted(8192));

@@ -143,6 +143,7 @@ pub struct ToolsOutcome {
     pub memory_client_denied: bool,
     /// Trusted receipt metadata, never parsed from the remote command output.
     pub(crate) operator_offline: bool,
+    pub(crate) operator_unresolved: bool,
     pub(crate) read_stamps: Vec<(String, String)>,
     /// Расхождения с индексом. Не являются правками агента.
     pub(crate) index_changes: Vec<(String, String, String)>,
@@ -365,6 +366,10 @@ struct Receipt {
     out: ToolOutput,
     #[serde(default, skip_serializing_if = "is_false")]
     operator_offline: bool,
+    /// Keep a pending job or other controller warning distinct from success
+    /// when replaying the receipt. operator_notice itself is UI-only.
+    #[serde(default, skip_serializing_if = "is_false")]
+    operator_unresolved: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     artifacts: Option<Vec<crate::quality::artifacts::Artifact>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2086,6 +2091,7 @@ fn finish_part(
                 note_exposure(call, &r, st, out);
                 out.operator_offline |=
                     call.name == "operator_task" && r.operator_offline && r.out.is_error;
+                out.operator_unresolved |= call.name == "operator_task" && r.operator_unresolved;
                 if call.name == "read"
                     && !r.out.is_error
                     && let Some(s) = &r.read_stamp
@@ -2927,6 +2933,7 @@ impl Live {
         Receipt {
             operator_offline: self.name == "operator_task"
                 && out.operator_notice == Some(za_core::OperatorNotice::Offline),
+            operator_unresolved: self.name == "operator_task" && out.operator_notice.is_some(),
             out,
             artifacts,
             project_check,

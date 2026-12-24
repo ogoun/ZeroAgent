@@ -341,10 +341,13 @@ fn parse_args(args: &[String]) -> Result<Option<String>, String> {
     }
 }
 
-/// Для двух вариантов системной инструкции small рантайм отдельно
+/// Для вариантов системной инструкции small рантайм отдельно
 /// резервирует место по длине в байтах. Токенизаторы могут дать меньше.
 fn runtime_overflow(case: &za_agent::BudgetCase) -> Option<u32> {
-    if !matches!(case.name.as_str(), "top/small/core" | "top/small/project") {
+    if !matches!(
+        case.name.as_str(),
+        "top/small/core" | "top/small/project" | "top/small/operator"
+    ) {
         return None;
     }
     let tokens = za_agent::approx_tokens(&case.text);
@@ -438,6 +441,15 @@ mod tests {
         let en = include_str!("../../docs/en/specs/2026-11-06-zero-agent-tz/appendix-a-prompts.md");
         for (label, limit, text) in [
             ("Top core", 800_usize, role_core(RunRole::Top)),
+            (
+                "Top operator",
+                800,
+                za_agent::prompt_files()
+                    .iter()
+                    .find(|(name, _)| *name == "top_operator.txt")
+                    .unwrap()
+                    .1,
+            ),
             (
                 "Top project",
                 400,

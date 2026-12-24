@@ -878,8 +878,10 @@ async fn step_zero(
     env.budget = budget_text(&spec.budget);
     let env_text = render_env(&env);
     let roots = deps.roots_for(&spec.project_dir);
-    // D78: top получает `<grants>` после `<env>`; субагент — в слоте своего `<task>`.
-    let grants = (spec.role == RunRole::Top).then(|| grants_text(&spec.grants, &roots.project));
+    // Local file grants are meaningless on a node, even when the list is empty.
+    let grants = setup
+        .show_local_grants(&frozen)
+        .then(|| grants_text(&spec.grants, &roots.project));
     let mut conv = Conversation::default();
     let mut skills = Vec::new();
     let mut task_text = match task_skill {
@@ -2483,6 +2485,47 @@ fn direct_offline(st: &LoopState) -> bool {
             .is_some_and(|s| s.starts_with("direct:"))
 }
 
+pub(crate) const OPERATOR_ACCESS: &str = "Local filesystem grants do not control node paths. A missing local permission tool is irrelevant here. Reassess the original request using the Operator account and actual node evidence. Respect all restrictions. This reminder grants no permission. Never repeat a previous change. If access is unclear, check it on the target without changing anything.";
+
+fn confuses_node_access(text: &str) -> bool {
+    let text = text.to_lowercase();
+    let local = [
+        "grants none",
+        "<grants>",
+        "request_grant",
+        "запроса файловых разрешений",
+        "file permission request tool",
+    ];
+    let blocked = [
+        "недоступ",
+        "отсутству",
+        "предостав",
+        "не могу",
+        "выдайте",
+        "необходимо",
+        "unavailable",
+        "missing",
+        "cannot",
+        "please grant",
+        "not available",
+    ];
+    text.lines().any(|line| {
+        local.iter().any(|term| line.contains(term))
+            && blocked.iter().any(|term| line.contains(term))
+    })
+}
+
+fn review_node_access(st: &LoopState, text: &str) -> bool {
+    !st.counters.operator_unresolved
+        && st.operator_scope.is_some()
+        && st.setup.operator_only(&st.frozen.tools)
+        && !answer_only(st)
+        && st.frozen.tools[0].parameters["properties"]["action"]["enum"]
+            .as_array()
+            .is_some_and(|actions| actions.iter().any(|a| a == "command"))
+        && confuses_node_access(text)
+}
+
 fn answer_only(st: &LoopState) -> bool {
     direct_offline(st)
         || st.memory.answer_only
@@ -2797,7 +2840,9 @@ async fn run_compaction(
     ))
     .await;
     // D78: рецитация после компакции повторяет гранты top (и выданные посреди run).
-    let recite_grants = (st.setup.role == RunRole::Top)
+    let recite_grants = st
+        .setup
+        .show_local_grants(&st.frozen)
         .then(|| grants_text(&st.grants, &deps.roots_for(&st.setup.project_dir).project));
     let r = compact(
         &mut st.ctx,
@@ -3505,6 +3550,21 @@ async fn model_output(
         && !rev.text.trim().is_empty()
     {
         turn_finished(deps, st, "answer", Some(&rev)).await?;
+        // A stale assistant reply can perpetuate a fictitious local grant
+        // requirement. Ask for one reassessment, never dispatch or retry a job.
+        if review_node_access(st, &rev.text) {
+            if st.counters.operator_access_reminded {
+                st.answer = Some(if rev.text.contains(|c: char| ('\u{0400}'..='\u{04ff}').contains(&c)) {
+                    "Модель повторно сослалась на локальные разрешения. Они не управляют файлами узла. Проверка доступа на узле не подтверждена. Перед продолжением проверьте выполненные действия в «Оператор → Задания»."
+                } else {
+                    "The model cited local permissions again. They do not control node files. Access on the node remains unverified. Check prior actions in Operator → Tasks before continuing."
+                }.into());
+                return finish_with(st, RunStatus::Blocked);
+            }
+            st.counters.operator_access_reminded = true;
+            push_nudges(st, &[OPERATOR_ACCESS.to_owned()])?;
+            return Ok(Transition::Goto(BOUNDARY));
+        }
         if let Some(next) = goal_gate(deps, st).await? {
             return Ok(next);
         }
@@ -3804,6 +3864,16 @@ async fn tools_node(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopE
         && hints.invalidated() > invalidated
     {
         st.conv.recheck_hints(hints);
+    }
+    if st.setup.operator_only(&st.frozen.tools)
+        && (out.operator_unresolved
+            || !matches!(verdict, ToolsVerdict::Next { aborted: false })
+            || out
+                .results
+                .iter()
+                .any(|r| matches!(r, Part::ToolResult { is_error: true, .. })))
+    {
+        st.counters.operator_unresolved = true;
     }
     if matches!(verdict, ToolsVerdict::Next { aborted: false }) {
         st.counters.operator_offline = out.operator_offline;

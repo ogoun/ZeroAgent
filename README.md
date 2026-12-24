@@ -703,6 +703,8 @@ Try these prompts in a trusted project
 
 #### Run a command once
 
+**File access on a node.** Local project file grants apply only to the computer running the controller. On each node the Operator uses its own OS account. Ask it to check the effective account, directory owner, access rules and mount options. For a network share, check both the client and the storage server. The **No confirmation** setting changes the approval policy. It does not give the service account extra OS privileges.
+
 With an updated controller and a normal `bfg operator run`, ask “Which services are running on the node tagged photos?” or “Show the installed version of ffmpeg on photos”. A one-time command requires no recipe. The Operator uses its own account and a noninteractive shell (`/bin/sh` on Linux, Windows PowerShell on Windows). Select one OS family per command.
 
 ZeroAgent can verify some reads, including a service listing, without asking. By default, other commands, including pipelines it cannot classify, prompt for approval even in Auto. Review the exact text and targets. The output goes to the model. Keep secrets out of both the command and its output. Declining sends nothing to the worker.
