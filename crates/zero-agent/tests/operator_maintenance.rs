@@ -1,5 +1,5 @@
-//! Exercise the real child process and a loopback controller with file markers.
-//! No privileged operations, OS service registration or package changes.
+//! Exercise the real child process and a loopback controller. Additional
+//! ignored tests on Linux use a private HTTP service or a transient OS unit.
 #![cfg(any(windows, target_os = "linux"))]
 
 use std::io::Write;
@@ -88,7 +88,11 @@ async fn paired() -> Lab {
     } else {
         PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
     };
-    let root = dir.join(format!("maintenance-{}-{}", std::process::id(), now()));
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = dir.join(format!("maintenance-{}-{nonce}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::create_dir(&root).unwrap();
     let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -237,6 +241,95 @@ async fn maintenance_survives_loss_of_controller_and_worker_without_reapplying()
         "xxxx"
     );
     assert!(lab.hub.overview("lab").unwrap().recovery_unverified);
+}
+
+/// A successful exit and an HTTP 200 can still conceal a data loss.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "Needs Python 3, SQLite and an isolated Linux test directory"]
+async fn restores_http_access_and_sqlite_data_before_reconnecting() {
+    struct Server(Child);
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let mut lab = paired().await;
+    let address = lab.listener.as_ref().unwrap().local_addr().unwrap();
+    let platform = lab.hub.details("lab").unwrap().inventory.platform;
+    let fixture = lab.root.join("service.py");
+    std::fs::write(&fixture, include_bytes!("support/maintenance_http.py")).unwrap();
+    let script = fixture.to_str().unwrap();
+    assert!(!script.contains('\''));
+    let run = |arg: &str| {
+        Command::new("/usr/bin/python3")
+            .args(["-I", script, arg])
+            .status()
+            .unwrap()
+            .success()
+    };
+    let _server = Server(
+        Command::new("/usr/bin/python3")
+            .args(["-I", script, "serve"])
+            .spawn()
+            .unwrap(),
+    );
+    let root = lab.root.clone();
+    let wait = |file: &'static str| {
+        let path = root.join(file);
+        async move {
+            tokio::time::timeout(Duration::from_secs(12), async {
+                while !path.exists() {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+    };
+    wait("port").await;
+    assert!(run("baseline"));
+    let action = |name: &str| format!("/usr/bin/python3 -I '{script}' {name}");
+    let mut cmd = Console {
+        platform,
+        text: action("migrate-broken"),
+        maintenance: Some(Maintenance {
+            precheck: action("precheck"),
+            verify: action("healthy"),
+            rollback: action("rollback"),
+            restored: action("baseline"),
+        }),
+    };
+    // Missing backup must prevent entry into maintenance.
+    lab.queue(10, cmd.clone());
+    lab.finish(lab.start()).await;
+    assert_eq!(lab.result(10), 70);
+    assert!(!lab.root.join("changed").exists());
+    assert!(run("baseline"));
+    assert!(run("backup"));
+    lab.queue(11, cmd.clone());
+    let mut worker = lab.start();
+    tokio::time::timeout(Duration::from_secs(12), lab.exchange())
+        .await
+        .unwrap();
+    wait("changed").await;
+    assert!(run("unavailable"));
+    lab.listener = None;
+    std::fs::write(lab.root.join("release"), b"").unwrap();
+    assert!(!worker.wait().unwrap().success());
+    assert!(lab.root.join("wrong-data").is_file());
+    assert!(run("baseline"));
+    lab.listener = Some(TcpListener::bind(address).await.unwrap());
+    lab.finish(lab.start()).await;
+    assert_eq!(lab.result(11), 71);
+
+    cmd.text = action("migrate");
+    lab.queue(12, cmd);
+    lab.finish(lab.start()).await;
+    assert_eq!(lab.result(12), 0);
+    assert!(run("healthy"));
 }
 
 /// Run explicitly on an isolated systemd test machine with BFG_TEST_BIN
