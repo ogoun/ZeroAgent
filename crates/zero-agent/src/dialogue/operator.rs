@@ -51,6 +51,13 @@ impl History {
         self.operator.is_some()
     }
 
+    pub fn saved_group(&self) -> Option<crate::operator::tool::SavedRoster> {
+        match &self.operator.as_ref()?.binding {
+            Binding::Group(roster) => roster.saved(),
+            Binding::Direct(_) => None,
+        }
+    }
+
     pub fn project_trusted(&mut self) {
         // A direct exchange never had access to project data. Trust may
         // be granted in the UI when enabling group access between messages.
@@ -150,12 +157,15 @@ impl History {
         task: &str,
     ) {
         let scope = cx.scope(matches!(route, Route::Project));
-        if self.operator.as_ref().is_some_and(|thread| {
-            thread.scope == scope
-                && &thread.route == route
-                && binding.continues(&thread.binding)
-                && matches!(thread.pending, Some((id,_)) if id == run)
-        }) {
+        if let Some(thread) = self.operator.as_mut()
+            && thread.scope == scope
+            && &thread.route == route
+            && binding.continues(&thread.binding)
+            && matches!(thread.pending, Some((id,_)) if id == run)
+        {
+            // Even when the original chat is still open, its next turn
+            // must inherit the selection revalidated during resume.
+            thread.binding = binding;
             return;
         }
         self.clear();

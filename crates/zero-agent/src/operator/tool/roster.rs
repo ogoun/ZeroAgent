@@ -1,11 +1,72 @@
-//! A chat may gain nodes between completed turns. Keep the very same snapshot
-//! as the tool. A second registry read could race a grant change. Resuming a
-//! run still requires the exact digest, including all newly enrolled nodes.
+//! A new conversation can grow. Resumed operations keep their original
+//! selection, including on short follow-ups. Names only narrow the selection,
+//! they never replace the digest of the actual grants and identities.
 use super::{Arc, Members};
+use std::collections::BTreeSet;
+use za_store::{ProjectStore, StoreError};
+
+pub(crate) struct SavedRoster {
+    pub(super) digest: String,
+    names: BTreeSet<String>,
+}
+
+impl SavedRoster {
+    pub(crate) async fn load(
+        store: &ProjectStore,
+        snapshot: &serde_json::Value,
+    ) -> Result<Option<Self>, StoreError> {
+        let Some(scope) = snapshot["operator_scope"].as_str() else {
+            return Ok(None);
+        };
+        let Some(group) = scope.strip_prefix("group:") else {
+            return Ok(Some(Self {
+                digest: scope.strip_prefix("lookup:").unwrap_or(scope).into(),
+                names: BTreeSet::new(),
+            }));
+        };
+        let (digest, aliases) = if let Some((digest, hash)) = group.split_once(':') {
+            if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
+                return Ok(None);
+            }
+            let bytes = store
+                .get_blob(&za_protocol::BlobHash(hash.to_owned()))
+                .await?;
+            (
+                digest,
+                bytes
+                    .and_then(|b| String::from_utf8(b).ok())
+                    .unwrap_or_default(),
+            )
+        } else {
+            // Legacy runs only persisted the aliases in the frozen schema.
+            let names = snapshot
+                .pointer("/frozen/tools/0/parameters/properties/node/description")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|s| s.split_once("Known names: "))
+                .map_or("", |(_, names)| names);
+            (group, names.to_owned())
+        };
+        Ok(Some(Self {
+            digest: digest.into(),
+            names: aliases
+                .split(", ")
+                .filter(|s| za_operator::label(s))
+                .map(str::to_owned)
+                .collect(),
+        }))
+    }
+
+    pub(super) fn restrict(&self, nodes: &mut Members) {
+        if !self.names.is_empty() {
+            nodes.retain(|name, _| self.names.contains(name));
+        }
+    }
+}
 
 pub(crate) struct Roster {
     project: String,
     nodes: Arc<Members>,
+    pub(super) pinned: Option<String>,
 }
 
 pub(crate) struct Growth {
@@ -16,7 +77,30 @@ pub(crate) struct Growth {
 
 impl Roster {
     pub(super) fn new(project: String, nodes: Arc<Members>) -> Self {
-        Self { project, nodes }
+        Self {
+            project,
+            nodes,
+            pinned: None,
+        }
+    }
+
+    pub(crate) fn saved(&self) -> Option<SavedRoster> {
+        Some(SavedRoster {
+            digest: self.pinned.clone()?,
+            names: self.nodes.keys().cloned().collect(),
+        })
+    }
+
+    pub(crate) async fn scope(
+        &self,
+        store: &ProjectStore,
+        version: String,
+    ) -> Result<String, StoreError> {
+        // Store a single content-addressed alias list even for large fleets.
+        // No credentials, permissions or additional tokens in the model input.
+        let aliases = self.nodes.keys().cloned().collect::<Vec<_>>().join(", ");
+        let hash = store.put_blob(aliases.as_bytes()).await?;
+        Ok(format!("group:{version}:{}", hash.0))
     }
 
     // Ignore heartbeat timestamps, just like the full tool digest. Newly
@@ -77,6 +161,53 @@ mod tests {
 
     fn roster(nodes: Members) -> Roster {
         Roster::new("same-project".into(), Arc::new(nodes))
+    }
+
+    #[tokio::test]
+    async fn restore_small_legacy_and_large_current_groups_without_broadening_authority() {
+        let dir = std::env::temp_dir().join(format!("roster-{}", za_protocol::RunId::new()));
+        std::fs::create_dir(&dir).unwrap();
+        {
+            let store = ProjectStore::open(&dir).unwrap();
+            for count in [18, 5000] {
+                let old = roster(nodes(count));
+                let hash = |group: &Members| digest("same-project", "trust", group).unwrap();
+                let expected = hash(&old.nodes);
+                let scope = if count == 18 {
+                    format!("group:{expected}")
+                } else {
+                    old.scope(&store, expected.clone()).await.unwrap()
+                };
+                let schema = super::super::alias_schema(&old.nodes);
+                let snap = serde_json::json!({"operator_scope":scope,
+                    "frozen":{"tools":[{"parameters":{"properties":{"node":schema}}}]}});
+                let saved = SavedRoster::load(&store, &snap).await.unwrap().unwrap();
+                let mut live = nodes(count + 2);
+                live.get_mut("node-01").unwrap().seen += 200;
+                saved.restrict(&mut live);
+                assert_eq!(live.len(), count);
+                assert_eq!(hash(&live), saved.digest);
+                assert_ne!(
+                    digest("same-project", "other", &live).unwrap(),
+                    saved.digest
+                );
+                for change in ["binding", "grant", "policy", "missing"] {
+                    let mut modified = live.clone();
+                    let node = modified.get_mut("node-01").unwrap();
+                    match change {
+                        "binding" => node.binding.push('x'),
+                        "grant" => node.grant.push('x'),
+                        "policy" => node.details.management.node_auto = Some(true),
+                        _ => {
+                            modified.remove("node-01");
+                        }
+                    }
+                    saved.restrict(&mut modified);
+                    assert_ne!(hash(&modified), saved.digest);
+                }
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

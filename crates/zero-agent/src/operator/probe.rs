@@ -2,7 +2,7 @@
 //! run can retrieve command output. A timeout is never "missing".
 use super::{
     Controller, Error, Registry, Result,
-    fleet::{Args, Member, Members},
+    fleet::{Args, Member, Members, checked_members, digest},
     now,
 };
 use serde_json::{Value, json};
@@ -200,12 +200,13 @@ pub(super) fn command(
     let batch = if let Some(batch) = args.batch {
         if let Some((project, trust)) = scope {
             let hub = db.project(project)?;
-            let current = super::fleet::members(&hub, project, trust);
-            if super::fleet::digest(project, trust, &current)?
-                != super::fleet::digest(project, trust, nodes)?
-            {
-                return Err(Error::Changed);
-            }
+            let current = checked_members(
+                &hub,
+                project,
+                trust,
+                &digest(project, trust, nodes)?,
+                Some(nodes),
+            )?;
             // Keep the existing group report (including schedules and counts)
             // for every batch except single-use console jobs.
             let matches = |id, kind| id == Some(batch) && matches!(kind, Kind::Command(_));
@@ -251,12 +252,13 @@ pub(super) fn command(
         };
         if let Some((project, trust)) = scope {
             db.group(project, |hub| {
-                let current = super::fleet::members(hub, project, trust);
-                if super::fleet::digest(project, trust, &current)?
-                    != super::fleet::digest(project, trust, nodes)?
-                {
-                    return Err(Error::Changed);
-                }
+                checked_members(
+                    hub,
+                    project,
+                    trust,
+                    &digest(project, trust, nodes)?,
+                    Some(nodes),
+                )?;
                 enqueue(hub)
             })?;
         } else {

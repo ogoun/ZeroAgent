@@ -19,6 +19,7 @@ struct Preview {
     task: String,
     detail: String,
     run: String,
+    source: Option<String>,
     action: Option<String>,
     alternate: Option<String>,
 }
@@ -108,9 +109,23 @@ impl Preview {
             task,
             detail: String::new(),
             run: id.to_string(),
+            source: None,
             action: None,
             alternate: None,
         }
+    }
+
+    fn identify(&mut self, source: Option<RunId>) {
+        let short = |id: &str| id[id.len().saturating_sub(8)..].to_string();
+        let id = short(&self.run);
+        self.source = source.map(|s| s.to_string());
+        let label = if let Some(from) = &self.source {
+            let original = short(from);
+            message!("Copy …{id} of …{original}", "Копия …{id} из …{original}")
+        } else {
+            format!("ID …{id}")
+        };
+        self.status = format!("{label} · {}", self.status);
     }
 
     fn progress(&mut self, mask: &SecretMasker, model: &str, step: u64, mode: MemoryMode) {
@@ -243,6 +258,7 @@ pub(super) fn pick_history(
                     "\n\nПредыдущий запрос\n{earlier}"
                 ));
             }
+            row.identify(None);
             row
         })
         .collect::<Vec<_>>();
@@ -366,6 +382,7 @@ pub(super) async fn pick_pause(
             label,
             &mask,
         );
+        row.identify(store.fork_source(id).await?);
         if let Some(step) = snap["step"].as_u64() {
             let saved = snap["setup"]["endpoint"].as_str().unwrap_or_default();
             row.progress(

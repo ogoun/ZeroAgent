@@ -15,7 +15,7 @@ window.answerChoices=(root,choices,send)=>{
   if(choices.previews){
     const pane=root.closest('.request');
     const date=new Intl.DateTimeFormat(document.documentElement.lang,{dateStyle:'medium',timeStyle:'medium'});
-    choices.previews.forEach(({title,status,task,detail,run,at,action,alternate},i)=>{
+    choices.previews.forEach(({title,status,task,detail,run,source,at,action,alternate},i)=>{
       const number=String(i+1);
       const row=add(root,'details');
       const heading=add(row,'summary',number+'. ');
@@ -33,8 +33,8 @@ window.answerChoices=(root,choices,send)=>{
       };
       if(detail)add(row,'small',detail);
       if(task)add(row,'p',task);
-      add(row,'code',run);
-      add(row,'br');
+      add(add(row,'small','Запуск · '),'code',run);
+      if(source)add(add(row,'small','Оригинал · '),'code',source);
       button(row,(action||choices.action)+' · '+number,number);
       if(alternate)button(row,alternate+' · '+number+'+',number+'+');
     });

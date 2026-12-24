@@ -118,6 +118,26 @@ pub(super) fn digest(project: &str, trust: &str, nodes: &Members) -> Result<Stri
     Ok(blake3::hash(&bytes).to_hex().to_string())
 }
 
+/// Re-read grants and identities, restricting wildcard selection to the
+/// original names BEFORE checking their complete digest. A new node cannot
+/// join a pending operation. A missing or replaced member fails the check.
+pub(super) fn checked_members(
+    hub: &Controller,
+    project: &str,
+    trust: &str,
+    expected: &str,
+    limit: Option<&Members>,
+) -> Result<Members> {
+    let mut current = members(hub, project, trust);
+    if let Some(original) = limit {
+        current.retain(|name, _| original.contains_key(name));
+    }
+    if digest(project, trust, &current)? != expected {
+        return Err(Error::Changed);
+    }
+    Ok(current)
+}
+
 impl Args {
     pub(super) fn direct_allowed(&self, nodes: &Members) -> bool {
         self.single()
@@ -623,14 +643,9 @@ impl Args {
         project: &str,
         trust: &str,
         expected: &str,
+        limit: Option<&Members>,
     ) -> Result<Value> {
-        let checked = |hub: &Controller| {
-            let nodes = members(hub, project, trust);
-            if digest(project, trust, &nodes)? != expected {
-                return Err(Error::Changed);
-            }
-            Ok(nodes)
-        };
+        let checked = |hub: &Controller| checked_members(hub, project, trust, expected, limit);
         if self.read() {
             let hub = db.project(project)?;
             return self.report(&hub, &checked(&hub)?);
@@ -669,10 +684,10 @@ pub(crate) fn panel(
         if proof != token {
             return Err(Error::Changed);
         }
-        return args.perform(&db, project, trust, &version);
+        return args.perform(&db, project, trust, &version, None);
     }
     if args.observation() {
-        return args.perform(&db, project, trust, &version);
+        return args.perform(&db, project, trust, &version, None);
     }
     let at = now()?;
     let mut blocked = 0;

@@ -122,6 +122,8 @@ test('compare similar paused tasks on a phone and resume only the selected run',
     await expect(page.locator('#prompt')).toBeFocused();
     for(const [i,marker] of markers.entries()){
       const row=list.filter({hasText:marker});
+      const run=await row.locator('code').textContent();
+      await expect(row.locator('summary')).toContainText('ID …'+run.slice(-8));
       await row.locator('summary').click();
       await expect(row.locator('p')).toBeVisible();
       await expect(row.locator('p')).toContainText(marker+' <img src=x>');

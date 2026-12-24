@@ -1,9 +1,11 @@
 import {test,expect} from '@playwright/test';
 import {spawnSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {readFileSync,readdirSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
 import {withLocalModel} from './test-model.js';
 
-for(const restore of [false,true])test(restore?
+for(const restore of [false,true,'grow'])test(restore==='grow'?
+  'an existing paused copy retains its original nodes after enrollment, including wildcard commands and follow-ups':restore?
   'restoring a cancelled operator task keeps its receipt and destination for follow-ups':
   'a stale local file grant claim is corrected once in a node conversation',async({page},info)=>{
   test.setTimeout(80000);
@@ -21,14 +23,18 @@ for(const restore of [false,true])test(restore?
   const stale='Инструмент самостоятельного запроса файловых разрешений недоступен.';
   await withLocalModel(page,info,(messages,res,tools)=>{
     const n=calls.push({messages,tools});
-    if(restore && (n===4 || n===5)){
+    if(restore && (n===4 || n===5 || (restore==='grow' && n===6))){
       res.writeHead(200,{'Content-Type':'text/event-stream'});
       res.write(': pending\n\n');
       const timer=setInterval(()=>res.write(': pending\n\n'),100);
       res.on('close',()=>clearInterval(timer));
       return;
     }
-    const command=n===3?write:n===5?failed:null;
+    if(restore==='grow' && n===9)return {index:0,id:'case9',type:'function',function:{
+      name:'operator_task',arguments:JSON.stringify({node:'*',action:'inventory'})
+    }};
+    const read=win?"Get-Content -LiteralPath (Join-Path "+dir+" 'probe')":"cat "+dir+"/probe";
+    const command=n===3?write:n===5?failed:restore==='grow'&&n===7?read:null;
     if(command)return {index:0,id:'case'+n,type:'function',function:{
       name:'operator_task',arguments:JSON.stringify({node:'*',action:'command',command})
     }};
@@ -39,25 +45,27 @@ for(const restore of [false,true])test(restore?
       // Even if the model mentions the local grant tool after an actual
       // failure, the controller must never initiate another attempt.
       6:restore?'Результат сохранённой команды подтверждён.':'Код 13. request_grant недоступен и не поможет.',
-      7:'Каталог проверен ранее.'
+      7:'Каталог проверен ранее.',
+      8:'Проверена исходная группа.',
+      10:'Список проверен.'
     })[n]||'unexpected';
     res.writeHead(200,{'Content-Type':'text/event-stream'});
     for(const [delta,finish_reason] of [[{role:'assistant',content},null],[{},'stop']])
       res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
     res.end('data: [DONE]\n\n');
-  },async({cwd,ready})=>{
+  },async({cwd,home,ready})=>{
     const ask=async text=>{
       await page.getByLabel('Задача',{exact:true}).fill(text);
       await btn('Отправить').click();
     };
     const name='lab';
-    const worker=(args,input)=>spawnSync(process.env.BFG_TEST_BIN||'bfg',['operator',...args],{
-      input,cwd,timeout:20000,windowsHide:true,env:{...process.env,ZA_HOME:info.outputPath(name)}
+    const worker=(args,input,node=name)=>spawnSync(process.env.BFG_TEST_BIN||'bfg',['operator',...args],{
+      input,cwd,timeout:20000,windowsHide:true,env:{...process.env,ZA_HOME:info.outputPath(node)}
     }).status;
     const tick=()=>worker(['run','--once']);
     const opening=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
     await btn('Оператор').click();
-    const {id}=(await opening).postDataJSON();
+    let {id}=(await opening).postDataJSON();
     const api=op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{
       method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify({id,op})
     })).json(),{id,op});
@@ -95,6 +103,55 @@ for(const restore of [false,true])test(restore?
         await row.locator('summary').click();
         await row.getByRole('button',{name:index?/Продолжить в копии/:/Продолжить/}).click();
         await expect.poll(()=>calls.length).toBe(index+5);
+      }
+      if(restore==='grow'){
+        await btn('Пауза').click();
+        await ready();
+        // Recreate a pre-upgrade paused copy. Only its frozen tool schema
+        // supplied the aliases. Keep the original full grant digest intact.
+        const projects=home+'/projects';
+        const journal=new DatabaseSync(projects+'/'+readdirSync(projects)[0]+'/journal.db');
+        let run,source;
+        try {
+          const copy=journal.prepare("SELECT lower(hex(id)) id,lower(hex(fork_of)) parent FROM runs WHERE status='paused' AND fork_of IS NOT NULL").get();
+          run=copy.id;source=copy.parent;
+          const {seq,state}=journal.prepare('SELECT seq,state FROM snapshots WHERE lower(hex(run_id))=? ORDER BY seq DESC LIMIT 1').get(run);
+          const scope=JSON.parse(state).operator_scope;
+          expect(scope).toMatch(/^group:[a-f0-9]{64}:[a-f0-9]{64}$/);
+          journal.prepare('UPDATE snapshots SET state=? WHERE seq=? AND lower(hex(run_id))=?').run(state.replace(scope,scope.slice(0,70)),seq,run);
+        } finally {journal.close();}
+        const reopened=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
+        await btn('Оператор').click();
+        id=(await reopened).postDataJSON().id;
+        await expect(page.getByRole('dialog',{name:'Узлы',exact:true})).toBeVisible();
+        const added='later';
+        const {invitation}=await api({action:'invite',name:added});
+        expect(worker(['join','--agent',addr],invitation,added)).toBe(0);
+        expect(worker(['run','--once'],undefined,added)).toBe(0);
+        const next=(await api({action:'list'})).nodes.find(x=>x.name===added);
+        const assigned=await api({action:'assign',name:added,binding:next.binding,enabled:true});
+        expect(assigned.nodes.filter(n=>n.enabled)).toHaveLength(2);
+        await page.keyboard.press('Escape');
+        await ask('/resume');
+        const row=page.locator('.choices details');
+        await expect(row).toHaveCount(1);
+        await expect(row.locator('summary')).toContainText('Копия …'+run.slice(-8)+' из …'+source.slice(-8));
+        await row.locator('summary').click();
+        await expect(row.locator('code')).toHaveCount(2);
+        expect((await row.locator('code').allTextContents()).map(s=>s.replaceAll('-',''))).toEqual([run,source]);
+        await row.getByRole('button',{name:/Продолжить/}).click();
+        await expect(feed).toContainText('исходные узлы 1 из 2');
+        await finish(8);
+        expect(calls[7].messages.at(-1).content).toContain('"code":0');
+        expect(calls[7].messages.at(-1).content).not.toContain('"later"');
+        await ask('А кто в списке?');
+        await expect(feed).toContainText('Список проверен.');
+        expect(calls[8].tools.map(t=>t.function.name)).toEqual(['operator_task']);
+        expect(calls[8].tools[0].function.parameters.properties.node.description).not.toContain('later');
+        expect(calls[9].messages.at(-1).content).toContain('"name":"lab"');
+        expect(calls[9].messages.at(-1).content).not.toContain('"later"');
+        expect(readFileSync(path+'/probe','utf8')).toBe('ok');
+        return;
       }
       await ready();
       expect(calls[5].tools.map(t=>t.function.name)).toEqual(['operator_task']);

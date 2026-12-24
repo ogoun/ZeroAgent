@@ -1934,6 +1934,7 @@ async fn launch(
             }
             let mut operator_scope = None;
             let mut operator_binding = None;
+            let saved_group = dialog.as_ref().and_then(|d| d.history.saved_group());
             let mut skill_router = None;
             if !matches!(route, Some(Route::One(_)))
                 && prep.trusted
@@ -1970,7 +1971,7 @@ async fn launch(
                     &project,
                     &store,
                     prep.set.hash(),
-                    None,
+                    saved_group.as_ref(),
                     route.as_ref(),
                 )
             {
@@ -2003,7 +2004,10 @@ async fn launch(
                             "Для группы дайте проекту доступ в «Настройки → Узлы». Для одного узла укажите его имя или уникальную метку.",
                         ))
                     })?;
-                    operator_scope = Some(format!("group:{version}"));
+                    let Some(crate::dialogue::Binding::Group(roster)) = &operator_binding else {
+                        return Err(RunError::Operator(direct::changed()));
+                    };
+                    operator_scope = Some(roster.scope(&store, version).await?);
                 }
                 Some(Route::Unclear | Route::Missing) => {
                     return Err(RunError::Operator(direct::changed()));
@@ -2369,8 +2373,9 @@ async fn launch(
                 .map_err(RunError::Operator)?;
                 resumed_binding = Some(crate::dialogue::Binding::Direct(binding));
             } else if frozen_tools(&snap).contains(crate::operator::tool::NAME) {
-                let group = snap["operator_scope"]
-                    .as_str()
+                let saved = crate::operator::tool::SavedRoster::load(&store, &snap).await?;
+                let group = saved
+                    .as_ref()
                     .filter(|_| prep.trusted || route == Some(Route::Lookup))
                     .and_then(|expected| {
                         crate::operator::tool::register(
@@ -2379,12 +2384,7 @@ async fn launch(
                             &project,
                             &store,
                             prep.set.hash(),
-                            Some(
-                                expected
-                                    .strip_prefix("group:")
-                                    .or_else(|| expected.strip_prefix("lookup:"))
-                                    .unwrap_or(expected),
-                            ),
+                            Some(expected),
                             route.as_ref(),
                         )
                     });
@@ -2392,8 +2392,8 @@ async fn launch(
                     resumed_binding = Some(crate::dialogue::Binding::Group(roster));
                 } else if route.is_some() {
                     return Err(RunError::Operator(crate::interactive::copy(
-                        "Node access changed. The task is still paused. Check Operator and start a new request for the current nodes.",
-                        "Доступ к узлам изменился. Задача осталась на паузе. Проверьте раздел «Оператор» и отправьте новый запрос для текущих узлов.",
+                        "Could not verify the original nodes, their permissions and settings. The task is paused. Check project access and the original nodes in Operator, then retry /resume.",
+                        "Не удалось подтвердить исходные узлы, их права и настройки. Задача на паузе. Проверьте доступ проекта и исходные узлы в разделе «Оператор», затем повторите /resume.",
                     )));
                 } else {
                     tools.withdraw(
