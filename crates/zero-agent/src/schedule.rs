@@ -427,6 +427,15 @@ fn parse_rule(at: Option<String>, every: Option<i64>, cron: Option<String>) -> R
 }
 
 pub(crate) async fn add(home: &Path, project: &Path, options: Add) -> Result<(), Error> {
+    add_checked(home, project, options, None).await
+}
+
+async fn add_checked(
+    home: &Path,
+    project: &Path,
+    options: Add,
+    helper: Option<&crate::split::Choice>,
+) -> Result<(), Error> {
     let rule = options.rule()?;
     let tz = TimeZone::get(&options.timezone)?;
     let first = rule.next(now(), &tz)?.ok_or(Error::Invalid(copy(
@@ -459,6 +468,17 @@ pub(crate) async fn add(home: &Path, project: &Path, options: Add) -> Result<(),
     }
     let cfg = config(home).map_err(RunError::from)?;
     let settings = fingerprint(home, &cfg)?;
+    // The form can stay open while another session edits profiles or trust.
+    // Never bind a previously selected ID to a different local destination.
+    if let Some(selected) = helper
+        && (options.model.as_ref() != Some(&selected.id.0)
+            || crate::split::load(home, project, &cfg).await?.as_ref() != Some(selected))
+    {
+        return Err(Error::Invalid(copy(
+            "The local helper changed. Select it again before scheduling.",
+            "Локальный помощник изменился. Выберите его заново перед созданием расписания.",
+        )));
+    }
     let models = cfg.models.as_ref().ok_or(Error::Invalid(copy(
         "Connect a local model",
         "подключите локальную модель",
@@ -798,7 +818,20 @@ pub(crate) async fn interactive(
     project: &Path,
     args: &str,
     model: Option<String>,
+    helper: Option<&crate::split::Choice>,
 ) -> Result<(), Error> {
+    let model = if let Some(local) = helper
+        && matches!(args, "add" | "monitor" | "preview")
+    {
+        notice!(
+            "Schedule · local helper {}",
+            "Расписание · локальный помощник {}",
+            local.id
+        );
+        Some(local.id.0.clone())
+    } else {
+        model
+    };
     let action = match args {
         "status" => {
             if let Some(service) = crate::ui::dialog::scheduler() {
@@ -849,5 +882,8 @@ pub(crate) async fn interactive(
             }
         }
     };
+    if let Command::Add(addition) = action {
+        return add_checked(home, project, *addition, helper).await;
+    }
     in_project(home, project, action).await
 }

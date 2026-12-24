@@ -316,6 +316,13 @@ async fn coordinate(
             )
             .await
     } else {
+        // The two readers share the parent's budget and cancellation, but
+        // may use independent model queues. Never change /work or /review.
+        let mut second = scope.clone();
+        if team && let Some(local) = &deps.team_reader {
+            second.worker.endpoint = local.clone();
+            second.worker.tier = None;
+        }
         let (one, two) = tokio::join!(
             scope.check(
                 children[0],
@@ -325,7 +332,7 @@ async fn coordinate(
                     "Trace the main behavior and its implementation. Cite evidence."
                 }
             ),
-            scope.check(
+            second.check(
                 children[1],
                 if team {
                     "Investigate the second question, after the | separator. Cite evidence."
@@ -363,6 +370,7 @@ async fn coordinate(
     run_graph(deps, &mut st, BOUNDARY).await
 }
 
+#[derive(Clone)]
 struct Review<'a> {
     deps: &'a LoopDeps,
     parent: RunId,

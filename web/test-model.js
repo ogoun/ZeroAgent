@@ -6,7 +6,7 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
 
-export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,operatorListen='off',home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits,memory,cloudFilter=false,twoModels=false}={}) {
+export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,operatorListen='off',home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits,memory,cloudFilter=false,twoModels=false,helperUrl}={}) {
   await page.context().addInitScript(() => {
     if (window === window.top && !localStorage.getItem('zero.appearance.v1'))
       localStorage.setItem('zero.appearance.v1', JSON.stringify({language:'ru'}));
@@ -16,7 +16,7 @@ export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,o
   const model='fixture';
   const key=randomUUID();
   const endpoint=createServer(async(req,res)=>{
-    if(cloudFilter && req.url.startsWith('/api/v1/')){
+    if((cloudFilter||helperUrl) && req.url.startsWith('/api/v1/')){
       res.setHeader('content-type','application/json');
       if(req.url==='/api/v1/spaces/knowledge/vault')
         return res.end(JSON.stringify({locked:false,items:[{id:'one',title:'fixture',data:{type:'token'}}]}));
@@ -36,9 +36,10 @@ export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,o
     if(req.url==='/apply-template')return res.end(JSON.stringify({prompt:'fixture'}));
     if(req.url.startsWith('/slots/'))return res.end('{}');
     if(req.url!=='/v1/chat/completions'){res.writeHead(404);return res.end();}
-    const {messages,tools,tool_choice}=JSON.parse(body);
+    const request=JSON.parse(body);
+    const {messages,tools,tool_choice}=request;
     const complete=!script && messages.at(-1).role==='tool';
-    const tool=complete ? null : nextTool(messages,res,tools,tool_choice);
+    const tool=complete ? null : nextTool(messages,res,tools,tool_choice,request);
     if(!complete && !tool) return; // the streaming fixture owns this response
     const events=complete ? [[{role:'assistant',content:'Ответ принят'},null],[{},'stop']] :
       [[{role:'assistant',content:null},null],[{tool_calls:[tool]},null],[{},'tool_calls']];
@@ -52,6 +53,13 @@ export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,o
   await once(endpoint,'listening');
   const env={...process.env, ZA_HOME:home,ZA_OPERATOR_LISTEN:operatorListen,LLAMA_URL:live?process.env.BFG_TEST_LLAMA:'http://127.0.0.1:'+endpoint.address().port};
   delete env.ZA_MEMORY_TOKEN;
+  if(helperUrl){
+    if(live||!/^http:\/\/127\.0\.0\.1:\d+$/.test(helperUrl))throw new Error('Loopback only');
+    mkdirSync(home,{recursive:true});
+    env.ZA_MEMORY_TOKEN=['zam',randomUUID().replaceAll('-','')].join('_');
+    const cfg='[models.roles]\ntop="main"\n[[models.endpoints]]\nid="main"\nbackend="llama_cpp"\nbase_url="'+env.LLAMA_URL+'"\npool="cloud"\nkey_ref="fixture"\n[[models.endpoints]]\nid="helper"\nbackend="llama_cpp"\nbase_url="'+helperUrl+'"\npool="local"\n[memory]\nurl="'+env.LLAMA_URL+'"\n';
+    writeFileSync(home+'/config.toml',cfg,{mode:0o600});
+  }
   if(memory){
     if(live||twoModels||cloudFilter)throw new Error('Memory tests require the local fixture');
     mkdirSync(home,{recursive:true});
@@ -110,6 +118,15 @@ export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,o
     await page.getByText('Подключиться →').click();
     const ready=async()=>expect(page.locator('.badge')).toHaveText('Готов к работе');
     await ready();
+    if(helperUrl&&!trusted){
+      // The loopback Vault exists only for our cloud fixture's API key.
+      const menu=page.getByLabel('Меню',{exact:true});
+      if(await menu.isVisible())await menu.click();
+      await page.getByRole('button',{name:'Подключить ZeroAgentMemory',exact:true}).click();
+      await page.getByRole('button',{name:'Работать без памяти',exact:true}).click();
+      await page.getByText('Да (y)').click();
+      await ready();
+    }
     if(trusted!==null){
     await page.getByLabel('Режим работы').selectOption('auto');
     await expect(page.getByLabel('Режим работы')).toHaveValue('auto');

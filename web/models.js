@@ -17,6 +17,13 @@ window.models=async(id,request,send,act,loadModule)=>{
   close.setAttribute('aria-label','Закрыть выбор модели');
   close.onclick=()=>d.close();
   el(d,'p','При смене подключения у следующей задачи будет новый контекст. Сообщения останутся в окне.');
+  const cloud=!data.general&&data.rows.some(r=>r.active&&!r.local);
+  if(cloud){
+    el(d,'strong','Разделение работы');
+    el(d,'p',data.rows.some(r=>r.helper)?
+      'Анализ файлов, наблюдение и второй читатель /team на этом ПК. Итоги доступны облаку. Выбор сохраняется для проекта.':
+      'Подключите локальную llama.cpp без ключа на этом ПК.');
+  }
   if(!data.rows.length)el(d,'p','Нет доступных подключений.');
   for(const row of data.rows.sort((a,b)=>Number(b.active)-Number(a.active))){
     const box=el(d,'article');
@@ -43,6 +50,16 @@ window.models=async(id,request,send,act,loadModule)=>{
     }
     const status=el(box,'p');
     status.setAttribute('role','status');
+    if(cloud&&row.helper){
+      const on=data.helper===row.id;
+      const toggle=el(nav,'button',on?'Отключить помощника':'Сделать помощником',on?'primary':'');
+      toggle.setAttribute('aria-pressed',String(on));
+      toggle.onclick=async()=>{
+        toggle.disabled=true;
+        try{await act(id,'reply',on?'/split off':'/split use '+row.id);d.close()}
+        catch{status.textContent='Выбор устарел. Откройте список заново.'}
+      };
+    }
     if(row.port){
       const probe=el(nav,'button','Проверить llama.cpp');
       const hardware=el(box,'div');

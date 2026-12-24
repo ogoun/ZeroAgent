@@ -1931,10 +1931,49 @@ async fn launch(
             }
             let wiring = wire(home, &project, run, &cfg, &prep, &args.hooks, None).await?;
             let budget = run_budget(&cfg.budgets.run, &args.budget);
+            let helper = if prep.trusted
+                && route.is_none()
+                && peer.is_none()
+                && expected_trust.is_none()
+                && n.work.is_none()
+                && goal.is_none()
+                && matches!(n.review, None | Some(za_agent::ReviewMode::Team))
+            {
+                crate::split::ready(
+                    dialog
+                        .as_ref()
+                        .filter(|d| !d.targeted)
+                        .and_then(|d| d.helper.as_ref()),
+                    &cfg,
+                    Some(&endpoint),
+                    &store,
+                    &gateway,
+                )
+                .await
+                .cloned()
+            } else {
+                None
+            };
+            let primary = endpoint.clone();
             let review = n.review.map(|mode| {
-                za_agent::ReviewPlan::new(mode, gateway.review_capacity(&endpoint), &budget)
-                    .for_task(&n.task)
+                // One cloud reader and one independently queued local reader.
+                let capacity = if helper.is_some() {
+                    Some(2)
+                } else {
+                    gateway.review_capacity(&endpoint)
+                };
+                za_agent::ReviewPlan::new(mode, capacity, &budget).for_task(&n.task)
             });
+            if review.is_none() && helper.is_some() {
+                crate::split::register(
+                    &mut tools,
+                    helper.as_ref(),
+                    &gateway,
+                    &store,
+                    &masker,
+                    None,
+                );
+            }
             if prep.trusted
                 && n.work.is_none()
                 && review.is_none_or(|p| p.team() && p.selected() == 1)
@@ -2068,10 +2107,19 @@ async fn launch(
                             "бюджета недостаточно для проверки и ответа",
                         ));
                     }
-                    eprintln!(
-                        "Независимая проверка на выбранной модели. Проверяющих {}. Правки и команды отключены.",
-                        plan.selected()
-                    );
+                    if let Some(local) = &helper {
+                        crate::interactive::notice!(
+                            "Parallel readers · {} and {} · read only",
+                            "Параллельное чтение · {} и {} · без изменений",
+                            endpoint,
+                            local.id
+                        );
+                    } else {
+                        eprintln!(
+                            "Независимая проверка на выбранной модели. Проверяющих {}. Правки и команды отключены.",
+                            plan.selected()
+                        );
+                    }
                     if matches!(
                         n.review,
                         Some(za_agent::ReviewMode::Auto | za_agent::ReviewMode::Team)
@@ -2212,6 +2260,7 @@ async fn launch(
             );
             deps.crash = crash_hook(args.crash);
             deps.skill_router = skill_router;
+            deps.team_reader = helper.as_ref().map(|h| h.id.clone());
             deps.local_vision = cfg.local_images(&spec.endpoint);
             deps.audit_head = record_start(
                 &store,
@@ -2296,6 +2345,9 @@ async fn launch(
             };
             if let Some(r) = recall {
                 r.report();
+            }
+            if let Some(h) = &helper {
+                crate::split::report(&store, run, h, &primary).await;
             }
             cleanup_run_tmp(&project, run).await;
             if peer.is_some() {
@@ -2437,6 +2489,33 @@ async fn launch(
             // неизвестным окном при тире run standard или full — предупреждение.
             let saved_endpoint =
                 serde_json::from_value::<EndpointId>(snap["setup"]["endpoint"].clone()).ok();
+            let helper = if prep.trusted
+                && route.is_none()
+                && frozen_tools(&snap).contains(crate::split::NAME)
+            {
+                crate::split::ready(
+                    dialog
+                        .as_ref()
+                        .filter(|d| !d.targeted)
+                        .and_then(|d| d.helper.as_ref()),
+                    &cfg,
+                    endpoint.as_ref().or(saved_endpoint.as_ref()),
+                    &store,
+                    &gateway,
+                )
+                .await
+                .cloned()
+            } else {
+                None
+            };
+            crate::split::register(
+                &mut tools,
+                helper.as_ref(),
+                &gateway,
+                &store,
+                &masker,
+                Some(&snap),
+            );
             let advisor_allowed = prep.trusted
                 && matches!(
                     snap["setup"]["run_mode"].as_str(),
@@ -2583,6 +2662,9 @@ async fn launch(
             }
             if let Some(r) = recall {
                 r.report();
+            }
+            if let (Some(h), Some(primary)) = (&helper, &resumed_endpoint) {
+                crate::split::report(&store, r.run, h, primary).await;
             }
             cleanup_run_tmp(&project, r.run).await;
             report(

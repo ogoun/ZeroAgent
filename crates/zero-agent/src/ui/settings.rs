@@ -350,6 +350,7 @@ pub(super) fn connections(cfg: &AgentConfig, current: Option<&str>, general: boo
             "id": ep.id.0,
             "active": Some(ep.id.0.as_str()) == current,
             "local": ep.pool() == za_llm::PoolKind::Local,
+            "helper": !general && crate::split::eligible(ep),
             "backend": backend,
             "port": port,
             "context": ep.context_tokens,

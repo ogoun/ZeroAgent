@@ -82,6 +82,8 @@ const HELP: &str = "\
   /mode     Выбрать режим работы, например /mode auto или /mode ask
   /mode save  Запомнить режим для этой папки
   /model    Выбрать подключение для новых задач по номеру или через /model ID
+  /split use ID   Подключить локального помощника для облачной модели в этой папке
+  /split off      Отключить помощника для следующих задач
   /resources  Нагрузка, память, видеокарта и подключения
   /chat     Общий разговор без доступа к проекту, вернуться через /back
   /projects  Папки и последние задачи
@@ -693,6 +695,7 @@ impl Question {
 
 #[derive(Default)]
 pub(crate) struct Dialog {
+    pub(crate) helper: Option<crate::split::Choice>,
     pub(crate) warned_sealed: std::collections::BTreeSet<std::path::PathBuf>,
     pub(crate) editor: Option<crate::acp::Turn>,
     pub(crate) targeted: bool,
@@ -1143,6 +1146,9 @@ async fn in_project(
     let mut checked = false;
     let mut dialog = Dialog::default();
     let mut cfg = config(home)?;
+    dialog.helper = crate::split::load(home, &project, &cfg)
+        .await
+        .unwrap_or_default();
     dialog.mode = match load_mode(home, &project).await {
         Ok(Some((mode, seq))) => {
             dialog.saved_mode = Some(seq);
@@ -1213,7 +1219,17 @@ async fn in_project(
             without_memory = true;
         }
         if crate::ui::dialog::connected() {
-            crate::ui::dialog::connections(&cfg, model.as_deref(), general, &project);
+            crate::ui::dialog::connections(
+                &cfg,
+                model.as_deref(),
+                general,
+                &project,
+                dialog
+                    .helper
+                    .as_ref()
+                    .filter(|h| model.as_deref().is_some_and(|p| h.applies(&cfg, p)))
+                    .map(|c| c.id.0.as_str()),
+            );
             crate::ui::dialog::journal_project(
                 (!general).then_some(&project),
                 memory_mode,
@@ -1426,6 +1442,51 @@ async fn in_project(
                 eprintln!("{}", copy(include_str!("interactive/help.en.txt"), HELP));
                 continue;
             }
+            _ if first == "/split" => {
+                let id = match text.strip_prefix("/split use ") {
+                    Some(id) if !id.trim().is_empty() => {
+                        let Some(trusted) =
+                            trust(home, &project, true, &mut dialog.history).await?
+                        else {
+                            break;
+                        };
+                        if !trusted {
+                            continue;
+                        }
+                        Some(id.trim())
+                    }
+                    None if text == "/split off" => None,
+                    _ => {
+                        notice!(
+                            "Use /split use ID or /split off.",
+                            "Введите /split use ID или /split off."
+                        );
+                        continue;
+                    }
+                };
+                match crate::split::save(home, &project, &cfg, model.as_deref(), id).await {
+                    Ok(helper) => {
+                        dialog.helper = helper;
+                        if let Some(id) = id {
+                            notice!(
+                                "Local helper {} enabled for this project.",
+                                "Локальный помощник {} включён для проекта.",
+                                id
+                            );
+                        } else {
+                            notice!(
+                                "Work sharing disabled. Existing schedules are unchanged.",
+                                "Разделение выключено. Сохранённые расписания не изменились."
+                            );
+                        }
+                    }
+                    Err(e) => notice!(
+                        "Cannot save the helper setting. {e}",
+                        "Не удалось сохранить выбор помощника. {e}"
+                    ),
+                }
+                continue;
+            }
             _ if first == "/model" => {
                 let before = model.clone();
                 let id = text[first.len()..].trim();
@@ -1557,6 +1618,7 @@ async fn in_project(
                             after_binding = None;
                             checked = true;
                             memory_mode = MemoryMode::Off;
+                            dialog.helper = None;
                             dialog.history.clear();
                             if dialog.saved_mode.take().is_some() {
                                 dialog.mode = RunMode::Ask;
@@ -1581,11 +1643,16 @@ async fn in_project(
                         continue;
                     }
                 }
+                let helper = dialog
+                    .helper
+                    .as_ref()
+                    .filter(|h| model.as_deref().is_some_and(|p| h.applies(&cfg, p)));
                 if let Err(e) = Box::pin(crate::schedule::interactive(
                     home,
                     &project,
                     s["/schedule".len()..].trim(),
                     model.clone(),
+                    helper,
                 ))
                 .await
                 {
@@ -1959,6 +2026,9 @@ async fn in_project(
                             dialog.history.clear();
                         }
                         cfg = fresh;
+                        dialog.helper = crate::split::load(home, &project, &cfg)
+                            .await
+                            .unwrap_or_default();
                         notice!(
                             "Settings applied to new tasks in this window.",
                             "Настройки применены к новым задачам этого окна."

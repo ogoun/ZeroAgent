@@ -445,6 +445,23 @@ model = "your-model-id"
 key_ref = "openai"
 ```
 
+### Share work with a local model
+
+Start llama.cpp on this computer and connect a local profile such as `local` above. Use `http://127.0.0.1:PORT` or its `/v1` path without an API key or proxy. In a trusted project, select a cloud model such as `astra`. Open **Model selection → Share work** and click **Use as helper** on the local profile. The equivalent chat command is `/split use local`. Sharing starts off and the choice is saved per project. To turn it off, click **Disable helper** or enter `/split off`.
+
+| What you want | How it works |
+|---|---|
+| Find failed jobs in a log | Ask “Use the local helper to summarize failures in report.txt with job IDs.” The main model can call `local_analyze` with a question and an optional UTF-8 project file up to 64 KiB. The helper has no tools. The main model gets a short answer. |
+| Watch a running script | Ask “Watch build.log locally for the line BUILD_DONE for up to 60 seconds and summarize errors.” bfg checks the last 64 KiB every two seconds for up to 90 seconds. A complete matching line, even an existing one, triggers one local analysis. A timeout leaves the outcome unknown. This check never starts the script or verifies its exit code. |
+| Run a recurring check | Start `bfg daemon` in the project. Enter `/schedule add`, choose e.g. `every 3600`, supply a time zone and the task, then review and confirm the schedule. New schedules run on the helper. Use `/schedule` to manage them separately. Disabling sharing leaves existing schedules intact. |
+| Investigate two questions in parallel | Enter `/team Where is the timeout set? \| Which tests cover cancellation?` With sufficient budget, the first reader uses the cloud, the second runs locally and the main model combines their findings. Both readers can read and search the project. |
+
+If the helper is unavailable when an ordinary task starts, the main model continues alone. Scheduled checks stay local. The setting does not delegate Operator actions, editing or approvals. Cloud models can see the task, summaries and other tool results, including any files they read directly. Keep sensitive data out of cloud tasks.
+
+After a shared run, compare the input and output counts for each model. Missing measurements are marked separately. The tool description adds input to each main request. Brief tasks can cost more, while summarizing a long file locally can reduce cloud input.
+
+In a [paired log test with Muse Glimmer 1.5](docs/research/2026-12-24-split-ec2db43f.json), the main input grew by 2.6% for 12 lines and fell by 21.1% for 180 lines and 42.5% for 450 lines. The test used a simulated cloud endpoint and the local tokenizer. Provider billing and automatic tool selection remain unmeasured.
+
 ### Ask a second model for advice
 
 The advisor is off by default. Configure a second profile in `[[models.endpoints]]`. In **Settings → Edit → Models → Advisor**, select its ID and click **Apply**. Choose **No** to disable it. The setting applies to all projects in this UI profile. To set the default in `ZA_HOME/config.toml`, use the ID of an existing endpoint, for example `reviewer`.

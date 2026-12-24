@@ -164,9 +164,11 @@ pub(crate) fn connections(
     current: Option<&str>,
     general: bool,
     project: &std::path::Path,
+    helper: Option<&str>,
 ) {
     let _ = CURRENT.try_with(|session| {
-        let rows = super::settings::connections(cfg, current, general);
+        let mut rows = super::settings::connections(cfg, current, general);
+        rows["helper"] = serde_json::json!(helper);
         let mut log = session.lock();
         log.connections = rows;
         log.resource_config = cfg.resources.clone();

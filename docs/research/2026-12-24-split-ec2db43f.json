@@ -1,0 +1,62 @@
+{
+  "date": "2026-12-24",
+  "agent_sha256": "ec2db43f67816b85345a3ed321422e798d9d6e08001a286ef0a8dda9ba0b7c4c",
+  "fixture": "web/split.spec.js",
+  "helper": "Muse Glimmer 1.5 on an existing local llama.cpp server",
+  "method": "Playwright on Windows. One paired comparison per log size in fresh profiles. A loopback fixture in the cloud pool requests read or local_analyze, according to tool availability, then returns a fixed response. Both requests per run include the actual bfg messages and tool schemas. The running helper server applies its chat template and tokenizer to count each main input. Local counts come from the helper's recorded usage.",
+  "checks": "The source contains one FAILED E_TIMEOUT entry. The main model receives both the correct job number and code in both runs. The local summary omits the surrounding OK rows.",
+  "limits": "Synthetic inputs and deterministic main tool selection. Results measure the size of main inputs with the local tokenizer. No paid provider, cached token discount, main model output quality or wall-clock savings measured. Local inference has separate costs. A negative percentage means less main input.",
+  "samples": [
+    {
+      "rows": 12,
+      "failed_job": 7,
+      "read_input": [
+        3520,
+        3734
+      ],
+      "read_total": 7254,
+      "split_input": [
+        3668,
+        3778
+      ],
+      "split_total": 7446,
+      "main_change_pct": 2.6,
+      "local_input": 338,
+      "local_output": 122
+    },
+    {
+      "rows": 180,
+      "failed_job": 91,
+      "read_input": [
+        3520,
+        5918
+      ],
+      "read_total": 9438,
+      "split_input": [
+        3668,
+        3778
+      ],
+      "split_total": 7446,
+      "main_change_pct": -21.1,
+      "local_input": 2018,
+      "local_output": 82
+    },
+    {
+      "rows": 450,
+      "failed_job": 226,
+      "read_input": [
+        3520,
+        9428
+      ],
+      "read_total": 12948,
+      "split_input": [
+        3668,
+        3778
+      ],
+      "split_total": 7446,
+      "main_change_pct": -42.5,
+      "local_input": 4718,
+      "local_output": 82
+    }
+  ]
+}

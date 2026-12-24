@@ -116,6 +116,32 @@ impl ProjectStore {
         self.read(move |c| totals(c, run)).await
     }
 
+    /// Counters for a configured model, including its share of a team run.
+    pub async fn endpoint_usage(
+        &self,
+        run: RunId,
+        children: [RunId; 2],
+        model: String,
+    ) -> Result<(u64, u64, u64, u64), StoreError> {
+        self.read(move |c| {
+            let (calls, input, output, missing) = c.query_row(
+                "SELECT count(*), coalesce(sum(input),0), coalesce(sum(output),0),
+                    count(*) FILTER (WHERE input=0)
+             FROM usage WHERE model=?1 AND (run_id=?2 OR run_id IN
+             (SELECT id FROM runs WHERE parent_id=?2 AND role='worker' AND id IN (?3,?4)))",
+                params![model, id_sql(run), id_sql(children[0]), id_sql(children[1])],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?;
+            Ok((
+                count_from(calls)?,
+                count_from(input)?,
+                count_from(output)?,
+                count_from(missing)?,
+            ))
+        })
+        .await
+    }
+
     /// Цены по прочитанной части журнала. Во время чтения у run могут появиться
     /// новые вызовы, которые ещё не попали в отчёт о токенах.
     pub async fn pricing_through(&self, run: RunId, last: Seq) -> Result<UsagePricing, StoreError> {

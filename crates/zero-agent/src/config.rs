@@ -957,7 +957,7 @@ impl AgentConfig {
     }
 }
 
-fn local_router(ep: &EndpointConfig) -> bool {
+pub(crate) fn local_router(ep: &EndpointConfig) -> bool {
     ep.backend == BackendKind::LlamaCpp
         && ep.key_ref.is_none()
         && ep.zam_proxy.is_none()

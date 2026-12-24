@@ -42,6 +42,7 @@ pub mod run;
 pub mod schedule;
 pub mod secret;
 pub mod skills;
+mod split;
 pub mod subscription;
 pub mod trust;
 pub mod web;

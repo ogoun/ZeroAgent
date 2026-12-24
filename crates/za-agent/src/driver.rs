@@ -196,6 +196,8 @@ pub struct LoopDeps {
     pub skills: Option<Arc<za_skills::Catalog>>,
     /// An explicitly enabled loopback endpoint for ambiguous initial skill cards.
     pub skill_router: Option<EndpointId>,
+    /// Optional second read-only /team worker. Never inherited by nested runs.
+    pub team_reader: Option<EndpointId>,
     pub local_vision: bool,
 }
 
@@ -225,6 +227,7 @@ impl LoopDeps {
             audit_head: None,
             skills: None,
             skill_router: None,
+            team_reader: None,
             local_vision: false,
         }
     }

@@ -2,6 +2,8 @@ Type a task and press Enter. The next task uses this folder and settings.
   /mode     Choose a mode, e.g. /mode auto or /mode ask
   /mode save  Remember this mode for this folder
   /model    Select an endpoint by number or with /model ID
+  /split use ID   Use a local helper alongside the cloud model in this project
+  /split off      Disable the helper for subsequent tasks
   /resources  Inspect load, memory, GPU and endpoints
   /chat     Chat without project access. Use /back to return
   /projects  List folders and recent tasks
