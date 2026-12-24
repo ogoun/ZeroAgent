@@ -74,8 +74,8 @@ impl History {
     }
 
     pub fn project_trusted(&mut self) {
-        // A direct exchange never had access to project data. Trust may
-        // be granted in the UI when enabling group access between messages.
+        // Trust may be granted when enabling group access between messages.
+        // prepare_operator rechecks the memory scope even for a direct node.
         if !matches!(
             self.operator.as_ref().map(|t| &t.route),
             Some(Route::One(_))

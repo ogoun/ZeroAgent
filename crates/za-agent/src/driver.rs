@@ -2261,10 +2261,16 @@ fn first_native_error(
                 .get(call_id)
                 .is_some_and(|k| *k != ToolKind::Control) =>
         {
-            calls
-                .iter()
-                .find(|c| &c.call.id == call_id)
-                .map(|c| (c.call.name.clone(), content.clone()))
+            calls.iter().find(|c| &c.call.id == call_id).map(|c| {
+                // The remote error can include the entire console response.
+                // Recall only needs the tool category, never its raw payload.
+                let error = if c.call.name == "operator_task" {
+                    "Operator request failed or was incomplete".to_owned()
+                } else {
+                    content.clone()
+                };
+                (c.call.name.clone(), error)
+            })
         }
         _ => None,
     })
@@ -2644,8 +2650,12 @@ fn review_node_access(st: &LoopState, text: &str) -> bool {
         && st.operator_scope.is_some()
         && st.setup.operator_only(&st.frozen.tools)
         && !answer_only(st)
-        && st.frozen.tools[0].parameters["properties"]["action"]["enum"]
-            .as_array()
+        && st
+            .frozen
+            .tools
+            .iter()
+            .find(|t| t.name == "operator_task")
+            .and_then(|tool| tool.parameters["properties"]["action"]["enum"].as_array())
             .is_some_and(|actions| actions.iter().any(|a| a == "command"))
         && confuses_node_access(text)
 }
@@ -5280,6 +5290,73 @@ mod tests {
             ..Default::default()
         };
         crate::transfer::observe(st, &out, &[call]);
+    }
+
+    #[tokio::test]
+    async fn operator_keeps_memory_without_local_grants_or_raw_command_arguments() {
+        let (deps, _, _, _, _, mut st) = unit_state("node-memory").await;
+        st.setup.work_mode = Some(WorkMode::Operator);
+        st.operator_scope = Some("direct:test".into());
+        st.frozen.tools = ["memory_log", "operator_task", "plan_update"]
+            .into_iter()
+            .map(|name| za_llm::ToolSchema {
+                name: name.into(),
+                description: String::new(),
+                parameters: if name == "operator_task" {
+                    json!({"properties":{"action":{"enum":["command","inventory"]}}})
+                } else {
+                    json!({})
+                },
+            })
+            .collect();
+        assert!(st.setup.operator_only(&st.frozen.tools));
+        assert!(!st.setup.show_local_grants(&st.frozen));
+        assert!(review_node_access(&st, "request_grant unavailable"));
+        let mut batch = ToolsOutcome {
+            operator_actions: vec![
+                ("inventory".into(), false, false),
+                ("command echo private".into(), true, false),
+            ],
+            ..Default::default()
+        };
+        for scope in [None, Some("read:test"), Some("hint:test")] {
+            st.memory.recall_scope = scope.map(str::to_owned);
+            crate::session_notes::observe(&deps, &mut st, &batch);
+            assert!(st.memory.commands.is_empty());
+        }
+        st.memory.recall_scope = Some("full:test".into());
+        crate::session_notes::observe(&deps, &mut st, &batch);
+        assert_eq!(st.memory.commands.len(), 1);
+        assert!(!crate::session_notes::may_nudge(&st));
+        batch.operator_actions = vec![("command".into(), false, true)];
+        crate::session_notes::observe(&deps, &mut st, &batch);
+        assert_eq!(
+            st.memory.commands[1].cmd,
+            "operator_task command (unconfirmed)"
+        );
+        assert!(crate::session_notes::may_nudge(&st));
+        st.counters.operator_offline = true;
+        assert!(!crate::session_notes::may_nudge(&st));
+        st.counters.operator_offline = false;
+        st.memory.outcomes = true;
+        assert!(!crate::session_notes::may_nudge(&st));
+    }
+
+    #[test]
+    fn operator_scope_never_allows_arbitrary_sibling_tools() {
+        assert!(crate::operator_tools(["operator_task"], false));
+        assert!(crate::operator_tools(["memory", "operator_task"], true));
+        assert!(!crate::operator_tools(["memory", "operator_task"], false));
+        assert!(!crate::operator_tools(["memory_log"], true));
+        for name in [
+            "bash",
+            "read",
+            "request_grant",
+            "memory_shadow",
+            "operator_task",
+        ] {
+            assert!(!crate::operator_tools(["operator_task", name], true));
+        }
     }
 
     #[tokio::test]

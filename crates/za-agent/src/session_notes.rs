@@ -78,7 +78,24 @@ pub(crate) fn observe(deps: &LoopDeps, st: &mut LoopState, out: &ToolsOutcome) {
             m.hashes.remove(&m.touched.remove(0));
         }
     }
-    for c in &out.commands {
+    let remote = out
+        .operator_actions
+        .iter()
+        .filter_map(|(action, failed, unresolved)| {
+            // Use the advertised enum, never an arbitrary model argument. A
+            // queue acknowledgement is not proof of completion.
+            let schema = st.frozen.tools.iter().find(|t| t.name == "operator_task")?;
+            let known = schema.parameters["properties"]["action"]["enum"].as_array()?;
+            if !known.iter().any(|a| a == action) {
+                return None;
+            }
+            let suffix = if *unresolved { " (unconfirmed)" } else { "" };
+            Some(za_core::memory::CommandNote {
+                cmd: format!("operator_task {action}{suffix}"),
+                failed: *failed,
+            })
+        });
+    for c in out.commands.iter().cloned().chain(remote) {
         let cmd = deps
             .masker
             .as_ref()
@@ -105,7 +122,10 @@ pub(crate) fn may_nudge(st: &LoopState) -> bool {
         // Запись и новый ответ требуют ещё двух ходов. Сохраняем готовый ответ.
         && st.budget.steps.is_none_or(|limit| limit.saturating_sub(st.counters.tree_steps()) >= 2)
         && !m.outcomes
-        && (!m.touched.is_empty() || m.commands.iter().any(|c| c.failed))
+        && !st.counters.operator_offline
+        && (!m.touched.is_empty() || m.commands.iter().any(|c| c.failed
+            || (c.cmd.starts_with("operator_task ") && !matches!(c.cmd.as_str(),
+                "operator_task inventory" | "operator_task report"))))
 }
 
 pub(crate) const NUDGE: &str = "If useful and allowed, save one reusable result now with memory_log (kind changelog for changes or insight for decisions and pitfalls). Skip routine details. Then give the final answer in the originally requested format. Do not describe this reminder or change task status.";

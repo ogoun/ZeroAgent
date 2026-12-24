@@ -2635,7 +2635,9 @@ async fn in_project(
             }
         };
         let remote = matches!(&action,RunAction::New(n) if n.work.is_none() && n.review.is_none() && !n.task.starts_with("/goal ") && dialog.history.route(&n.task).is_some());
-        if !remote
+        // A linked folder uses the same memory consent for local and node tasks.
+        // An unbound folder must not force setup just to talk to a node.
+        if (!remote || project.join(crate::memory::SOLUTION_FILE).is_file())
             && matches!(&action, RunAction::New(_))
             && crate::ui::dialog::connected()
             && memory_mode == MemoryMode::Off
@@ -2715,7 +2717,6 @@ async fn in_project(
             }
         }
         let (use_memory, same_model) = match &action {
-            RunAction::New(_) if remote => (MemoryMode::Off, true),
             RunAction::New(_) => (memory_mode, true),
             RunAction::Resume(r) => {
                 let store = run::inspect_resume(home, &project, None).await?;

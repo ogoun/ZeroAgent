@@ -111,7 +111,7 @@ pub use prompt::{
 pub use request::{
     BlockHashes, BlockSizes, CAPABILITY_LIMIT, FrozenPrefix, PrefixError, RunSetup, TurnOptions,
     build_request, first_message, first_message_with, freeze, freeze_for, grants_block,
-    request_hash,
+    operator_tools, request_hash,
 };
 pub use resume::{ResumeChange, recover_local_stop, resume_run, state_block};
 pub use reviewer::ids as reviewer_ids;

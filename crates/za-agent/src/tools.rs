@@ -144,6 +144,8 @@ pub struct ToolsOutcome {
     /// Trusted receipt metadata, never parsed from the remote command output.
     pub(crate) operator_offline: bool,
     pub(crate) operator_unresolved: bool,
+    /// Only receipt metadata. Never collect the node, command or output for a snapshot.
+    pub(crate) operator_actions: Vec<(String, bool, bool)>,
     pub(crate) interrupted_command: Option<EffectKey>,
     pub(crate) read_stamps: Vec<(String, String)>,
     /// Расхождения с индексом. Не являются правками агента.
@@ -2103,6 +2105,15 @@ fn finish_part(
                 out.operator_offline |=
                     call.name == "operator_task" && r.operator_offline && r.out.is_error;
                 out.operator_unresolved |= call.name == "operator_task" && r.operator_unresolved;
+                if call.name == "operator_task"
+                    && let Some(action) = call.arguments["action"].as_str()
+                {
+                    out.operator_actions.push((
+                        action.to_owned(),
+                        r.out.is_error || r.out.command_ok == Some(false),
+                        r.operator_unresolved,
+                    ));
+                }
                 if call.name == "read"
                     && !r.out.is_error
                     && let Some(s) = &r.read_stamp

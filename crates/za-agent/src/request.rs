@@ -49,13 +49,38 @@ pub struct RunSetup {
     pub context: ContextConfig,
 }
 
+/// Node runs may also carry the selected project memory capability.
+/// A local or third-party tool would violate the isolated controller scope.
+pub fn operator_tools<'a>(names: impl IntoIterator<Item = &'a str>, memory: bool) -> bool {
+    let mut operator = false;
+    for name in names {
+        match name {
+            "operator_task" if !operator => operator = true,
+            "memory"
+            | "memory_search"
+            | "memory_read"
+            | "memory_tree"
+            | "memory_code"
+            | "memory_log"
+            | "memory_write"
+            | "memory_update_entry"
+            | "memory_cache_put"
+            | "plan_update"
+            | "report_progress"
+                if memory => {}
+            _ => return false,
+        }
+    }
+    operator
+}
+
 impl RunSetup {
     // The operator overlay alone can also be selected for local work. Only
     // the isolated node registry has no local workspace or file tools.
     pub(crate) fn operator_only(&self, tools: &[ToolSchema]) -> bool {
         self.role == RunRole::Top
             && self.work_mode == Some(WorkMode::Operator)
-            && matches!(tools, [t] if t.name == "operator_task")
+            && operator_tools(tools.iter().map(|t| t.name.as_str()), true)
     }
 
     pub(crate) fn show_local_grants(&self, frozen: &FrozenPrefix) -> bool {

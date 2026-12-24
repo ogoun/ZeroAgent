@@ -1469,7 +1469,14 @@ pub(crate) async fn run_checked(
                     // node value is the original selector (alias or tag).
                     // register() still verifies the full frozen scope digest.
                     route = if one {
-                        snap.pointer("/frozen/tools/0/parameters/properties/node/enum")
+                        snap.pointer("/frozen/tools")
+                            .and_then(Value::as_array)
+                            .and_then(|tools| {
+                                tools
+                                    .iter()
+                                    .find(|t| t["name"] == crate::operator::tool::NAME)
+                            })
+                            .and_then(|t| t.pointer("/parameters/properties/node/enum"))
                             .and_then(Value::as_array)
                             .and_then(|names| names.last())
                             .and_then(Value::as_str)
@@ -1481,8 +1488,12 @@ pub(crate) async fn run_checked(
                     };
                     if matches!(route, None | Some(Route::Unclear | Route::Missing))
                         || one != matches!(route, Some(Route::One(_)))
-                        || frozen_tools(snap)
-                            != BTreeSet::from([crate::operator::tool::NAME.to_owned()])
+                        || !za_agent::operator_tools(
+                            frozen_tools(snap).iter().map(String::as_str),
+                            snap.pointer("/memory/recall_scope")
+                                .and_then(Value::as_str)
+                                .is_some(),
+                        )
                     {
                         return Err(RunError::Operator(direct::changed()));
                     }
@@ -1617,7 +1628,7 @@ pub(crate) async fn run_checked(
         expected_trust: scheduled.map(|(_, m)| m.trust.clone()),
         peer: scheduled.and_then(|(_, m)| m.peer),
         subscription: plan.subscription,
-        recall: (route.is_none() && args.memory_mode != MemoryMode::Off).then_some(mem),
+        recall: (args.memory_mode != MemoryMode::Off).then_some(mem),
         route,
         alias_candidate,
         project: project.clone(),
@@ -2215,7 +2226,11 @@ async fn launch(
             )
             .await?;
             let (ctl, rx) = control_channel(store.clone(), run);
-            if memory_cap.is_none() {
+            if route.is_some() {
+                direct::restrict(&mut deps, memory_cap);
+            } else if let Some(cap) = memory_cap {
+                deps.capabilities.push(cap);
+            } else {
                 deps.capabilities.push(za_memory::tools::local_planning(
                     store.clone(),
                     cell.clone(),
@@ -2229,14 +2244,10 @@ async fn launch(
                     crate::memory::sync::load_for_work(&store, &project, &r.port).await;
                 }
                 deps.memory = r.port.clone();
-                deps.capabilities.extend(memory_cap);
             }
             #[cfg(all(feature = "test-hooks", debug_assertions))]
             if test_edits {
                 subscription_fixture::restrict(&mut deps);
-            }
-            if route.is_some() {
-                direct::restrict(&mut deps);
             }
             if let Some(mode) = peer {
                 mode.restrict(&mut deps);
@@ -2259,7 +2270,8 @@ async fn launch(
                 Printer::new(args.crash, masker.clone(), args.final_only),
                 dialog.as_deref(),
             );
-            let outcome = if args.memory_mode == MemoryMode::Full
+            let outcome = if route.is_none()
+                && args.memory_mode == MemoryMode::Full
                 && !writing
                 && review.is_none()
                 && !matches!(n.run_mode, RunMode::ReadOnly | RunMode::Plan)
@@ -2509,7 +2521,11 @@ async fn launch(
             change.input = r.input;
             change.explicit = r.explicit;
             change.secrets_revealed = revealed;
-            if memory_cap.is_none() {
+            if route.is_some() {
+                direct::restrict(&mut deps, memory_cap);
+            } else if let Some(cap) = memory_cap {
+                deps.capabilities.push(cap);
+            } else {
                 deps.capabilities.push(za_memory::tools::local_planning(
                     store.clone(),
                     cell.clone(),
@@ -2517,14 +2533,10 @@ async fn launch(
             }
             if let Some(r) = &recall {
                 deps.memory = r.port.clone();
-                deps.capabilities.extend(memory_cap);
             }
             #[cfg(all(feature = "test-hooks", debug_assertions))]
             if test_edits {
                 subscription_fixture::restrict(&mut deps);
-            }
-            if route.is_some() {
-                direct::restrict(&mut deps);
             }
             let fut = Box::pin(resume_run(&deps, r.run, change, rx));
             let outcome = drive(

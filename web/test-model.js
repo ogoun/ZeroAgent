@@ -6,7 +6,7 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
 
-export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,operatorListen='off',home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits,cloudFilter=false,twoModels=false}={}) {
+export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,operatorListen='off',home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits,memory,cloudFilter=false,twoModels=false}={}) {
   await page.context().addInitScript(() => {
     if (window === window.top && !localStorage.getItem('zero.appearance.v1'))
       localStorage.setItem('zero.appearance.v1', JSON.stringify({language:'ru'}));
@@ -52,6 +52,14 @@ export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,o
   await once(endpoint,'listening');
   const env={...process.env, ZA_HOME:home,ZA_OPERATOR_LISTEN:operatorListen,LLAMA_URL:live?process.env.BFG_TEST_LLAMA:'http://127.0.0.1:'+endpoint.address().port};
   delete env.ZA_MEMORY_TOKEN;
+  if(memory){
+    if(live||twoModels||cloudFilter)throw new Error('Memory tests require the local fixture');
+    mkdirSync(home,{recursive:true});
+    mkdirSync(cwd+'/.zeroaimemory',{recursive:true});
+    writeFileSync(cwd+'/.zeroaimemory/solution.toml','agent_solution_id="'+memory.solution.agent_solution_id+'"\nname="Test"\n',{flag:'wx'});
+    env.ZA_MEMORY_TOKEN=memory.token;
+    writeFileSync(home+'/config.toml','[models.roles]\ntop="fixture"\n[[models.endpoints]]\nid="fixture"\nbackend="llama_cpp"\nbase_url="'+env.LLAMA_URL+'"\npool="local"\n[memory]\nenabled=true\nurl="'+memory.address+'"\n',{flag:'wx',mode:0o600});
+  }
   if(twoModels){
     if(live)throw new Error('Switch tests require the local fixture');
     mkdirSync(home,{recursive:true});

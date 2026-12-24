@@ -1,5 +1,5 @@
 import {test, expect} from '@playwright/test';
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {mkdirSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -42,12 +42,20 @@ const fixture=async()=>{
   const hits=[];
   const solution={agent_solution_id:randomUUID(),space_id:randomUUID(),name:'Тестовый проект',role:'owner',access:'rw'};
   const other={...solution,agent_solution_id:randomUUID(),name:'Ещё один'};
-  const state={mismatch:false,sessions:[],events:[],maps:[]};
+  const state={mismatch:false,sessions:[],events:[],maps:[],snapshots:[],entries:[],recalls:[]};
   const server=createServer(async(req,res)=>{
     const health=req.url==='/api/v1/health';
     const ok=!state.revoked&&req.headers.authorization==='Bearer '+token;
     hits.push({path:req.url,auth:!!req.headers.authorization,ok,machine:req.headers['x-zam-machine']});
     const registration=req.url==='/api/v1/sessions';
+    const entry=req.method==='POST'&&req.url.endsWith('/entries');
+    if(ok&&(entry||req.method==='PUT'&&req.url.endsWith('/snapshot'))){
+      let payload='';
+      for await(const part of req)payload+=part;
+      (entry?state.entries:state.snapshots).push({path:req.url,solution:req.headers['x-zam-solution'],body:JSON.parse(payload)});
+      res.writeHead(entry?201:200,{'content-type':'application/json'});
+      return res.end(JSON.stringify(entry?{kind:'insight',id:'01JQABTTS87A8Z47YSHH2GH57S',rev:1}:{}));
+    }
     if(ok&&req.method==='GET'&&req.url.startsWith('/api/v1/sessions/')){
       const found=req.url==='/api/v1/sessions/'+state.session?.id;
       res.writeHead(found?200:404,{'content-type':found?'application/json':'application/problem+json'});
@@ -90,6 +98,7 @@ const fixture=async()=>{
         return res.end(JSON.stringify({id:body.id}));
       }
       state.events.push(body.event);
+      state.recalls.push(body);
       return res.end(JSON.stringify({text:'FROST-ORCHARD-731',tokens:8,items:[],rules_tokens:0,warnings:[],
         timings:{collect_ms:0,record_ms:null,total_ms:0},hooks:{session_start:true,prompt:true}}));
     }
@@ -101,12 +110,106 @@ const fixture=async()=>{
       res.end(JSON.stringify(state.mismatch?other:state.limited?{...solution,effective_access:'ro'}:solution));
       return;
     }
-    res.end(JSON.stringify(health?{version:'0.0.41',features:[]}:ok?[]:{error:'refused'}));
+    res.end(JSON.stringify(health?{version:'0.0.41',features:state.features||[]}:ok?[]:{error:'refused'}));
   });
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   return {token,hits,solution,state,address:'http://127.0.0.1:'+server.address().port,stop:()=>{server.closeAllConnections();server.close()}};
 };
+
+test('node chat uses selected memory, writes in this solution and keeps local tools out',async({page},info)=>{
+  test.setTimeout(100000);
+  const srv=await fixture(), name='lab', state=srv.state, marker='private-'+randomUUID();
+  state.features=['m6','snapshot','recall_timeout'];
+  const reqs=[],feed=page.locator('.feed');
+  let mode='full';
+  const ask=async text=>{
+    const input=page.getByLabel('Задача',{exact:true});
+    await input.fill(text);
+    await input.press('Enter');
+  };
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const model=(messages,res,tools)=>{
+    const last=messages.at(-1), n=reqs.push({mode,messages,names:tools?.map(t=>t.function.name)||[]});
+    if(n===1){
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      res.write(': pending\n\n');
+      const timer=setInterval(()=>res.write(': pending\n\n'),100);
+      res.on('close',()=>clearInterval(timer));
+      return;
+    }
+    const invoke=(name,args)=>({index:0,id:'case'+n,type:'function',function:{name,arguments:JSON.stringify(args)}});
+    if(last.role==='user'&&last.content.includes('save one reusable result'))
+      return invoke('memory_log',{kind:'insight',title:'Проверка консоли',body:'Проверена обработка результата задания.'});
+    if(last.role==='user'&&n<14)
+      return invoke('operator_task',mode==='full'?{node:name,action:'command',command:'echo '+marker}:{node:'*',action:'inventory'});
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    for(const [delta,finish_reason] of [[{role:'assistant',content:'Ответ принят '+mode},null],[{},'stop']])
+      res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+    res.end('data: [DONE]\n\n');
+  };
+  try{
+    await withLocalModel(page,info,model,async({cwd,ready})=>{
+      const worker=(args,input)=>spawnSync(process.env.BFG_TEST_BIN||'bfg',['operator',...args],{
+        input,cwd,timeout:20000,windowsHide:true,env:{...process.env,ZA_HOME:info.outputPath('worker')}
+      }).status;
+      const opening=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
+      await button('Оператор').click();
+      const {id}=(await opening).postDataJSON();
+      const api=op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{
+        method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify({id,op})
+      })).json(),{id,op});
+      const addr=(await page.getByText(/Приём включён/).textContent()).split(' · ')[1];
+      const {invitation}=await api({action:'invite',name});
+      expect(worker(['join','--agent',addr],invitation)).toBe(0);
+      expect(worker(['run','--once'])).toBe(0);
+      const {binding}=(await api({action:'list'})).nodes[0];
+      const {revision}=await api({action:'assign',name,binding,enabled:true});
+      const config=await api({action:'manage',revision,edit:{kind:'override',names:[name],mode:'auto'}});
+      expect(config.nodes[0].automatic).toBe(true);
+      await page.keyboard.press('Escape');
+      for(mode of ['full','read','hints','off']){
+        await ask('/memory '+mode);
+        if(mode!=='off')await button('Да (y)').click();
+        await ready();
+        const count=state.recalls.length;
+        await ask(mode==='full'?'Проверь консоль на узле lab':'Проверь список всех узлов проекта');
+        if(mode==='full'){
+          await expect.poll(()=>reqs.length).toBe(1);
+          await button('Пауза').click();
+          await ready();
+          await ask('/resume');
+          const row=page.locator('.choices details');
+          await row.locator('summary').click();
+          await row.getByRole('button',{name:/Продолжить/}).click();
+          await expect.poll(()=>{
+            if(reqs.length<3)expect(worker(['run','--once'])).toBe(0);
+            return reqs.length;
+          },{timeout:17000,intervals:[500,1000]}).toBeGreaterThanOrEqual(3);
+          expect(reqs[1].names).toEqual(reqs[0].names);
+        }
+        await expect(feed).toContainText('Ответ принят '+mode);
+        await ready();
+        const {messages,names}=reqs.find(r=>r.mode===mode);
+        expect(names).toContain('operator_task');
+        expect(names.filter(n=>!n.startsWith('memory_')&&!['operator_task','plan_update','report_progress'].includes(n))).toEqual([]);
+        expect(names.includes('memory_search')).toBe(['full','read'].includes(mode));
+        expect(names.includes('memory_log')).toBe(mode==='full');
+        expect(JSON.stringify(messages).includes('FROST-ORCHARD-731')).toBe(mode!=='off');
+        expect(state.recalls.length>count).toBe(mode!=='off');
+        expect(state.entries).toHaveLength(1);
+        expect(state.snapshots.filter(s=>s.body.trigger==='session_end')).toHaveLength(1);
+      }
+      expect(reqs[2].messages.at(-1).content).toContain(marker);
+      expect(state.snapshots.some(s=>s.body.trigger==='stop')).toBe(true);
+      expect(state.sessions.every(s=>s===srv.solution.agent_solution_id)).toBe(true);
+      expect(state.entries[0].solution).toBe(srv.solution.agent_solution_id);
+      expect(state.entries[0].body.title).toBe('Проверка консоли');
+      expect(state.snapshots.at(-1).body.data.commands).toEqual([{cmd:'operator_task command',failed:false}]);
+      expect(JSON.stringify([state.snapshots,state.entries,state.recalls])).not.toContain(marker);
+    },{script:true,memory:srv,operatorListen:'127.0.0.1:0'});
+  }finally{srv.stop()}
+});
 
 test('project memory keeps the working directory, transfer draft, rights and persistent disconnect separate',async({page},info)=>{
   test.setTimeout(80000);
