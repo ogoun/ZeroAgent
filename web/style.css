@@ -70,10 +70,6 @@ article strong{color:var(--accent);font-size:14px;display:block;margin:20px 0 6p
 .accepted small.failed{color:var(--warning)}
 .info{justify-content:space-between;font-size:12px;margin:12px 0 18px}
 .info button{padding:4px;color:var(--accent);text-align:left}
-.shortcut{white-space:nowrap;color:var(--muted);background:var(--side);padding:4px 10px;font-size:18px}
-.shortcut kbd{font-size:12px;vertical-align:middle}
 .tools select,.tools button{padding:8px 10px;color:var(--muted)}
-.tools select{background:var(--side);max-width:56%}
 .tools button.primary{color:white}
 .tools .submit{margin-left:auto;width:38px;flex-shrink:0;height:38px;font-size:23px;padding:0}
-.tools .model{max-width:22%}

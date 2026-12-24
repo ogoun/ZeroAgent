@@ -417,6 +417,12 @@ pub enum Answer {
     Text(String),
     /// Одобрение вызова (`appr-…`) или доверие к проекту (`trust-…`).
     Approve,
+    /// Explicit approval of the current local action and Auto for this run.
+    Auto {
+        run: RunId,
+        trust: String,
+        remember: bool,
+    },
     /// Явное согласие на серию правок одного файла или применение этого согласия.
     FileRule {
         source: String,
@@ -2388,6 +2394,42 @@ async fn launch(
                 return Ok(ExitCode::from(EXIT_ERROR));
             }
             let (mut change, policy) = resume_changes(&prep, &cfg, &snap)?;
+            // An additional question can pause the same batch before the next
+            // snapshot. Keep the explicit decision across that replay, never
+            // carry it to another run, a fork, or a later step.
+            if dialog
+                .as_ref()
+                .is_some_and(|d| !d.targeted && d.editor.is_none())
+                && matches!(
+                    snap["setup"]["run_mode"].as_str(),
+                    Some("ask" | "accept-edits")
+                )
+                && let Some(decision) = store.last_audit(&auto_action(r.run)).await?
+                && decision.action == auto_action(r.run)
+                && decision.actor == AUDIT_ACTOR_USER
+                && decision.payload["step"].is_u64()
+                && decision.payload["step"] == snap["step"]
+            {
+                if prep.trusted
+                    && change.policy.is_none()
+                    && change.trusted.is_none()
+                    && auto_scope(&store, &snap)
+                        .await?
+                        .is_some_and(|trust| decision.payload["trust"] == trust)
+                {
+                    change.run_mode = Some(RunMode::Auto);
+                    change.auto_after_approval = true;
+                } else {
+                    eprintln!(
+                        "{}",
+                        if crate::ui::dialog::russian() {
+                            "Доверие или правила изменились. Авто для этой задачи не включено."
+                        } else {
+                            "Trust or policy changed. Auto was not applied to this task."
+                        }
+                    );
+                }
+            }
             let recall = crate::memory::run_recall(
                 args.memory_mode,
                 recall,
@@ -3712,6 +3754,46 @@ pub async fn cmd_answer(
     answer_once(home, project, interrupt, answer, false).await
 }
 
+fn auto_action(run: RunId) -> String {
+    format!("approval.auto.{run}")
+}
+
+pub(crate) fn local_auto_candidate(p: &Value) -> bool {
+    p["name"].is_string()
+        && p["name"] != crate::operator::tool::NAME
+        && p["reasons"] == json!([za_protocol::approval_reason::MODE])
+        && p.get("impact").is_none()
+        && p.get("irreversible").is_none()
+        && p.get("grant").is_none()
+        && p.get("connection").is_none()
+        && match p.get("auto_eligible") {
+            Some(flag) => flag == true,
+            // Older journals have no marker. Keep their ordinary shell
+            // questions usable after an upgrade, never infer remote access.
+            None => p["name"] == "bash",
+        }
+}
+
+pub(crate) async fn auto_scope(
+    store: &ProjectStore,
+    snap: &Value,
+) -> Result<Option<String>, RunError> {
+    if snap["trusted"] != true
+        || snap["setup"]["role"] != "top"
+        || !matches!(
+            snap["setup"]["run_mode"].as_str(),
+            Some("ask" | "accept-edits")
+        )
+    {
+        return Ok(None);
+    }
+    Ok(store
+        .last_audit("trust.")
+        .await?
+        .filter(|row| row.action == audit_action::TRUST_GRANTED)
+        .map(|row| row.hash))
+}
+
 pub(crate) async fn answer_once(
     home: &Path,
     project: &Path,
@@ -3724,9 +3806,9 @@ pub(crate) async fn answer_once(
     let Some(row) = store.interrupt(interrupt).await? else {
         return Err(RunError::UnknownInterrupt(interrupt.to_owned()));
     };
-    let recall = store
-        .latest_snapshot(row.run)
-        .await?
+    let snapshot = store.latest_snapshot(row.run).await?;
+    let recall = snapshot
+        .as_ref()
         .map(|(_, snap)| {
             let scope = snap.pointer("/memory/recall_scope").and_then(Value::as_str);
             MemoryMode::from_scope(scope).flag()
@@ -3788,6 +3870,55 @@ pub(crate) async fn answer_once(
             }
             let audit = decision_audit(&row, &answer, &project, None)?;
             let response = json!({"approved":true,"note":"","file_rule":source});
+            let applied = store.resolve_with_audit(interrupt, response, audit).await?;
+            return Ok(answered(
+                applied,
+                interrupt,
+                &project,
+                row.run,
+                recall,
+                interactive,
+            ));
+        }
+        (
+            Answer::Auto {
+                run,
+                trust,
+                remember,
+            },
+            k,
+        ) if k == approval && interactive => {
+            let Some((_, snap)) = snapshot.as_ref() else {
+                return Err(wrong("нет снимка задачи для режима auto"));
+            };
+            if *run != row.run
+                || row.status != INTERRUPT_OPEN
+                || !row.payload.as_ref().is_some_and(local_auto_candidate)
+                || auto_scope(&store, snap).await?.as_ref() != Some(trust)
+                || !trust_check(&store, &project).await?.trusted
+            {
+                return Err(wrong(
+                    "для auto требуется обычное действие в доверенном проекте",
+                ));
+            }
+            let mut audit = decision_audit(&row, &answer, &project, None)?;
+            audit[0].payload["mode"] = json!(RunMode::Auto);
+            audit[0].payload["remember"] = json!(remember);
+            audit.push(AuditNew {
+                actor: AUDIT_ACTOR_USER.to_owned(),
+                action: auto_action(*run),
+                target: row.id.clone(),
+                payload: json!({"step":snap["step"],"trust":trust}),
+            });
+            if *remember {
+                audit.push(AuditNew {
+                    actor: AUDIT_ACTOR_USER.to_owned(),
+                    action: audit_action::TERMINAL_MODE.to_owned(),
+                    target: display_path(&project),
+                    payload: json!({"mode": RunMode::Auto}),
+                });
+            }
+            let response = json!({"approved":true,"note":"","mode":RunMode::Auto});
             let applied = store.resolve_with_audit(interrupt, response, audit).await?;
             return Ok(answered(
                 applied,
@@ -3898,7 +4029,10 @@ fn decision_audit(
     project: &Path,
     set: Option<&TrustSet>,
 ) -> Result<Vec<AuditNew>, RunError> {
-    let approved = matches!(answer, Answer::Approve | Answer::FileRule { .. });
+    let approved = matches!(
+        answer,
+        Answer::Approve | Answer::FileRule { .. } | Answer::Auto { .. }
+    );
     let mut audit = vec![AuditNew {
         actor: AUDIT_ACTOR_USER.to_owned(),
         action: audit_action::APPROVAL_RESOLVED.to_owned(),
@@ -3992,6 +4126,22 @@ async fn reask_trust(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_offer_is_limited_to_routine_project_actions() {
+        let legacy = json!({"name":"bash","reasons":["mode"]});
+        assert!(local_auto_candidate(&legacy));
+        for value in [
+            json!({"name":"operator_task","reasons":["mode"],"auto_eligible":true}),
+            json!({"name":"bash","reasons":["mode","rule"]}),
+            json!({"name":"bash","reasons":["mode"],"impact":{}}),
+            json!({"name":"bash","reasons":["mode"],"auto_eligible":false}),
+            json!({"name":"request_grant","reasons":["mode"],"grant":{}}),
+            json!({"name":"edit","reasons":["outside_project"],"auto_eligible":true}),
+        ] {
+            assert!(!local_auto_candidate(&value));
+        }
+    }
 
     #[test]
     fn block_message_only_reports_a_matching_final_turn() {

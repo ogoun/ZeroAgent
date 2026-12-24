@@ -6,6 +6,10 @@
 .request{overflow:auto;overscroll-behavior:contain;min-height:44px;scrollbar-width:thin;padding:2px;overflow-wrap:anywhere}
 .answer label{font-weight:600;white-space:pre-wrap}
 .answer .buttons{flex-wrap:wrap;justify-content:flex-end}
+.choices.auto{font-size:14px}
+.choices.auto summary{color:var(--edge)}
+.choices.auto .buttons{margin-bottom:10px}
+.choices.auto button{margin:0;flex:auto;text-align:center}
 .answer .buttons button:first-child{border:1px solid var(--edge);background:var(--paper)}
 .answer :focus{outline:3px solid var(--edge);outline-offset:2px}
 .answer #answer{background:var(--paper);min-width:100px}

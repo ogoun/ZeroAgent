@@ -12,7 +12,16 @@ window.answerChoices=(root,choices,send)=>{
     b.type='button';
     b.onclick=()=>send(answer);
   }
-  if(choices.previews){
+  if(choices.auto){
+    root.classList.add('auto');
+    const row=add(root,'details');
+    add(row,'summary','Без подтверждений…');
+    add(row,'p','Разрешить это действие и обычные локальные команды и правки. Для опасных действий и узлов действуют отдельные правила.');
+    const group=add(row,'div');
+    group.className='buttons';
+    button(group,'Авто до конца задачи','/mode auto');
+    button(group,'Авто для этой папки','/mode auto save');
+  }else if(choices.previews){
     const pane=root.closest('.request');
     const date=new Intl.DateTimeFormat(document.documentElement.lang,{dateStyle:'medium',timeStyle:'medium'});
     choices.previews.forEach(({title,status,task,detail,run,source,at,action,alternate},i)=>{

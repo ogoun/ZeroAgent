@@ -74,7 +74,7 @@
     ['Расписание', [['◷','Задания','/schedule'],['◉','Планировщик','/schedule status'],['▦','Календарь','/schedule calendar'],['◇','Проверить даты','/schedule preview'],['+','Добавить задание','/schedule add'],['≡','Журнал запусков','/schedule history']]],
     ['ZeroAIMemory', [['◉','Состояние','/memory status'],['⌁','Подключить','/memory setup'],['◇','Решение проекта','/memory bind'],['↓','Только чтение','/memory read'],['⇅','Полный доступ','/memory full'],['◴','Расход памяти','/cost memory'],['◷','История памяти','/memory activity'],['↗','Сеанс в ZeroAIMemory','/memory session'],['≡','Очередь памяти','/memory outbox'],['↑','Отправить очередь','/memory retry'],['○','Выключить','/memory off']]]
   ]);
-  const modes = [['ask','Спрашивать'],['read-only','Только читать'],['plan','Планировать'],['accept-edits','Разрешать правки'],['auto','Авто']];
+  const modes = [['ask','Спрашивать'],['read-only','Только читать'],['plan','Планировать'],['accept-edits','Разрешать правки'],['auto','Авто · без подтверждений'],['auto save','Запомнить авто для папки…']];
   const available = command => !general || command.startsWith('/project') || ['/back','/resources','/new','/model','/help'].includes(command);
   const find=s=>document.querySelector(s);
   function sheet(name){
@@ -486,7 +486,7 @@
           {/if}
           <label id="request" for="answer">{question.text}</label>
           {#if choices}
-            <fieldset class="choices" aria-label="Варианты ответа" disabled={busy} use:answerChoices></fieldset>
+            <fieldset class="choices" aria-label="Варианты ответа" disabled={blockApproval} use:answerChoices></fieldset>
           {/if}
           </div>
           {/key}

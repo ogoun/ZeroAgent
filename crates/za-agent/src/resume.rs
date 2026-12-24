@@ -52,6 +52,10 @@ pub struct ResumeChange {
     /// Ввод пользователя: `turn.input` (`queue`) до первой границы.
     pub input: Option<String>,
     pub run_mode: Option<RunMode>,
+    /// Explicit local approval in the interactive controller. Apply Auto to
+    /// pending calls in the same batch too. Ordinary mode changes still wait
+    /// for the step boundary and recorded decisions are never overwritten.
+    pub auto_after_approval: bool,
     /// Новый снимок политики (R1-C1 D92): со снимка `Model` — с ближайшей границы.
     pub policy: Option<PolicySnapshot>,
     /// Доверие к проекту (D83): `Some(true)` снимает `untrusted_project`; с границы.
@@ -350,6 +354,15 @@ pub async fn resume_run(
     }
     // D19: простой между процессами и время в паузе — не активное время.
     st.counters.last_boundary_ms = None;
+    if change.auto_after_approval
+        && change.run_mode == Some(RunMode::Auto)
+        && matches!(st.setup.run_mode, RunMode::Ask | RunMode::AcceptEdits)
+        && st.trusted
+        && change.policy.is_none()
+        && change.trusted.is_none()
+    {
+        st.setup.run_mode = RunMode::Auto;
+    }
     let at = match next {
         Next::Model => {
             // Шаг дорабатывается с прежними бюджетом и режимом (D6).

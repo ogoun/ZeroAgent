@@ -448,6 +448,7 @@ async fn trust(
 struct Question {
     id: String,
     kind: String,
+    auto_trust: Option<String>,
     // Only the masked text shown in the feed, never the raw interrupt payload.
     input_prompt: Option<String>,
     file_rule: Option<(String, String)>,
@@ -460,6 +461,46 @@ fn plain(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect()
+}
+
+fn approval_hint(p: &Value, auto: bool) -> &'static str {
+    use za_protocol::approval_reason as reason;
+    let has = |key: &str| {
+        p["reasons"]
+            .as_array()
+            .is_some_and(|r| r.iter().any(|v| v == key))
+    };
+    if has(reason::RULE) {
+        copy(
+            "A policy rule requires approval even in Auto.",
+            "Правило проекта или профиля требует подтверждения даже в режиме «Авто».",
+        )
+    } else if has(reason::OUTSIDE_PROJECT) || has(reason::GRANT) {
+        copy(
+            "Access outside the project needs separate approval.",
+            "Доступ за пределами проекта требует отдельного разрешения.",
+        )
+    } else if p["name"] == crate::operator::tool::NAME {
+        copy(
+            "Node action. Set the node or group approval mode under Operator. Project Auto does not change it.",
+            "Действие на узле. Режим узла или группы меняется в разделе «Оператор». Авто для проекта на него не влияет.",
+        )
+    } else if has(reason::IRREVERSIBLE) || p.get("impact").is_some() {
+        copy(
+            "This action may have irreversible effects. Check it even in Auto.",
+            "Возможны необратимые изменения. Подтверждение нужно и в режиме «Авто».",
+        )
+    } else if auto {
+        copy(
+            "Local action. The task mode requires approval.",
+            "Локальное действие. Подтверждение запрошено из-за режима задачи.",
+        )
+    } else {
+        copy(
+            "This action requires separate approval.",
+            "Для этого действия нужно отдельное подтверждение.",
+        )
+    }
 }
 
 fn action_preview(kind: &str, p: &Value, masker: &SecretMasker) {
@@ -583,6 +624,16 @@ impl Question {
                     );
                 }
                 let option = if self.file_rule.is_some() { "edit" } else { "" };
+                if self.auto_trust.is_some() && crate::ui::dialog::connected() {
+                    let data = serde_json::json!({"auto":true,"labels":[]});
+                    crate::ui::dialog::output("choices", format_args!("{data}"));
+                }
+                if self.auto_trust.is_some() && !crate::ui::dialog::connected() {
+                    notice!(
+                        "To approve and allow routine local commands and edits, enter /mode auto for this task or /mode auto save for this folder.",
+                        "Чтобы разрешить действие и обычные локальные команды и правки, введите /mode auto до конца задачи или /mode auto save для этой папки."
+                    );
+                }
                 crate::ui::dialog::output("approval", format_args!("{option}"));
                 let prompt = copy("Allow this action?", "Разрешить это действие?");
                 let details = self
@@ -628,6 +679,16 @@ impl Question {
             match s.as_str() {
                 "/pause" => return Ok(Reply::Pause),
                 "/exit" => return Ok(Reply::Exit),
+                "/mode auto" | "/mode auto save" if kind == InterruptKind::Approval.as_str() => {
+                    if let Some(trust) = &self.auto_trust {
+                        return Ok(Reply::Send(Answer::Auto {
+                            run,
+                            trust: trust.clone(),
+                            remember: s.ends_with(" save"),
+                        }));
+                    }
+                    continue;
+                }
                 "/rule" if self.file_rule.is_some() => {
                     let (target, path) = self.file_rule.as_ref().expect("checked above");
                     let prompt = message!(
@@ -923,9 +984,21 @@ impl Dialog {
                             .flatten()
                             .filter(|(_, path)| masker.mask(path) == *path && plain(path) == *path)
                             .map(|(target, path)| (target.to_owned(), path.to_owned()));
+                        let auto_trust = if row.kind == InterruptKind::Approval.as_str()
+                            && run::local_auto_candidate(&p)
+                            && let Some((_, snap)) = store.latest_snapshot(run).await?
+                        {
+                            run::auto_scope(store, &snap).await?
+                        } else {
+                            None
+                        };
+                        if input_prompt.is_none() && row.kind == InterruptKind::Approval.as_str() {
+                            input_prompt = Some(approval_hint(&p, auto_trust.is_some()).into());
+                        }
                         self.question = Some(Question {
                             id: row.id,
                             kind: row.kind,
+                            auto_trust,
                             input_prompt,
                             file_rule,
                             choices,
@@ -1587,7 +1660,12 @@ async fn in_project(
                 }
                 continue;
             }
-            "/mode save" => {
+            "/mode save" | "/mode auto save" => {
+                let selected = if text == "/mode auto save" {
+                    RunMode::Auto
+                } else {
+                    dialog.mode
+                };
                 let Some(trusted) = trust(home, &project, true, &mut dialog.history).await? else {
                     break;
                 };
@@ -1597,7 +1675,7 @@ async fn in_project(
                 let Some(save) = confirm(&message!(
                     "Remember “{}” for future sessions in this folder?",
                     "Запомнить «{}» для следующих запусков в этой папке?",
-                    show_mode(dialog.mode)
+                    show_mode(selected)
                 ))?
                 else {
                     break;
@@ -1616,9 +1694,10 @@ async fn in_project(
                             actor: "user".to_owned(),
                             action: audit_action::TERMINAL_MODE.to_owned(),
                             target: run::display_path(&project),
-                            payload: serde_json::json!({ "mode": dialog.mode }),
+                            payload: serde_json::json!({ "mode": selected }),
                         })
                         .await?;
+                    dialog.mode = selected;
                     dialog.saved_mode = Some(row.seq);
                     notice!(
                         "Mode saved for this folder until trust changes or is revoked.",
@@ -2958,6 +3037,14 @@ async fn in_project(
                     "Approval recorded in the journal.",
                     "Разрешение записано в журнал.",
                 ),
+                Answer::Auto { remember: true, .. } => copy(
+                    "Approved. Auto saved for this folder.",
+                    "Разрешено. Авто сохранено для этой папки.",
+                ),
+                Answer::Auto { .. } => copy(
+                    "Approved. Auto for this task only.",
+                    "Разрешено. Авто до конца этой задачи.",
+                ),
                 Answer::Deny(_) => {
                     copy("Denial recorded in the journal.", "Отказ записан в журнал.")
                 }
@@ -2971,6 +3058,7 @@ async fn in_project(
                 ),
             };
             let create = matches!(&answer,Answer::FileRule{source,..} if source==&question.id);
+            let remember = matches!(answer, Answer::Auto { remember: true, .. });
             match run::answer_once(home, &project, &question.id, answer, true).await {
                 Ok(code)
                     if code == ExitCode::SUCCESS
@@ -2978,6 +3066,12 @@ async fn in_project(
                 {
                     // При смене условий доверия запрашиваем решение заново.
                     if code == ExitCode::SUCCESS {
+                        if remember
+                            && let Ok(Some((RunMode::Auto, seq))) = load_mode(home, &project).await
+                        {
+                            dialog.mode = RunMode::Auto;
+                            dialog.saved_mode = Some(seq);
+                        }
                         crate::ui::dialog::output("decision", format_args!("{confirmation}"));
                     }
                     if code == ExitCode::SUCCESS

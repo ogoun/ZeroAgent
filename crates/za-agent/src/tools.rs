@@ -1139,6 +1139,26 @@ async fn prepare(
                 }
                 Decision::Ask { reasons } => {
                     let mut int = approval_interrupt(env, call, &key, &subjects, reasons, classes);
+                    // This is a UI affordance, not a permission. Only offer the switch
+                    // if ordinary Auto policy would allow this exact local operation.
+                    if matches!(policy_spec.kind, ToolKind::Exec | ToolKind::Edit) {
+                        int.payload["auto_eligible"] = json!(
+                            cx.trusted
+                                && matches!(cx.mode, RunMode::Ask | RunMode::AcceptEdits)
+                                && !changed
+                                && !rejected
+                                && int.payload["reasons"] == json!([approval_reason::MODE])
+                                && decide(
+                                    &PolicyCx {
+                                        mode: RunMode::Auto,
+                                        ..cx.clone()
+                                    },
+                                    policy_spec,
+                                    &subjects,
+                                    &planned
+                                ) == Decision::Allow
+                        );
+                    }
                     if let Some(details) = tool.approval_for(&call.arguments) {
                         int.payload["connection"] =
                             json!(mask_text(env.masker.as_deref(), &details));

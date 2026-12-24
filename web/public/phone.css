@@ -1,3 +1,8 @@
+/* Size the keyboard shortcut and the project controls before the narrow layout overrides. */
+.shortcut{white-space:nowrap;color:var(--muted);background:var(--side);padding:4px 10px;font-size:18px}
+.shortcut kbd{font-size:12px;vertical-align:middle}
+.tools select{background:var(--side);max-width:40%;text-overflow:ellipsis}
+.tools .model{max-width:22%}
 /* Mobile chat keeps the conversation and the reply box in the visible viewport. */
 @media(max-width:760px), (pointer:coarse) {
   :root{
