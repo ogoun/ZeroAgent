@@ -243,6 +243,7 @@ fn old_update_receipt_is_not_current_reboot_state_or_user_command_output() {
     assert!(q.check_reboot(&inv, 27, false).unwrap().is_none());
     q.console(
         crate::Console {
+            maintenance: None,
             platform: inv.platform,
             text: "reboot".into(),
         },

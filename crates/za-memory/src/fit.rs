@@ -165,6 +165,12 @@ pub fn approx_tokens(s: &str) -> u32 {
 
 /// Добавочный текст нельзя оплачивать удалением других блоков или ссылок.
 impl Fitted {
+    /// Reserve the original server scale for the verified continuation before
+    /// choosing lower-priority blocks. Round up for the UTF-8 token boundary.
+    pub(crate) fn expansion_cost(original: &str, server: Option<u32>, extra: &str) -> u32 {
+        Scale::new(server, approx_tokens(original)).count(extra)
+    }
+
     pub(crate) fn expand(
         &mut self,
         text: String,

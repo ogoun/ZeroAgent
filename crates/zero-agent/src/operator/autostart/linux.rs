@@ -70,7 +70,7 @@ fn unit(scope: Scope, home: &Path, exe: &Path) -> Result<String> {
     Ok(format!(
         "[Unit]\nDescription=ZeroAgent Operator\n\n[Service]\nType=exec\n\
          {account}Environment=\"ZA_HOME={}\"\nExecStart=:\"{}\" operator run\n\
-         NoNewPrivileges=yes\nUMask=0077\n\n[Install]\nWantedBy={target}\n",
+         NoNewPrivileges=yes\nUMask=0077\nRestart=on-failure\nRestartSec=5s\n\n[Install]\nWantedBy={target}\n",
         quoted(home)?,
         quoted(exe)?
     ))
@@ -182,7 +182,12 @@ pub(super) async fn apply(home: &Path, exe: &Path, change: Change) -> Result<boo
         Scope::System => system_dir,
     };
     let path = dir.join(NAME);
-    let text = unit(scope, home, exe)?;
+    let mut text = unit(scope, home, exe)?;
+    // Older, exact generated units must remain manageable after an upgrade.
+    let legacy = text.replace("Restart=on-failure\nRestartSec=5s\n", "");
+    if matches(&path, legacy.as_bytes()).unwrap_or(false) {
+        text = legacy;
+    }
     let exists = matches(&path, text.as_bytes())?;
     if !exists && change != Change::Enable {
         return Ok(false);

@@ -109,6 +109,7 @@ impl Queue {
             return Err(Error::Job);
         }
         let cmd = Console {
+            maintenance: None,
             platform: inv.platform,
             text: format!("/usr/bin/python3 -I -B -c '{SCRIPT}'"),
         };

@@ -124,6 +124,7 @@ impl Queue {
             _ => return Ok(None),
         };
         let cmd = Console {
+            maintenance: None,
             platform: inv.platform,
             text: text.into(),
         };

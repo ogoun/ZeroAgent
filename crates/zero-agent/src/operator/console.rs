@@ -106,6 +106,15 @@ fn shrink(s: &mut String, n: usize) {
 }
 
 pub(super) async fn execute(cmd: Console) -> Report {
+    let seconds = if cmd.observation().is_some() { 12 } else { 900 };
+    execute_with_timeout(cmd, seconds).await
+}
+
+pub(super) async fn execute_with_timeout(cmd: Console, seconds: u64) -> Report {
+    // A protected command must never reach the ordinary shell by itself.
+    if cmd.maintenance.is_some() || !cmd.valid() {
+        return Report::Denied;
+    }
     let Some((path, args)) = program(&cmd) else {
         return Report::Unsupported;
     };
@@ -115,11 +124,7 @@ pub(super) async fn execute(cmd: Console) -> Report {
     let Some(parent) = path.parent() else {
         return Report::Failed;
     };
-    let mut spec = CommandSpec::new(
-        &path,
-        parent,
-        std::time::Duration::from_secs(if cmd.observation().is_some() { 12 } else { 900 }),
-    );
+    let mut spec = CommandSpec::new(&path, parent, std::time::Duration::from_secs(seconds));
     spec.args = args.into_iter().map(Into::into).collect();
     spec.env_mode = EnvMode::Clear;
     #[cfg(target_os = "linux")]
@@ -182,6 +187,7 @@ mod tests {
     #[tokio::test]
     async fn result_includes_exit_code_but_not_controller_environment() {
         let cmd = Console {
+            maintenance: None,
             platform: if cfg!(windows) {
                 za_operator::Platform::Windows
             } else {

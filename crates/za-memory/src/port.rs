@@ -797,7 +797,9 @@ impl ZamMemory {
                 &answer.review_refs,
                 &st.shown,
             );
-            st.shown.extend(f.refs.iter().cloned());
+            if !ask.resume {
+                st.shown.extend(f.refs.iter().cloned());
+            }
             if matches!(ask.event, "prompt" | "post_tool")
                 && st.hooks_known
                 && !st.hooks_off.iter().any(|k| k == ask.event)
@@ -840,9 +842,12 @@ impl ZamMemory {
                 &mut task_revs,
                 &mut fitted,
                 &answer,
-                budget,
+                (budget, mode),
             )
             .await;
+        }
+        if ask.resume {
+            self.state().shown.extend(fitted.refs.iter().cloned());
         }
         let recall = outcome(&fitted, answer.timed_out());
         self.report(

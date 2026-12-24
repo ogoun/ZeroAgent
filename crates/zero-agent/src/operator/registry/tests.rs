@@ -190,6 +190,7 @@ async fn rename_preserves_worker_grants_and_schedules_and_keeps_ip_private() {
         hub.manage(
             "old",
             za_operator::Management {
+                protected: false,
                 group: Some("example".into()),
                 group_auto: true,
                 node_auto: None,
@@ -499,6 +500,7 @@ async fn group_review_is_atomic_and_tracks_mixed_os_results() {
         let revision = RecipeId::from_local("verify", if i < 20 { "true" } else { "exit 0" });
         let info = Inventory {
             platform,
+            maintenance: false,
             listeners: true,
             security_updates: true,
             services: true,
@@ -1085,6 +1087,7 @@ async fn group_checks_wait_for_selected_workers_and_never_resubmit() {
         hub.console(
             "later",
             za_operator::Console {
+                maintenance: None,
                 platform: info.platform,
                 text: "pwd".into(),
             },

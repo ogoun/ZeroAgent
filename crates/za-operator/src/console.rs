@@ -15,6 +15,25 @@ pub enum ConsoleMode {
 pub struct Console {
     pub platform: Platform,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maintenance: Option<Maintenance>,
+}
+
+/// One decision covers both paths. The two checks must distinguish the
+/// requested end state and a usable restored service with maintenance off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Maintenance {
+    pub precheck: String,
+    pub verify: String,
+    pub rollback: String,
+    pub restored: String,
+}
+
+impl Maintenance {
+    pub fn steps(&self) -> [&str; 4] {
+        [&self.precheck, &self.verify, &self.rollback, &self.restored]
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,11 +48,26 @@ pub enum Observation {
 
 impl Console {
     pub fn valid(&self) -> bool {
-        matches!(self.platform, Platform::Windows|Platform::Debian|Platform::Ubuntu|Platform::Linux)
-            && !self.text.trim().is_empty() && self.text.len() <= 4096
-            && !self.text.chars().any(|c| (c.is_control() && c!='\n') || matches!(c,'\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}'))
+        let script = |text: &str| {
+            !text.trim().is_empty() && text.len() <= 4096
+            && !text.chars().any(|c| (c.is_control() && c!='\n') || matches!(c,'\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}'))
+        };
+        matches!(
+            self.platform,
+            Platform::Windows | Platform::Debian | Platform::Ubuntu | Platform::Linux
+        ) && script(&self.text)
+            && self.maintenance.as_ref().is_none_or(|m| {
+                m.steps().into_iter().all(script)
+                    && serde_json::to_vec(self).is_ok_and(|v| v.len() <= 12 * 1024)
+            })
     }
     pub fn id(&self) -> RecipeId {
+        if self.maintenance.is_some() {
+            return RecipeId::from_local(
+                "maintenance-v1",
+                &serde_json::to_string(self).expect("console values serialize"),
+            );
+        }
         RecipeId::from_local(
             if self.platform == Platform::Windows {
                 "powershell"
@@ -45,7 +79,7 @@ impl Console {
     }
     pub fn observation(&self) -> Option<Observation> {
         use Observation::*;
-        if !self.valid() || self.text.contains('\n') {
+        if self.maintenance.is_some() || !self.valid() || self.text.contains('\n') {
             return None;
         }
         let input = self.text.trim_matches(' ');
@@ -84,6 +118,7 @@ impl Console {
     pub fn permitted(&self, inventory: &crate::Inventory) -> bool {
         self.valid()
             && self.platform == inventory.platform
+            && (self.maintenance.is_none() || inventory.maintenance)
             && match inventory.console {
                 Some(ConsoleMode::Read) => self.observation().is_some(),
                 Some(ConsoleMode::Confirm) => true,
@@ -112,6 +147,7 @@ mod tests {
     #[test]
     fn only_fixed_observations_can_skip_confirmation() {
         let mut c = Console {
+            maintenance: None,
             platform: Platform::Debian,
             text: "systemctl list-units --all --type=service".into(),
         };

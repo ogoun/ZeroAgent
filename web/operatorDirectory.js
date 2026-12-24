@@ -62,6 +62,14 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
     input.oninput=()=>{issue.textContent=''};
     input.focus();input.select();
   };
+  const protection=(names,enabled,available=true)=>{
+    const box=subpage('Защита обслуживания');
+    el(box,'strong',names.slice(0,8).join(', ')+(names.length>8?' …':''));
+    el(box,'p',enabled?'Только встроенные проверки и планы с возвратом. Завершите задания и отмените расписания изменений.':'Снова разрешить команды без плана возврата?');
+    if(enabled&&!available)el(box,'p','До обновления доступны только проверки.');
+    el(box,'p','Проверьте копию и план. Оператор сверяет коды выхода.');
+    button(box,enabled?'Включить защиту':'Отключить защиту',()=>call({action:'manage',revision,edit:{kind:'protect',names,enabled}}));
+  };
   const edit=(kind,names=[],group,personal,individual=false)=>{
     const updating=kind==='update',creating=kind==='create',setting=kind==='override';
     const box=subpage(updating?'Настройки группы':creating?'Создать группу':setting?'Режим работы узлов':'Переместить в группу');
@@ -172,6 +180,7 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
     button(batch,'Создать группу',()=>edit('create',names));
     if(options.length)button(batch,'Переместить в группу',()=>edit('move',names));
     button(batch,'Режим работы узлов',()=>edit('override',names));
+    button(batch,'Защита обслуживания',()=>protection(names,true));
   };
   draw();
   const manage=(node,line,main)=>{
@@ -189,6 +198,11 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
     const text=auto?automatic:confirm;
     const mode=button(main,text,()=>edit('override',[name],group,node_auto,true));
     mode.className='directory-mode'+(auto?' auto':'');
+    const guarded=!!node.details.management?.protected;
+    if(node.recovery_unverified)el(main,'strong','срочно проверьте восстановление сервиса','directory-warning');
+    const guard=button(main,guarded?'Защита включена':'Защита обслуживания',()=>protection([name],!guarded,!!node.details.inventory?.maintenance));
+    guard.className='directory-mode';
+    if(guarded&&!node.details.inventory?.maintenance)el(main,'small','Нужно обновить Оператор');
     if(group)el(main,'small',' · '+group);
     if(node_auto!=null)el(main,'small',' · '+'Индивидуально');
   };

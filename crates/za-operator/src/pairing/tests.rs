@@ -4,6 +4,107 @@ use tokio::net::TcpListener;
 const NOW: u64 = 1000;
 
 #[tokio::test]
+async fn protected_node_requires_the_approved_recovery_even_in_auto_mode() {
+    let (listener, mut hub, mut worker, _) = fixture().await;
+    let mut inv = crate::Inventory {
+        platform: crate::Platform::Debian,
+        security_updates: true,
+        console: Some(crate::ConsoleMode::Confirm),
+        ..Default::default()
+    };
+    let pair = async {
+        for _ in 0..2 {
+            step(&listener, &mut hub, NOW).await.unwrap();
+        }
+    };
+    let (_, joined) = tokio::join!(pair, worker.check_in(NOW, inv.clone()));
+    assert!(joined.unwrap().is_none());
+    let policy = crate::Management {
+        protected: true,
+        node_auto: Some(true),
+        ..Default::default()
+    };
+    hub.schedule("lab", Kind::SecurityUpdates, Frequency::Daily, NOW)
+        .unwrap();
+    assert_eq!(hub.manage("lab", policy.clone()), Err(Error::Busy));
+    hub.cancel("lab", Kind::SecurityUpdates).unwrap();
+    hub.manage("lab", policy).unwrap();
+    assert!(
+        hub.schedule("lab", Kind::SecurityUpdates, Frequency::Daily, NOW)
+            .is_err()
+    );
+    let mut cmd = crate::Console {
+        platform: inv.platform,
+        text: "apply".into(),
+        maintenance: None,
+    };
+    assert!(
+        hub.console("lab", cmd.clone(), NOW, 1, None, "owner")
+            .is_err()
+    );
+    cmd.maintenance = Some(crate::Maintenance {
+        precheck: "ready".into(),
+        verify: "healthy".into(),
+        rollback: "undo".into(),
+        restored: "baseline".into(),
+    });
+    // Older operators do not advertise support. Never downgrade to bare apply.
+    assert!(
+        hub.console("lab", cmd.clone(), NOW, 1, None, "owner")
+            .is_err()
+    );
+    inv.maintenance = true;
+    let (s, r) = tokio::join!(
+        step(&listener, &mut hub, NOW),
+        worker.check_in(NOW, inv.clone())
+    );
+    s.unwrap();
+    r.unwrap();
+    let mut other = cmd.clone();
+    other.maintenance.as_mut().unwrap().rollback = "other".into();
+    assert_ne!(other.id(), cmd.id());
+    for (batch, code, alert) in [(1, 72, true), (2, 70, true), (3, 71, false)] {
+        hub.console("lab", cmd.clone(), NOW, batch, None, "owner")
+            .unwrap();
+        let (s, r) = tokio::join!(
+            step(&listener, &mut hub, NOW),
+            worker.check_in(NOW, inv.clone())
+        );
+        s.unwrap();
+        let job = r.unwrap().unwrap();
+        assert_eq!(worker.take_command(), Some(cmd.clone()));
+        assert_eq!(worker.arm(job, other.clone()), Err(Error::Job));
+        worker.arm(job, cmd.clone()).unwrap();
+        worker = serde_json::from_slice(&serde_json::to_vec(&worker).unwrap()).unwrap();
+        assert_eq!(worker.recovery().unwrap(), Some((job, cmd.clone())));
+        assert_eq!(worker.deliver().await, Err(Error::Job));
+        worker
+            .complete(
+                job,
+                Report::Command(crate::ConsoleResult {
+                    code,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    truncated: false,
+                }),
+            )
+            .unwrap();
+        assert!(worker.recovery().unwrap().is_none());
+        let (s, r) = tokio::join!(step(&listener, &mut hub, NOW), worker.deliver());
+        s.unwrap();
+        r.unwrap();
+        hub = serde_json::from_slice(&serde_json::to_vec(&hub).unwrap()).unwrap();
+        assert_eq!(
+            hub.overview("lab")
+                .unwrap()
+                .warnings()
+                .contains(&"recovery_unverified"),
+            alert
+        );
+    }
+}
+
+#[tokio::test]
 async fn restart_after_claim_reports_interrupted_once() {
     let (listener, mut hub, mut worker, _) = fixture().await;
     assert_eq!(

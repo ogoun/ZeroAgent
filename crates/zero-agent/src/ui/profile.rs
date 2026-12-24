@@ -119,6 +119,12 @@ impl ProfileFile {
             let _ = fs::remove_file(tmp);
             return Err(());
         }
+        #[cfg(unix)]
+        if self.0 == NODE.0 {
+            fs::File::open(home)
+                .and_then(|dir| dir.sync_all())
+                .map_err(|_| ())?;
+        }
         Ok(())
     }
 }

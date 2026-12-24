@@ -7,12 +7,26 @@ pub(super) fn script(mask: &SecretMasker, args: &Value) -> String {
     let Some(text) = args["command"].as_str() else {
         return String::new();
     };
-    let masked = mask.mask(text);
+    let text = if let Ok(plan) =
+        serde_json::from_value::<za_operator::Maintenance>(args["maintenance"].clone())
+    {
+        crate::operator::fleet::maintenance_text(&plan, text, crate::ui::dialog::russian())
+    } else {
+        text.to_owned()
+    };
+    let masked = mask.mask(&text);
     // Console requests are at most 4096 bytes. Keep lines intact for shell
     // scripts and here documents. Show an ellipsis for malformed longer input.
     let mut chars = masked.chars().filter(|&c| c == '\n' || (!c.is_control()
         && !matches!(c,'\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}')));
-    let mut shown: String = chars.by_ref().take(4096).collect();
+    let mut shown: String = chars
+        .by_ref()
+        .take(if args["maintenance"].is_object() {
+            16384
+        } else {
+            4096
+        })
+        .collect();
     if chars.next().is_some() {
         shown.push('…');
     }

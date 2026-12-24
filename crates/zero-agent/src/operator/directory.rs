@@ -49,6 +49,10 @@ enum Sort {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Edit {
+    Protect {
+        names: Vec<String>,
+        enabled: bool,
+    },
     Override {
         names: Vec<String>,
         mode: Mode,
@@ -152,7 +156,12 @@ pub(crate) fn apply(home: &Path, revision: String, edit: Edit) -> Result<()> {
             }
             Ok((Some(group_name(name)?), group_mode(mode)?))
         };
+        let mut protected = None;
         let (names, location, override_mode) = match edit {
+            Edit::Protect { names, enabled } => {
+                protected = Some(enabled);
+                (names, None, None)
+            }
             Edit::Override { names, mode } => (
                 names,
                 None,
@@ -184,6 +193,9 @@ pub(crate) fn apply(home: &Path, revision: String, edit: Edit) -> Result<()> {
         }
         for name in &names {
             let mut policy = hub.details(name).ok_or(Error::Changed)?.management.clone();
+            if let Some(value) = protected {
+                policy.protected = value;
+            }
             if let Some((group, auto)) = &location {
                 policy.group.clone_from(group);
                 policy.group_auto = *auto;
@@ -293,8 +305,13 @@ pub(crate) fn page(
         v["details"] = json!(details);
         v["address"] = json!(hub.last_ip(&node.name));
         v["automatic"] = details.management.automatic().into();
-        if let Some(notice) = hub.overview(&node.name).and_then(|state| state.reboot) {
-            v["reboot"] = json!(notice);
+        if let Some(state) = hub.overview(&node.name) {
+            if let Some(notice) = state.reboot {
+                v["reboot"] = json!(notice);
+            }
+            if state.recovery_unverified {
+                v["recovery_unverified"] = json!(true);
+            }
         }
         v["assigned"] = hub.assigned(&node.name, project).into();
         v["trusted"] = trust.is_some().into();

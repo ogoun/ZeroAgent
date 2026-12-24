@@ -1,6 +1,6 @@
 //! Outbound connections from explicitly paired hosts.
 mod console;
-pub use console::{Console, ConsoleMode, ConsoleResult, Observation};
+pub use console::{Console, ConsoleMode, ConsoleResult, Maintenance, Observation};
 pub mod install;
 mod inventory;
 pub use inventory::{Details, Inventory, Management, Platform, RecipeId, ServiceName, label};

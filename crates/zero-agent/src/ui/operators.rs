@@ -75,7 +75,7 @@ enum Action {
         tags: Vec<String>,
     },
     Fleet {
-        args: operator::fleet::Args,
+        args: Box<operator::fleet::Args>,
         proof: Option<String>,
     },
     DismissReboot {

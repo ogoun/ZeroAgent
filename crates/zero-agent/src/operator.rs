@@ -6,6 +6,7 @@ pub(crate) mod direct;
 pub(crate) mod directory;
 pub(crate) mod fleet;
 pub(crate) mod listener;
+mod maintenance;
 mod operations;
 mod probe;
 mod recipes;
@@ -382,12 +383,19 @@ async fn contact(
 ) -> Result<(bool, bool)> {
     let _guard = exclusive(home)?;
     let mut profile: Profile<Operator> = Profile::open(home, NODE, || Err(Error::Storage))?;
+    // Recovery must not depend on DNS, the controller, recipes or a fresh grant.
+    if let Some((job, cmd)) = profile.data.recovery()? {
+        let report = maintenance::recover(&cmd, "interrupted").await;
+        profile.data.complete(job, report)?;
+        profile.save(home)?;
+    }
     let recipes = recipes::Recipes::load(path)?;
     let mut inventory = recipes.inventory(listeners, updates);
     inventory.packages &= packages;
     inventory.self_update = mode != update::Mode::Off;
     inventory.update_failed = mode == update::Mode::Failed;
     inventory.console = console;
+    inventory.maintenance = console == Some(za_operator::ConsoleMode::Confirm);
     let job = profile.data.check_in(now()?, inventory).await?;
     profile.save(home)?;
     if let Some(job) = job {
@@ -402,7 +410,11 @@ async fn contact(
                                 || (console == Some(za_operator::ConsoleMode::Read)
                                     && cmd.observation().is_some())) =>
                     {
-                        console::execute(cmd).await
+                        if cmd.maintenance.is_some() {
+                            maintenance::run(&mut profile, home, job, cmd).await?
+                        } else {
+                            console::execute(cmd).await
+                        }
                     }
                     _ => za_operator::Report::Denied,
                 },
@@ -533,6 +545,9 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
         Command::Forget { name } => {
             let _guard = exclusive(home)?;
             let profile: Profile<Operator> = Profile::open(home, NODE, || Err(Error::Storage))?;
+            if profile.data.recovery()?.is_some() {
+                return Err(Error::Busy);
+            }
             if profile.data.name() != name {
                 return Err(Error::Name);
             }

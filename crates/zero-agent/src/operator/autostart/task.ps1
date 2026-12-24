@@ -40,7 +40,7 @@ try {
         $action = New-ScheduledTaskAction -Execute $exe -Argument 'operator run'
         $trigger = New-ScheduledTaskTrigger -AtStartup
         $user = New-ScheduledTaskPrincipal -UserId $sid -LogonType S4U -RunLevel Limited
-        $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+        $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
         Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $action -Trigger $trigger -Settings $settings -Principal $user -Description $description | Out-Null
         $created = $true
         $existing = Get-ZeroAgentBootTask

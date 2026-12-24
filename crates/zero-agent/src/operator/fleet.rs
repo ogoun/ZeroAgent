@@ -22,6 +22,8 @@ pub(crate) struct Args {
     pub recipe: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maintenance: Option<za_operator::Maintenance>,
     #[serde(default)]
     pub service: Option<za_operator::ServiceName>,
     #[serde(default, deserialize_with = "parse_batch")]
@@ -59,6 +61,39 @@ pub(crate) enum Action {
     CancelBatch,
 }
 use Action::*;
+
+pub(crate) fn maintenance_text(m: &za_operator::Maintenance, command: &str, ru: bool) -> String {
+    let labels = if ru {
+        [
+            "До изменения",
+            "Изменение и выход из обслуживания",
+            "Проверка результата",
+            "Возврат и выход из обслуживания",
+            "Проверка восстановления",
+        ]
+    } else {
+        [
+            "Precheck",
+            "Apply and exit maintenance",
+            "Verify target",
+            "Roll back and exit maintenance",
+            "Verify recovery",
+        ]
+    };
+    labels
+        .into_iter()
+        .zip([
+            m.precheck.as_str(),
+            command,
+            &m.verify,
+            &m.rollback,
+            &m.restored,
+        ])
+        .enumerate()
+        .map(|(i, (label, text))| format!("{}. {label}\n{text}", i + 1))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
 
 #[test]
 fn report_accepts_cloud_handle_and_original_local_number() {
@@ -185,19 +220,27 @@ impl Args {
         let cmd = za_operator::Console {
             platform: selected.first()?.1.details.inventory.platform,
             text: self.command.clone()?,
+            maintenance: self.maintenance.clone(),
         };
-        if za_secrets::SecretMasker::default().mask(&cmd.text) != cmd.text {
+        let mask = za_secrets::SecretMasker::default();
+        if mask.mask(&cmd.text) != cmd.text
+            || self.maintenance.as_ref().is_some_and(|m| {
+                selected.len() != 1 || m.steps().into_iter().any(|s| mask.mask(s) != s)
+            })
+        {
             return None;
         }
         selected
             .iter()
             .all(|(_, n)| {
                 let inv = &n.details.inventory;
-                (cmd.platform == za_operator::Platform::Windows)
-                    == (inv.platform == za_operator::Platform::Windows)
+                n.details.management.allows_console(&cmd)
+                    && (cmd.platform == za_operator::Platform::Windows)
+                        == (inv.platform == za_operator::Platform::Windows)
                     && za_operator::Console {
                         platform: inv.platform,
                         text: cmd.text.clone(),
+                        maintenance: cmd.maintenance.clone(),
                     }
                     .permitted(inv)
             })
@@ -282,6 +325,7 @@ impl Args {
         let recipe = matches!(self.action, RecipeOnce | RecipeDaily | RecipeWeekly);
         if self.recipe.is_some() != recipe
             || self.command.is_some() != (self.action == Command)
+            || self.maintenance.is_some() && (self.action != Command || !self.single())
             || self.service.is_some() != matches!(self.action, ServiceStatus | ServicePaths)
             || self.recipe.as_ref().is_some_and(|s| !za_operator::label(s))
             || self.tags.iter().any(|t| !za_operator::label(t))
@@ -322,6 +366,12 @@ impl Args {
         if targets.is_empty() || (self.node != "*" && names.len() != targets.len()) {
             return Err(Error::Job);
         }
+        if targets.iter().any(|(_, n)| {
+            self.job(n)
+                .is_some_and(|(k, _)| !n.details.management.allows(k))
+        }) {
+            return Err(Error::Job);
+        }
         Ok(targets)
     }
 
@@ -352,6 +402,21 @@ impl Args {
                 .map(|(name, _)| name.as_str())
                 .collect::<Vec<_>>()
                 .join(", ");
+            if let Some(plan) = &cmd.maintenance {
+                let intro = if ru {
+                    format!(
+                        "Обслуживание на [{names}] через {shell}. После начала изменений узел продолжит без связи. При сбое или перезапуске возможны до трёх попыток возврата. Разрешить весь план?"
+                    )
+                } else {
+                    format!(
+                        "Maintenance on [{names}] via {shell}. The node continues offline. Failure or restart can trigger up to three recovery attempts. Approve all steps?"
+                    )
+                };
+                return Some(format!(
+                    "{intro}\n{}",
+                    maintenance_text(plan, &cmd.text, ru)
+                ));
+            }
             let line = cmd.text;
             return Some(if ru {
                 format!(
@@ -572,14 +637,22 @@ impl Args {
                 item["group"] = json!(group);
             }
             if self.action == Inventory {
-                item["recipes"] = json!(info.recipes.keys().collect::<Vec<_>>());
-                item["security_updates"] = info.security_updates.into();
+                let protected = node.details.management.protected;
+                item["recipes"] = if protected {
+                    json!([])
+                } else {
+                    json!(info.recipes.keys().collect::<Vec<_>>())
+                };
+                item["security_updates"] = (info.security_updates && !protected).into();
                 item["listeners"] = info.listeners.into();
                 item["services"] = info.services.into();
                 item["console"] = json!(info.console);
+                item["maintenance"] = json!(info.maintenance);
+                item["maintenance_required"] = json!(node.details.management.protected);
                 item["service_paths"] = info.service_paths.into();
                 item["packages_check"] = info.packages.into();
-                item["packages_update_once"] = info.allows(Kind::PackageUpdates).into();
+                item["packages_update_once"] =
+                    (!protected && info.allows(Kind::PackageUpdates)).into();
             } else {
                 item["active"] = json!(active);
                 item["scheduled"] = json!(scheduled);

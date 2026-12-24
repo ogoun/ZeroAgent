@@ -149,6 +149,8 @@ pub(crate) struct Queue {
     reboot_check: Option<reboot::Check>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     dismissed_reboot: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    recovery_unverified: bool,
     // Controller only. A scheduled batch must still belong to its original grant.
     #[serde(default)]
     grants: std::collections::BTreeMap<u64, String>,
@@ -166,6 +168,8 @@ pub(crate) struct Queue {
 pub struct Overview<'a> {
     #[serde(skip)]
     pub reboot: Option<reboot::Notice>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub recovery_unverified: bool,
     pub schedules: &'a [Schedule],
     pub active: Option<Job>,
     pub history: &'a [ResultRow],
@@ -200,6 +204,9 @@ impl Schedule {
 impl Overview<'_> {
     pub fn warnings(&self) -> Vec<&'static str> {
         let mut out = vec![];
+        if self.recovery_unverified {
+            out.push("recovery_unverified");
+        }
         if !self.added.is_empty() || !self.removed.is_empty() {
             out.push("ports_changed");
         }
@@ -283,6 +290,7 @@ impl Queue {
             .unwrap_or_default();
         Overview {
             reboot: self.reboot_notice(),
+            recovery_unverified: self.recovery_unverified,
             schedules: &self.schedules,
             active: self.active,
             history: &self.history,
@@ -456,6 +464,18 @@ impl Queue {
         }
         let mut report = report;
         if let Kind::Command(key) = job.kind {
+            // Keep an unknown recovery visible through subsequent reads, restarts
+            // and history rotation. Only a verified plan can clear the alarm.
+            if self.payload(key).is_some_and(|c| c.maintenance.is_some()) {
+                match &report {
+                    Report::Command(c) if matches!(c.code, 0 | 71) => {
+                        self.recovery_unverified = false
+                    }
+                    Report::Command(c) if c.code == 70 => {}
+                    Report::Denied | Report::Unsupported => {}
+                    _ => self.recovery_unverified = true,
+                }
+            }
             if let Report::Command(output) = report {
                 self.payload(key).ok_or(Error::Protocol)?;
                 let (batch, owner, _) = self.command.take().ok_or(Error::Protocol)?;
@@ -525,6 +545,7 @@ mod console_tests {
     fn cancelling_or_revoking_discards_the_queued_command() {
         let mut q = Queue::default();
         let cmd = crate::Console {
+            maintenance: None,
             platform: crate::Platform::Linux,
             text: "echo sample".into(),
         };
@@ -547,6 +568,7 @@ mod console_tests {
     fn a_replayed_receipt_never_reissues_the_command_or_shares_output() {
         let mut q = Queue::default();
         let cmd = crate::Console {
+            maintenance: None,
             platform: crate::Platform::Linux,
             text: "echo sample".into(),
         };

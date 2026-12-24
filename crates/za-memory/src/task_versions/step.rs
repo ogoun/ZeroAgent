@@ -96,7 +96,7 @@ pub(crate) async fn complete_step(
     tasks: &mut Versions,
     fitted: &mut Fitted,
     answer: &Answer,
-    budget: u32,
+    limits: (u32, crate::ideas::IdeasMode),
 ) {
     if tasks.len() != 1 || cx.solution.is_none() || cx.session.is_none() {
         return;
@@ -125,11 +125,56 @@ pub(crate) async fn complete_step(
         return;
     };
     let mask = parts.masker.current();
-    let mut text = fitted.text.clone();
-    text.replace_range(range, &mask.mask(&step));
-    if !fitted.expand(text, &answer.text, answer.tokens, budget) {
+    if !place_step(fitted, &mask.mask(&step), id, answer, limits) {
         tasks.insert(id.clone(), 0);
     }
+}
+
+fn place_step(
+    fitted: &mut Fitted,
+    step: &str,
+    id: &str,
+    answer: &Answer,
+    (budget, mode): (u32, crate::ideas::IdeasMode),
+) -> bool {
+    let Some(range) = clipped(&fitted.text, id) else {
+        return false;
+    };
+    let shown = fitted.text[range.clone()].to_owned();
+    let mut text = fitted.text.clone();
+    text.replace_range(range, step);
+    if fitted.expand(text, &answer.text, answer.tokens, budget) {
+        return true;
+    }
+    // At session start nothing has been shown yet. Re-run the ordinary
+    // prioritisation with space reserved for the tail, including the omission
+    // notice. Keep the unmodified digest on any identity or budget mismatch.
+    let Some(tail) = step.strip_prefix(shown.trim_end_matches('…')) else {
+        return false;
+    };
+    let reserve = Fitted::expansion_cost(&answer.text, answer.tokens, tail);
+    let mut reduced = crate::fit::fit_digest(
+        &answer.text,
+        budget.saturating_sub(reserve),
+        answer.tokens,
+        mode,
+        &answer.review_refs,
+    );
+    let Some(new_range) = clipped(&reduced.text, id) else {
+        return false;
+    };
+    if reduced.text[new_range.clone()] != shown
+        || reduced.refs.iter().any(|r| !fitted.refs.contains(r))
+    {
+        return false;
+    }
+    let mut text = reduced.text.clone();
+    text.replace_range(new_range, step);
+    if !reduced.expand(text, &answer.text, answer.tokens, budget) {
+        return false;
+    }
+    *fitted = reduced;
+    true
 }
 
 #[cfg(test)]
@@ -142,6 +187,29 @@ mod tests {
         format!(
             "ZeroAIMemory: [in_progress] Задача{SEP}{prefix}… (шаг от 2026-12-19 05:31 UTC) — {KEY}"
         )
+    }
+
+    #[test]
+    fn continuation_reserves_space_for_verified_step_before_optional_hints() {
+        let prefix = "я".repeat(199);
+        let raw = format!(
+            "### Задачи\n{}\n\n### Идеи\n{}",
+            line(&prefix),
+            "optional\n".repeat(400)
+        );
+        let answer = Answer::parse(&json!({"text":raw})).unwrap();
+        let mode = crate::ideas::IdeasMode::Wait;
+        let mut fitted = crate::fit::fit_digest(&raw, 800, None, mode, &answer.review_refs);
+        let step = format!("{prefix}{} конец", "ш".repeat(560));
+        assert!(fitted.tokens > 700);
+        assert!(place_step(&mut fitted, &step, KEY, &answer, (800, mode)));
+        assert!(fitted.text.contains(&step));
+        assert!(fitted.tokens <= 800);
+        assert_eq!(fitted.refs, [KEY]);
+        let mut tiny = crate::fit::fit_digest(&raw, 300, None, mode, &answer.review_refs);
+        let original = tiny.clone();
+        assert!(!place_step(&mut tiny, &step, KEY, &answer, (300, mode)));
+        assert_eq!(tiny, original);
     }
 
     #[test]

@@ -92,6 +92,8 @@ pub struct Inventory {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub console: Option<crate::ConsoleMode>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maintenance: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub packages: bool,
     pub security_updates: bool,
     pub recipes: BTreeMap<String, RecipeId>,
@@ -155,12 +157,23 @@ pub struct Details {
 #[derive(Default, Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Management {
+    /// Owner-controlled. A worker cannot relax this by changing its inventory.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub protected: bool,
     pub group: Option<String>,
     pub group_auto: bool,
     pub node_auto: Option<bool>,
 }
 
 impl Management {
+    pub fn allows(&self, kind: Kind) -> bool {
+        !self.protected || kind.probe() || kind == Kind::Listeners
+    }
+
+    pub fn allows_console(&self, cmd: &crate::Console) -> bool {
+        !self.protected || cmd.maintenance.is_some() || cmd.observation().is_some()
+    }
+
     fn is_default(&self) -> bool {
         self == &Self::default()
     }

@@ -160,6 +160,21 @@ Self-update runs during ordinary `operator run` on x86-64 Linux and Windows. One
 
 On the agent machine keep `release.json` and `release.json.sig` beside the signed release binary. For another platform, place its unpacked `bfg` or `bfg.exe` and both manifest and signature files in `ZA_HOME/operator-updates/linux-x86_64/` or `ZA_HOME/operator-updates/windows-x86_64/`. These directories take priority, so refresh them when upgrading the agent. Nodes need no GitHub access. Unsigned local builds and same-version rebuilds are excluded from automatic installation.
 
+#### Protect service maintenance
+
+Update the controller first, then the worker. In **Operator**, choose a node or select several, open **Maintenance protection** and enable it. Finish pending jobs and cancel recurring changes first. Existing registrations keep their previous policy until you enable protection. It also applies in automatic approval mode. With protection on, only built-in observations and recovery plans are allowed. A worker without plan support stays available for observations. Check `maintenance` (worker support) and `maintenance_required` (controller policy) in inventory.
+
+Before downtime, test a consistent backup and its restore on an isolated copy. For one exact node, the agent submits one `operator_task` with action `command`, the change script and a `maintenance` object. Review the entire plan together.
+
+1. `precheck` checks the baseline, backup and recovery prerequisites without making changes (120 seconds).
+2. The worker saves the recovery plan locally before running `command` (900 seconds). The change must exit maintenance mode itself.
+3. `verify` checks the target version, service, data and user access (120 seconds).
+4. On failure the worker runs `rollback` (300 seconds) and checks `restored` (120 seconds) up to three times. Recovery must be safe to repeat and safe before any change. After a crash the next worker startup checks the baseline first and recovers offline, without replaying the change.
+
+Exit 0 means the target checks passed. Code 70 means the change never started. Code 71 means the previous state was verified. Code 72 requires immediate intervention. The warning persists until a later plan verifies the node. A pending receipt does not establish success. Check the batch before scheduling more work.
+
+Each script runs independently. Use explicit error handling, meaningful nonzero exit codes and a check for maintenance mode being off on both paths. A worker checks exit codes and cannot assess backup contents or script correctness. Keep scripts below the timeouts, including package manager locks. Each script can use up to 4096 bytes and the serialized command up to 12 KiB. Never put secrets in the plan. Verify OS restart settings after upgrades. Older startup registrations may need to be recreated for automatic restart after failure. Manual workers need a restart after a crash. Keep independent monitoring, recovery access and tested backups for host or storage failure.
+
 ### Connect to a ZeroAIMemory server
 
 Use the server root URL, such as `http://127.0.0.1:7700` on the same machine or `https://memory.example.org` for a remote server. Omit `/api/v1` when entering the URL in `bfg`. If your server is running, go straight to token creation. Basic memory access works without installing the separate `zam` client.

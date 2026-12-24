@@ -1,5 +1,6 @@
 // Owner-only. This message never enters the conversation, event log or storage.
 const labels={
+  recovery_unverified:'срочно проверьте восстановление сервиса',
   ports_changed:'изменились TCP-порты',
   scheduled_failed:'ошибка задания по расписанию',
   remaining:'остались обновления',

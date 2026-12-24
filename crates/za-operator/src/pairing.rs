@@ -270,7 +270,18 @@ impl Controller {
 
     /// Only the local administrative interface may configure enrolled nodes.
     pub fn manage(&mut self, name: &str, settings: crate::Management) -> Result<()> {
-        self.queue(name)?;
+        let protected = self.details(name).is_some_and(|d| d.management.protected);
+        let queue = self.queue(name)?.overview();
+        if settings.protected
+            && !protected
+            && (queue.active.is_some_and(|job| !settings.allows(job.kind))
+                || queue
+                    .schedules
+                    .iter()
+                    .any(|schedule| !settings.allows(schedule.kind)))
+        {
+            return Err(Error::Busy);
+        }
         if settings.group.is_none() && settings.group_auto {
             return Err(Error::Job);
         }
@@ -308,6 +319,7 @@ impl Controller {
     ) -> Result<()> {
         let node = self.nodes.get(name).ok_or(Error::Job)?;
         if !node.projects.values().any(|g| g.version == grant)
+            || !node.details.management.allows(kind)
             || !node.details.inventory.allows(kind)
         {
             return Err(Error::Job);
@@ -348,6 +360,7 @@ impl Controller {
     ) -> Result<()> {
         let node = self.nodes.get(name).ok_or(Error::Changed)?;
         if !cmd.permitted(&node.details.inventory)
+            || !node.details.management.allows_console(&cmd)
             || grant.is_some_and(|g| !node.projects.values().any(|p| p.version == g))
         {
             return Err(Error::Changed);
@@ -381,6 +394,12 @@ impl Controller {
         frequency: Frequency,
         now: u64,
     ) -> Result<()> {
+        if !self
+            .details(name)
+            .is_some_and(|d| d.management.allows(kind))
+        {
+            return Err(Error::Job);
+        }
         if !matches!(kind, Kind::Listeners | Kind::SecurityUpdates)
             && !self.details(name).is_some_and(|d| d.inventory.allows(kind))
         {
@@ -605,8 +624,10 @@ impl Controller {
                     // Batch identifiers never leave the controller. Legacy peers still
                     // receive exactly the original v1 job shape.
                     let grouped = job.batch.take().is_some();
-                    if (grouped || !matches!(job.kind, Kind::Listeners | Kind::SecurityUpdates))
-                        && !node.details.inventory.allows(job.kind)
+                    if (!matches!(job.kind, Kind::Command(_))
+                        && !node.details.management.allows(job.kind))
+                        || (grouped || !matches!(job.kind, Kind::Listeners | Kind::SecurityUpdates))
+                            && !node.details.inventory.allows(job.kind)
                     {
                         node.queue.finish(job.id, Report::Denied, now)?;
                         node.queue.cancel(job.kind).ok();
@@ -621,7 +642,9 @@ impl Controller {
                     },
                 ) = next
                 {
-                    if let Some(cmd) = node.queue.payload(id).filter(|c| c.permitted(inventory)) {
+                    if let Some(cmd) = node.queue.payload(id).filter(|c| {
+                        c.permitted(inventory) && node.details.management.allows_console(c)
+                    }) {
                         Ack::Command(job, cmd.clone())
                     } else {
                         node.queue.finish(job.id, Report::Denied, now)?;
@@ -674,6 +697,10 @@ pub struct Operator {
     pending: Option<(u64, Identity)>,
     #[serde(default)]
     receipt: Option<(Job, Report)>,
+    // Part of the same private, atomic profile as the provisional receipt.
+    // A restart cannot report Interrupted or poll before resolving this plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recovery: Option<crate::Console>,
     #[serde(default)]
     last_id: u64,
     #[serde(skip)]
@@ -708,6 +735,7 @@ impl Operator {
             auth: Identity::new()?,
             pending: Some((invite.until, invite.ticket)),
             receipt: None,
+            recovery: None,
             last_id: 0,
             available: false,
             command: None,
@@ -765,6 +793,9 @@ impl Operator {
     }
 
     pub async fn deliver(&mut self) -> Result<()> {
+        if self.recovery.is_some() {
+            return Err(Error::Job);
+        }
         if let Some((job, report)) = &self.receipt {
             let ack = self
                 .call(
@@ -783,10 +814,40 @@ impl Operator {
         Ok(())
     }
 
+    pub fn arm(&mut self, job: Job, command: crate::Console) -> Result<()> {
+        if self.recovery.is_some()
+            || !command.valid()
+            || command.maintenance.is_none()
+            || job.kind != Kind::Command(command.id())
+            || !matches!(self.receipt,Some((active,Report::Interrupted)) if active==job)
+        {
+            return Err(Error::Job);
+        }
+        self.recovery = Some(command);
+        Ok(())
+    }
+
+    pub fn recovery(&self) -> Result<Option<(Job, crate::Console)>> {
+        let Some(cmd) = &self.recovery else {
+            return Ok(None);
+        };
+        match self.receipt {
+            Some((job, Report::Interrupted))
+                if cmd.valid()
+                    && cmd.maintenance.is_some()
+                    && job.kind == Kind::Command(cmd.id()) =>
+            {
+                Ok(Some((job, cmd.clone())))
+            }
+            _ => Err(Error::Storage),
+        }
+    }
+
     pub fn complete(&mut self, job: Job, report: Report) -> Result<()> {
         if !matches!(self.receipt,Some((active,Report::Interrupted)) if active==job) {
             return Err(Error::Job);
         }
+        self.recovery = None;
         self.receipt = Some((job, report));
         Ok(())
     }

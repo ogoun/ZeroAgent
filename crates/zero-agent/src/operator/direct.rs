@@ -256,7 +256,7 @@ impl Tool for Direct {
         })
     }
     fn scope_denial(&self, args: &Value) -> Option<&'static str> {
-        self.selection.parse(args).is_none().then_some("Outside the selected node or its allowed actions. Explain the limitation. Never switch to SSH.")
+        self.selection.parse(args).is_none().then(|| super::tool::denial(args, "Outside the selected node or its allowed actions. Explain the limitation. Never switch to SSH."))
     }
     fn call(&self, args: Value, cx: ToolCx) -> BoxFuture<'static, ToolOutput> {
         let selection = self.selection.clone();
@@ -293,7 +293,9 @@ pub(crate) async fn register(
         let name = resolve(&hub, &target)?;
         let nodes = fleet::direct_member(&hub, &name).ok_or(Error::Offline)?;
         let version = version(&target, &nodes)?;
-        let info = &hub.details(&name).ok_or(Error::Job)?.inventory;
+        let details = hub.details(&name).ok_or(Error::Job)?;
+        let info = &details.inventory;
+        let protected = details.management.protected;
         let mut actions = vec!["inventory", "report"];
         if info.services {
             actions.push("service_status")
@@ -307,16 +309,16 @@ pub(crate) async fn register(
         if info.packages {
             actions.push("packages_check")
         }
-        if info.allows(za_operator::Kind::PackageUpdates) {
+        if !protected && info.allows(za_operator::Kind::PackageUpdates) {
             actions.push("packages_update_once")
         }
         if info.listeners {
             actions.push("listeners_once")
         }
-        if info.allows(za_operator::Kind::SecurityUpdates) {
+        if !protected && info.allows(za_operator::Kind::SecurityUpdates) {
             actions.push("security_updates_once")
         }
-        if !info.recipes.is_empty() {
+        if !protected && !info.recipes.is_empty() {
             actions.push("recipe_once")
         }
         Ok((
@@ -366,9 +368,14 @@ pub(crate) async fn register(
     let inv = &selection.nodes[&selection.name].details.inventory;
     let commands = if actions.contains(&"command") {
         format!(
-            "Target OS {:?}, console mode {:?}. {}",
+            "Target OS {:?}, console mode {:?}. maintenance={}, maintenance_required={}. {}",
             inv.platform,
             inv.console.unwrap(),
+            inv.maintenance,
+            selection.nodes[&selection.name]
+                .details
+                .management
+                .protected,
             super::tool::COMMAND_HELP
         )
     } else {
@@ -385,6 +392,7 @@ pub(crate) async fn register(
                 "node":{"type":"string","enum":names},
                 "action":{"type":"string","enum":actions},
                 "command":{"type":"string","description":"Exact text for action command only"},
+                "maintenance":super::tool::maintenance_schema(),
                 "batch":{"anyOf":[{"type":"integer"},{"type":"string"}],"description":"Copy the batch ID exactly for report to retrieve a pending result without repeating it"},
                 "service":{"type":"string","description":"Service name for service_status or service_paths only"},
                 "recipe":{"type":"string","description":"Exact advertised name, only for recipe_once"}

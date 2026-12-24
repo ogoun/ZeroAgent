@@ -85,8 +85,12 @@ pub(super) async fn run(
         } else {
             Mode::On
         };
+        // A graceful stop may interrupt idle polling, never an accepted job.
+        // Preserve the receipt locally even if the controller went away.
+        let poll = contact(home, listeners, updates, packages, recipes, mode, console);
+        tokio::pin!(poll);
         let available = tokio::select! {
-            result=contact(home,listeners,updates,packages,recipes,mode,console)=>match result {
+            result=&mut poll=>match result {
                 // A second poll lets the installer verify that we outlived SSH.
                 Ok(_) if first => { first=false; retry=2; false },
                 Ok((available,completed)) => { rejected=false; retry=if completed {1}else{15}; if !available {failure=None;} available },
@@ -103,7 +107,12 @@ pub(super) async fn run(
                 }
                 Err(other)=>return Err(other),
             },
-            _=tokio::signal::ctrl_c()=>break,
+            _=tokio::signal::ctrl_c()=>{
+                match poll.await {
+                    Ok(_) | Err(Error::Offline | Error::Timeout)=>break,
+                    Err(other)=>return Err(other),
+                }
+            },
         };
         if available
             && mode != Mode::Off

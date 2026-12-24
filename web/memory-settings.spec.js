@@ -88,6 +88,8 @@ const fixture=async()=>{
       ];
       return res.end(JSON.stringify({format:'json',header:token,files:files.filter(f=>f.path.startsWith(searchParams.get('area')||'')),edges:[{src:8,dst:4}]}));
     }
+    if(ok&&state.task&&req.method==='GET'&&req.url==='/api/v1/entries/'+state.task.id)
+      return res.end(JSON.stringify(state.task));
     if(ok&&req.method==='POST'&&(registration||req.url==='/api/v1/recall')){
       let payload='';
       for await(const part of req)payload+=part;
@@ -99,6 +101,13 @@ const fixture=async()=>{
       }
       state.events.push(body.event);
       state.recalls.push(body);
+      if(state.task&&body.event==='session_start'){
+        const {id,rev,data}=state.task;
+        const text='### Задачи\nZeroAIMemory: [in_progress] Проверка службы — далее: '+data.next_step.slice(0,199)+'… — k:'+id+
+          '\n\n### Идеи\n'+'Optional reminder\n'.repeat(500);
+        return res.end(JSON.stringify({text,tokens:2400,items:[{id:'k:'+id,kind:'task',reason:'task',rev}],
+          rules_tokens:0,warnings:[],hooks:{session_start:true,prompt:true}}));
+      }
       return res.end(JSON.stringify({text:'FROST-ORCHARD-731',tokens:8,items:[],rules_tokens:0,warnings:[],
         timings:{collect_ms:0,record_ms:null,total_ms:0},hooks:{session_start:true,prompt:true}}));
     }
@@ -116,6 +125,52 @@ const fixture=async()=>{
   await once(server,'listening');
   return {token,hits,solution,state,address:'http://127.0.0.1:'+server.address().port,stop:()=>{server.closeAllConnections();server.close()}};
 };
+
+test('fresh continue reads the verified long step with the assigned Operator available',async({page},info)=>{
+  test.setTimeout(50000);
+  const srv=await fixture(), name='lab', seen=[];
+  srv.state.features=['m6','snapshot','recall_timeout'];
+  srv.state.task={id:'00000000000000000000000001',space_id:srv.solution.space_id,kind:'task',rev:3,
+    status:'in_progress',data:{next_step:'Через operator_task на узле lab проверь состояние. '+'Не повторять изменения. '.repeat(24)+'tail-proof'}};
+  const button=name=>page.getByRole('button',{name,exact:true});
+  try{
+    await withLocalModel(page,info,(messages,res,tools)=>{
+      seen.push({messages:JSON.stringify(messages),tools:tools.map(t=>t.function.name)});
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content:'Контекст получен'},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    },async({cwd,ready})=>{
+      const worker=(args,input)=>spawnSync(process.env.BFG_TEST_BIN||'bfg',['operator',...args],{
+        input,cwd,timeout:20000,windowsHide:true,env:{...process.env,ZA_HOME:info.outputPath('worker')}
+      }).status;
+      const opening=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
+      await button('Оператор').click();
+      const {id}=(await opening).postDataJSON();
+      const api=op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{
+        method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify({id,op})
+      })).json(),{id,op});
+      const addr=(await page.getByText(/Приём включён/).textContent()).split(' · ')[1];
+      const {invitation}=await api({action:'invite',name});
+      expect(worker(['join','--agent',addr],invitation)).toBe(0);
+      expect(worker(['run','--once'])).toBe(0);
+      const {binding}=(await api({action:'list'})).nodes[0];
+      await api({action:'assign',name,binding,enabled:true});
+      await page.keyboard.press('Escape');
+      const input=page.getByLabel('Задача',{exact:true});
+      await input.fill('/memory read');
+      await input.press('Enter');
+      await button('Да (y)').click();
+      await ready();
+      await input.fill('продолжай');
+      await input.press('Enter');
+      await expect(page.locator('.feed')).toContainText('Контекст получен',{timeout:12000});
+      expect(seen[0].messages).toContain('tail-proof');
+      expect(seen[0].tools).toContain('operator_task');
+      expect(seen[0].tools).toContain('memory_search');
+    },{script:true,memory:srv,operatorListen:'127.0.0.1:0'});
+  }finally{srv.stop()}
+});
 
 test('node chat uses selected memory, writes in this solution and keeps local tools out',async({page},info)=>{
   test.setTimeout(100000);
