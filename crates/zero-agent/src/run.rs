@@ -1946,8 +1946,7 @@ async fn launch(
                 && !dialog.as_ref().is_some_and(|d| d.targeted)
                 && peer.is_none()
                 && review.is_none()
-            {
-                operator_scope = crate::operator::tool::register(
+                && let Some((version, roster)) = crate::operator::tool::register(
                     &mut tools,
                     home,
                     &project,
@@ -1955,7 +1954,10 @@ async fn launch(
                     prep.set.hash(),
                     None,
                     route.as_ref(),
-                );
+                )
+            {
+                operator_scope = Some(version);
+                operator_binding = Some(crate::dialogue::Binding::Group(roster));
             }
             match &route {
                 Some(Route::One(target)) => {
@@ -1965,7 +1967,7 @@ async fn launch(
                             .await
                             .map_err(RunError::Operator)?;
                     operator_scope = Some(version);
-                    operator_binding = Some(binding);
+                    operator_binding = Some(crate::dialogue::Binding::Direct(binding));
                 }
                 Some(Route::Lookup) => {
                     let version = operator_scope.ok_or_else(|| {
@@ -2117,10 +2119,8 @@ async fn launch(
                     window: view.context_tokens.unwrap_or(za_agent::DEFAULT_N_CTX),
                 };
                 if let Some(route) = &route {
-                    let binding = operator_binding
-                        .as_deref()
-                        .or(operator_scope.as_deref())
-                        .ok_or_else(|| RunError::Operator(direct::changed()))?;
+                    let binding =
+                        operator_binding.ok_or_else(|| RunError::Operator(direct::changed()))?;
                     d.history
                         .prepare_operator(run, context, route, binding, &n.task)?
                 } else {

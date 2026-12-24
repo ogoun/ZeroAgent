@@ -130,3 +130,90 @@ test('a project grant and a short follow-up preserve the original node goal only
     expect(calls[5].tools[0].parameters.properties.node.enum).toEqual(['node-replacement']);
   },{script:true,trusted:null,operatorListen:'127.0.0.1:0',home:info.outputPath('workspace','profile')});
 });
+
+test('adding two project nodes preserves the group goal, replacing a grant does not',async({page},info)=>{
+  test.setTimeout(150000);
+  const calls=[],results=[],feed=page.locator('.feed');
+  const goal='Проверь, какие сервисы есть на всех узлах проекта';
+  const followup='Добавил недостающие, продолжай';
+  const btn=name=>page.getByRole('button',{name,exact:true});
+  await withLocalModel(page,info,(messages,res,tools)=>{
+    if(messages.at(-1).role!=='tool'){
+      calls.push({messages,tools:tools.map(t=>t.function)});
+      return {index:0,id:'case'+calls.length,type:'function',function:{
+        name:'operator_task',arguments:JSON.stringify({node:'*',action:'inventory'})
+      }};
+    }
+    results.push(messages.at(-1).content);
+    const content=results.length===1?'Не вижу ещё два узла.':'answered-'+results.length;
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    for(const [delta,finish_reason] of [[{role:'assistant',content},null],[{},'stop']])
+      res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+    res.end('data: [DONE]\n\n');
+  },async({cwd,ready})=>{
+    const ask=async text=>{
+      await page.getByLabel('Задача',{exact:true}).fill(text);
+      await btn('Отправить').click();
+    };
+    const open=async()=>{
+      const request=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
+      await btn('Оператор').click();
+      const {id}=(await request).postDataJSON();
+      await expect(page.getByRole('dialog',{name:'Узлы',exact:true})).toBeVisible();
+      return op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{
+        method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify({id,op})
+      })).json(),{id,op});
+    };
+    const add=async(from,to)=>{
+      const api=await open();
+      const addr=(await page.getByText(/Приём включён/).textContent()).split(' · ')[1];
+      for(let i=from;i<=to;i++){
+        const name='lab-'+i;
+        const command=(args,input)=>spawnSync(process.env.BFG_TEST_BIN||'bfg',['operator',...args],{
+          input,cwd,timeout:20000,windowsHide:true,env:{...process.env,ZA_HOME:info.outputPath(name)}
+        }).status;
+        const {invitation}=await api({action:'invite',name});
+        expect(command(['join','--agent',addr],invitation)).toBe(0);
+        expect(command(['run','--once','--read-only'])).toBe(0);
+        const {binding}=(await api({action:'list'})).nodes.find(n=>n.name===name);
+        const assigned=await api({action:'assign',name,binding,enabled:true});
+        expect(assigned.nodes.find(n=>n.name===name).enabled).toBe(true);
+      }
+      await page.keyboard.press('Escape');
+    };
+    await add(1,18);
+    await ask(goal);
+    await expect(feed).toContainText('Не вижу ещё два узла.',{timeout:12000});
+    await ready();
+    expect(results[0]).toContain('"total":18');
+    await add(19,20);
+    await ask(followup);
+    await expect(feed).toContainText('Доступно узлов 18 → 20');
+    await expect(feed).toContainText('answered-2',{timeout:12000});
+    await ready();
+    const {messages,tools}=calls[1];
+    expect(tools.map(t=>t.name)).toEqual(['operator_task']);
+    expect(messages.some(m=>m.role==='user'&&m.content.includes(goal))).toBe(true);
+    expect(messages.some(m=>m.role==='assistant'&&m.content.includes('Не вижу ещё два узла.'))).toBe(true);
+    expect(messages.some(m=>m.role==='tool'||m.tool_calls?.length)).toBe(false);
+    expect(messages.at(-1).content).toContain('lab-19, lab-20');
+    expect(messages.at(-1).content).toContain(followup);
+    expect(results[1]).toContain('"total":20');
+    for(const name of ['lab-1','lab-19','lab-20'])expect(results[1]).toContain('"'+name+'"');
+    await ask('Проверь ещё раз');
+    await expect(feed).toContainText('answered-3',{timeout:12000});
+    await ready();
+    expect(JSON.stringify(calls[2].messages)).not.toContain('Operator registry:');
+    const api=await open();
+    const {name,binding}=(await api({action:'list'})).nodes[0];
+    for(const enabled of [false,true]){
+      const data=await api({action:'assign',name,binding,enabled});
+      expect(data.nodes.find(n=>n.name===name).enabled).toBe(enabled);
+    }
+    await page.keyboard.press('Escape');
+    await ask('Продолжай');
+    await expect(feed).toContainText('Укажите адресата заново');
+    await ready();
+    expect(calls).toHaveLength(3);
+  },{script:true,operatorListen:'127.0.0.1:0'});
+});

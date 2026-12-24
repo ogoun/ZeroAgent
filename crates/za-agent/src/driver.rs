@@ -275,6 +275,8 @@ pub struct RunSpec {
 pub struct PriorDialogue {
     pub turns: Vec<(String, String)>,
     pub task_revs: BTreeMap<String, u64>,
+    /// Controller observation for this turn only. Never part of the stored user goal.
+    pub operator_context: Option<String>,
 }
 
 impl RunSpec {
@@ -907,6 +909,11 @@ async fn step_zero(
         }
         None => spec.task.clone(),
     };
+    if spec.operator_scope.is_some()
+        && let Some(context) = spec.dialogue.operator_context
+    {
+        task_text = format!("{context}\n\n{task_text}");
+    }
     if deps.local_vision
         && spec.role == RunRole::Top
         && frozen.tools.iter().any(|tool| tool.name == "read")

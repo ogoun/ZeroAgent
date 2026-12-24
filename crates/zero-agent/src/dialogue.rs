@@ -1,6 +1,7 @@
 //! Project dialogue uses journal references. Isolated Operator conversations
 //! keep masked exchanges only for the lifetime of the current chat.
 mod operator;
+pub(crate) use operator::Binding;
 use std::path::Path;
 
 use serde_json::json;

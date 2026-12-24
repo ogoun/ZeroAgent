@@ -2,8 +2,9 @@
 //! a reply based on an untrusted report cannot become a local shell prompt.
 use super::{Context, History, MAX_TURNS, clip, visible};
 use crate::{
-    interactive::copy,
+    interactive::{copy, notice},
     operator::direct::{self, Route},
+    operator::tool::Roster,
     run::RunError,
 };
 use za_agent::PriorDialogue;
@@ -13,8 +14,24 @@ use za_secrets::SecretMasker;
 pub(super) struct Thread {
     route: Route,
     scope: String,
+    binding: Binding,
     turns: Vec<(String, String)>,
     pending: Option<(RunId, String)>,
+}
+
+pub(crate) enum Binding {
+    Direct(String),
+    Group(Roster),
+}
+
+impl Binding {
+    fn continues(&self, old: &Self) -> bool {
+        match (self, old) {
+            (Self::Direct(new), Self::Direct(old)) => new == old,
+            (Self::Group(new), Self::Group(old)) => new.extends(old),
+            _ => false,
+        }
+    }
 }
 
 impl History {
@@ -68,23 +85,19 @@ impl History {
         run: RunId,
         cx: Context<'_>,
         route: &Route,
-        binding: &str,
+        binding: Binding,
         task: &str,
     ) -> Result<PriorDialogue, RunError> {
         self.recent.clear();
-        // Pin the registration, not the advertised features. A new task
-        // must see the worker's current permissions. Groups additionally
-        // pin membership, per-project grant nonces and inventory.
-        let scope = format!("{}:{binding}", cx.scope(matches!(route, Route::Project)));
+        // Never relax model, trust or memory isolation when the roster grows.
+        let scope = cx.scope(matches!(route, Route::Project));
         let explicit = matches!(
             direct::route(task),
             Some(Route::One(_) | Route::Project | Route::Lookup)
         );
-        if self
-            .operator
-            .as_ref()
-            .is_some_and(|t| t.scope != scope || &t.route != route)
-        {
+        if self.operator.as_ref().is_some_and(|t| {
+            t.scope != scope || &t.route != route || !binding.continues(&t.binding)
+        }) {
             if !explicit {
                 return Err(RunError::Operator(copy(
                     "The node, group or connection changed. Specify the target again or enter /new.",
@@ -93,16 +106,39 @@ impl History {
             }
             self.operator = None;
         }
-        let t = self.operator.get_or_insert_with(|| Thread {
-            route: route.clone(),
-            scope,
-            turns: Vec::new(),
-            pending: None,
-        });
+        let previous = self.operator.take();
+        let mut context = None;
+        if let (Binding::Group(new), Some(Binding::Group(old))) =
+            (&binding, previous.as_ref().map(|t| &t.binding))
+            && let Some(change) = new.growth(old)
+        {
+            let (before, now) = (change.before, change.now);
+            let names = visible(&change.names, cx.masker);
+            notice!(
+                "Available nodes {before} → {now}. Added {names}. Continuing this conversation.",
+                "Доступно узлов {before} → {now}. Новые узлы — {names}. Продолжаю диалог."
+            );
+            let check = if matches!(route, Route::Lookup) {
+                "Recheck the requested service on the current nodes."
+            } else {
+                "Refresh inventory with operator_task before acting. Respect the original filters and check previous results to avoid duplicate changes."
+            };
+            context = Some(format!(
+                "[Operator registry: {before} → {now} available nodes. Newly accessible names: {names}. {check} Previous approvals do not cover new nodes. Adding nodes alone is not an instruction to change them.]"
+            ));
+        }
         let mut user = visible(task, cx.masker);
         clip(&mut user, 8192);
-        t.pending = Some((run, user));
-        Ok(t.prior((cx.window as usize / 4).min(8192)))
+        let t = self.operator.insert(Thread {
+            route: route.clone(),
+            scope,
+            binding,
+            turns: previous.map(|t| t.turns).unwrap_or_default(),
+            pending: Some((run, user)),
+        });
+        let mut prior = t.prior((cx.window as usize / 4).min(8192));
+        prior.operator_context = context;
+        Ok(prior)
     }
 
     pub fn operator_answer(
@@ -172,6 +208,7 @@ mod tests {
         history.operator = Some(Thread {
             route: route.clone(),
             scope: String::new(),
+            binding: Binding::Direct("lab".into()),
             turns: vec![],
             pending: Some((run, task.to_owned())),
         });
