@@ -91,6 +91,7 @@ Start with [models and MCP](en/models-mcp.md) or [files and checkpoints](en/proj
 | [ChatGPT subscription in ZeroAgent, December 18, 2026](en/research/2026-12-18-subscription.md) | [Подписка ChatGPT в ZeroAgent, 18 декабря 2026 года](research/2026-12-18-subscription.md) |
 | [What to improve in ZeroAgent and ZeroAIMemory based on the review of three projects](en/research/2026-12-20-comparison.md) | [Что улучшить в ZeroAgent и ZeroAIMemory по итогам разбора трёх проектов](research/2026-12-20-comparison.md) |
 | [What memory provides when working again on the same project](en/research/2026-12-20-workflow.md) | [Что даёт память при повторной работе с одним проектом](research/2026-12-20-workflow.md) |
+| [Lessons from Orca, T3 Code, Reverse API Engineer and Google DemoLab](en/research/2026-12-25-agent-patterns.md) | [Что перенять у Orca, T3 Code, Reverse API Engineer и Google DemoLab](research/2026-12-25-agent-patterns.md) |
 
 ## Project history · История проекта
 
