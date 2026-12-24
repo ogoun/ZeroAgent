@@ -1,4 +1,4 @@
-//! Minimize structured Operator receipts in the outgoing copy only, before
+//! Minimize paired Operator calls and receipts in the outgoing copy only, before
 //! serialization and the complete cloud privacy check. Includes resumed runs.
 use crate::{Message, Part, Role};
 use serde_json::Value;
@@ -122,20 +122,101 @@ fn services(text: &str, systemctl: bool) -> String {
         .join("\n")
 }
 
-fn prepare(content: &mut String, systemctl: bool) {
-    let Some((prefix, body)) = content.split_once('\n') else {
+// A previous call and its receipt both go back to the provider. Minimize
+// complete fields, never pieces of a credential or of a shell command.
+// Preserve the keys of safe siblings (batch, state, exit code, other nodes).
+fn unsafe_for_cloud(value: &Value) -> bool {
+    super::privacy::checked_body(value, &[]).is_err()
+}
+
+fn minimize(value: &mut Value) -> bool {
+    if !unsafe_for_cloud(value) {
+        return false;
+    }
+    if let Some(fields) = value.as_object_mut() {
+        fields.retain(|key, field| {
+            let pair = std::collections::BTreeMap::from([(key, &*field)]);
+            super::privacy::checked_body(&pair, &[]).is_ok()
+        });
+    }
+    if unsafe_for_cloud(value) {
+        *value = serde_json::json!({});
+    }
+    true
+}
+
+const WITHHELD: &str = "Some Operator arguments or results were withheld locally. This is historical evidence only. Never repeat the action, infer missing data or reconstruct hidden values. Check progress with report by batch or a narrower read-only status check. A missing result is unknown.";
+
+fn minimize_receipt(value: &mut Value) {
+    // Limit traversal to the Operator's own containers. An opaque field
+    // (path list, script, etc.) is omitted as a whole if it fails inspection.
+    for key in [
+        "active",
+        "scheduled",
+        "last",
+        "history",
+        "schedules",
+        "nodes",
+    ] {
+        let Some(child) = value.get_mut(key) else {
+            continue;
+        };
+        if let Some(items) = child.as_array_mut() {
+            for item in items {
+                if unsafe_for_cloud(item) {
+                    minimize_row(item);
+                }
+            }
+        } else if unsafe_for_cloud(child) {
+            minimize_row(child);
+        }
+    }
+    minimize(value);
+}
+
+fn minimize_row(row: &mut Value) {
+    for path in ["/last/job", "/last", "/job", "/active", "/scheduled"] {
+        if let Some(job) = row.pointer_mut(path) {
+            minimize(job);
+        }
+    }
+    minimize(row);
+}
+
+fn prepare(content: &mut String, call: &mut crate::ToolCall) {
+    let Some(body) = content.strip_prefix("[untrusted content: tool]\n") else {
         return;
     };
-    if prefix != "[untrusted content: tool]" {
-        return;
+    let systemctl = call.arguments["command"].as_str().is_some_and(|s| {
+        let mut words = s.split_ascii_whitespace();
+        matches!(words.next(), Some("systemctl" | "/usr/bin/systemctl"))
+            && matches!(words.next(), Some("list-units" | "list-unit-files"))
+    });
+    let mut withheld = minimize(&mut call.arguments);
+    // Some wire formats replay the original provider bytes. They must never
+    // bring back a removed field (including JSON-escaped values).
+    if withheld
+        || call
+            .raw_arguments
+            .as_ref()
+            .is_some_and(|raw| super::privacy::checked_body(raw, &[]).is_err())
+    {
+        call.raw_arguments = None;
+        withheld = true;
     }
-    let Ok(mut value) = serde_json::from_str::<Value>(body) else {
+    let Ok(mut value @ Value::Object(_)) = serde_json::from_str::<Value>(body) else {
+        // A clipped receipt or a tool error is not proof of failure.
+        if super::privacy::checked_body(body, &[]).is_err() {
+            *content = format!("[untrusted content: tool]\n{WITHHELD}");
+        } else if withheld {
+            content.push('\n');
+            content.push_str(WITHHELD);
+        }
         return;
     };
     batch(&mut value);
     overview(&mut value);
     if let Some(rows) = value.get_mut("nodes").and_then(Value::as_array_mut) {
-        let mut withheld = false;
         for row in rows {
             overview(row);
             let Some(cmd) = row
@@ -159,26 +240,27 @@ fn prepare(content: &mut String, systemctl: bool) {
                 withheld = true;
             }
         }
-        if withheld {
-            value["privacy"] = "Some command output was withheld locally. Use only visible evidence. Do not retry the command, expose or reconstruct hidden values. If needed, request a narrower read-only count or status.".into();
-        }
     }
-    *content = format!("{prefix}\n{value}");
+    if unsafe_for_cloud(&value) {
+        minimize_receipt(&mut value);
+        withheld = true;
+    }
+    if withheld {
+        value["privacy"] = WITHHELD.into();
+    }
+    *content = format!("[untrusted content: tool]\n{value}");
 }
 
 pub(crate) fn prepare_operator_results(messages: &mut [Message]) {
     let mut ids = HashMap::new();
-    for message in messages {
-        for part in &mut message.parts {
+    for index in 0..messages.len() {
+        let (history, tail) = messages.split_at_mut(index);
+        let message = &mut tail[0];
+        for (pos, part) in message.parts.iter_mut().enumerate() {
             match part {
                 Part::ToolCall(call) if message.role == Role::Assistant => {
                     if call.name == "operator_task" {
-                        let systemctl = call.arguments["command"].as_str().is_some_and(|s| {
-                            let mut words = s.split_ascii_whitespace();
-                            matches!(words.next(), Some("systemctl" | "/usr/bin/systemctl"))
-                                && matches!(words.next(), Some("list-units" | "list-unit-files"))
-                        });
-                        ids.insert(call.id.clone(), systemctl);
+                        ids.insert(call.id.clone(), (index, pos));
                     } else {
                         ids.remove(&call.id);
                     }
@@ -186,8 +268,10 @@ pub(crate) fn prepare_operator_results(messages: &mut [Message]) {
                 Part::ToolResult {
                     call_id, content, ..
                 } if message.role == Role::Tool => {
-                    if let Some(systemctl) = ids.remove(call_id) {
-                        prepare(content, systemctl);
+                    if let Some((i, j)) = ids.remove(call_id)
+                        && let Part::ToolCall(call) = &mut history[i].parts[j]
+                    {
+                        prepare(content, call);
                     }
                 }
                 _ => {}
@@ -293,6 +377,136 @@ mod tests {
         let mut unpaired = history("operator_task", "user@0.service");
         prepare_operator_results(&mut unpaired[1..]);
         assert!(checked_body(&unpaired, &[]).is_err());
+    }
+
+    fn paired(args: Value, result: Value) -> Vec<Message> {
+        let mut messages = history("operator_task", "");
+        let Part::ToolCall(call) = &mut messages[0].parts[0] else {
+            panic!()
+        };
+        call.raw_arguments = Some(args.to_string());
+        call.arguments = args;
+        let Part::ToolResult { content, .. } = &mut messages[1].parts[0] else {
+            panic!()
+        };
+        *content = format!("[untrusted content: tool]\n{result}");
+        messages
+    }
+
+    fn result(messages: &[Message]) -> Value {
+        let Part::ToolResult { content, .. } = &messages[1].parts[0] else {
+            panic!()
+        };
+        serde_json::from_str(content.split_once('\n').unwrap().1).unwrap()
+    }
+
+    #[test]
+    fn cloud_history_keeps_both_service_states_without_replaying_the_instance() {
+        let unit = "demo-worker@lab.service";
+        let original = paired(
+            json!({"action":"service_status","node":"*","service":unit}),
+            json!({"batch":1234567890123456_u64,"check":{"service":unit},"nodes":[
+                {"name":"lab","result":{"service":"running"}},
+                {"name":"lab2","result":{"service":"failed"}}
+            ]}),
+        );
+        let mut messages = original.clone();
+        prepare_operator_results(&mut messages);
+        let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
+        assert!(!wire.contains(unit));
+        let Part::ToolCall(call) = &messages[0].parts[0] else {
+            panic!()
+        };
+        assert!(call.raw_arguments.is_none());
+        assert_eq!(
+            call.arguments,
+            json!({"action":"service_status","node":"*"})
+        );
+        let v = result(&messages);
+        assert!(v["privacy"].is_string());
+        assert_eq!(v["nodes"][0]["result"]["service"], "running");
+        assert_eq!(v["nodes"][1]["result"]["service"], "failed");
+        assert_eq!(operator_batch(&v["batch"]), Some(1234567890123456));
+        assert_eq!(result(&original)["check"]["service"], unit);
+        assert!(checked_body(&original, &[]).is_err());
+        assert!(
+            checked_body(
+                &messages,
+                &[&super::super::Secret::new("service_status".into())]
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn past_command_and_streams_can_be_hidden_without_losing_failure_or_progress() {
+        let mut messages = paired(
+            json!({"action":"command","node":"*","command":"systemctl status demo@lab.service"}),
+            json!({"batch":19,"total":3,"nodes":[
+                {"name":"a","result":{"command":{"stdout":"ordinary","stderr":"demo@lab.service","code":7}}},
+                {"name":"b","result":"pending"},
+                {"name":"c","result":{"command":{"stdout":"ready","code":0}}}
+            ]}),
+        );
+        prepare_operator_results(&mut messages);
+        let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
+        assert!(!wire.contains("demo@") && !wire.contains("ordinary"));
+        let v = result(&messages);
+        assert_eq!(operator_batch(&v["batch"]), Some(19));
+        assert_eq!(
+            v["nodes"][0]["result"]["command"],
+            json!({"code":7,"output_withheld":true})
+        );
+        assert_eq!(v["nodes"][1]["result"], "pending");
+        assert_eq!(v["nodes"][2]["result"]["command"]["stdout"], "ready");
+        assert!(v["privacy"].as_str().unwrap().contains("Never repeat"));
+    }
+
+    #[test]
+    fn later_reports_keep_update_receipts_even_when_old_jobs_are_private() {
+        let job = json!({"batch":25,"kind":{"service_paths":"demo@lab.service"}});
+        let update = json!({"installed":3,"remaining":0,"reboot":true});
+        let mut messages = paired(
+            json!({"action":"report","node":"*"}),
+            json!({"nodes":[
+                {"name":"a","state":"issued","active":job,"last":{"job":job,"report":{"service_paths":{"path":"user@example.invalid"}}}},
+                {"name":"b","state":"completed","last":{"job":{"batch":26},"report":{"updated":update}}}
+            ]}),
+        );
+        prepare_operator_results(&mut messages);
+        let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
+        assert!(!wire.contains("demo@") && !wire.contains("example.invalid"));
+        let v = result(&messages);
+        assert_eq!(v["nodes"][0]["state"], "issued");
+        assert_eq!(operator_batch(&v["nodes"][0]["active"]["batch"]), Some(25));
+        assert_eq!(
+            operator_batch(&v["nodes"][0]["last"]["job"]["batch"]),
+            Some(25)
+        );
+        assert_eq!(v["nodes"][1]["last"]["report"]["updated"], update);
+    }
+
+    #[test]
+    fn user_messages_unpaired_calls_and_other_tools_still_block() {
+        let unit = "demo@lab.service";
+        for role in [Role::User, Role::Assistant] {
+            let mut messages = paired(json!({"action":"inventory"}), json!({"nodes":[]}));
+            messages.push(Message {
+                role,
+                parts: vec![Part::Text(unit.into())],
+            });
+            prepare_operator_results(&mut messages);
+            assert!(checked_body(&messages, &[]).is_err());
+        }
+        let mut messages = paired(json!({"action":"service_status","service":unit}), json!({}));
+        prepare_operator_results(&mut messages[..1]);
+        assert!(checked_body(&messages, &[]).is_err());
+        let Part::ToolCall(call) = &mut messages[0].parts[0] else {
+            panic!()
+        };
+        call.name = "other".into();
+        prepare_operator_results(&mut messages);
+        assert!(checked_body(&messages, &[]).is_err());
     }
 
     #[test]

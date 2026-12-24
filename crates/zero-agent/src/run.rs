@@ -122,6 +122,24 @@ pub const EXIT_NEEDS_DECISION: u8 = 3;
 /// Код выхода: прочая пауза или `blocked_on_budget`.
 pub const EXIT_PAUSED: u8 = 4;
 pub(crate) const PRIVACY_HINT: &str = "Локальная проверка остановила отправку запроса в облако. Проверяется весь запрос к модели, включая результаты инструментов и вывод команд Оператора. Выберите локальную модель или начните новую задачу без персональных данных, секретов и вложений.";
+const OPERATOR_PRIVACY_HINT: &str = "Локальная проверка остановила следующий запрос к облачной модели. Уже выданные задания Оператора могут продолжать работу. Пауза не отменяет изменения. Перед продолжением проверьте каждый узел в разделе «Оператор → Задания». Не запускайте обновление повторно, пока не выясните результат. Для работы с закрытыми данными выберите локальную модель.";
+
+pub(crate) async fn privacy_hint(store: &ProjectStore, run: RunId, russian: bool) -> &'static str {
+    let operator = store
+        .has_tool_start(run, crate::operator::tool::NAME)
+        .await
+        .unwrap_or(true);
+    match (operator, russian) {
+        (true, true) => OPERATOR_PRIVACY_HINT,
+        (true, false) => {
+            "A local privacy check stopped the next cloud request. Operator jobs already issued may still be running. Pausing does not roll back changes. Check each node in Operator → Tasks before continuing. Do not retry an update until you know its outcome. Use a local model for sensitive data."
+        }
+        (false, true) => PRIVACY_HINT,
+        (false, false) => {
+            "A local privacy check stopped this cloud request. The check covers the entire request, including tool results and Operator command output. Choose a local model or start a new task without personal data, secrets or attachments."
+        }
+    }
+}
 /// Код выхода: `blocked`.
 pub const EXIT_BLOCKED: u8 = 5;
 /// Код выхода: `cancelled`.
@@ -3447,7 +3465,7 @@ async fn report(
         LoopOutcome::Paused { reason, interrupt } => {
             eprintln!("bfg: run на паузе: {reason}");
             if reason == pause_reason::PRIVACY {
-                eprintln!("bfg: {PRIVACY_HINT}");
+                eprintln!("bfg: {}", privacy_hint(store, run, true).await);
                 return Ok(ExitCode::from(EXIT_PAUSED));
             }
             if needs_answer(&reason) {

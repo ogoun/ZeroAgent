@@ -524,6 +524,56 @@ async fn crash_between_intent_and_receipt_asks_user() {
     assert!(text.contains(r#"changes made: charge({"n":1})"#), "{text}");
 }
 
+#[tokio::test]
+async fn resume_does_not_copy_operator_arguments_or_claim_node_changes() {
+    let f = fx("operator_state");
+    f.store
+        .create_run(NewRun {
+            id: f.run,
+            project_id: "p".into(),
+            parent_id: None,
+            role: RunRole::Top,
+            model_profile: None,
+        })
+        .await
+        .unwrap();
+    for (i, (name, args)) in [
+        (
+            "operator_task",
+            json!({"action":"service_status","service":"demo@lab.service"}),
+        ),
+        (
+            "operator_task",
+            json!({"action":"command","command":"echo private-text"}),
+        ),
+        ("incr", json!({"n":1})),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let key = EffectKey::derive(f.run, 1, i as u64);
+        f.store
+            .record_intent(f.run, &key, EffectClass::NonIdempotent, name, args)
+            .await
+            .unwrap();
+        if i != 1 {
+            f.store
+                .record_receipt(
+                    f.run,
+                    &key,
+                    json!({"outcome":"ok","value":{"is_error":false}}),
+                )
+                .await
+                .unwrap();
+        }
+    }
+    let text = state_block(&f.store, f.run).await.unwrap();
+    assert!(text.contains("operator_task intents: 2"));
+    assert!(text.contains(r#"other changes made: incr({"n":1})"#));
+    assert!(!text.contains("operator_task("));
+    assert!(!text.contains("demo@") && !text.contains("private-text"));
+}
+
 /// Review Focus 1, окно «квитанция — снимок»: реплей читает ошибку из квитанции.
 #[tokio::test]
 async fn receipt_without_snapshot_repauses() {

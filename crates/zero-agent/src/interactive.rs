@@ -894,14 +894,8 @@ impl Dialog {
                     }
                 }
                 if reason == za_protocol::run::pause_reason::PRIVACY {
-                    notice!(
-                        "Paused ({reason}). {}",
-                        "Пауза ({reason}). {}",
-                        copy(
-                            "A local privacy check stopped this cloud request. The check covers the entire request, including tool results and Operator command output. Choose a local model or start a new task without personal data, secrets or attachments.",
-                            run::PRIVACY_HINT
-                        )
-                    );
+                    let hint = run::privacy_hint(store, run, crate::ui::dialog::russian()).await;
+                    notice!("Paused ({reason}). {hint}", "Пауза ({reason}). {hint}");
                 } else {
                     notice!(
                         "Paused ({reason}). Enter /resume to continue.",

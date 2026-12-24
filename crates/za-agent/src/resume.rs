@@ -771,12 +771,15 @@ pub(crate) fn turn_finished_key(p: &Value) -> (u64, u64) {
 /// последнего события ключа (без `overflow` и `degenerate`, R1-B2 D69); пауза — причина последнего перехода в `paused` (`blocked_on_budget` — так и
 /// пишется); мутирующие вызовы — намерения классов `Idempotent` и `NonIdempotent`, кроме
 /// вызовов модели (ход, сводка компакции) и хука памяти, с квитанцией-успехом без `is_error`.
-/// Имена и аргументы экранируются [`escape_untrusted`].
+/// Имена и аргументы экранируются [`escape_untrusted`]. У Оператора даже проверка
+/// статуса регистрируется как NonIdempotent. Намерения считаем отдельно, без
+/// повторного включения приватных аргументов в текст управляющего сообщения.
 pub async fn state_block(store: &ProjectStore, run: RunId) -> Result<String, StoreError> {
     // Ключ хода → исход последнего события ключа конечный.
     let mut turns: BTreeMap<(u64, u64), bool> = BTreeMap::new();
     let mut last_pause = String::from("none");
     let mut changes = Vec::new();
+    let mut operator_intents = 0_u64;
     let mut cursor = Seq(0);
     let through = store.last_event_seq(run).await?;
     while cursor < through {
@@ -808,6 +811,9 @@ pub async fn state_block(store: &ProjectStore, run: RunId) -> Result<String, Sto
                         _ => {}
                     }
                 }
+                EventKind::EffectIntent if e.payload["name"] == "operator_task" => {
+                    operator_intents += 1;
+                }
                 EventKind::EffectIntent => {
                     if let Some(c) = change_of(store, run, &e.payload).await? {
                         changes.push(c);
@@ -832,11 +838,18 @@ pub async fn state_block(store: &ProjectStore, run: RunId) -> Result<String, Sto
         })
         .collect();
     let steps = turns.values().filter(|&&done| done).count();
+    let summary = if operator_intents == 0 {
+        format!("changes made: {}", list(&changes))
+    } else {
+        format!(
+            "other changes made: {}\noperator_task intents: {operator_intents}. These include reads and do not prove execution. Check prior receipts and use report or read-only checks to verify unknown outcomes before any further changes. Do not replay jobs.",
+            list(&changes),
+        )
+    };
     Ok(format!(
-        "<state>\nsteps done: {steps}; last pause: {}\nunknown outcomes: {}\nchanges made: {}\n</state>",
+        "<state>\nsteps done: {steps}; last pause: {}\nunknown outcomes: {}\n{summary}\n</state>",
         escape_untrusted(&last_pause),
         list(&unknown),
-        list(&changes),
     ))
 }
 

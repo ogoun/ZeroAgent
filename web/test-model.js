@@ -2,10 +2,11 @@ import {expect} from '@playwright/test';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
 import {createInterface} from 'node:readline';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync,writeFileSync} from 'node:fs';
 import {once} from 'node:events';
+import {randomUUID} from 'node:crypto';
 
-export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,operatorListen='off',home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits}={}) {
+export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,operatorListen='off',home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits,cloudFilter=false}={}) {
   await page.context().addInitScript(() => {
     if (window === window.top && !localStorage.getItem('zero.appearance.v1'))
       localStorage.setItem('zero.appearance.v1', JSON.stringify({language:'ru'}));
@@ -13,7 +14,15 @@ export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,o
   if(live && !process.env.BFG_TEST_LLAMA)throw new Error('BFG_TEST_LLAMA is required');
   mkdirSync(cwd,{recursive:true});
   const model='fixture';
+  const key=randomUUID();
   const endpoint=createServer(async(req,res)=>{
+    if(cloudFilter && req.url.startsWith('/api/v1/')){
+      res.setHeader('content-type','application/json');
+      if(req.url==='/api/v1/spaces/knowledge/vault')
+        return res.end(JSON.stringify({locked:false,items:[{id:'one',title:'fixture',data:{type:'token'}}]}));
+      if(req.url==='/api/v1/vault/one?reveal=1')return res.end(JSON.stringify({secret:key}));
+      return res.end('{}');
+    }
     if(req.url==='/props'){
       res.writeHead(200,{'Content-Type':'application/json'});
       return res.end(JSON.stringify({modalities:vision===undefined?undefined:{vision},default_generation_settings:{n_ctx:32768},total_slots:slots,model_path:'/models/Qwen3.8-27B-Q4_K_M.gguf',build_info:'b7100-abc'}));
@@ -43,6 +52,12 @@ export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,o
   await once(endpoint,'listening');
   const env={...process.env, ZA_HOME:home,ZA_OPERATOR_LISTEN:operatorListen,LLAMA_URL:live?process.env.BFG_TEST_LLAMA:'http://127.0.0.1:'+endpoint.address().port};
   delete env.ZA_MEMORY_TOKEN;
+  if(cloudFilter){
+    if(live)throw new Error('Cloud privacy tests require the local fixture');
+    mkdirSync(home,{recursive:true});
+    env.ZA_MEMORY_TOKEN=['zam',randomUUID().replaceAll('-','')].join('_');
+    writeFileSync(home+'/config.toml','[models.roles]\ntop="fixture"\n[[models.endpoints]]\nid="fixture"\nbackend="llama_cpp"\nbase_url="'+env.LLAMA_URL+'"\npool="cloud"\nkey_ref="fixture"\n[memory]\nurl="'+env.LLAMA_URL+'"\n',{flag:'wx',mode:0o600});
+  }
   delete env.ZAM_TOKEN;
   delete env.BFG_SQLX;
   if(sqlx) env.BFG_SQLX=sqlx;
