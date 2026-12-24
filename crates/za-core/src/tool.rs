@@ -233,6 +233,33 @@ pub enum OperatorNotice {
     Failed,
 }
 
+/// Controller contact times only, read within the current authorization.
+/// A recent poll is not evidence that any particular job completed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperatorContacts {
+    pub total: usize,
+    pub recent: usize,
+    pub window_s: u64,
+    /// Bounded sample of registered names without a recent poll.
+    pub stale: Vec<String>,
+    /// Matched controller records for the interrupted command only. Neither
+    /// the script nor its output belongs in the runtime reminder.
+    pub recovered: Vec<(String, OperatorJob)>,
+    pub matched: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OperatorJob {
+    Pending,
+    Expired,
+    Interrupted,
+    Denied,
+    Unsupported,
+    Failed,
+    Exit(i32),
+}
+
 /// One bounded page of controller diagnostics. No worker output, addresses
 /// or command text. The names come from the owner's registration records.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -435,6 +462,14 @@ pub trait Tool: Send + Sync {
     /// validate the entire request, including its scope, before opting in.
     fn remote_observation(&self, _args: &Value) -> bool {
         false
+    }
+
+    /// Local controller metadata only. Never schedule work to refresh it.
+    fn operator_contacts(
+        &self,
+        _interrupted: Option<EffectKey>,
+    ) -> BoxFuture<'static, Option<OperatorContacts>> {
+        Box::pin(async { None })
     }
 
     /// Owner opt-in for every resolved target. Only for a validated Operator

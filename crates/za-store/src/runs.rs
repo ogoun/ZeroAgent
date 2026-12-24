@@ -124,27 +124,46 @@ impl ProjectStore {
 
     /// Недавние паузы верхнего агента в этом проекте. Выбор остаётся за человеком.
     pub async fn paused_runs(&self) -> Result<Vec<RunId>, StoreError> {
-        self.recent_top_runs(RunStatus::Paused, RunStatus::BlockedOnBudget)
+        self.recent_top_runs(RunStatus::Paused, RunStatus::BlockedOnBudget, None)
             .await
+    }
+
+    /// Only for the resume picker under the exclusive journal lock. A
+    /// controller crash may leave a running top-level task without a stop
+    /// request. Opening the picker must not change its status or effects.
+    pub async fn resume_candidates(&self) -> Result<Vec<RunId>, StoreError> {
+        self.recent_top_runs(
+            RunStatus::Paused,
+            RunStatus::BlockedOnBudget,
+            Some(RunStatus::Running),
+        )
+        .await
     }
 
     /// Завершённые запуски для явного продолжения разговора в этом проекте.
     pub async fn completed_runs(&self) -> Result<Vec<RunId>, StoreError> {
-        self.recent_top_runs(RunStatus::Done, RunStatus::Done).await
+        self.recent_top_runs(RunStatus::Done, RunStatus::Done, None)
+            .await
     }
 
     async fn recent_top_runs(
         &self,
         first: RunStatus,
         second: RunStatus,
+        third: Option<RunStatus>,
     ) -> Result<Vec<RunId>, StoreError> {
         self.read(move |c| {
             let mut query = c.prepare(
                 "SELECT id FROM runs WHERE parent_id IS NULL AND role = ?1 \
-                 AND status IN (?2, ?3) ORDER BY updated_at DESC, id DESC LIMIT 10",
+                 AND status IN (?2, ?3, ?4) ORDER BY updated_at DESC, id DESC LIMIT 10",
             )?;
             let ids = query.query_map(
-                params![name_of(RunRole::Top)?, name_of(first)?, name_of(second)?,],
+                params![
+                    name_of(RunRole::Top)?,
+                    name_of(first)?,
+                    name_of(second)?,
+                    third.map(name_of).transpose()?
+                ],
                 |row| row.get::<_, Vec<u8>>(0),
             )?;
             ids.map(|id| uuid(&id?).map(RunId)).collect()

@@ -29,6 +29,116 @@ pub(super) fn registered(hub: &Controller) -> Members {
 }
 
 pub(super) const FRESH_SECS: u64 = 45;
+pub(super) fn recent(at: u64, seen: u64) -> bool {
+    at.saturating_sub(seen) < FRESH_SECS
+}
+
+// Persist the correlation in the existing queue transaction. A lost
+// tool.finished can then be matched without repeating the command. Like
+// other batch handles this is 52 bits, never an authorization credential.
+pub(super) fn command_batch(key: &str) -> u64 {
+    let hash = blake3::hash(format!("operator-command-v1:{key}").as_bytes());
+    u64::from_be_bytes(hash.as_bytes()[..8].try_into().unwrap()) >> 12
+}
+
+fn command_status(hub: &Controller, name: &str, batch: u64) -> Option<za_core::OperatorJob> {
+    use za_core::OperatorJob as State;
+    use za_operator::Report;
+    let view = hub.overview(name)?;
+    let matches = |id, kind| id == Some(batch) && matches!(kind, Kind::Command(_));
+    if view.active.is_some_and(|j| matches(j.batch, j.kind))
+        || view.schedules.iter().any(|s| matches(s.batch, s.kind))
+    {
+        return Some(State::Pending);
+    }
+    let row = view
+        .history
+        .iter()
+        .rev()
+        .find(|r| matches(r.job.batch, r.job.kind))?;
+    Some(match row.report {
+        Report::Exit { code } => State::Exit(code),
+        Report::Expired => State::Expired,
+        Report::Interrupted => State::Interrupted,
+        Report::Denied => State::Denied,
+        Report::Unsupported => State::Unsupported,
+        Report::Failed => State::Failed,
+        _ => return None,
+    })
+}
+
+pub(super) fn contacts(
+    hub: &Controller,
+    nodes: &Members,
+    at: u64,
+    interrupted: Option<za_protocol::EffectKey>,
+) -> za_core::OperatorContacts {
+    let batch = interrupted.map(|k| command_batch(&k.0));
+    let mut snapshot = za_core::OperatorContacts {
+        total: nodes.len(),
+        recent: 0,
+        window_s: FRESH_SECS,
+        stale: Vec::new(),
+        matched: 0,
+        recovered: Vec::new(),
+    };
+    for (name, node) in nodes {
+        if recent(at, node.seen) {
+            snapshot.recent += 1;
+        } else if snapshot.stale.len() < 8 {
+            snapshot.stale.push(name.clone());
+        }
+        if let Some(state) = batch.and_then(|id| command_status(hub, name, id)) {
+            snapshot.matched += 1;
+            if snapshot.recovered.len() < 8 {
+                snapshot.recovered.push((name.clone(), state));
+            }
+        }
+    }
+    snapshot
+}
+
+pub(super) fn show_recovery(status: Option<&za_core::OperatorContacts>) {
+    use crate::interactive::message;
+    use za_core::OperatorJob::*;
+    let Some(s) = status.filter(|s| s.matched > 0) else {
+        crate::ui::dialog::note(format_args!(
+            "{}",
+            message!(
+                "Operator · no matching command record available. Execution is unconfirmed. No resubmission.",
+                "Оператор · запись прерванной команды не найдена. Выполнение не подтверждено. Повторной отправки не было."
+            )
+        ));
+        return;
+    };
+    for (name, state) in &s.recovered {
+        let label = match state {
+            Pending => message!("queued or running", "в очереди или выполняется"),
+            Expired => message!(
+                "expired, completion unconfirmed",
+                "срок истёк, выполнение не подтверждено"
+            ),
+            Interrupted => message!("interrupted", "прервана"),
+            Denied => message!("denied by Operator", "отклонена Оператором"),
+            Unsupported => message!("unsupported", "не поддерживается"),
+            Failed => message!("failed", "ошибка"),
+            Exit(code) => message!("exit code {code}", "код выхода {code}"),
+        };
+        crate::ui::dialog::note(format_args!(
+            "{}",
+            message!(
+                "Operator · {name} · previous command · {label}. No resubmission.",
+                "Оператор · {name} · предыдущая команда · {label}. Повторной отправки не было."
+            )
+        ));
+    }
+}
+
+pub(super) fn describe_contact(row: &mut Value, at: u64, seen: u64) {
+    row["online"] = recent(at, seen).into();
+    row["contact_age_s"] = at.saturating_sub(seen).into();
+}
+
 pub(super) const TOOL_TIMEOUT: Duration =
     super::listener::RECONNECT.saturating_add(Duration::from_secs(45));
 
@@ -164,7 +274,7 @@ pub(super) fn verify(
 // freshness window, so an outstanding delivery is not a network diagnosis.
 fn missed_contact(hub: &Controller, name: &str, at: u64, seen: u64) -> Option<Value> {
     let age = at.saturating_sub(seen);
-    if age < FRESH_SECS {
+    if recent(at, seen) {
         return None;
     }
     let issued = hub
@@ -312,6 +422,7 @@ pub(super) fn command(
     nodes: &Members,
     scope: Option<(&str, &str)>,
     owner: &str,
+    effect_key: &str,
 ) -> Result<Value> {
     let start = Instant::now();
     let selected = args.selected(nodes)?;
@@ -344,9 +455,7 @@ pub(super) fn command(
         batch
     } else {
         let cmd = args.console(nodes).ok_or(Error::Job)?;
-        let hash = blake3::hash(za_protocol::RunId::new().to_string().as_bytes());
-        let batch =
-            u64::from_str_radix(&hash.to_hex().as_str()[..13], 16).map_err(|_| Error::Job)?;
+        let batch = command_batch(effect_key);
         let mut blocker = None;
         let mut enqueue = |hub: &mut Controller| {
             let mut changed = Vec::new();

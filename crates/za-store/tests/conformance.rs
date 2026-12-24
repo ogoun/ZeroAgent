@@ -443,6 +443,12 @@ async fn resume_lookup_only_opens_a_writer_for_pending_recovery() {
     drop(s);
     let read = ProjectStore::open_for_resume(&d, Some(id)).unwrap();
     assert!(read.pending_stop(id).await.unwrap().is_none());
+    assert_eq!(read.resume_candidates().await.unwrap(), [id]);
+    assert!(read.paused_runs().await.unwrap().is_empty());
+    assert_eq!(
+        read.get_run(id).await.unwrap().unwrap().status,
+        RunStatus::Running
+    );
     assert_eq!(
         read.request_interactive_pause(id).await.unwrap_err(),
         StoreError::Closed

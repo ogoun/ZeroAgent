@@ -660,6 +660,10 @@ Open **Operator** or **Settings → Nodes** and click **Open chat** on the node.
 
 You can submit a request for one node or a group as soon as `bfg ui` starts. Operators contact the agent periodically. A gap of 45 seconds does not tell you whether the server is running. For live checks and console commands, bfg shows which Operators it is waiting for. They share a single reconnection window of up to 130 seconds from listener startup or the last contact after an interruption. Cancelling during this wait queues nothing. Inventory and past results are available immediately.
 
+If bfg closes before saving a pause, use `/resume` to find the interrupted task. A saved pause request takes effect first. In that case, select the task again to continue.
+
+When you resume an Operator task or ask a follow-up, bfg checks the latest contacts before the next new model decision. An earlier “offline” result describes that attempt only. Inventory and reports include `online` and `contact_age_s`. After an interruption, the question about whether an action ran concerns its outcome. It leaves permissions unchanged. For console commands queued by this version, bfg matches the interrupted call to the controller history and shows the recorded outcome when available. It never resubmits the command during this check. If the record is missing or expired, verify the result on the node before repeating a change.
+
 If some Operators still have not responded, checks return results for the reachable nodes. A group console command is queued only if all selected Operators are reachable. The activity card shows the age of the last contact at the time of the request. If a previous job is still awaiting a result, check its history in **Operator** before issuing it again.
 
 **Tasks** lists pending jobs, active schedules and recent results. A one-time request creates no schedule. For direct controls, expand **Actions without a model**. Check the interval before confirming a recurring task. The first run starts on the next contact. Cancel future runs from the task list.

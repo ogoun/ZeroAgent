@@ -53,6 +53,9 @@ fn status_label(action: Option<StopAction>, status: &Value) -> &'static str {
     if status["to"] == "blocked_on_budget" {
         return copy("Limit reached", "Достигнут лимит");
     }
+    if status["to"] == "running" {
+        return copy("Interrupted before completion", "Прервано до завершения");
+    }
     match status["reason"].as_str().unwrap_or_default() {
         reason::COMMAND => copy("Paused by user", "Остановлено пользователем"),
         reason::NEEDS_APPROVAL => copy("Awaiting approval", "Нужно разрешение"),
@@ -341,12 +344,14 @@ pub(super) async fn pick_pause(
     let mut rows = Vec::new();
     let mut ids = Vec::new();
     let pending = store.pending_stops().await?;
-    let paused = store.paused_runs().await?;
+    // inspect_resume holds the exclusive project journal lock. A running
+    // snapshot here has no active writer, even after an abrupt shutdown.
+    let resumable = store.resume_candidates().await?;
     let cancelled = store.interrupted_cancellations().await?;
     for (id, action, fork) in pending
         .into_iter()
         .map(|(id, a)| (id, Some(a), None))
-        .chain(paused.into_iter().map(|id| (id, None, None)))
+        .chain(resumable.into_iter().map(|id| (id, None, None)))
         .take(10)
         .chain(cancelled.into_iter().map(|(id, seq)| (id, None, Some(seq))))
     {

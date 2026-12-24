@@ -354,6 +354,11 @@ pub async fn resume_run(
         Next::Model => {
             // Шаг дорабатывается с прежними бюджетом и режимом (D6).
             st.at_boundary = AtBoundary {
+                // Ordinary approval replies also resume the driver. Keep
+                // their tool result last, without unrelated contact notes.
+                refresh_contacts: change.explicit,
+                watching_contacts: None,
+                interrupted_command: None,
                 budget: change.budget,
                 run_mode: change.run_mode,
                 resume_note: false,
@@ -402,6 +407,7 @@ pub async fn resume_run(
             let added = st.apply_policy_change(change.policy, change.trusted, change.grants_add);
             crate::driver::grants_added(j, run, &added).await?;
             st.at_boundary.resume_note = true;
+            st.at_boundary.refresh_contacts = change.explicit;
             st.at_boundary.state_late = late;
             BOUNDARY
         }

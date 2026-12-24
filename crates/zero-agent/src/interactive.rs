@@ -606,8 +606,8 @@ impl Question {
                     crate::ui::dialog::output("choices", format_args!("{data}"));
                 }
                 form_line(copy(
-                    "Check the result. Has the action already run? [y/n] ",
-                    "Проверьте результат. Действие уже выполнено? [y/n] ",
+                    "The result was lost. This checks execution and grants no permission. Has the action already run? [y/n] ",
+                    "Результат не записан. Ответ уточнит исход и не изменит разрешения. Действие уже выполнено? [y/n] ",
                 ))?
             } else {
                 notice!(

@@ -165,6 +165,13 @@ struct Task {
 }
 
 impl Scope {
+    async fn trusted(&self) -> bool {
+        crate::home::project_id(&self.dir).is_ok_and(|id| id == self.project)
+            && crate::trust::trust_check(&self.store, &self.dir)
+                .await
+                .is_ok_and(|s| s.trusted && s.set.hash() == self.trust)
+    }
+
     fn parse(&self, value: &Value) -> Option<Args> {
         let args = serde_json::from_value::<Args>(value.clone()).ok()?;
         if self.lookup && args.action != super::fleet::Action::ServiceStatus {
@@ -176,6 +183,45 @@ impl Scope {
 }
 
 impl Tool for Task {
+    fn operator_contacts(
+        &self,
+        interrupted: Option<za_protocol::EffectKey>,
+    ) -> BoxFuture<'static, Option<za_core::OperatorContacts>> {
+        let scope = self.scope.clone();
+        Box::pin(async move {
+            // A service lookup grants no general visibility into the registry.
+            if scope.lookup || !scope.trusted().await {
+                return None;
+            }
+            let recovering = interrupted.is_some();
+            let status = tokio::task::spawn_blocking(move || {
+                let db = Registry::open(&scope.home, false).ok()?;
+                let hub = db.project(&scope.project).ok()?;
+                let nodes = super::fleet::checked_members(
+                    &hub,
+                    &scope.project,
+                    &scope.trust,
+                    &scope.version,
+                    Some(&scope.nodes),
+                )
+                .ok()?;
+                Some(super::probe::contacts(
+                    &hub,
+                    &nodes,
+                    super::now().ok()?,
+                    interrupted,
+                ))
+            })
+            .await
+            .ok()
+            .flatten();
+            if recovering {
+                super::probe::show_recovery(status.as_ref());
+            }
+            status
+        })
+    }
+
     fn spec(&self) -> &ToolSpec {
         &self.spec
     }
@@ -208,13 +254,7 @@ impl Tool for Task {
             if let Err(e) = super::probe::wait_for_poll(&scope.home, &args, &scope.nodes).await {
                 return outcome(Ok(Err(e)));
             }
-            if !scope.lookup
-                && (scope.dir != cx.project_dir
-                    || !crate::home::project_id(&scope.dir).is_ok_and(|id| id == scope.project)
-                    || !crate::trust::trust_check(&scope.store, &scope.dir)
-                        .await
-                        .is_ok_and(|s| s.trusted && s.set.hash() == scope.trust))
-            {
+            if !scope.lookup && (scope.dir != cx.project_dir || !scope.trusted().await) {
                 return ToolOutput::error(DENIED);
             }
             outcome(
@@ -231,6 +271,7 @@ impl Tool for Task {
                             &scope.nodes,
                             Some((&scope.project, &scope.trust)),
                             &cx.run.to_string(),
+                            &cx.effect_key.0,
                         );
                     }
                     if let Some(kind) = args.probe() {

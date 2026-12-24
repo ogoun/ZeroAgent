@@ -137,6 +137,7 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
         const next=(await api({action:'list'})).nodes.find(x=>x.name===added);
         const assigned=await api({action:'assign',name:added,binding:next.binding,enabled:true});
         expect(assigned.nodes.filter(n=>n.enabled)).toHaveLength(2);
+        expect(tick()).toBe(0);
         await page.keyboard.press('Escape');
         await ask('/resume');
         const row=page.locator('.choices details');
@@ -150,6 +151,7 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
         await expect(btn('Да (y)')).toBeVisible({timeout:10000});
         expect(calls[6].tools[0].function.parameters.properties.node.description).toContain('later');
         expect(JSON.stringify(calls[6].messages)).toContain('Operator registry:');
+        expect(JSON.stringify(calls[6].messages)).toContain('Current Operator contacts: 2/2');
         await expect(feed).toContainText('[lab, later]');
         await btn('Да (y)').click();
         await finish(8,added);
@@ -162,6 +164,7 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
         expect(calls[9].messages.at(-1).content).toContain('"name":"lab"');
         expect(calls[9].messages.at(-1).content).toContain('"later"');
         expect(calls[9].messages.at(-1).content).toContain('"total":2');
+        expect(calls[9].messages.at(-1).content.match(/"online":true/g)).toHaveLength(2);
         expect(readFileSync(path+'/probe','utf8')).toBe('ok');
         return;
       }
@@ -172,6 +175,7 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
       await expect(feed).toContainText('Каталог проверен ранее.');
       await ready();
       expect(calls[6].tools.map(t=>t.function.name)).toEqual(['operator_task']);
+      expect(JSON.stringify(calls[6].messages)).toContain('Current Operator contacts: 1/1');
       expect(JSON.stringify(calls[6].messages)).toContain('Результат сохранённой команды подтверждён.');
       expect(readFileSync(path+'/probe','utf8')).toBe('ok');
       return;

@@ -381,6 +381,13 @@ impl Counters {
 /// сбоя до этой границы resume с прежнего снимка получает изменения заново.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AtBoundary {
+    /// Re-read contact metadata at the next new model decision. Pending
+    /// model requests and tool receipts must replay exactly as recorded.
+    pub refresh_contacts: bool,
+    /// Only watch until the authorized group has reconnected. Never repeat
+    /// the same contact summary on successive model turns.
+    pub watching_contacts: Option<za_core::OperatorContacts>,
+    pub interrupted_command: Option<za_protocol::EffectKey>,
     /// Бюджет resume со снимка `Model`: до конца шага не применяется (D6).
     pub budget: Option<Budget>,
     /// Режим resume со снимка `Model`: до конца шага не применяется (D6).

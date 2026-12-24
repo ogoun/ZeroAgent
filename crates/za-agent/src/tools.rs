@@ -144,6 +144,7 @@ pub struct ToolsOutcome {
     /// Trusted receipt metadata, never parsed from the remote command output.
     pub(crate) operator_offline: bool,
     pub(crate) operator_unresolved: bool,
+    pub(crate) interrupted_command: Option<EffectKey>,
     pub(crate) read_stamps: Vec<(String, String)>,
     /// Расхождения с индексом. Не являются правками агента.
     pub(crate) index_changes: Vec<(String, String, String)>,
@@ -559,6 +560,7 @@ struct Job {
 
 /// Итог запуска слота.
 struct Executed {
+    operator_key: Option<EffectKey>,
     result: Result<Value, EffectError>,
     /// Ошибка журнала внутри замыкания (события `tool.*`): контекст отравляется.
     store: Option<StoreError>,
@@ -2157,9 +2159,23 @@ fn finish_part(
                 };
                 result(call, content, r.out.is_error)
             }
+            Err(_) if call.name == "operator_task" && v["resolved"] == "done" => {
+                if call.arguments["action"] == "command" {
+                    out.interrupted_command = ex.operator_key;
+                }
+                result(call, "Recovery: the user marked this action as done after interruption. No original tool result was recorded. Check the controller record or use read-only verification. Do not replay the action.".into(), false)
+            }
             // Значение другой формы — решение `unknown_outcome` (D16).
             Err(_) => result(call, escape_untrusted(&canonical_json(&v)), false),
         }),
+        Err(EffectError::Failed(m))
+            if call.name == "operator_task" && m == za_core::NOT_DONE_MESSAGE =>
+        {
+            if call.arguments["action"] == "command" {
+                out.interrupted_command = ex.operator_key;
+            }
+            Ok(result(call, "Recovery: the user marked this previously authorized action as not completed after interruption. No permission was refused. Execution is unconfirmed. Check the controller record or use read-only verification. Do not replay the action.".into(), true))
+        }
         Err(EffectError::Failed(m)) => Ok(result(call, escape_untrusted(&m), true)),
         Err(e) => Err(e),
     }
@@ -2281,6 +2297,7 @@ async fn execute(jb: Job) -> Executed {
         finish: _,
         exposure,
     } = jb;
+    let operator_key = (tool == "operator_task").then(|| slot.key().clone());
     let key = slot.key().0.clone();
     let name = tool;
     let (halt_tx, mut halt_rx) = oneshot::channel::<()>();
@@ -2306,11 +2323,12 @@ async fn execute(jb: Job) -> Executed {
             r = &mut fut => r,
             Ok(()) = &mut halt_rx => {
                 tracing::warn!("точка сбоя InTool: слот вызова брошен");
-                return Executed { result: Err(EffectError::Poisoned), store: None, halted: true };
+                return Executed { operator_key, result: Err(EffectError::Poisoned), store: None, halted: true };
             }
         }
     };
     Executed {
+        operator_key,
         result,
         store: failure,
         halted: false,
@@ -2941,7 +2959,13 @@ impl Live {
         };
         Receipt {
             operator_offline: self.name == "operator_task"
-                && out.operator_notice == Some(za_core::OperatorNotice::Offline),
+                && (out.operator_notice == Some(za_core::OperatorNotice::Offline)
+                    || out.operator_summary.as_ref().is_some_and(|summary| {
+                        summary
+                            .issues
+                            .iter()
+                            .any(|issue| issue.code == za_core::OperatorNotice::Offline)
+                    })),
             operator_unresolved: self.name == "operator_task" && out.operator_notice.is_some(),
             out,
             artifacts,

@@ -160,10 +160,17 @@ impl Selection {
         None
     }
 
-    fn perform(&self, args: Args, owner: &str) -> Result<Value, Error> {
+    fn perform(&self, args: Args, cx: &ToolCx) -> Result<Value, Error> {
         let db = Registry::open(&self.home, false)?;
         if args.command.is_some() || args.batch.is_some() {
-            return super::probe::command(&db, &args, &self.nodes, None, owner);
+            return super::probe::command(
+                &db,
+                &args,
+                &self.nodes,
+                None,
+                &cx.run.to_string(),
+                &cx.effect_key.0,
+            );
         }
         if let Some(kind) = args.probe() {
             return super::probe::query(&db, &args, &self.nodes, None, kind);
@@ -195,6 +202,37 @@ struct Direct {
     selection: Selection,
 }
 impl Tool for Direct {
+    fn operator_contacts(
+        &self,
+        interrupted: Option<za_protocol::EffectKey>,
+    ) -> BoxFuture<'static, Option<za_core::OperatorContacts>> {
+        let selection = self.selection.clone();
+        Box::pin(async move {
+            let recovering = interrupted.is_some();
+            let status = tokio::task::spawn_blocking(move || {
+                let db = Registry::open(&selection.home, false).ok()?;
+                let hub = db.node(&selection.name).ok()?;
+                let nodes = fleet::direct_member(&hub, &selection.name)?;
+                if version(&selection.target, &nodes).ok()? != selection.version {
+                    return None;
+                }
+                Some(super::probe::contacts(
+                    &hub,
+                    &nodes,
+                    super::now().ok()?,
+                    interrupted,
+                ))
+            })
+            .await
+            .ok()
+            .flatten();
+            if recovering {
+                super::probe::show_recovery(status.as_ref());
+            }
+            status
+        })
+    }
+
     fn spec(&self) -> &ToolSpec {
         &self.spec
     }
@@ -231,9 +269,7 @@ impl Tool for Direct {
             {
                 return super::tool::outcome(Ok(Err(e)));
             }
-            let result =
-                tokio::task::spawn_blocking(move || selection.perform(args, &cx.run.to_string()))
-                    .await;
+            let result = tokio::task::spawn_blocking(move || selection.perform(args, &cx)).await;
             super::tool::outcome(result)
         })
     }

@@ -451,22 +451,14 @@ impl Args {
             .and_then(|o| serde_json::to_value(o).ok())
             .and_then(|v| v.as_str().map(String::from))
             .unwrap_or_else(|| "*".into());
-        let offline = selected
-            .iter()
-            .filter(|(_, n)| now().unwrap_or(u64::MAX).saturating_sub(n.seen) >= 45)
-            .count();
         let tags = self.tags.join(", ");
         let group = self.group.as_ref().map_or_else(String::new, |name| {
             format!(" · {} [{name}]", if ru { "Группа" } else { "Group" })
         });
         Some(if ru {
-            format!(
-                "{action}? Узлов {count}, без свежей связи {offline}. ОС {os}, метки [{tags}]{group}. {names}{extra}"
-            )
+            format!("{action}? Узлов {count}. ОС {os}, метки [{tags}]{group}. {names}{extra}")
         } else {
-            format!(
-                "{action}? Nodes {count}, last seen ≥45 s ago {offline}. OS {os}, tags [{tags}]{group}. {names}{extra}"
-            )
+            format!("{action}? Nodes {count}. OS {os}, tags [{tags}]{group}. {names}{extra}")
         })
     }
     // Do not expose local content fingerprints in tool results. The owner
@@ -518,9 +510,12 @@ impl Args {
     }
     fn rows(&self, hub: &Controller, nodes: &Members) -> Result<Value> {
         let selected = self.selected(nodes)?;
+        let at = now()?;
         if self.legacy() {
-            return serde_json::to_value(hub.overview(&self.node).ok_or(Error::Job)?)
-                .map_err(|_| Error::Job);
+            let mut row = serde_json::to_value(hub.overview(&self.node).ok_or(Error::Job)?)
+                .map_err(|_| Error::Job)?;
+            super::probe::describe_contact(&mut row, at, nodes[&self.node].seen);
+            return Ok(row);
         }
         let mut rows = Vec::new();
         let mut counts = BTreeMap::<&str, usize>::new();
@@ -572,6 +567,7 @@ impl Args {
                 continue;
             }
             let mut item = json!({"name":name,"os":info.platform,"tags":node.details.tags,"seen":node.seen,"state":status});
+            super::probe::describe_contact(&mut item, at, node.seen);
             if let Some(group) = &node.details.management.group {
                 item["group"] = json!(group);
             }
@@ -696,7 +692,7 @@ pub(crate) fn panel(
     }).map(|(name,m)|{
         let enabled=args.supported(m);
         if !enabled{blocked+=1}
-        json!({"name":name,"platform":m.details.inventory.platform,"enabled":enabled,"online":at.saturating_sub(m.seen)<45})
+        json!({"name":name,"platform":m.details.inventory.platform,"enabled":enabled,"online":super::probe::recent(at,m.seen)})
     }).collect::<Vec<_>>();
     if selected.is_empty() {
         return Err(Error::Job);

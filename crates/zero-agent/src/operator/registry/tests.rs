@@ -726,9 +726,15 @@ async fn group_review_is_atomic_and_tracks_mixed_os_results() {
     assert_eq!(ask(report.clone(), None).unwrap()["counts"]["queued"], 10);
     let report_args: Args = serde_json::from_value(report.clone()).unwrap();
     let roster = super::super::fleet::members(&db.project("p").unwrap(), "p", "trust");
-    let queried =
-        super::super::probe::command(&db, &report_args, &roster, Some(("p", "trust")), "run")
-            .unwrap();
+    let queried = super::super::probe::command(
+        &db,
+        &report_args,
+        &roster,
+        Some(("p", "trust")),
+        "run",
+        "test:1:1",
+    )
+    .unwrap();
     assert_eq!(queried["counts"]["queued"], 10);
     db.change("lab-06", |hub| hub.assign("lab-06", "p", None))
         .unwrap();
@@ -939,12 +945,28 @@ async fn group_checks_wait_for_selected_workers_and_never_resubmit() {
         .await
         .unwrap();
     let pair = "first,later";
+    let hub = db.project("p").unwrap();
+    let members = fleet::members(&hub, "p", "trusted");
+    let snapshot = probe::contacts(&hub, &members, now().unwrap(), None);
+    assert_eq!((snapshot.recent, snapshot.total), (1, 3));
+    assert_eq!(snapshot.stale, ["later", "unrelated"]);
+    for action in ["inventory", "report"] {
+        let query: fleet::Args =
+            serde_json::from_value(json!({"node":pair,"action":action})).unwrap();
+        let rows = query.report(&hub, &members).unwrap();
+        assert_eq!(rows["nodes"][0]["online"], true);
+        assert_eq!(rows["nodes"][1]["online"], false);
+        assert!(rows["nodes"][1]["contact_age_s"].as_u64().unwrap() >= 900);
+    }
+    let single: fleet::Args =
+        serde_json::from_value(json!({"node":"later","action":"report"})).unwrap();
+    assert_eq!(single.report(&hub, &members).unwrap()["online"], false);
     let args = serde_json::from_value(json!({"node":pair,"action":"packages_check"})).unwrap();
     let cmd =
         serde_json::from_value(json!({"node":pair,"action":"command","command":"pwd"})).unwrap();
     // Simulate expiry of the wait. Atomic command rollback must retain the
     // actual blocker, not mark the first node as successful.
-    let stopped = probe::command(&db, &cmd, &nodes, scope, "owner").unwrap();
+    let stopped = probe::command(&db, &cmd, &nodes, scope, "owner", "test:1:1").unwrap();
     assert_eq!(stopped["nodes"][0]["name"], "later");
     assert_eq!(stopped["nodes"][0]["result"], "offline");
     assert!(stopped.get("batch").is_none());
@@ -1042,6 +1064,12 @@ async fn group_checks_wait_for_selected_workers_and_never_resubmit() {
     .unwrap();
     assert_eq!(result["nodes"][0]["result"]["packages"]["available"], 3);
     assert_eq!(result["nodes"][1]["result"]["packages"]["available"], 4);
+    let hub = db.project("p").unwrap();
+    let members = fleet::members(&hub, "p", "trusted");
+    let snapshot = probe::contacts(&hub, &members, now().unwrap(), None);
+    assert_eq!((snapshot.recent, snapshot.total), (2, 3));
+    assert_eq!(snapshot.stale, ["unrelated"]);
+    assert_eq!(single.report(&hub, &members).unwrap()["online"], true);
     let batch = result["batch"].as_u64().unwrap();
     for name in ["first", "later"] {
         let hub = db.node(name).unwrap();
@@ -1050,10 +1078,51 @@ async fn group_checks_wait_for_selected_workers_and_never_resubmit() {
         assert!(state.schedules.is_empty());
         assert_eq!(state.history[0].job.batch, Some(batch));
     }
+    // A real worker returns after the controller lost the tool receipt.
+    // An expired command is neither a permission refusal nor an exit.
+    let key = za_protocol::EffectKey("interrupted:2:1".into());
+    db.change("later", |hub| {
+        hub.console(
+            "later",
+            za_operator::Console {
+                platform: info.platform,
+                text: "pwd".into(),
+            },
+            at,
+            probe::command_batch(&key.0),
+            Some("original"),
+            "owner",
+        )
+    })
+    .unwrap();
+    let recover = |key| {
+        let hub = db.project("p").unwrap();
+        let members = fleet::members(&hub, "p", "trusted");
+        probe::contacts(&hub, &members, now().unwrap(), Some(key))
+    };
+    assert_eq!(
+        recover(za_protocol::EffectKey("another:2:1".into())).matched,
+        0
+    );
+    assert_eq!(
+        recover(key.clone()).recovered,
+        [("later".into(), za_core::OperatorJob::Pending)]
+    );
+    assert!(
+        workers[1]
+            .check_in(now().unwrap(), info.clone())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        recover(key).recovered,
+        [("later".into(), za_core::OperatorJob::Expired)]
+    );
     db.change("later", |hub| hub.assign("later", "p", None))
         .unwrap();
     assert_eq!(
-        probe::command(&db, &cmd, &nodes, scope, "owner"),
+        probe::command(&db, &cmd, &nodes, scope, "owner", "test:1:1"),
         Err(Error::Changed)
     );
     assert!(
@@ -1401,7 +1470,7 @@ async fn management_follows_enrollment_and_mixed_groups_still_ask() {
         Err(Error::Changed)
     );
     assert_eq!(
-        probe::command(&db, &group, &old, Some(("p", "trust")), "owner"),
+        probe::command(&db, &group, &old, Some(("p", "trust")), "owner", "test:1:1"),
         Err(Error::Changed)
     );
     assert!(

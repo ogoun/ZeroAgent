@@ -950,6 +950,18 @@ async fn step_zero(
     // Отдельные роли сохраняют авторство. Свежая задача, её подсказки и навык
     // остаются вместе в последнем запросе. Повторный запуск читает снимок целиком.
     let has_history = !spec.dialogue.turns.is_empty();
+    if has_history
+        && setup.operator_only(&frozen.tools)
+        && spec
+            .operator_scope
+            .as_deref()
+            .is_some_and(|s| !s.starts_with("lookup:"))
+        && let Some(tool) = registry.get("operator_task")
+    {
+        let status = tool.operator_contacts(None).await;
+        let reminder = contact_reminder(deps, status.as_ref());
+        task_text = format!("{reminder}\n\n{task_text}");
+    }
     for (i, (user, answer)) in spec.dialogue.turns.into_iter().enumerate() {
         // При сокращении контекста сохраняется первое сообщение с окружением.
         let user = if i == 0 {
@@ -2402,6 +2414,9 @@ async fn boundary_tail(
     if st.at_boundary.resume_note {
         push_resume_note(deps, st).await?;
     }
+    // Sample after replay and any compaction. Persist it with the new model
+    // request so a replay cannot change a decision or its recipients.
+    refresh_operator_contacts(sh, st).await?;
     // (8)–(10) persist, turn.started, снимок `Model` на его seq.
     persist(&store_of(deps), st).await?;
     st.turn += 1;
@@ -2426,6 +2441,85 @@ async fn boundary_tail(
     .await?;
     save_snapshot(&store_of(deps), st, Next::Model, None).await?;
     Ok(Transition::Goto(MODEL))
+}
+
+async fn refresh_operator_contacts(sh: &Shared, st: &mut LoopState) -> Result<(), LoopError> {
+    let force = std::mem::take(&mut st.at_boundary.refresh_contacts);
+    let previous = st.at_boundary.watching_contacts.take();
+    if !force && previous.is_none() {
+        return Ok(());
+    }
+    let Some(scope) = &st.operator_scope else {
+        return Ok(());
+    };
+    if scope.starts_with("lookup:") || !st.frozen.tools.iter().any(|t| t.name == "operator_task") {
+        return Ok(());
+    }
+    // An ordinary project may offer this tool without ever using it.
+    if !st.setup.operator_only(&st.frozen.tools)
+        && !st.conv.messages().iter().any(|m| {
+            m.parts
+                .iter()
+                .any(|p| matches!(p, Part::ToolCall(c) if c.name == "operator_task"))
+        })
+    {
+        return Ok(());
+    }
+    let Some(tool) = sh.registry.get("operator_task") else {
+        return Ok(());
+    };
+    let status = tool
+        .operator_contacts(st.at_boundary.interrupted_command.take())
+        .await;
+    if let Some(s) = &status
+        && s.recent < s.total
+        && !scope.starts_with("direct:")
+    {
+        let mut contacts = s.clone();
+        contacts.recovered.clear();
+        contacts.matched = 0;
+        st.at_boundary.watching_contacts = Some(contacts);
+    }
+    if !force && status == previous {
+        return Ok(());
+    }
+    st.conv
+        .push_user(contact_reminder(&sh.deps, status.as_ref()))?;
+    if direct_offline(st) && status.is_some_and(|s| s.total == 1 && s.recent == 1) {
+        st.counters.operator_offline = false;
+    }
+    Ok(())
+}
+
+fn contact_reminder(deps: &LoopDeps, status: Option<&za_core::OperatorContacts>) -> String {
+    let mut text = contact_note(status);
+    if let Some(masker) = &deps.masker {
+        text = masker.mask(&text).into_owned();
+    }
+    render_control(ControlFrom::Runtime, ControlAction::Reminder, "", &text)
+}
+
+fn contact_note(status: Option<&za_core::OperatorContacts>) -> String {
+    let Some(s) = status else {
+        return "Current Operator contact could not be verified. Earlier connection reports are historical. Recheck inventory before drawing conclusions. Never replay a job.".into();
+    };
+    let mut note = format!(
+        "Current Operator contacts: {}/{} authorized nodes online (poll within {} s). This supersedes earlier connection reports, including offline errors.",
+        s.recent, s.total, s.window_s
+    );
+    if s.recent < s.total {
+        let selection = if s.recent + s.stale.len() == s.total {
+            "Only"
+        } else {
+            "Examples of"
+        };
+        note.push_str(&format!(" {selection} nodes without a recent poll: {}. Reconnection or a running job is possible.", serde_json::json!(s.stale)));
+    }
+    if s.matched > 0 {
+        note.push_str(&format!(" Controller records matching the interrupted command ({}/{} shown): {}. Expired or interrupted means no confirmed completion. A recovery answer concerns execution, not authorization.", s.recovered.len(), s.matched, serde_json::json!(s.recovered)));
+    }
+    note.push_str(" Verify missing observations on connected targets as needed. Check inventory for changes and report for job outcomes. Contact proves neither execution nor permission. Never repeat a change based on connectivity.");
+    note
 }
 
 /// Сообщение `resume` с блоком `<state>` (эффект `state`); снимает флаг resume.
@@ -2618,6 +2712,7 @@ async fn push_input(
     st.memory.resume_rejections = None;
     st.counters.transfer_checks = None;
     st.counters.operator_offline = false;
+    st.at_boundary.refresh_contacts = true;
     st.user_inputs.push(UserInput {
         text: hash,
         correct,
@@ -3912,17 +4007,23 @@ async fn tools_node(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopE
     }
     if matches!(verdict, ToolsVerdict::Next { aborted: false }) {
         st.counters.operator_offline = out.operator_offline;
+        st.at_boundary.refresh_contacts |= out.operator_offline && !direct_offline(st);
         crate::transfer::observe(st, &out, &rev.calls);
     } else {
         st.counters.transfer_checks = None;
     }
     let ToolsOutcome {
+        interrupted_command,
         results,
         suspend,
         finish,
         executed,
         ..
     } = out;
+    if interrupted_command.is_some() {
+        st.at_boundary.refresh_contacts = true;
+        st.at_boundary.interrupted_command = interrupted_command;
+    }
     // Детекторы после результатов хода (D55–D57) — когда ход доходит до границы.
     let facts = match verdict {
         ToolsVerdict::Next { .. } | ToolsVerdict::Pause => Some((

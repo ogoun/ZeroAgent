@@ -231,7 +231,7 @@ pub(crate) fn page(
         let address = hub.last_ip(&node.name);
         let state = match node.last_seen {
             None => Connection::Pending,
-            Some(seen) if at.saturating_sub(seen) < 45 => Connection::Online,
+            Some(seen) if super::probe::recent(at, seen) => Connection::Online,
             Some(_) => Connection::Offline,
         };
         all += 1;

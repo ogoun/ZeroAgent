@@ -119,7 +119,14 @@ export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,o
       if(commits)console.log('trust timing',JSON.stringify({confirmed,ms:performance.now()-start,transactions:commits.slice(from)}));
     }
     }
-    await run({cwd,home,ready,endpointUrl:env.LLAMA_URL});
+    let crashed=false;
+    const crash=async()=>{
+      expect(server.kill()).toBe(true);
+      await exit;
+      crashed=true;
+    };
+    await run({cwd,home,ready,endpointUrl:env.LLAMA_URL,crash});
+    if(crashed)return;
     expect(await page.locator('.composer .attachment').count(),
       'Remove or send the test attachment before /exit').toBe(0);
     await page.getByLabel('Задача',{exact:true}).fill('/exit');
