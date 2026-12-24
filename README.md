@@ -340,7 +340,7 @@ Enter each command separately in the `bfg` session. Answer `y` to a `[y/N]` prom
 | Select access for this session | `/memory read` for search and retrieval or `/memory full` for writes and session snapshots |
 | Check the result | `/memory status` |
 
-**3. Verify access.** In either interface, `/memory status` should show `token accepted`, `trust true`, the solution ID and an active mode. If you see `off` or `unchecked`, check trust, binding and access mode. Confirm access again after restarting. To test with a model, ask the agent to find a known project note and return its link.
+**3. Verify access.** In either interface, `/memory status` should show `token accepted`, `trust true`, the solution ID and an active mode. If you see `off` or `unchecked`, check trust, binding and access mode. The web UI remembers confirmed access for this trusted folder. In the terminal, confirm again when you restart. To test with a model, ask the agent to find a known project note and return its link.
 
 ## Start
 
@@ -445,6 +445,12 @@ model = "your-model-id"
 key_ref = "openai"
 ```
 
+### Restart in the same folder
+
+Select a model in `bfg ui` and confirm memory access once. The UI restores these choices the next time you open that folder. If the saved model profile has changed or disappeared, select a model again. After upgrading from a version that kept choices only until exit, make both choices once in the new UI.
+
+If a task stops with steps still open, check `/evidence` for the plan, the model's latest progress report and any blocker it reported. A partial result leaves the task unfinished. Check the outcome of previous commands before repeating them. For protected maintenance the node must report `maintenance=true`. The protection switch restricts commands. A node with `console=confirm` and no recovery support needs an Operator update and a fresh inventory check.
+
 ### Share work with a local model
 
 Start llama.cpp on this computer and connect a local profile such as `local` above. Use `http://127.0.0.1:PORT` or its `/v1` path without an API key or proxy. In a trusted project, select a cloud model such as `astra`. Open **Model selection → Share work** and click **Use as helper** on the local profile. The equivalent chat command is `/split use local`. Sharing starts off and the choice is saved per project. To turn it off, click **Disable helper** or enter `/split off`.
@@ -516,7 +522,7 @@ For JSON, the browser extracts supported language, output style, thinking mode, 
 
 With full access, open **Project → ZeroAgentMemory settings → Save the latest reply as a report** after the agent responds. Review the title and Markdown, remove any sensitive data and confirm. Only the approved text goes to the owner's reports. No linked files are attached. A saved report is immutable. If the connection drops, retry with the same title and text to avoid duplicates.
 
-Use **Project → ZeroAgentMemory settings** to change access or manage the code map. Access must be confirmed again after restarting. **Disconnect this project** persists across restarts of `bfg ui` and keeps the server solution, link file and other projects intact.
+Use **Project → ZeroAgentMemory settings** to change access or manage the code map. Changing the server, token, project link or trust requires a fresh confirmation. Use `/memory off` to forget your choice. **Disconnect this project** persists across restarts of `bfg ui` and keeps the server solution, link file and other projects intact.
 
 | In a session | In a scripted run | Access |
 | --- | --- | --- |

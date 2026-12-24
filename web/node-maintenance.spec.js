@@ -13,7 +13,7 @@ test('protected node in auto mode rejects raw writes and verifies rollback witho
   const check=v=>win?"if ([IO.File]::ReadAllText("+p+") -ne '"+v+"') { exit 1 }":
     'test "$(cat '+p+')" = '+v;
   const plan={precheck:check('old'),verify:check('new'),rollback:put('old'),restored:check('old')};
-  let requests=0,schema;
+  let requests=0,schema,description;
   const receipts=[];
   await withLocalModel(page,info,(messages,res,tools)=>{
     if(messages.at(-1).role==='tool'){
@@ -26,6 +26,7 @@ test('protected node in auto mode rejects raw writes and verifies rollback witho
     }
     const task=tools.find(t=>t.function.name==='operator_task');
     schema=task?.function.parameters.properties;
+    description=task?.function.description;
     const args={node:name,action:'command',command:put('maintenance')};
     if(++requests===2)args.maintenance=plan;
     return {index:0,id:'case'+requests,type:'function',function:{name:'operator_task',arguments:JSON.stringify(args)}};
@@ -66,6 +67,8 @@ test('protected node in auto mode rejects raw writes and verifies rollback witho
       await expect(btn('Нет (N)')).toHaveCount(0);
     }
     expect(schema.maintenance.required).toEqual(['precheck','verify','rollback','restored']);
+    expect(description).toContain('maintenance is a worker capability');
+    expect(description).toContain('maintenance_required only restricts allowed jobs');
     expect(schema.action.enum).not.toContain('security_updates_once');
     expect(receipts[0]).toContain('denied:');
     expect(receipts[1]).toContain('rollback_verified');

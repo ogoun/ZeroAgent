@@ -1756,7 +1756,7 @@ async fn boundary(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopErr
         .and_then(|review| review.take_recorded(st.conv.messages(), quiet))
     {
         st.memory.note_review = None;
-        if let Some(next) = goal_gate(deps, st).await? {
+        if let Some(next) = goal_gate(deps, st, Some(&text)).await? {
             return Ok(next);
         }
         if let Some(next) = audit_gate(deps, st).await? {
@@ -2543,6 +2543,59 @@ async fn push_resume_note(deps: &LoopDeps, st: &mut LoopState) -> Result<(), Loo
     st.at_boundary.resume_note = false;
     st.at_boundary.state_late = None;
     recover_plan(deps, st).await?;
+    Ok(())
+}
+
+/// A bad replacement must not reach either the local journal or the linked
+/// memory task. Only the plan call is rejected. Other calls keep their own
+/// receipts and must never be resubmitted as part of a plan repair.
+async fn guard_plan_updates(
+    deps: &LoopDeps,
+    st: &mut LoopState,
+    rev: &mut crate::turn::Reviewed,
+) -> Result<(), LoopError> {
+    if st.counters.goal.is_some()
+        || st.counters.replan
+        || st.setup.role != RunRole::Top
+        || st.setup.run_mode == RunMode::Plan
+    {
+        return Ok(());
+    }
+    let mut seen = false;
+    for call in &mut rev.calls {
+        if call.call.name != "plan_update" || call.verdict != CallVerdict::Run {
+            continue;
+        }
+        if seen {
+            call.verdict = CallVerdict::Reject(
+                "Only one plan_update per turn. Check the first result before updating again."
+                    .into(),
+            );
+            rev.rejected += 1;
+            continue;
+        }
+        seen = true;
+        let Some(plan) = st.counters.open_plan.as_mut() else {
+            continue;
+        };
+        if plan.accepts_revision(&call.call.arguments) {
+            continue;
+        }
+        let mut reason="Plan unchanged. Send the full plan with all open step names copied exactly, including steps completed now. Only change status. Put notes in report_progress. Do not repeat other actions.".to_owned();
+        if let Some(row) = store_of(deps)
+            .latest_event(st.run, EventKind::PlanUpdated)
+            .await?
+            && row.actor == Actor::Model
+            && row.seq <= st.last_seq
+            && let Some(data) = plan.recovery(&row.payload)
+        {
+            reason.push('\n');
+            reason.push_str(&data);
+        }
+        plan.rejected_update = true;
+        call.verdict = CallVerdict::Reject(reason);
+        rev.rejected += 1;
+    }
     Ok(())
 }
 
@@ -3631,7 +3684,7 @@ async fn model_output(
             );
             return finish_with(st, RunStatus::Blocked);
         };
-        if let Some(next) = goal_gate(deps, st).await? {
+        if let Some(next) = goal_gate(deps, st, Some(&text)).await? {
             return Ok(next);
         }
         if let Some(next) = audit_gate(deps, st).await? {
@@ -3672,6 +3725,7 @@ async fn model_output(
                 &mut st.memory,
                 &mut rev.calls,
             ));
+        guard_plan_updates(deps, st, &mut rev).await?;
         st.counters.empty_turns = 0;
         st.counters.forced_required = false;
         let finishing = rev
@@ -3703,7 +3757,7 @@ async fn model_output(
             push_nudges(st, &[OPERATOR_ACCESS.to_owned()])?;
             return Ok(Transition::Goto(BOUNDARY));
         }
-        if let Some(next) = goal_gate(deps, st).await? {
+        if let Some(next) = goal_gate(deps, st, Some(&rev.text)).await? {
             return Ok(next);
         }
         if crate::session_notes::nudge(deps, st)? {
@@ -4091,7 +4145,7 @@ async fn tools_node(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopE
             // Синтетические результаты — только вызовам без результата (CORE-105).
             st.conv.close_interrupted();
             if status == RunStatus::Done
-                && let Some(next) = goal_gate(deps, st).await?
+                && let Some(next) = goal_gate(deps, st, None).await?
             {
                 return Ok(next);
             }
@@ -4764,7 +4818,11 @@ async fn audit_gate(deps: &LoopDeps, st: &mut LoopState) -> Result<Option<Transi
     finish_with(st, RunStatus::Blocked).map(Some)
 }
 
-async fn goal_gate(deps: &LoopDeps, st: &mut LoopState) -> Result<Option<Transition>, LoopError> {
+async fn goal_gate(
+    deps: &LoopDeps,
+    st: &mut LoopState,
+    report: Option<&str>,
+) -> Result<Option<Transition>, LoopError> {
     use crate::quality::Verdict;
     let verdict = if let Some(goal) = &mut st.counters.goal {
         if goal.has_protection()
@@ -4787,10 +4845,56 @@ async fn goal_gate(deps: &LoopDeps, st: &mut LoopState) -> Result<Option<Transit
         Verdict::Accepted => Ok(None),
         Verdict::Retry(message) => {
             push_nudges(st, &[message])?;
+            if st.counters.goal.is_none() {
+                recover_plan(deps, st).await?;
+            }
             Ok(Some(Transition::Goto(BOUNDARY)))
         }
         Verdict::Blocked(message) => {
-            st.answer = Some(message);
+            st.answer = Some(
+                if let Some(text) = report.filter(|s| !s.trim().is_empty())
+                    && st.counters.goal.is_none()
+                    && let Some(plan) = st.counters.open_plan.as_mut().filter(|p| p.has_report())
+                {
+                    plan.partial_answer = true;
+                    let ru = st
+                        .task
+                        .chars()
+                        .chain(text.chars())
+                        .any(|c| ('\u{0400}'..='\u{04ff}').contains(&c));
+                    let mut answer = if ru {
+                        format!("**Частичный результат.** {message}\n\n{text}")
+                    } else {
+                        format!(
+                            "**Partial result.** {}\n\n{text}",
+                            plan.partial_summary_en()
+                        )
+                    };
+                    if let Some(row) = store_of(deps)
+                        .latest_event(st.run, EventKind::PlanUpdated)
+                        .await?
+                        && row.actor == Actor::Model
+                        && row.seq <= st.last_seq
+                        && let Some(names) = plan.pending_labels(&row.payload)
+                    {
+                        answer.push_str(if ru {
+                            "\n\n**Осталось по плану**\n"
+                        } else {
+                            "\n\n**Remaining steps**\n"
+                        });
+                        for label in names {
+                            let mark = "`".repeat(
+                                1 + label.split(|c| c != '`').map(str::len).max().unwrap_or(0),
+                            );
+                            let safe = escape_untrusted(label);
+                            answer.push_str(&format!("\n- {mark} {safe} {mark}"));
+                        }
+                    }
+                    answer
+                } else {
+                    message
+                },
+            );
             finish_with(st, RunStatus::Blocked).map(Some)
         }
     }

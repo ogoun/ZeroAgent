@@ -84,6 +84,18 @@ impl Token {
         self.1.as_deref().is_none_or(|expected| expected == base)
     }
 
+    /// Opaque project-specific verifier for a remembered UI consent. Neither the
+    /// token nor a reusable identifier across projects goes into the journal.
+    pub fn consent_fingerprint(&self, scope: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        hash.update(b"bfg/ui-memory/1\0");
+        hash.update(scope);
+        hash.update([0]);
+        hash.update(self.0.as_bytes());
+        format!("{:x}", hash.finalize())
+    }
+
     /// Значение — только транспорту (заголовок `Authorization`) и маске.
     pub(crate) fn expose(&self) -> &str {
         &self.0

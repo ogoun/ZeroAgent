@@ -91,6 +91,84 @@ test('split work watches locally, exposes only the summary, persists for this pr
   });
 });
 
+test('UI remembers an explicit primary per folder and does not fall back to cloud on a profile change',async({page},info)=>{
+  const picker=page.getByTitle('Выбрать модель',{exact:true});
+  let local=0,cloud=0;
+  const main=(_,res)=>{cloud++;answer(res,'cloud')};
+  await withHelper((_,res)=>{local++;answer(res,'Ответ локальной модели')},async helperUrl=>{
+    await withLocalModel(page,info,main,async({ready})=>{
+      await picker.click();
+      await page.getByRole('button',{name:'Выбрать helper',exact:true}).click();
+      await expect(picker).toHaveText('helper');
+      await ready();
+    },{script:true,helperUrl});
+    await withLocalModel(page,info,main,async()=>{
+      await expect(picker).toHaveText('helper');
+      await ask(page,'Продолжай','Ответ локальной модели');
+      expect(local).toBe(1);
+    },{script:true,helperUrl,trusted:true});
+    await withLocalModel(page,info,main,async()=>{
+      await expect(picker).toHaveText('main');
+    },{script:true,helperUrl,cwd:info.outputPath('secondFolder')});
+    await withHelper((_,res)=>res.end(),async changed=>{
+      await withLocalModel(page,info,main,async()=>{
+        await expect(picker).not.toHaveText(/main|helper/);
+        expect(cloud).toBe(0);
+      },{script:true,helperUrl:changed,trusted:true});
+    });
+  });
+});
+
+test('split work keeps the accepted plan on a renamed step, corrects it, and shows the reason for incomplete work',async({page},info)=>{
+  const names=['Inspect inventory','Check versions','Check routes','Verify restore','Check copies','Apply change','Verify health'];
+  let turns=0,feedback='',followup=[];
+  const plan=(done,change=false)=>tool('plan_update',{items:names.map((step,i)=>({
+    step:i===0&&change?step+' (missing receipt)':step,
+    status:done.includes(i)?'completed':'pending'
+  }))},'plan'+turns);
+  const main=(messages,res)=>{
+    turns++;
+    if(turns===1)return plan([1,2]);
+    if(turns===2)return plan([1,2,3,4],true);
+    if(turns===3){
+      feedback=JSON.stringify(messages.at(-1));
+      return plan([1,2,3,4]);
+    }
+    if(turns===4)return tool('report_progress',{done:'Verified copies',blocked:'Missing backup target',next:'Choose storage'},'progress');
+    if(turns===6){
+      followup=messages;
+      return answer(res,'Выбран отдельный диск');
+    }
+    return answer(res,'Проверки выполнены. Где сохранить резервную копию?');
+  };
+  await withHelper((_,res)=>res.end(),async helperUrl=>{
+    await withLocalModel(page,info,main,async({ready,home})=>{
+      await choose(page,true);await ready();
+      await ask(page,'Проверь готовность','Где сохранить резервную копию?');
+      expect(feedback).toContain('Plan unchanged');
+      expect(feedback).toContain('Inspect inventory');
+      expect(turns).toBe(5);
+      const feed=page.locator('.feed');
+      await expect(feed).toContainText('3 из 7');
+      await expect(feed).toContainText('Осталось по плану');
+      await expect(feed).toContainText('Локальный помощник helper · запросов 0');
+      await expect(feed).not.toContainText('исчезли');
+      const root=resolve(home,'projects');
+      const db=new DatabaseSync(resolve(root,readdirSync(root)[0],'journal.db'),{readOnly:true});
+      try{
+        const plans=db.prepare("select payload from events where kind='plan.updated' order by seq").all();
+        expect(plans.map(r=>JSON.parse(r.payload).completed)).toEqual([2,4]);
+        expect(db.prepare('select status from runs').get().status).toBe('blocked');
+      }finally{db.close()}
+      await ask(page,'/evidence','Препятствие · Missing backup target');
+      await ask(page,'На отдельный диск','Выбран отдельный диск');
+      expect(followup.some(m=>m.role==='user'&&m.content.includes('Проверь готовность'))).toBe(true);
+      expect(followup.some(m=>m.role==='assistant'&&m.content.includes('Где сохранить резервную копию?'))).toBe(true);
+      expect(followup.some(m=>m.role==='tool'||m.tool_calls?.length)).toBe(false);
+    },{script:true,helperUrl});
+  });
+});
+
 test('split team runs two readers concurrently on separate queues even with one local slot',async({page},info)=>{
   let parallel=false,waiting,serial=0;
   const seen=[];

@@ -1,0 +1,185 @@
+//! Choices made in the UI belong to this folder's journal, outside the project.
+//! Remembering a choice never creates trust, authenticates a token or changes
+//! the default for CLI jobs, scheduled jobs or another folder.
+use super::*;
+use serde_json::json;
+use za_llm::config::EndpointConfig;
+
+const MODEL: &str = "ui.primary";
+const MEMORY: &str = "ui.memory_access";
+
+fn profile(ep: &EndpointConfig) -> String {
+    let identity = json!([
+        ep.id,
+        ep.backend,
+        ep.effective_base_url(),
+        ep.model,
+        ep.key_ref,
+        ep.zam_proxy.as_ref().map(|p| (p.port, &p.key_ref)),
+        ep.pool() == za_llm::PoolKind::Cloud
+    ]);
+    blake3::hash(identity.to_string().as_bytes())
+        .to_hex()
+        .to_string()
+}
+
+async fn save(home: &Path, project: &Path, action: &str, payload: Value) -> Result<(), RunError> {
+    let dir = run::journal_dir(home, project)?;
+    let store = crate::journal::open_retrying_async(&dir).await?;
+    if store
+        .last_audit(action)
+        .await?
+        .is_some_and(|r| r.actor == "user" && r.action == action && r.payload == payload)
+    {
+        return Ok(());
+    }
+    store
+        .append_audit(AuditNew {
+            action: action.into(),
+            actor: "user".into(),
+            target: run::display_path(project),
+            payload,
+        })
+        .await?;
+    Ok(())
+}
+
+pub(super) async fn remember_model(
+    home: &Path,
+    project: &Path,
+    cfg: &AgentConfig,
+    id: Option<&str>,
+) {
+    if crate::ui::dialog::connected()
+        && let Some(ep) = cfg
+            .models
+            .iter()
+            .flat_map(|m| &m.endpoints)
+            .find(|ep| Some(ep.id.0.as_str()) == id)
+        && save(home, project, MODEL, json!({"profile":profile(ep)}))
+            .await
+            .is_err()
+    {
+        notice!(
+            "Could not remember the model for this folder.",
+            "Не удалось запомнить модель для этой папки."
+        );
+    }
+}
+
+pub(super) async fn restore_model(
+    home: &Path,
+    project: &Path,
+    cfg: &AgentConfig,
+    model: &mut Option<String>,
+) -> Result<(), RunError> {
+    if !run::journal_dir(home, project)?
+        .join(run::JOURNAL_FILE)
+        .is_file()
+    {
+        return Ok(());
+    }
+    let store = run::open_existing(home, project).await?;
+    if let Some(row) = store.last_audit(MODEL).await? {
+        // Removing a local profile must not silently route its tasks to a cloud default.
+        *model = cfg
+            .models
+            .iter()
+            .flat_map(|m| &m.endpoints)
+            .find(|ep| {
+                row.actor == "user" && row.action == MODEL && row.payload["profile"] == profile(ep)
+            })
+            .map(|ep| ep.id.0.clone());
+    }
+    Ok(())
+}
+
+async fn binding(
+    store: &ProjectStore,
+    project: &Path,
+    cfg: &AgentConfig,
+) -> Result<Option<String>, RunError> {
+    let Some(server) = cfg.memory.as_ref().filter(|s| s.enabled) else {
+        return Ok(None);
+    };
+    let Some(token) = memory_token_from_env() else {
+        return Ok(None);
+    };
+    let Some(grant) = store
+        .last_audit("trust.")
+        .await?
+        .filter(|g| g.action == audit_action::TRUST_GRANTED)
+    else {
+        return Ok(None);
+    };
+    // The verified trust set covers the solution file and project configuration.
+    let check = trust_check(store, project).await?;
+    if !check.trusted
+        || !check.set.files.contains_key(crate::memory::SOLUTION_FILE)
+        || !matches!(
+            crate::memory::project_access(project, &check.set)?,
+            crate::memory::ProjectAccess::Enabled
+        )
+    {
+        return Ok(None);
+    }
+    let identity = json!([server.url, server.machine, grant.hash, check.set.files]);
+    Ok(Some(
+        token.consent_fingerprint(identity.to_string().as_bytes()),
+    ))
+}
+
+pub(super) async fn fingerprint(home: &Path, project: &Path) -> Result<String, RunError> {
+    let cfg = config(home)?;
+    let store = run::open_existing(home, project).await?;
+    binding(&store, project, &cfg)
+        .await?
+        .ok_or(RunError::Recall("проверьте доверие и привязку к памяти"))
+}
+
+pub(super) async fn remember_memory(
+    home: &Path,
+    project: &Path,
+    mode: MemoryMode,
+    key: &str,
+) -> Result<(), RunError> {
+    let access = match mode {
+        MemoryMode::Read => "read",
+        MemoryMode::Full => "full",
+        MemoryMode::Hints => "hints",
+        MemoryMode::Off => "off",
+    };
+    save(home, project, MEMORY, json!({"access":access,"scope":key})).await
+}
+
+pub(super) async fn restore_memory(
+    home: &Path,
+    project: &Path,
+    cfg: &AgentConfig,
+) -> Result<MemoryMode, RunError> {
+    if !run::journal_dir(home, project)?
+        .join(run::JOURNAL_FILE)
+        .is_file()
+    {
+        return Ok(MemoryMode::Off);
+    }
+    let store = run::open_existing(home, project).await?;
+    let Some(row) = store.last_audit(MEMORY).await? else {
+        return Ok(MemoryMode::Off);
+    };
+    if row.actor != "user"
+        || row.action != MEMORY
+        || row.payload["access"] == "off"
+        || !binding(&store, project, cfg)
+            .await?
+            .is_some_and(|key| row.payload["scope"] == key)
+    {
+        return Ok(MemoryMode::Off);
+    }
+    Ok(match row.payload["access"].as_str() {
+        Some("full") => MemoryMode::Full,
+        Some("read") => MemoryMode::Read,
+        Some("hints") => MemoryMode::Hints,
+        _ => MemoryMode::Off,
+    })
+}

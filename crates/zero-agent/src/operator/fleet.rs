@@ -649,6 +649,9 @@ impl Args {
                 item["console"] = json!(info.console);
                 item["maintenance"] = json!(info.maintenance);
                 item["maintenance_required"] = json!(node.details.management.protected);
+                if !info.maintenance && info.console == Some(za_operator::ConsoleMode::Confirm) {
+                    item["recovery"] = json!("operator_update_needed");
+                }
                 item["service_paths"] = info.service_paths.into();
                 item["packages_check"] = info.packages.into();
                 item["packages_update_once"] =

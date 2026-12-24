@@ -181,6 +181,7 @@ test('node chat uses selected memory, writes in this solution and keeps local to
   const ask=async text=>{
     const input=page.getByLabel('Задача',{exact:true});
     await input.fill(text);
+    await expect(button('Отправить')).toBeEnabled();
     await input.press('Enter');
   };
   const button=name=>page.getByRole('button',{name,exact:true});
@@ -226,6 +227,7 @@ test('node chat uses selected memory, writes in this solution and keeps local to
       for(mode of ['full','read','hints','off']){
         await ask('/memory '+mode);
         if(mode!=='off')await button('Да (y)').click();
+        else await expect(feed).toContainText('Память выключена для новых задач.');
         await ready();
         const count=state.recalls.length;
         await ask(mode==='full'?'Проверь консоль на узле lab':'Проверь список всех узлов проекта');
@@ -378,6 +380,22 @@ test('project memory keeps the working directory, transfer draft, rights and per
         await expect(access).toHaveValue('read');
         await page.keyboard.press('Escape');
       },{home,cwd,trusted:true});
+      await withLocalModel(page,info,unexpected,async({ready})=>{
+        await expect(infoBar).toContainText('Память · чтение');
+        await open(settings);
+        await access.selectOption('full');
+        await button('Применить').click();
+        await confirm('сохранится');
+        await expect(infoBar).toContainText('Память · полный доступ');
+        await ready();
+      },{home,cwd,trusted:true});
+      await withLocalModel(page,info,unexpected,async()=>{
+        await expect(infoBar).toContainText('Память · полный доступ');
+      },{home,cwd,trusted:true});
+      writeFileSync(link,readFileSync(link,'utf8')+'\n# new trust set\n');
+      await withLocalModel(page,info,unexpected,async()=>{
+        await expect(infoBar).toContainText('выберите доступ');
+      },{home,cwd});
     }
     expect(calls).toBe(0);
   }finally{srv.stop()}
@@ -781,8 +799,11 @@ test('address edited in the UI, protected token, restart, no command or echo',as
       await expect(page.getByLabel('Режим работы')).toHaveValue('auto');
       await viewBinding();
       await showPrefs();
-      await expect(prefs).toContainText('Режим памятиВыберите доступ');
+      await expect(prefs).toContainText('Режим памятичтение');
       await page.keyboard.press('Escape');
+      await submitTask('/memory off');
+      await expect(page.locator('.info')).toContainText('выключена для задач');
+      await close();await start();
       const choose=name=>question.getByRole('button',{name,exact:true}).click();
       const before=b.hits.length;
       await submitTask('Отмени до отправки.');
@@ -827,6 +848,10 @@ test('address edited in the UI, protected token, restart, no command or echo',as
     await expect(page.locator('.info')).toContainText('Память · чтение');
     expect(a.state.sessions).toHaveLength(0);
     if(windows){
+      await close();await start();
+      await expect(page.locator('.info')).toContainText('Память · чтение');
+      await submitTask('/memory off');
+      await expect(page.locator('.info')).toContainText('выключена для задач');
       await close();await start();
       await submitTask('Первый локальный вопрос.');
       await question.getByRole('button',{name:'Без памяти',exact:true}).click();

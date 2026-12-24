@@ -36,6 +36,7 @@ pub struct Goal {
 pub(crate) enum Proof {
     // At most 24 steps. Bit i is set for a completed step at index i.
     Plan(Vec<String>, u32),
+    Progress(bool),
     Command(Option<String>, Option<Vec<artifacts::Artifact>>),
     Edit(std::path::PathBuf, String),
     Changed,
@@ -132,6 +133,11 @@ pub(crate) fn proof(call: &ToolCall, result: &ToolOutput) -> Option<Proof> {
             }
             _ => Some(Proof::Changed),
         },
+        "report_progress" if !result.is_error => Some(Proof::Progress(
+            args["blocked"]
+                .as_str()
+                .is_some_and(|s| !s.trim().is_empty()),
+        )),
         "plan_update" if !result.is_error => {
             let items = args["items"].as_array()?;
             let steps = items
@@ -170,6 +176,13 @@ pub struct OpenPlan {
     version: u32,
     total: u8,
     missing: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) rejected_update: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    reported_blocker: bool,
+    /// Only the final snapshot of a run with a visible, incomplete answer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub partial_answer: bool,
     previous_open: Option<u8>,
     attempts: u8,
 }
@@ -179,6 +192,7 @@ impl OpenPlan {
     /// Keep the fingerprint until the replacement plan is accepted, even
     /// across a pause. A normal message or quoted tool result has no effect.
     pub(crate) fn correct(&mut self, note: &str) {
+        self.reported_blocker = false;
         let note = note.trim();
         if let Some((old, new)) = note
             .strip_prefix("Замени шаг «")
@@ -256,6 +270,11 @@ impl OpenPlan {
 
     pub(crate) fn observe(slot: &mut Option<Box<Self>>, proofs: &[Proof]) {
         for proof in proofs {
+            if let Proof::Progress(blocked) = proof
+                && let Some(plan) = slot.as_mut()
+            {
+                plan.reported_blocker = *blocked;
+            }
             let Proof::Plan(steps, completed) = proof else {
                 continue;
             };
@@ -269,6 +288,7 @@ impl OpenPlan {
             }
             plan.withdrawn.clear();
             plan.replacements.clear();
+            plan.rejected_update = false;
             plan.total = labels.len() as u8;
             plan.pending = labels
                 .into_iter()
@@ -342,12 +362,17 @@ impl OpenPlan {
             return Verdict::Accepted;
         }
         let open = self.pending.len() as u8;
-        if self.attempts >= 2 || self.previous_open.is_some_and(|last| open >= last) {
+        if self.reported_blocker
+            || self.attempts >= 2
+            || self.previous_open.is_some_and(|last| open >= last)
+        {
             return Verdict::Blocked(format!(
                 "План не завершён. Открыто шагов {} из {}. {}Подробности в /evidence.",
                 open,
                 self.total,
-                if self.missing {
+                if self.rejected_update {
+                    "Последнее изменение не записано, потому что из него исчезли незакрытые шаги. Сохранён предыдущий план. "
+                } else if self.missing {
                     "Из плана исчезли незакрытые шаги. "
                 } else {
                     ""
@@ -357,9 +382,28 @@ impl OpenPlan {
         self.previous_open = Some(open);
         self.attempts += 1;
         Verdict::Retry(format!(
-            "{} Continue the open plan. Restore omitted unfinished steps. Do the work before marking steps completed via plan_update. Respect refusals. If blocked, explain why and keep unfinished steps open.",
+            "{} Continue the open plan. Keep step names verbatim. Check prior results before acting. Never repeat an operation just to update plan status. Respect refusals. If blocked, report_progress with blocked, explain why and keep unfinished steps open. Ask for decisions via ask_user when available.",
             self.summary()
         ))
+    }
+
+    pub(crate) fn partial_summary_en(&self) -> String {
+        let warning = if self.rejected_update {
+            " The last revision omitted unfinished steps. The previous plan was kept."
+        } else if self.missing {
+            " The last revision omitted unfinished steps."
+        } else {
+            ""
+        };
+        format!(
+            "{} of {} steps remain open.{warning} See /evidence for details.",
+            self.pending.len(),
+            self.total
+        )
+    }
+
+    pub(crate) fn has_report(&self) -> bool {
+        self.reported_blocker || self.pending.len() < self.total as usize
     }
 }
 
@@ -479,6 +523,7 @@ impl Goal {
     pub(crate) fn observe(&mut self, proofs: Vec<Proof>) {
         for observation in proofs {
             match observation {
+                Proof::Progress(_) => {}
                 Proof::Plan(steps, done) => {
                     let hash = plan_sha256(&steps);
                     if self.plan_sha256.is_none() {

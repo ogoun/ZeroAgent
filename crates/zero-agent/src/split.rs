@@ -222,7 +222,14 @@ pub(crate) async fn report(
             .await
         {
             if calls == 0 {
-                return;
+                if id == &choice.id {
+                    notice!(
+                        "Local helper {} · 0 calls. The main model handled the task.",
+                        "Локальный помощник {} · запросов 0. Задачу вела основная модель.",
+                        id
+                    );
+                }
+                continue;
             }
             notice!(
                 "{} {} · calls {} · input {} · output {} · unmetered {}",

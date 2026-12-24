@@ -117,7 +117,7 @@ window.memory=async (id,request,view,act,loadModule)=>{
     if(list.length)search.focus();
     return;
   }
-  add(d,'p','Доступ к проекту действует до выхода из bfg и требует подтверждения.');
+  add(d,'p','Выбранный доступ к памяти сохранится для доверенной папки после подтверждения.');
   const url=add(add(d,'label','Адрес сервера'),'input');
   url.type='url';url.placeholder='https://memory.example.org';url.autocomplete='off';
   url.value=state.url||'';url.maxLength=1024;url.spellcheck=false;

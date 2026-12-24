@@ -188,7 +188,8 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
     const address=el(main,'div',node.address?'IP · ':'IP появится при следующем подключении','node-ip');
     if(node.address)el(address,'span',node.address);
     address.title='IP последнего подключения Оператора. За NAT может отображаться адрес шлюза.';
-    const {group,node_auto}=node.details.management||{};
+    const {group,node_auto,protected:guarded}=node.details.management||{};
+    const {console,maintenance}=node.details.inventory||{};
     const input=el(line,'input','','directory-check');
     line.firstChild.replaceWith(input);
     input.type='checkbox';input.checked=selected.has(name);
@@ -198,11 +199,10 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
     const text=auto?automatic:confirm;
     const mode=button(main,text,()=>edit('override',[name],group,node_auto,true));
     mode.className='directory-mode'+(auto?' auto':'');
-    const guarded=!!node.details.management?.protected;
     if(node.recovery_unverified)el(main,'strong','срочно проверьте восстановление сервиса','directory-warning');
-    const guard=button(main,guarded?'Защита включена':'Защита обслуживания',()=>protection([name],!guarded,!!node.details.inventory?.maintenance));
+    const guard=button(main,guarded?'Защита включена':'Защита обслуживания',()=>protection([name],!guarded,!!maintenance));
     guard.className='directory-mode';
-    if(guarded&&!node.details.inventory?.maintenance)el(main,'small','Нужно обновить Оператор');
+    if(!maintenance&&console==='confirm')el(main,'small','Для отката обновите Оператор на узле.');
     if(group)el(main,'small',' · '+group);
     if(node_auto!=null)el(main,'small',' · '+'Индивидуально');
   };

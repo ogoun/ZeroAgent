@@ -50,6 +50,7 @@ pub(crate) use {message, notice};
 mod articles;
 mod backups;
 pub(crate) mod files;
+mod preferences;
 mod projects;
 mod sessions;
 pub(crate) use projects::overview;
@@ -785,11 +786,26 @@ impl Dialog {
         }
         self.paused = None;
         self.limit = None;
+        // Keep a question in the same conversation only when the controller
+        // explicitly published a partial answer. Refusals and loop failures
+        // have no such marker. The next turn still checks the full scope.
+        let partial_plan = matches!(
+            &outcome,
+            LoopOutcome::Finished {
+                status: RunStatus::Blocked,
+                answer: Some(_),
+                ..
+            }
+        ) && store
+            .latest_snapshot(run)
+            .await?
+            .is_some_and(|(_, s)| s["counters"]["open_plan"]["partial_answer"] == true);
         if let LoopOutcome::Finished {
-            status: status @ (RunStatus::Done | RunStatus::Partial),
+            status,
             answer: Some(answer),
             ..
         } = &outcome
+            && (partial_plan || matches!(status, RunStatus::Done | RunStatus::Partial))
         {
             match self.history.operator_answer(run, answer, masker) {
                 Some(crate::operator::direct::Route::One(target)) => notice!(
@@ -804,7 +820,9 @@ impl Dialog {
                     "Continuing with project nodes. Use /new for a local task.",
                     "Диалог с узлами проекта. Для локальной задачи введите /new."
                 ),
-                None if *status == RunStatus::Done => self.history.completed(store, run).await?,
+                None if *status == RunStatus::Done || partial_plan => {
+                    self.history.completed(store, run).await?
+                }
                 None => {}
             }
         }
@@ -813,6 +831,10 @@ impl Dialog {
                 status: RunStatus::Done | RunStatus::Partial,
                 ..
             } => {}
+            LoopOutcome::Finished {
+                status: RunStatus::Blocked,
+                ..
+            } if partial_plan => {}
             LoopOutcome::Finished {
                 status: RunStatus::Blocked,
                 ..
@@ -1041,7 +1063,33 @@ async fn request_memory(
         ),
         MemoryMode::Off => return Ok(Some(false)),
     };
-    let Some(yes) = confirm(prompt)? else {
+    let ui = crate::ui::dialog::connected();
+    let binding = if ui {
+        let Ok(key) = preferences::fingerprint(home, project).await else {
+            *current = MemoryMode::Off;
+            history.clear();
+            notice!(
+                "Check folder trust, the linked solution and project memory permissions.",
+                "Проверьте доверие к папке, привязку решения и разрешение памяти в проекте."
+            );
+            return Ok(Some(false));
+        };
+        Some(key)
+    } else {
+        None
+    };
+    let prompt = if ui {
+        format!(
+            "{prompt} {}",
+            copy(
+                "Remember this access for the trusted folder on subsequent starts.",
+                "Этот доступ сохранится для доверенной папки при следующих запусках."
+            )
+        )
+    } else {
+        prompt.to_owned()
+    };
+    let Some(yes) = confirm(&prompt)? else {
         return Ok(None);
     };
     if !yes {
@@ -1085,6 +1133,18 @@ async fn request_memory(
             }
         }
     }
+    if let Some(key) = binding {
+        if preferences::fingerprint(home, project).await.as_ref().ok() != Some(&key) {
+            *current = MemoryMode::Off;
+            history.clear();
+            notice!(
+                "The memory connection or trust changed. Choose access again.",
+                "Изменилось подключение к памяти или доверие. Выберите доступ заново."
+            );
+            return Ok(Some(false));
+        }
+        preferences::remember_memory(home, project, mode, &key).await?;
+    }
     *current = mode;
     history.clear();
     eprintln!("{message}");
@@ -1105,8 +1165,8 @@ fn memory_choice() -> io::Result<Option<MemoryMode>> {
         let data = serde_json::json!({"labels":labels,"numbered":false});
         crate::ui::dialog::output("choices", format_args!("{data}"));
         let Some(answer) = line(copy(
-            "ZeroAIMemory · Folder linked. Choose memory access for this project until you leave it.",
-            "ZeroAIMemory · Папка привязана, но доступ ещё не выбран. Как работать в этом проекте до выхода из него?",
+            "ZeroAIMemory · Folder linked. Choose memory access for this project. A confirmed choice is remembered.",
+            "ZeroAIMemory · Папка привязана, но доступ ещё не выбран. Как работать с памятью? Подтверждённый выбор сохранится.",
         ))?
         else {
             return Ok(None);
@@ -1172,6 +1232,12 @@ async fn in_project(
     }
     let initial = primary(&cfg);
     let mut model = initial.map(|ep| ep.id.0.clone());
+    if ui {
+        preferences::restore_model(home, &project, &cfg, &mut model).await?;
+        if !disconnected {
+            memory_mode = preferences::restore_memory(home, &project, &cfg).await?;
+        }
+    }
     if !crate::ui::dialog::connected() {
         eprintln!("ZeroAgent  ·  {}", plain(&project.to_string_lossy()));
         eprintln!(
@@ -1511,6 +1577,9 @@ async fn in_project(
                         "Нет такого подключения. Список доступен через /model."
                     );
                     continue;
+                }
+                if before != model || !id.is_empty() {
+                    preferences::remember_model(home, &project, &cfg, model.as_deref()).await;
                 }
                 if before != model {
                     chat.clear();
@@ -2247,6 +2316,10 @@ async fn in_project(
                         );
                     }
                     if previous != memory_mode {
+                        if memory_mode == MemoryMode::Off {
+                            preferences::remember_memory(home, &project, MemoryMode::Off, "")
+                                .await?;
+                        }
                         dialog.history.clear();
                     }
                     continue;
@@ -2269,6 +2342,9 @@ async fn in_project(
             "/memory" | "/memory hints" | "/memory full" | "/memory read" | "/memory off" => {
                 after_binding = None;
                 if text == "/memory off" || (text == "/memory" && memory_mode != MemoryMode::Off) {
+                    if ui {
+                        preferences::remember_memory(home, &project, MemoryMode::Off, "").await?;
+                    }
                     memory_mode = MemoryMode::Off;
                     without_memory = true;
                     dialog.history.clear();
@@ -2609,6 +2685,7 @@ async fn in_project(
                     if model.is_none() {
                         continue;
                     }
+                    preferences::remember_model(home, &project, &cfg, model.as_deref()).await;
                 }
                 let text = if !text.starts_with('/')
                     && attachment.is_none()
@@ -2705,6 +2782,17 @@ async fn in_project(
             }
         };
         let remote = matches!(&action,RunAction::New(n) if n.work.is_none() && n.review.is_none() && !n.task.starts_with("/goal ") && dialog.history.route(&n.task).is_some());
+        if ui
+            && memory_mode != MemoryMode::Off
+            && preferences::restore_memory(home, &project, &cfg).await? != memory_mode
+        {
+            memory_mode = MemoryMode::Off;
+            dialog.history.clear();
+            notice!(
+                "Memory settings or trust changed. Review access before continuing.",
+                "Настройки памяти или доверие изменились. Проверьте доступ перед продолжением."
+            );
+        }
         // A linked folder uses the same memory consent for local and node tasks.
         // An unbound folder must not force setup just to talk to a node.
         if (!remote || project.join(crate::memory::SOLUTION_FILE).is_file())

@@ -90,9 +90,9 @@ pub(super) fn spec(plan: bool, linked: bool) -> ToolSpec {
             props["rev"] = json!({"type":"integer"});
         }
         let description = if linked {
-            "Replace plan with items. Omit task and rev unless linking a memory task (k:id + current rev) to sync next_step."
+            "Send the full plan. Keep unfinished step names verbatim, even when completing them. Put findings in report_progress. Omit task and rev unless linking a memory task (k:id + current rev) to sync next_step."
         } else {
-            "Replace plan."
+            "Send the full plan. Keep unfinished step names verbatim, even when completing them. Put findings in report_progress."
         };
         ToolSchema {
             name: PLAN.into(),
@@ -102,7 +102,7 @@ pub(super) fn spec(plan: bool, linked: bool) -> ToolSpec {
     } else {
         ToolSchema {
             name: REPORT.into(),
-            description: "Record milestone.".into(),
+            description: "Record milestone. Omit blocked unless work cannot proceed. Ask the user for required decisions via ask_user when available.".into(),
             parameters: json!({"type":"object","properties":{
                 "done":{"type":"string"},"next":{"type":"string"},"blocked":{"type":"string"}
             },"required":["done","next"]}),

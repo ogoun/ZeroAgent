@@ -149,7 +149,7 @@ window.projectMemory=async(id,request,{session,field,feed},act,load)=>{
     update();
   };
   update();
-  el(area,'p','Доступ действует до выхода из проекта. При следующем запуске подтвердите его снова.');
+  el(area,'p','Доступ сохранится для этой папки. При смене доверия, решения, сервера или токена потребуется новое подтверждение.');
   const answer=feed?.findLast(row=>row.kind==='delta'&&row.origin===session.project&&row.run);
   if(state.mode==='full'&&state.binding&&!session.general){
     function panel(name,label){

@@ -624,6 +624,29 @@ pub(crate) async fn evidence(store: &ProjectStore, run: RunId) -> Result<Evidenc
     } else {
         text.push_str("План не записан.\n");
     }
+    if let Some(update) = store.latest_event(run, EventKind::ProgressReported).await?
+        && update.actor == za_protocol::Actor::Model
+    {
+        let mask =
+            za_memory::process_mask(crate::config::memory_token_from_env().as_ref()).current();
+        let _ = writeln!(text, "Отчёт модели · #{}", update.seq.0);
+        for (field, title) in [
+            ("done", "Сделано"),
+            ("blocked", "Препятствие"),
+            ("next", "Далее"),
+        ] {
+            if let Some(value) = update.payload[field]
+                .as_str()
+                .filter(|v| !v.trim().is_empty())
+            {
+                let _ = writeln!(
+                    text,
+                    "  {title} · {}",
+                    za_core::text::escape_untrusted(&mask.mask(value))
+                );
+            }
+        }
+    }
     let plan = std::mem::take(&mut text);
     let starts = store
         .recent_by_kind(run, EventKind::ToolStarted, 100)

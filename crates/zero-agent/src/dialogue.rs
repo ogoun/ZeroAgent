@@ -237,12 +237,11 @@ impl History {
             let row = context_record(store, prev, trust_seq)
                 .await?
                 .ok_or(CHANGED)?;
-            if row.payload["scope"].as_str() != Some(&scope)
-                || !store
-                    .get_run(prev)
-                    .await?
-                    .is_some_and(|r| r.status == RunStatus::Done)
-            {
+            if row.payload["scope"].as_str() != Some(&scope) {
+                return Err(CHANGED);
+            }
+            let status = store.get_run(prev).await?.ok_or(CHANGED)?.status;
+            if !matches!(status, RunStatus::Done | RunStatus::Blocked) {
                 return Err(CHANGED);
             }
             let Some(snap) = snapshot(store, prev).await? else {
@@ -255,7 +254,21 @@ impl History {
             {
                 return Err(CHANGED);
             }
-            let answer = assistant_text(store, &snap).await?;
+            let mut answer = assistant_text(store, &snap).await?;
+            if status == RunStatus::Blocked {
+                if !snap
+                    .counters
+                    .open_plan
+                    .as_ref()
+                    .is_some_and(|p| p.partial_answer)
+                {
+                    return Err(CHANGED);
+                }
+                answer.insert_str(
+                    0,
+                    "[Incomplete plan. Verify prior outcomes before acting.] ",
+                );
+            }
             let mut user = visible(&snap.task, cx.masker);
             let mut answer = visible(&answer, cx.masker);
             if user.trim().is_empty() || answer.trim().is_empty() {
