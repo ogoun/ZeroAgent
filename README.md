@@ -741,9 +741,9 @@ bfg operator run --recipes C:\ProgramData\bfg\recipes.toml
 
 #### Reading Operator results
 
-For a group check, the action card shows how many nodes returned a successful result on the current page. Expand it to see the affected names and reasons. A failed APT check leaves the update count unknown. On that node, check the distribution ID and codename in `/etc/os-release` and verify that `/usr/bin/python3 -I -c "import apt, apt_pkg"` succeeds.
+For a group check, the action card shows how many nodes returned a successful result on the current page. Expand it to see the affected names and reasons. If a Debian or Ubuntu worker reports that the built-in APT check is unsupported, ZeroAgent automatically checks the distribution ID, codename and Python APT modules on that node when its console allows the diagnostic. It also tries `apt list --upgradable` against the local index. This count includes all candidates and may include held packages. It cannot establish which security patches can be installed. If no count is available, the result stays unknown.
 
-The Operator runs commands on the node. ZeroAgent uses their results to plan the next step. A cloud model can receive node names, status and command output. The local privacy check covers this context too. Use a local model for tasks whose output must stay local.
+The Operator runs commands on the node. ZeroAgent uses their results to plan the next step. A cloud model can receive node names, status and command output. ZeroAgent omits instance names in recognized systemd service listings. If either output stream fails the local privacy check, ZeroAgent withholds both streams for that node and marks the result. The model still receives the exit code and other safe results. The entire outgoing request must pass the final check. Use a local model for tasks whose output must stay local.
 
 #### Worker permissions and package updates
 
@@ -751,7 +751,7 @@ Update the controller first. Replace `bfg` on each node and restart the Operator
 
 `bfg operator run` and automatic startup enable built-in actions within the account’s OS permissions. A regular user service cannot install system updates. On Windows, security updates require an elevated administrator account. Use `bfg operator run --read-only` for checks only. The compatibility flags `--allow-listeners` and `--allow-security-updates` select narrower sets of actions. Use a named recipe for recurring scripts.
 
-On Debian and Ubuntu, install the system package `python3-apt`. A package check counts available upgrades in the local APT cache without refreshing it. That count can be stale. Installation requires root and confirmation. Choose security patches from the configured distribution security repository or a one-time upgrade of installed packages from trusted APT sources. Both actions refresh indexes, skip held packages and stop if removals, new installations or dependency repair are required. Services may restart during installation. The Operator reports installed and remaining counts and the presence of `/run/reboot-required` without rebooting the node. For application health checks, use a local recipe.
+On Debian and Ubuntu, built-in updates require `python3-apt`. A package check reads the local APT cache without refreshing it. That count can be stale. Installation requires root and follows the node’s approval mode. Choose security patches from the configured distribution security repository or a one-time upgrade of installed packages from trusted APT sources. Both actions refresh indexes, skip held packages and stop if removals, new installations or dependency repair are required. Services may restart during installation. The Operator reports installed and remaining counts and the presence of `/run/reboot-required` without rebooting the node. For application health checks, use a local recipe.
 
 ## Measure usage
 

@@ -46,13 +46,26 @@ pub(super) fn outcome(result: Result<super::Result<Value>, tokio::task::JoinErro
                 }
                 for r in rows {
                     let result = &r["result"];
+                    let apt = r.get("apt").and_then(|v| {
+                        serde_json::from_value::<za_core::OperatorApt>(v.clone()).ok()
+                    });
+                    let counted = apt
+                        .as_ref()
+                        .and_then(|a| a.cached_upgradable)
+                        .is_some_and(|n| {
+                            result["packages"]["source"] == "apt_list"
+                                && result["packages"]["available"] == n
+                        });
                     let notice = match result.as_str() {
+                        _ if counted => Some(AptPrerequisites),
                         Some("pending") => Some(Pending),
                         Some("busy") => Some(Busy),
                         Some("offline") => Some(Offline),
                         Some("denied") => Some(Denied),
                         Some("unsupported") => Some(match r["reason"].as_str() {
                             Some("apt_prerequisites") => AptPrerequisites,
+                            Some("apt_restricted") => AptRestricted,
+                            Some("apt_unknown") => AptUnknown,
                             Some("apt_unavailable") => AptUnavailable,
                             Some("not_advertised") => NotAdvertised,
                             _ => Unsupported,
@@ -73,14 +86,15 @@ pub(super) fn outcome(result: Result<super::Result<Value>, tokio::task::JoinErro
                         _ => None,
                     };
                     if let Some(msg) = notice {
-                        if !out.is_error {
+                        if !out.is_error && !counted {
                             out.operator_notice = Some(msg);
                         }
-                        out.is_error |= msg != Pending;
+                        out.is_error |= msg != Pending && !counted;
                         if let Some(name) = r["name"].as_str().filter(|s| za_operator::label(s)) {
                             summary.issues.push(za_core::OperatorIssue {
                                 node: name.to_owned(),
                                 code: msg,
+                                apt,
                                 exit: result["command"]["code"]
                                     .as_i64()
                                     .and_then(|n| i32::try_from(n).ok()),

@@ -741,6 +741,79 @@ async fn group_review_is_atomic_and_tracks_mixed_os_results() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn package_check_diagnoses_a_legacy_debian_worker_and_recovers_the_cached_count() {
+    use super::super::{fleet, probe, tool};
+    use serde_json::json;
+    use za_operator::{ConsoleMode, ConsoleResult, Inventory, Platform, Report};
+    let temp = Home::new();
+    let dir = &temp.0;
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut db = Registry::open(dir, true).unwrap();
+    let t = now().unwrap();
+    let ticket = db.issue("lab", t).unwrap().0;
+    let mut worker = Operator::from_invite(socket.local_addr().unwrap(), &ticket, t).unwrap();
+    let server = tokio::spawn({
+        let home = dir.clone();
+        async move { serve(&home, socket).await }
+    });
+    let inv = Inventory {
+        platform: Platform::Debian,
+        packages: true,
+        console: Some(ConsoleMode::Confirm),
+        ..Default::default()
+    };
+    worker.check_in(t, inv.clone()).await.unwrap();
+    let nodes = fleet::direct_member(&db.node("lab").unwrap(), "lab").unwrap();
+    let home = dir.clone();
+    let request = tokio::task::spawn_blocking(move || {
+        let args = serde_json::from_value(json!({"node":"lab","action":"packages_check"})).unwrap();
+        probe::query(
+            &Registry::open(&home, false).unwrap(),
+            &args,
+            &nodes,
+            None,
+            Kind::PackageCheck,
+        )
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        for round in 0..2 {
+            let job=loop {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                if let Some(job)=worker.check_in(now().unwrap(),inv.clone()).await.unwrap() {break job;}
+            };
+            let report=if round==0 {
+                assert_eq!(job.kind,Kind::PackageCheck);
+                Report::Unsupported
+            } else {
+                let cmd=worker.take_command().unwrap();
+                assert_eq!(job.kind,Kind::Command(cmd.id()));
+                assert!(cmd.text.contains("apt_pkg"));
+                Report::Command(ConsoleResult{ code:0,
+                    stdout:json!({"os_id":true,"codename":true,"python3_apt":false,"cached_upgradable":7}).to_string(),
+                    stderr:String::new(), truncated:false })
+            };
+            worker.complete(job,report).unwrap();
+            worker.deliver().await.unwrap();
+        }
+    }).await.unwrap();
+    let receipt = request.await.unwrap().unwrap();
+    assert_eq!(receipt["nodes"][0]["result"]["packages"]["available"], 7);
+    let output = tool::outcome(Ok(Ok(receipt)));
+    assert!(!output.is_error && output.content.contains("apt_list"));
+    let summary = output.operator_summary.unwrap();
+    assert!(!summary.issues[0].apt.as_ref().unwrap().python3_apt);
+    assert!(
+        worker
+            .check_in(now().unwrap(), inv)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    server.abort();
+    let _ = server.await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stale_operator_rejoins_during_a_single_read_after_restart() {
     use super::super::{direct, fleet, listener, probe, tool};
     use serde_json::json;

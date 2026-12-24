@@ -223,6 +223,8 @@ pub enum OperatorNotice {
     Denied,
     Unsupported,
     AptPrerequisites,
+    AptRestricted,
+    AptUnknown,
     AptUnavailable,
     NotAdvertised,
     Protocol,
@@ -245,6 +247,16 @@ pub struct OperatorIssue {
     pub node: String,
     pub code: OperatorNotice,
     pub exit: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub apt: Option<OperatorApt>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OperatorApt {
+    pub os_id: bool,
+    pub codename: bool,
+    pub python3_apt: bool,
+    pub cached_upgradable: Option<u32>,
 }
 
 /// Результат вызова инструмента; сериализуется в квитанцию эффекта.

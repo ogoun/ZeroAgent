@@ -628,6 +628,10 @@ impl Controller {
                         Ack::Ready(None)
                     }
                 } else if next.is_none()
+                    && let Some((job, cmd)) = node.queue.check_apt(inventory, now)?
+                {
+                    Ack::Command(job, cmd)
+                } else if next.is_none()
                     && inventory.self_update
                     && inventory
                         .version

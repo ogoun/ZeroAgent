@@ -529,7 +529,15 @@ impl Args {
                     | R::Packages { .. }
                     | R::Updated { .. } => "completed",
                     R::Interrupted | R::Expired => "unknown",
-                    R::Unsupported => "unsupported",
+                    R::Unsupported => match row.apt {
+                        Some(za_operator::AptDiagnosis::Pending) => "issued",
+                        Some(za_operator::AptDiagnosis::Checked(f))
+                            if f.cached_upgradable.is_some() =>
+                        {
+                            "completed"
+                        }
+                        _ => "unsupported",
+                    },
                     R::Denied => "denied",
                     _ => "failed",
                 }

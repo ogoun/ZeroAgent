@@ -185,8 +185,16 @@ fn operator_message(code: Option<&str>, failed: bool) -> Option<&'static str> {
             "Это действие на узле недоступно.",
         ),
         Some("apt_prerequisites") => (
-            "The Operator responded but could not use APT. Check python3-apt and ID/VERSION_CODENAME in /etc/os-release.",
-            "Оператор ответил, но проверка APT недоступна. Проверьте python3-apt и поля ID и VERSION_CODENAME в /etc/os-release.",
+            "The built-in APT check needs python3-apt, ID and VERSION_CODENAME. The cause was not recorded.",
+            "Для встроенной проверки нужны python3-apt, ID и VERSION_CODENAME. Причина отказа не записана.",
+        ),
+        Some("apt_restricted") => (
+            "The built-in APT check failed. The Operator does not allow additional diagnostics.",
+            "Встроенная проверка APT не сработала. Оператор не разрешает дополнительную диагностику.",
+        ),
+        Some("apt_unknown") => (
+            "The built-in APT check failed. Automatic diagnostics returned no verified result.",
+            "Встроенная проверка APT не сработала. Автоматическая диагностика не дала подтверждённого результата.",
         ),
         Some("apt_unavailable") => (
             "This Operator does not advertise APT checks. The built-in check requires Debian or Ubuntu.",

@@ -9,7 +9,10 @@ mod paths;
 pub use paths::{ServicePaths, UnitPaths, location_key, location_path};
 mod queue;
 pub mod release;
-pub use queue::{Frequency, Job, Kind, Overview, Report, ResultRow, Schedule, ServiceState};
+pub use queue::{
+    AptDiagnosis, AptFacts, Frequency, Job, Kind, Overview, Report, ResultRow, Schedule,
+    ServiceState,
+};
 mod transport;
 pub use pairing::{Controller, Listener, Operator, Record, Request, Response, Status};
 

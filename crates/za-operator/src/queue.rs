@@ -2,6 +2,8 @@
 //! side effect. Losing a reply may leave a result unknown, never rerun a change.
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
+mod apt;
+pub use apt::{AptDiagnosis, AptFacts};
 mod reboot;
 const DAY: u64 = 86400;
 const MAX_PORTS: usize = 256;
@@ -134,11 +136,15 @@ pub struct ResultRow {
     pub job: Job,
     pub at: u64,
     pub report: Report,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apt: Option<AptDiagnosis>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Queue {
     sequence: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    apt_check: Option<apt::Check>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reboot_check: Option<reboot::Check>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -300,6 +306,7 @@ impl Queue {
     }
 
     pub fn revoke_grant(&mut self, version: &str) {
+        self.revoke_apt(version);
         self.schedules.retain(|s| {
             !s.batch
                 .is_some_and(|id| self.grants.get(&id).is_some_and(|x| x == version))
@@ -406,8 +413,11 @@ impl Queue {
                 first_run: next.first_run.or(Some(job.id)),
                 ..next
             });
-        } else if let Some(id) = next.batch {
-            self.grants.remove(&id);
+        } else if let Some(id) = next.batch
+            && let Some(grant) = self.grants.remove(&id)
+            && next.kind == Kind::PackageCheck
+        {
+            self.start_apt(job, grant);
         }
         if next.frequency == Frequency::Once
             && now - next.due
@@ -429,7 +439,7 @@ impl Queue {
     }
 
     pub fn finish(&mut self, id: u64, report: Report, now: u64) -> Result<()> {
-        if self.finish_reboot(id, &report, now) {
+        if self.finish_reboot(id, &report, now) || self.finish_apt(id, &report, now) {
             return Ok(());
         }
         if self
@@ -457,10 +467,12 @@ impl Queue {
             }
         }
         self.active = None;
+        let apt = self.apt_result(job, &report);
         self.history.push(ResultRow {
             job,
             at: now,
             report,
+            apt,
         });
         // A service name is caller-selected. Keep a separate bounded history.
         if job.kind.service_query() {

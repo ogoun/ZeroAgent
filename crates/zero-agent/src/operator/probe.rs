@@ -116,10 +116,11 @@ pub(super) fn query(
                 .rev()
                 .find(|r| r.job.batch == Some(receipt) && r.job.kind == kind)
             {
-                rows[i]["result"] = json!(r.report);
-                if kind == Kind::PackageCheck && r.report == za_operator::Report::Unsupported {
-                    rows[i]["reason"] = json!("apt_prerequisites");
+                if r.apt == Some(za_operator::AptDiagnosis::Pending) {
+                    rest.push((i, name, node));
+                    continue;
                 }
+                record(&mut rows[i], r);
             } else {
                 rest.push((i, name, node));
             }
@@ -135,13 +136,38 @@ pub(super) fn query(
     Ok(explain(reply))
 }
 
+fn record(row: &mut Value, receipt: &za_operator::ResultRow) {
+    use za_operator::{AptDiagnosis, Report};
+    row["result"] = json!(receipt.report);
+    if receipt.job.kind != Kind::PackageCheck || receipt.report != Report::Unsupported {
+        return;
+    }
+    match receipt.apt {
+        Some(AptDiagnosis::Pending) => row["result"] = json!("pending"),
+        Some(AptDiagnosis::Checked(facts)) => {
+            row["apt"] = json!(facts);
+            row["reason"] = json!("apt_prerequisites");
+            if let Some(n) = facts.cached_upgradable {
+                row["result"] = json!({"packages":{"available":n,"source":"apt_list"}});
+            }
+        }
+        Some(AptDiagnosis::Unavailable) => row["reason"] = json!("apt_restricted"),
+        Some(AptDiagnosis::Unknown) => row["reason"] = json!("apt_unknown"),
+        None => row["reason"] = json!("apt_prerequisites"),
+    }
+}
+
 fn explain(mut reply: Value) -> Value {
-    if reply["nodes"]
-        .as_array()
-        .is_some_and(|rows| rows.iter().any(|r| r["reason"] == "apt_prerequisites"))
-    {
+    if reply["nodes"].as_array().is_some_and(|rows| {
+        rows.iter().any(|r| {
+            matches!(
+                r["reason"].as_str(),
+                Some("apt_prerequisites" | "apt_unknown" | "apt_restricted")
+            )
+        })
+    }) {
         reply["apt_prerequisites"] = json!(
-            "Operator responded but could not use APT. Check ID and VERSION_CODENAME in /etc/os-release and imports apt and apt_pkg in /usr/bin/python3 -I. This is not a zero update count. Diagnose only affected nodes before considering changes."
+            "The built-in APT action is unavailable on the indicated nodes. Use the automatic diagnosis: os_id = Debian/Ubuntu, codename = VERSION_CODENAME present, python3_apt = apt and apt_pkg importable. apt_list counts cached candidates only, possibly stale, not security-only or proof of installability. Missing counts are unknown. Continue unaffected nodes. Do not ask the user to run checks. Use only permitted read-only observations to fill gaps. Never treat a check as permission to install or broaden a security-only request."
         );
     }
     let rows = reply["nodes"].as_array().unwrap();
@@ -245,7 +271,8 @@ pub(super) fn command(
     let mut rows = Vec::new();
     let mut size = 0;
     for (name, node) in selected.into_iter().skip(args.offset).take(80) {
-        let result = loop {
+        let mut row = json!({"name":name});
+        loop {
             let hub = db.node(name)?;
             verify(&hub, name, node, scope)?;
             let overview = hub.overview(name).ok_or(Error::Changed)?;
@@ -256,21 +283,24 @@ pub(super) fn command(
                 .find(|r| r.job.batch == Some(batch))
             {
                 if let Some(out) = hub.command_result(name, batch, owner) {
-                    break json!({"command":out});
+                    row["result"] = json!({"command":out});
+                } else {
+                    record(&mut row, r);
                 }
-                break json!(r.report);
+                break;
             }
             if !overview.schedules.iter().any(|s| s.batch == Some(batch))
                 && !overview.active.is_some_and(|j| j.batch == Some(batch))
             {
-                break json!("unknown");
+                row["result"] = json!("unknown");
+                break;
             }
             if start.elapsed() >= Duration::from_secs(if args.batch.is_some() { 12 } else { 32 }) {
-                break json!("pending");
+                row["result"] = json!("pending");
+                break;
             }
             std::thread::sleep(Duration::from_millis(350));
-        };
-        let row = json!({"name":name,"result":result});
+        }
         size += row.to_string().len() + 1;
         if size > 12288 && !rows.is_empty() {
             break;

@@ -101,7 +101,13 @@ pub(super) fn page(mask: &SecretMasker, p: &Value) -> Option<Page> {
     if count == 0 || count > 80 || count > total || issues.len() as u64 > count {
         return None;
     }
-    let ok = count - issues.len() as u64;
+    let ok = count
+        - issues
+            .iter()
+            .filter(|issue| {
+                issue["code"] != "apt_prerequisites" || !issue["apt"]["cached_upgradable"].is_u64()
+            })
+            .count() as u64;
     let mut parts = Vec::new();
     if total > 1 {
         parts.push(format!("{} {ok}/{count}", copy("Successful", "Успешно")));
@@ -116,7 +122,11 @@ pub(super) fn page(mask: &SecretMasker, p: &Value) -> Option<Page> {
     for issue in issues {
         let name = field(mask, &issue["node"], 48);
         let code = issue["code"].as_str()?;
-        let message = super::operator_message(Some(code), code != "pending")?;
+        let message = if code == "apt_prerequisites" && !issue["apt"].is_null() {
+            apt_message(serde_json::from_value(issue["apt"].clone()).ok()?)
+        } else {
+            super::operator_message(Some(code), code != "pending")?.to_owned()
+        };
         let mut line = format!("{name} · {message}");
         if total > 1
             && let Some(n) = issue["exit"].as_i64()
@@ -147,10 +157,66 @@ pub(super) fn page(mask: &SecretMasker, p: &Value) -> Option<Page> {
     })
 }
 
+fn apt_message(facts: za_core::OperatorApt) -> String {
+    let mut parts = Vec::new();
+    if !facts.os_id {
+        parts.push(copy(
+            "ID is not Debian or Ubuntu",
+            "ID не соответствует Debian или Ubuntu",
+        ));
+    }
+    if !facts.codename {
+        parts.push(copy(
+            "VERSION_CODENAME is missing",
+            "Отсутствует VERSION_CODENAME",
+        ));
+    }
+    if !facts.python3_apt {
+        parts.push(copy(
+            "Cannot import python3-apt modules",
+            "Не удалось загрузить модули python3-apt",
+        ));
+    }
+    if parts.is_empty() {
+        parts.push(copy(
+            "Built-in check failed despite available prerequisites",
+            "Встроенная проверка не сработала, хотя все зависимости доступны",
+        ));
+    }
+    let count = match facts.cached_upgradable {
+        Some(n) => format!(
+            "{} · {n}",
+            copy(
+                "Cached APT candidates",
+                "Обновлений по локальному индексу APT"
+            )
+        ),
+        None => copy("Upgrade count unknown", "Число обновлений неизвестно").to_owned(),
+    };
+    format!("{} · {count}", parts.join(" · "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn diagnosed_package_check_shows_the_cause_and_counts_only_known_results() {
+        let mask = SecretMasker::default();
+        let mut receipt = json!({"name":"operator_task","operator_summary":{
+            "received":18,"total":18,"issues":[{"node":"demo","code":"apt_prerequisites",
+                "apt":{"os_id":true,"codename":true,"python3_apt":false,"cached_upgradable":7}}]
+        }});
+        let page1 = page(&mask, &receipt).unwrap();
+        assert!(!page1.partial);
+        for field in ["18/18", "demo", "python3-apt", "· 7"] {
+            assert!(page1.summary.contains(field));
+        }
+        receipt["operator_summary"]["issues"][0]["apt"]["cached_upgradable"] = Value::Null;
+        let unknown = page(&mask, &receipt).unwrap();
+        assert!(unknown.partial && unknown.summary.contains("17/18"));
+    }
 
     #[test]
     fn package_page_names_the_exception_and_preserves_every_other_issue() {

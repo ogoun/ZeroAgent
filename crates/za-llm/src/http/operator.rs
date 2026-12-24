@@ -2,7 +2,7 @@
 //! serialization and the complete cloud privacy check. Includes resumed runs.
 use crate::{Message, Part, Role};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 // Batch numbers are minted by the controller (52 bits). Keep all bits, but
 // distinguish them from phone and card numbers. No changes inside free text.
@@ -54,17 +54,51 @@ fn overview(v: &mut Value) {
     }
 }
 
-// Only known systemd instance formats in the unit column. Drop instance IDs,
-// never encode an arbitrary address or rewrite a user's prompt/command.
-fn services(text: &str) -> String {
-    fn unit_line(line: &str) -> Option<String> {
+// A systemd instance in the unit column resembles mail. Keep the template and
+// state, drop the entire instance. No rewriting of user prompts or commands.
+fn services(text: &str, systemctl: bool) -> String {
+    fn unit_line(line: &str, systemctl: bool) -> Option<String> {
         let trimmed = line.trim_start();
         let start = trimmed
             .strip_prefix("FAILED ")
             .or_else(|| trimmed.strip_prefix("● "))
             .unwrap_or(trimmed);
-        let unit = start.split_ascii_whitespace().next()?;
+        let mut columns = start.split_ascii_whitespace();
+        let unit = columns.next()?;
         let (name, instance) = unit.strip_suffix(".service")?.split_once('@')?;
+        if instance.is_empty()
+            || instance.contains('@')
+            || name.is_empty()
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
+        {
+            return None;
+        }
+        let listed = systemctl
+            && matches!(
+                columns.next(),
+                Some(
+                    "loaded"
+                        | "active"
+                        | "inactive"
+                        | "failed"
+                        | "activating"
+                        | "deactivating"
+                        | "reloading"
+                        | "not-found"
+                        | "masked"
+                        | "enabled"
+                        | "disabled"
+                        | "static"
+                        | "indirect"
+                        | "generated"
+                        | "transient"
+                        | "alias"
+                        | "linked"
+                        | "bad"
+                )
+            );
         let known = match name {
             "user" | "container-getty" | "getty" | "serial-getty" | "user-runtime-dir" => {
                 !instance.is_empty()
@@ -74,7 +108,7 @@ fn services(text: &str) -> String {
             "postfix" => instance == "-",
             _ => false,
         };
-        known.then(|| {
+        (known || listed).then(|| {
             format!(
                 "{}{name}@.service [instance omitted]{}",
                 &line[..line.len() - start.len()],
@@ -83,12 +117,12 @@ fn services(text: &str) -> String {
         })
     }
     text.split('\n')
-        .map(|line| unit_line(line).unwrap_or_else(|| line.to_owned()))
+        .map(|line| unit_line(line, systemctl).unwrap_or_else(|| line.to_owned()))
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-fn prepare(content: &mut String) {
+fn prepare(content: &mut String, systemctl: bool) {
     let Some((prefix, body)) = content.split_once('\n') else {
         return;
     };
@@ -101,33 +135,61 @@ fn prepare(content: &mut String) {
     batch(&mut value);
     overview(&mut value);
     if let Some(rows) = value.get_mut("nodes").and_then(Value::as_array_mut) {
+        let mut withheld = false;
         for row in rows {
             overview(row);
-            if let Some(Value::String(stdout)) = row.pointer_mut("/result/command/stdout")
+            let Some(cmd) = row
+                .pointer_mut("/result/command")
+                .and_then(Value::as_object_mut)
+            else {
+                continue;
+            };
+            if let Some(Value::String(stdout)) = cmd.get_mut("stdout")
                 && stdout.contains('@')
             {
-                *stdout = services(stdout);
+                *stdout = services(stdout, systemctl);
             }
+            // Both streams are untrusted. Never replace individual matches in
+            // arbitrary output. The entire wire body is checked again with the
+            // endpoint credentials immediately before sending.
+            if super::privacy::checked_body(cmd, &[]).is_err() {
+                cmd.remove("stdout");
+                cmd.remove("stderr");
+                cmd.insert("output_withheld".into(), true.into());
+                withheld = true;
+            }
+        }
+        if withheld {
+            value["privacy"] = "Some command output was withheld locally. Use only visible evidence. Do not retry the command, expose or reconstruct hidden values. If needed, request a narrower read-only count or status.".into();
         }
     }
     *content = format!("{prefix}\n{value}");
 }
 
 pub(crate) fn prepare_operator_results(messages: &mut [Message]) {
-    let mut ids = HashSet::new();
+    let mut ids = HashMap::new();
     for message in messages {
         for part in &mut message.parts {
             match part {
                 Part::ToolCall(call) if message.role == Role::Assistant => {
                     if call.name == "operator_task" {
-                        ids.insert(call.id.clone());
+                        let systemctl = call.arguments["command"].as_str().is_some_and(|s| {
+                            let mut words = s.split_ascii_whitespace();
+                            matches!(words.next(), Some("systemctl" | "/usr/bin/systemctl"))
+                                && matches!(words.next(), Some("list-units" | "list-unit-files"))
+                        });
+                        ids.insert(call.id.clone(), systemctl);
                     } else {
                         ids.remove(&call.id);
                     }
                 }
                 Part::ToolResult {
                     call_id, content, ..
-                } if message.role == Role::Tool && ids.remove(call_id) => prepare(content),
+                } if message.role == Role::Tool => {
+                    if let Some(systemctl) = ids.remove(call_id) {
+                        prepare(content, systemctl);
+                    }
+                }
                 _ => {}
             }
         }
@@ -192,18 +254,42 @@ mod tests {
     }
 
     #[test]
-    fn arbitrary_output_and_unrelated_tools_still_block() {
-        for (name, stdout) in [
-            ("operator_task", "user@example.org"),
-            ("operator_task", "user@0.service login@example.org"),
-            ("operator_task", "user@0.service 1234567890123456"),
-            ("operator_task", "password=example"),
-            ("other", "user@0.service"),
+    fn systemctl_templates_keep_states_and_drop_unknown_instances() {
+        let mut messages = history(
+            "operator_task",
+            "postgresql@16-main.service active\nbackup@my-db.service failed\nnginx.service active",
+        );
+        let Part::ToolCall(call) = &mut messages[0].parts[0] else {
+            panic!()
+        };
+        call.arguments["command"] =
+            "systemctl list-units --type=service --all | awk '{print $1,$3}'".into();
+        prepare_operator_results(&mut messages);
+        let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
+        assert!(wire.contains("postgresql@.service [instance omitted] active"));
+        assert!(wire.contains("backup@.service [instance omitted] failed"));
+        assert!(wire.contains("nginx.service active"));
+        assert!(!wire.contains("my-db") && !wire.contains("output_withheld"));
+    }
+
+    #[test]
+    fn unsafe_command_output_stays_local_and_other_nodes_remain_usable() {
+        for stdout in [
+            "user@example.org",
+            "user@0.service login@example.org",
+            "user@0.service 1234567890123456",
+            "password=example",
+            r#"{"pass\u0077ord":"example"}"#,
         ] {
-            let mut messages = history(name, stdout);
+            let mut messages = history("operator_task", stdout);
             prepare_operator_results(&mut messages);
-            assert!(checked_body(&messages, &[]).is_err());
+            let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
+            assert!(wire.contains("output_withheld") && wire.contains("lab2"));
+            assert!(!wire.contains("stdout") && !wire.contains("example"));
         }
+        let mut other = history("other", "user@0.service");
+        prepare_operator_results(&mut other);
+        assert!(checked_body(&other, &[]).is_err());
         let mut unpaired = history("operator_task", "user@0.service");
         prepare_operator_results(&mut unpaired[1..]);
         assert!(checked_body(&unpaired, &[]).is_err());
