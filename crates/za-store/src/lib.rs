@@ -15,6 +15,7 @@ pub mod backup;
 mod blobs;
 mod effects;
 mod events;
+mod fork;
 mod migrate;
 mod reader;
 mod runs;

@@ -152,6 +152,64 @@ test('compare similar paused tasks on a phone and resume only the selected run',
   },{script:true});
 });
 
+test('resume a cancelled model stream in a copy on a different endpoint after one edit',async({page},info)=>{
+  test.setTimeout(50000);
+  const calls=[];
+  await withLocalModel(page,info,(messages,response)=>{
+    const n=calls.push(messages);
+    if(n===1)return action(n,'edit',{path:'once.txt',old:'',new:'ONLY-ONCE'});
+    if(n===2 || n===3)return hold(response);
+    finish(response,'Готово после восстановления.');
+  },async({cwd,home,ready})=>{
+    await page.setViewportSize({width:390,height:844});
+    await send(page,'Сохрани ONLY-ONCE в once.txt и проверь результат.');
+    await expect.poll(()=>calls.length).toBe(2);
+    await button(page,'Пауза').click();
+    await ready();
+    await send(page,'/resume');
+    const row=page.locator('.choices details');
+    await row.locator('summary').click();
+    await row.getByRole('button',{name:/Продолжить · first/}).click();
+    await expect.poll(()=>calls.length).toBe(3);
+    await button(page,'Отменить').click();
+    await ready();
+    await expect(page.locator('.feed')).toContainText('Через /resume можно продолжить в копии');
+    await send(page,'/model second');
+    await expect(page.locator('.feed')).toContainText('second');
+    await ready();
+    await send(page,'/resume');
+    await expect(row).toHaveCount(1);
+    await expect(row.locator('summary')).toContainText('Отменено');
+    await row.locator('summary').click();
+    await expect(row).toContainText('ONLY-ONCE');
+    await page.keyboard.press('Escape');
+    await ready();
+    await send(page,'/resume');
+    await row.locator('summary').click();
+    expect(calls).toHaveLength(3);
+    await expect(row.getByRole('button',{name:/в копии · first/})).toBeVisible();
+    await row.getByRole('button',{name:/в копии · second/}).click();
+    await expect(page.locator('.feed')).toContainText('Готово после восстановления.');
+    await ready();
+    expect(calls).toHaveLength(4);
+    expect(JSON.stringify(calls[3])).toContain('Continued from a cancelled task');
+    expect(calls[3].some(m=>m.role==='tool')).toBe(true);
+    expect(view(cwd,'once.txt')).toBe('ONLY-ONCE');
+    await send(page,'/resume');
+    await expect(page.locator('.feed')).toContainText('нет задач на паузе или доступных для восстановления');
+    await ready();
+    const projects=join(home,'projects');
+    const db=new DatabaseSync(join(projects,readdirSync(projects)[0],'journal.db'),{readOnly:true});
+    try {
+      const runs=db.prepare('SELECT hex(id) id,hex(fork_of) src,status FROM runs ORDER BY created_at').all();
+      expect(runs.map(r=>r.status)).toEqual(['cancelled','done']);
+      expect(runs[1].src).toBe(runs[0].id);
+      expect(db.prepare("SELECT count(*) n FROM events WHERE kind='file.changed'").get().n).toBe(1);
+      expect(db.prepare("SELECT json_extract(payload,'$.endpoint') ep FROM events WHERE kind='model.request' ORDER BY seq DESC LIMIT 1").get().ep).toBe('second');
+    } finally {db.close();}
+  },{script:true,twoModels:true});
+});
+
 test('completed conversation preview keeps the previous compatible user request private to the picker',async({page},info)=>{
   const calls=[];
   await withLocalModel(page,info,(messages,response)=>{

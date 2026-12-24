@@ -3,7 +3,9 @@ import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {withLocalModel} from './test-model.js';
 
-test('a stale local file grant claim is corrected once in a node conversation',async({page},info)=>{
+for(const restore of [false,true])test(restore?
+  'restoring a cancelled operator task keeps its receipt and destination for follow-ups':
+  'a stale local file grant claim is corrected once in a node conversation',async({page},info)=>{
   test.setTimeout(80000);
   const calls=[],feed=page.locator('.feed');
   const btn=name=>page.getByRole('button',{name,exact:true});
@@ -19,6 +21,13 @@ test('a stale local file grant claim is corrected once in a node conversation',a
   const stale='Инструмент самостоятельного запроса файловых разрешений недоступен.';
   await withLocalModel(page,info,(messages,res,tools)=>{
     const n=calls.push({messages,tools});
+    if(restore && (n===4 || n===5)){
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      res.write(': pending\n\n');
+      const timer=setInterval(()=>res.write(': pending\n\n'),100);
+      res.on('close',()=>clearInterval(timer));
+      return;
+    }
     const command=n===3?write:n===5?failed:null;
     if(command)return {index:0,id:'case'+n,type:'function',function:{
       name:'operator_task',arguments:JSON.stringify({node:'*',action:'command',command})
@@ -29,7 +38,8 @@ test('a stale local file grant claim is corrected once in a node conversation',a
       4:'Запись проверена',
       // Even if the model mentions the local grant tool after an actual
       // failure, the controller must never initiate another attempt.
-      6:'Код 13. request_grant недоступен и не поможет.'
+      6:restore?'Результат сохранённой команды подтверждён.':'Код 13. request_grant недоступен и не поможет.',
+      7:'Каталог проверен ранее.'
     })[n]||'unexpected';
     res.writeHead(200,{'Content-Type':'text/event-stream'});
     for(const [delta,finish_reason] of [[{role:'assistant',content},null],[{},'stop']])
@@ -72,6 +82,31 @@ test('a stale local file grant claim is corrected once in a node conversation',a
     await expect(feed).toContainText('Место выбрано');
     await ready();
     await ask(followup);
+    if(restore){
+      await expect.poll(()=>{
+        if(calls.length<4)expect(tick()).toBe(0);
+        return calls.length;
+      },{timeout:17000,intervals:[500,1200]}).toBe(4);
+      for(const [index,stop] of ['Пауза','Отменить'].entries()){
+        await btn(stop).click();
+        await ready();
+        await ask('/resume');
+        const row=page.locator('.choices details');
+        await row.locator('summary').click();
+        await row.getByRole('button',{name:index?/Продолжить в копии/:/Продолжить/}).click();
+        await expect.poll(()=>calls.length).toBe(index+5);
+      }
+      await ready();
+      expect(calls[5].tools.map(t=>t.function.name)).toEqual(['operator_task']);
+      expect(calls[5].messages.some(m=>m.role==='tool' && m.content.includes('"code":0'))).toBe(true);
+      await ask('А какой был результат?');
+      await expect(feed).toContainText('Каталог проверен ранее.');
+      await ready();
+      expect(calls[6].tools.map(t=>t.function.name)).toEqual(['operator_task']);
+      expect(JSON.stringify(calls[6].messages)).toContain('Результат сохранённой команды подтверждён.');
+      expect(readFileSync(path+'/probe','utf8')).toBe('ok');
+      return;
+    }
     await finish(4);
     await expect(feed).toContainText('Запись проверена');
     expect(calls[1].tools.map(t=>t.function.name)).toEqual(['operator_task']);

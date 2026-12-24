@@ -6,7 +6,7 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
 
-export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,operatorListen='off',home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits,cloudFilter=false}={}) {
+export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,operatorListen='off',home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits,cloudFilter=false,twoModels=false}={}) {
   await page.context().addInitScript(() => {
     if (window === window.top && !localStorage.getItem('zero.appearance.v1'))
       localStorage.setItem('zero.appearance.v1', JSON.stringify({language:'ru'}));
@@ -52,6 +52,13 @@ export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,o
   await once(endpoint,'listening');
   const env={...process.env, ZA_HOME:home,ZA_OPERATOR_LISTEN:operatorListen,LLAMA_URL:live?process.env.BFG_TEST_LLAMA:'http://127.0.0.1:'+endpoint.address().port};
   delete env.ZA_MEMORY_TOKEN;
+  if(twoModels){
+    if(live)throw new Error('Switch tests require the local fixture');
+    mkdirSync(home,{recursive:true});
+    const config='[models.roles]\ntop="first"\n'+['first','second'].map(id=>
+      '[[models.endpoints]]\nid="'+id+'"\nbackend="llama_cpp"\nbase_url="'+env.LLAMA_URL+'"\npool="local"\n').join('');
+    writeFileSync(home+'/config.toml',config,{flag:'wx',mode:0o600});
+  }
   if(cloudFilter){
     if(live)throw new Error('Cloud privacy tests require the local fixture');
     mkdirSync(home,{recursive:true});

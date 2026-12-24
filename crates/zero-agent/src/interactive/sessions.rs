@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::Path;
 use za_core::text::{Clean, clean_invisible};
-use za_protocol::{EventKind, run::pause_reason as reason};
+use za_protocol::{EventKind, Seq, audit_action, run::pause_reason as reason};
 use za_store::StopAction;
 
 #[derive(Serialize)]
@@ -19,6 +19,8 @@ struct Preview {
     task: String,
     detail: String,
     run: String,
+    action: Option<String>,
+    alternate: Option<String>,
 }
 
 // Mask the entire value before clipping either representation. Only user-facing
@@ -106,6 +108,8 @@ impl Preview {
             task,
             detail: String::new(),
             run: id.to_string(),
+            action: None,
+            alternate: None,
         }
     }
 
@@ -125,7 +129,7 @@ impl Preview {
     }
 }
 
-fn choose(rows: &[Preview], history: bool) -> std::io::Result<Option<usize>> {
+fn choose(rows: &[Preview], history: bool) -> std::io::Result<Option<(usize, bool)>> {
     if rows.is_empty() {
         return Ok(None);
     }
@@ -138,6 +142,9 @@ fn choose(rows: &[Preview], history: bool) -> std::io::Result<Option<usize>> {
     if !web {
         for (i, row) in rows.iter().enumerate() {
             eprintln!("  {}  {} · {}", i + 1, row.status, row.title);
+            if let Some(other) = &row.alternate {
+                eprintln!("  {}+  {other}", i + 1);
+            }
         }
     }
     let prompt = if web {
@@ -174,15 +181,19 @@ fn choose(rows: &[Preview], history: bool) -> std::io::Result<Option<usize>> {
             return Ok(None);
         };
         let preview = s.strip_prefix('?');
-        let index = preview
-            .unwrap_or(&s)
+        let raw = preview.unwrap_or(&s).trim();
+        let switch = raw.strip_suffix('+');
+        let index = switch
+            .unwrap_or(raw)
             .trim()
             .parse::<usize>()
             .ok()
             .and_then(|n| n.checked_sub(1))
             .filter(|&i| i < rows.len());
         if preview.is_none() {
-            return Ok(index);
+            return Ok(index
+                .filter(|&i| switch.is_none() || rows[i].alternate.is_some())
+                .map(|i| (i, switch.is_some())));
         }
         if let Some(i) = index {
             let row = &rows[i];
@@ -235,14 +246,78 @@ pub(super) fn pick_history(
             row
         })
         .collect::<Vec<_>>();
-    Ok(choose(&rows, true)?.map(|i| options[i].ids.clone()))
+    Ok(choose(&rows, true)?.map(|(i, _)| options[i].ids.clone()))
 }
 
-pub(super) async fn pick_pause(home: &Path, project: &Path) -> Result<Option<RunId>, RunError> {
+pub(super) fn recoverable(snap: &Value) -> bool {
+    snap["v"] == za_agent::SNAPSHOT_V
+        && snap["setup"]["role"] == "top"
+        && snap["setup"]["run_mode"] != "bypass"
+        && snap["audit_head"].is_object()
+        && snap["memory"]["claimed"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+        && snap["memory"]["unsent_hashes"]
+            .as_object()
+            .is_none_or(serde_json::Map::is_empty)
+}
+
+async fn recover_copy(home: &Path, project: &Path, id: RunId, seq: Seq) -> Result<RunId, RunError> {
+    let changed = || {
+        RunError::Dialogue(copy(
+            "The task, history or folder trust changed. Reopen /resume.",
+            "Изменились задача, журнал или доверие к папке. Откройте /resume заново.",
+        ))
+    };
+    let store = run::open_existing(home, project).await?;
+    let (at, raw) = store.latest_snapshot(id).await?.ok_or_else(changed)?;
+    if seq != at || !recoverable(&raw) {
+        return Err(changed());
+    }
+    for action in [audit_action::PEER_RESULT, audit_action::PEER_TASK] {
+        if !store.audit_by(action, &id.to_string()).await?.is_empty() {
+            return Err(changed());
+        }
+    }
+    let snap: za_agent::Snapshot = serde_json::from_value(raw.clone()).map_err(|_| changed())?;
+    let anchor = snap.audit_head.as_ref().ok_or_else(changed)?;
+    run::verify_head(&store, anchor).await?;
+    let check = super::trust_check(&store, project).await?;
+    if snap.setup.project_dir != project
+        || check.chain_broken
+        || check.diff.is_some()
+        || check.trusted != snap.trusted
+        || store
+            .last_audit("trust.")
+            .await?
+            .is_some_and(|e| e.seq > anchor.seq)
+        || store.get_blob(&snap.frozen_ref).await?.is_none()
+        || za_agent::Conversation::load(&store, &snap.messages)
+            .await
+            .is_err()
+    {
+        return Err(changed());
+    }
+    store
+        .fork_cancelled(id, seq, raw)
+        .await?
+        .ok_or_else(changed)
+}
+
+pub(super) async fn pick_pause(
+    home: &Path,
+    project: &Path,
+    cfg: &super::AgentConfig,
+    selected: Option<&str>,
+) -> Result<Option<super::ResumeArgs>, RunError> {
     if !run::journal_dir(home, project)?
         .join(run::JOURNAL_FILE)
         .is_file()
     {
+        notice!(
+            "No saved tasks in this folder.",
+            "В этой папке пока нет сохранённых задач."
+        );
         return Ok(None);
     }
     let store = run::inspect_resume(home, project, None).await?;
@@ -251,12 +326,15 @@ pub(super) async fn pick_pause(home: &Path, project: &Path) -> Result<Option<Run
     let mut ids = Vec::new();
     let pending = store.pending_stops().await?;
     let paused = store.paused_runs().await?;
-    for (id, action) in pending
+    let cancelled = store.interrupted_cancellations().await?;
+    for (id, action, fork) in pending
         .into_iter()
-        .map(|(id, a)| (id, Some(a)))
-        .chain(paused.into_iter().map(|id| (id, None)))
+        .map(|(id, a)| (id, Some(a), None))
+        .chain(paused.into_iter().map(|id| (id, None, None)))
+        .take(10)
+        .chain(cancelled.into_iter().map(|(id, seq)| (id, None, Some(seq))))
     {
-        if ids.contains(&id) {
+        if ids.iter().any(|&(seen, _)| seen == id) {
             continue;
         }
         let snapshot = store.latest_snapshot(id).await?;
@@ -264,13 +342,23 @@ pub(super) async fn pick_pause(home: &Path, project: &Path) -> Result<Option<Run
             continue;
         }
         let snap = snapshot.as_ref().map_or(&Value::Null, |(_, s)| s);
+        if fork.is_some() && !recoverable(snap) {
+            continue;
+        }
         let kind = if action.is_some() {
             EventKind::ControlAck
         } else {
             EventKind::RunStatus
         };
         let status = store.latest_event(id, kind).await?;
-        let label = status_label(action, status.as_ref().map_or(&Value::Null, |e| &e.payload));
+        let label = if fork.is_some() {
+            copy(
+                "Cancelled · continue in a copy",
+                "Отменено · продолжение в копии",
+            )
+        } else {
+            status_label(action, status.as_ref().map_or(&Value::Null, |e| &e.payload))
+        };
         let mut row = Preview::new(
             id,
             snap["task"].as_str().unwrap_or_default(),
@@ -279,14 +367,39 @@ pub(super) async fn pick_pause(home: &Path, project: &Path) -> Result<Option<Run
             &mask,
         );
         if let Some(step) = snap["step"].as_u64() {
+            let saved = snap["setup"]["endpoint"].as_str().unwrap_or_default();
             row.progress(
                 &mask,
-                snap["setup"]["endpoint"].as_str().unwrap_or_default(),
+                saved,
                 step,
                 MemoryMode::from_scope(
                     snap.pointer("/memory/recall_scope").and_then(Value::as_str),
                 ),
             );
+            if action.is_none() && !saved.is_empty() {
+                let label = if fork.is_some() {
+                    copy("Continue in a copy", "Продолжить в копии")
+                } else {
+                    copy("Continue", "Продолжить")
+                };
+                let model = |id: &str| {
+                    let name = cfg
+                        .models
+                        .as_ref()
+                        .and_then(|m| m.endpoints.iter().find(|e| e.id.0 == id))
+                        .map_or_else(|| id.to_string(), super::model_label);
+                    plain(&visible(&mask, &name, 144))
+                };
+                let name = model(saved);
+                row.status.push_str(&format!(" · {name}"));
+                row.action = Some(format!("{label} · {name}"));
+                if let Some(current) = selected.filter(|id| *id != saved)
+                    && snap["next"] == "boundary"
+                    && !store.step_has_effects(id, step.saturating_add(1)).await?
+                {
+                    row.alternate = Some(format!("{label} · {}", model(current)));
+                }
+            }
         }
         // The snapshot contains digests. Only display matching labels from
         // a plan already committed at this snapshot, never a later revision.
@@ -311,13 +424,53 @@ pub(super) async fn pick_pause(home: &Path, project: &Path) -> Result<Option<Run
             }
         }
         rows.push(row);
-        ids.push(id);
-        if ids.len() == 10 {
-            break;
-        }
+        ids.push((id, fork));
     }
     drop(store);
-    Ok(choose(&rows, false)?.map(|i| ids[i]))
+    if rows.is_empty() {
+        notice!(
+            "No paused or recoverable tasks in this folder. For completed conversations use /history.",
+            "В этой папке нет задач на паузе или доступных для восстановления. Завершённые диалоги доступны через /history."
+        );
+    }
+    let Some((i, switch)) = choose(&rows, false)? else {
+        return Ok(None);
+    };
+    let (id, fork) = ids[i];
+    let model = selected.filter(|_| switch).map(str::to_owned);
+    if let Some(ep) = cfg
+        .models
+        .as_ref()
+        .and_then(|m| m.endpoints.iter().find(|e| Some(&e.id.0) == model.as_ref()))
+        && ep.pool() == za_llm::PoolKind::Cloud
+    {
+        let name = super::model_label(ep);
+        if super::confirm(&message!(
+            "Switch to {name} and send the saved conversation, including tool results, to this endpoint?",
+            "Переключиться на {name} и передать этому подключению историю задачи с результатами инструментов?"
+        ))? != Some(true)
+        {
+            return Ok(None);
+        }
+    }
+    let run = if let Some(seq) = fork {
+        recover_copy(home, project, id, seq).await?
+    } else {
+        id
+    };
+    if let Some(action) = if switch {
+        &rows[i].alternate
+    } else {
+        &rows[i].action
+    } {
+        eprintln!("{action}");
+    }
+    Ok(Some(super::ResumeArgs {
+        run,
+        explicit: true,
+        model,
+        input: None,
+    }))
 }
 
 #[cfg(test)]

@@ -141,6 +141,35 @@ impl History {
         Ok(prior)
     }
 
+    pub fn resumed_operator(
+        &mut self,
+        run: RunId,
+        cx: Context<'_>,
+        route: &Route,
+        binding: Binding,
+        task: &str,
+    ) {
+        let scope = cx.scope(matches!(route, Route::Project));
+        if self.operator.as_ref().is_some_and(|thread| {
+            thread.scope == scope
+                && &thread.route == route
+                && binding.continues(&thread.binding)
+                && matches!(thread.pending, Some((id,_)) if id == run)
+        }) {
+            return;
+        }
+        self.clear();
+        let mut user = visible(task, cx.masker);
+        clip(&mut user, 8192);
+        self.operator = Some(Thread {
+            route: route.clone(),
+            scope,
+            binding,
+            turns: Vec::new(),
+            pending: Some((run, user)),
+        });
+    }
+
     pub fn operator_answer(
         &mut self,
         run: RunId,

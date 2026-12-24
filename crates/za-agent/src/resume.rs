@@ -846,8 +846,13 @@ pub async fn state_block(store: &ProjectStore, run: RunId) -> Result<String, Sto
             list(&changes),
         )
     };
+    let restored = if store.fork_source(run).await?.is_some() {
+        "Continued from a cancelled task. Counts below cover only the new run. Prior tool results remain in the conversation. Check current state and job receipts before any changes. Do not repeat completed actions or retry jobs with unknown outcomes.\n"
+    } else {
+        ""
+    };
     Ok(format!(
-        "<state>\nsteps done: {steps}; last pause: {}\nunknown outcomes: {}\n{summary}\n</state>",
+        "<state>\n{restored}steps done: {steps}; last pause: {}\nunknown outcomes: {}\n{summary}\n</state>",
         escape_untrusted(&last_pause),
         list(&unknown),
     ))

@@ -611,6 +611,90 @@ fn new_run(parent: Option<RunId>) -> NewRun {
 }
 
 #[tokio::test]
+async fn cancelled_stream_has_one_durable_copy_without_approvals_or_ambiguous_jobs() {
+    let s = open("cancelled-copy");
+    let state = json!({"step":4,"next":"boundary","setup":{"project_id":"p","endpoint":"saved"},
+        "grants":["temporary"],"inbox_after":7,"messages":["prior"]});
+    for (outcome, pending) in [
+        ("calls", false),
+        ("interrupted", true),
+        ("interrupted", false),
+    ] {
+        let run = s.create_run(new_run(None)).await.unwrap().id;
+        s.set_status(run, RunStatus::Running, 0).await.unwrap();
+        if pending {
+            s.record_intent(
+                run,
+                &za_protocol::EffectKey::derive(run, 3, 1),
+                za_protocol::EffectClass::NonIdempotent,
+                "operator_task",
+                json!({}),
+            )
+            .await
+            .unwrap();
+        }
+        let earlier = s
+            .append(NewEvent {
+                kind: EventKind::TurnFinished,
+                payload: json!({"step":4,"outcome":outcome}),
+                ..ev_for(run)
+            })
+            .await
+            .unwrap();
+        s.save_snapshot(run, earlier, state.clone()).await.unwrap();
+        s.set_status(run, RunStatus::Cancelling, 1).await.unwrap();
+        let seq = s
+            .append(NewEvent {
+                kind: EventKind::ControlApplied,
+                payload: json!({"action":"cancel"}),
+                ..ev_for(run)
+            })
+            .await
+            .unwrap();
+        s.set_status(run, RunStatus::Cancelled, 2).await.unwrap();
+        // Simulate a crash before the terminal snapshot is committed.
+        assert!(s.interrupted_cancellations().await.unwrap().is_empty());
+        s.save_snapshot(run, seq, state.clone()).await.unwrap();
+        if pending || outcome != "interrupted" {
+            assert!(
+                s.fork_cancelled(run, seq, state.clone())
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            continue;
+        }
+        assert_eq!(
+            s.interrupted_cancellations().await.unwrap(),
+            vec![(run, seq)]
+        );
+        assert!(
+            s.fork_cancelled(run, seq, json!({}))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let (a, b) = tokio::join!(
+            s.fork_cancelled(run, seq, state.clone()),
+            s.fork_cancelled(run, seq, state.clone())
+        );
+        let copy = a.unwrap().xor(b.unwrap()).unwrap();
+        assert_eq!(s.fork_source(copy).await.unwrap(), Some(run));
+        assert_eq!(
+            s.get_run(run).await.unwrap().unwrap().status,
+            RunStatus::Cancelled
+        );
+        assert_eq!(s.latest_snapshot(run).await.unwrap().unwrap().1, state);
+        assert_eq!(s.paused_runs().await.unwrap(), vec![copy]);
+        let (_, snap) = s.latest_snapshot(copy).await.unwrap().unwrap();
+        assert_eq!(snap["messages"], state["messages"]);
+        assert_eq!(snap["grants"], json!([]));
+        assert_eq!(snap["inbox_after"], 0);
+        assert!(s.interrupted_cancellations().await.unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
 async fn large_payload_goes_to_blob_and_reads_back() {
     let d = dir("blob-payload");
     let s = ProjectStore::open(&d).unwrap();

@@ -2352,12 +2352,13 @@ async fn launch(
                 &[]
             };
             crate::connectors::runtime::register(&mut tools, active, &project, Some(&snap));
+            let mut resumed_binding = None;
             if let Some(Route::One(target)) = &route {
                 tools = ToolRegistry::default();
                 let expected = snap["operator_scope"]
                     .as_str()
                     .ok_or_else(|| RunError::Operator(direct::changed()))?;
-                direct::register(
+                let (_, binding) = direct::register(
                     home,
                     target,
                     snap["task"].as_str().unwrap_or_default(),
@@ -2366,9 +2367,12 @@ async fn launch(
                 )
                 .await
                 .map_err(RunError::Operator)?;
-            } else if frozen_tools(&snap).contains(crate::operator::tool::NAME)
-                && !((prep.trusted || route == Some(Route::Lookup))
-                    && snap["operator_scope"].as_str().is_some_and(|expected| {
+                resumed_binding = Some(crate::dialogue::Binding::Direct(binding));
+            } else if frozen_tools(&snap).contains(crate::operator::tool::NAME) {
+                let group = snap["operator_scope"]
+                    .as_str()
+                    .filter(|_| prep.trusted || route == Some(Route::Lookup))
+                    .and_then(|expected| {
                         crate::operator::tool::register(
                             &mut tools,
                             home,
@@ -2383,13 +2387,20 @@ async fn launch(
                             ),
                             route.as_ref(),
                         )
-                        .is_some()
-                    }))
-            {
-                tools.withdraw(
-                    crate::operator::tool::NAME,
-                    "Operator access must be checked in a new run.",
-                );
+                    });
+                if let Some((_, roster)) = group {
+                    resumed_binding = Some(crate::dialogue::Binding::Group(roster));
+                } else if route.is_some() {
+                    return Err(RunError::Operator(crate::interactive::copy(
+                        "Node access changed. The task is still paused. Check Operator and start a new request for the current nodes.",
+                        "Доступ к узлам изменился. Задача осталась на паузе. Проверьте раздел «Оператор» и отправьте новый запрос для текущих узлов.",
+                    )));
+                } else {
+                    tools.withdraw(
+                        crate::operator::tool::NAME,
+                        "Operator access must be checked in a new run.",
+                    );
+                }
             }
             register(&mut tools, &wiring);
             let endpoint = match r.model {
@@ -2480,6 +2491,7 @@ async fn launch(
             // Новый канал управления на каждый resume: `start_run` и `resume_run` забирают
             // `ControlRx`, а Ctrl+C управляет этим `RunControl` (Carry M2 задачи 12).
             let (ctl, rx) = control_channel(store.clone(), r.run);
+            let resumed_endpoint = endpoint.as_ref().or(saved_endpoint.as_ref()).cloned();
             change.endpoint = endpoint;
             change.budget = budget;
             change.input = r.input;
@@ -2512,6 +2524,39 @@ async fn launch(
                 dialog.as_deref(),
             )
             .await;
+            // Only reconnect the completed answer to this chat. A new copy
+            // must never borrow a different conversation's target or tools.
+            if matches!(
+                outcome,
+                Ok(LoopOutcome::Finished {
+                    status: RunStatus::Done | RunStatus::Partial,
+                    ..
+                })
+            ) && let (Some(d), Some(route), Some(binding), Some(ep)) = (
+                dialog.as_deref_mut(),
+                route.as_ref(),
+                resumed_binding,
+                resumed_endpoint
+                    .as_ref()
+                    .and_then(|id| cfg.models.as_ref()?.endpoint(id)),
+            ) {
+                let cx = crate::dialogue::Context {
+                    store: &store,
+                    endpoint: ep,
+                    trusted: prep.trusted,
+                    set: &prep.set,
+                    recall: recall.as_ref().map(|r| (r.scope.as_str(), r.port.as_ref())),
+                    masker: &masker,
+                    window: za_agent::DEFAULT_N_CTX,
+                };
+                d.history.resumed_operator(
+                    r.run,
+                    cx,
+                    route,
+                    binding,
+                    snap["task"].as_str().unwrap_or_default(),
+                );
+            }
             if let Some(r) = recall {
                 r.report();
             }

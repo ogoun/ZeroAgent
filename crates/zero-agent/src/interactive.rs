@@ -123,7 +123,7 @@ const HELP: &str = "\
   /memory outbox   Проверить очередь проекта без подключения к серверу
   /memory retry    Повторить отправку ожидающих записей после подтверждения
   /memory off   Выключить память для новых задач
-  /resume   Задачи на паузе. Раскройте строку или введите ?1 для просмотра первой
+  /resume   Паузы и восстановимые отмены. ?1 — просмотр, 1+ — смена модели, если доступна
   /history  Завершённые разговоры. Просмотр и выбор как в /resume
   /journal [N]  Последние 100 событий проекта или события до номера N
   /backups      Создать копию журнала или восстановить в отдельный профиль
@@ -821,7 +821,23 @@ impl Dialog {
                 "Task stopped ({status:?}).",
                 "Задача остановлена ({status:?})."
             ),
-            LoopOutcome::Cancelled => notice!("Task cancelled.", "Задача отменена."),
+            LoopOutcome::Cancelled => {
+                if store
+                    .interrupted_cancellations()
+                    .await?
+                    .iter()
+                    .any(|(id, _)| *id == run)
+                    && let Some((_, snap)) = store.latest_snapshot(run).await?
+                    && sessions::recoverable(&snap)
+                {
+                    notice!(
+                        "Task cancelled. Use /resume to continue in a copy. Use Pause next time to keep the same task.",
+                        "Задача отменена. Через /resume можно продолжить в копии. Чтобы сохранить исходную задачу, нажимайте «Пауза»."
+                    );
+                } else {
+                    notice!("Task cancelled.", "Задача отменена.");
+                }
+            }
             LoopOutcome::BlockedOnBudget { kind } => {
                 self.limit = Some(kind);
                 self.paused = Some(run);
@@ -2496,10 +2512,16 @@ async fn in_project(
                 continue;
             }
             "/resume" => {
-                let Some(run) = sessions::pick_pause(home, &project).await? else {
-                    notice!("No paused task selected.", "Нет выбранной задачи на паузе.");
-                    continue;
-                };
+                let request =
+                    match sessions::pick_pause(home, &project, &cfg, model.as_deref()).await {
+                        Ok(Some(request)) => request,
+                        Ok(None) => continue,
+                        Err(e) => {
+                            notice!("Cannot resume. {e}", "Не удалось продолжить. {e}");
+                            continue;
+                        }
+                    };
+                let run = request.run;
                 if dialog.paused == Some(run)
                     && let Some(kind) = dialog.limit
                 {
@@ -2507,7 +2529,7 @@ async fn in_project(
                     limits = b;
                 }
                 dialog.history.resume(run);
-                resume(run, true)
+                RunAction::Resume(request)
             }
             _ => {
                 if model.is_none() {
@@ -2706,8 +2728,9 @@ async fn in_project(
                             MemoryMode::from_scope(
                                 snap.pointer("/memory/recall_scope").and_then(Value::as_str),
                             ),
-                            snap.pointer("/setup/endpoint").and_then(Value::as_str)
-                                == model.as_deref(),
+                            r.model.as_deref().or_else(|| {
+                                snap.pointer("/setup/endpoint").and_then(Value::as_str)
+                            }) == model.as_deref(),
                         )
                     })
                     .unwrap_or_default()
