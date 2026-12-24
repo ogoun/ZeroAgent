@@ -1050,9 +1050,22 @@ fn terminal_file_rule_does_not_survive_pause_and_resume() {
 fn terminal_paused_edit_survives_eof_and_resume_in_another_process() {
     let c = Case::new("interactive-eof", existing_file_model);
     c.write("note.txt", "before\n");
-    let out = c.e.dialog("Измени файл\n", &[]);
+    let task = format!("Измени файл {}END-OF-TASK-751", "примечание ".repeat(12));
+    let out = c.e.dialog(&format!("{task}\n"), &[]);
     assert_eq!(out.code(), Some(0), "{out:?}");
     assert!(out.stderr.contains("/resume"), "{out:?}");
+    assert_eq!(c.read("note.txt"), "before\n");
+    assert!(c.e.last_audit("approval.").is_none());
+    let n = c.bodies().len();
+    let list = c.e.dialog("/resume\n\n/exit\n", &[]);
+    assert!(!list.stderr.contains("END-OF-TASK-751"), "{list:?}");
+    let preview = c.e.dialog("/resume\n?0\n?1\n?1\n\n/exit\n", &[]);
+    assert_eq!(
+        preview.stderr.matches("END-OF-TASK-751").count(),
+        2,
+        "{preview:?}"
+    );
+    assert_eq!(c.bodies().len(), n);
     assert_eq!(c.read("note.txt"), "before\n");
     assert!(c.e.last_audit("approval.").is_none());
     let out = c.e.dialog("/resume\n1\ny\n/exit\n", &[]);
@@ -1179,6 +1192,15 @@ fn terminal_history_after_restart_only_carries_visible_text() {
     c.trust();
     let first = c.e.dialog("QUESTION-212\n/exit\n", &[]);
     assert_eq!(first.stdout, "RESULT-555\n");
+    let preview = c.e.dialog("/history\n?1\n\n/exit\n", &[]);
+    assert_eq!(
+        preview.stderr.matches("QUESTION-212").count(),
+        2,
+        "{preview:?}"
+    );
+    assert!(!preview.stderr.contains("PRIVATE-DATA-601"));
+    assert!(!preview.stderr.contains("RESULT-555"));
+    assert_eq!(c.bodies().len(), 2);
     let out = c.e.dialog("/history\n1\nЧто дальше?\n/exit\n", &[]);
     let bodies = c.bodies();
     assert_eq!(bodies.len(), 3, "{out:?}");

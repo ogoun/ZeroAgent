@@ -35,6 +35,7 @@ const progress=Buffer.concat(['progressView.js','progressView.css'].map(name=>re
 if(progress.length>6*1024||gzipSync(progress,{level:9}).length>3*1024)throw Error('Progress exceeds its lazy budget');
 if(read('plan.css').length>1024)throw Error('Plan styles exceed their lazy budget');
 if(read('answer.css').length>4096)throw Error('Answer styles exceed 4 KiB');
+if(read('answerChoices.js').length>2048)throw Error('Answer choices exceed 2 KiB');
 const resources=Buffer.concat(['resources.js','resources.css'].map(name=>read(name)));
 if(resources.length>6*1024||gzipSync(resources,{level:9}).length>3*1024)throw Error('Resources exceed their lazy budget');
 const details=Buffer.concat(['taskDetails.js','taskDetails.css'].map(name=>read(name)));

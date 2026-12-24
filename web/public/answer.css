@@ -10,7 +10,19 @@
 .answer :focus{outline:3px solid var(--edge);outline-offset:2px}
 .answer #answer{background:var(--paper);min-width:100px}
 .answer .buttons textarea{flex:1}
-.choices{display:flex;flex-wrap:wrap;gap:8px;margin:12px 4px 4px}
+.choices{display:flex;flex-wrap:wrap;gap:8px;margin:12px 4px 4px;min-width:0;border:0;padding:0}
+.choices details{width:100%;min-width:0;border:1px solid var(--edge);background:var(--paper);border-radius:10px;padding:0 12px}
+.choices summary{cursor:pointer;line-height:1.45;padding:10px 0;font-weight:600}
+.choices summary:hover{color:var(--edge)}
+.choices summary:focus:not(:focus-visible){outline:0}
+.choices details[open] summary span{display:none}
+.choices details[open] summary small{display:inline}
+.choices time{white-space:nowrap}
+.choices small{display:block;color:var(--edge);font-size:13px;font-weight:500;margin-top:4px}
+.choices details[open] summary{border-bottom:1px solid var(--tag)}
+.choices details p{white-space:pre-wrap;line-height:1.5;margin:10px 0}
+.choices details button{margin:12px 0}
+.choices details button:enabled{background:var(--tag)}
 .choices button{white-space:normal;text-align:left;overflow-wrap:anywhere;max-width:100%;height:auto;min-height:40px;padding:8px 12px;border:1px solid var(--edge);background:var(--paper)}
 .choices button:enabled:hover{background:var(--tag)}
 .warning strong,.impact{color:var(--warning)}

@@ -56,7 +56,7 @@
   let ready = $derived(question?.kind === 'ready');
   let form = $derived(question?.kind === 'form');
   let promptTitle = $derived(question?.kind==='confirm'?'Требуется подтверждение':
-    choices?'Выберите вариант или напишите ответ':form?'Заполните поле':'Нужен ответ');
+    choices?.previews?'Выберите задачу':choices?'Выберите вариант или напишите ответ':form?'Заполните поле':'Нужен ответ');
   let taskReady = $derived(!busy && ready && !reading);
   let allowed = $derived(taskReady && !file);
   let local = $state(false);
@@ -167,7 +167,7 @@
       sheet('answer');
       menu=false;
       if(question.hold && document.activeElement===field)return;
-      const target=question.kind==='confirm'?find('#prompt'):find('#answer');
+      const target=question.kind==='confirm'||choices?.previews?find('#prompt'):find('#answer');
       target?.focus({preventScroll:true});
     }
   });
@@ -264,6 +264,12 @@
       followTail=true;
       tick().then(follow);
     }
+  }
+  function answerChoices(node){
+    const data=choices;
+    loadModule('answerChoices').then(render=>{
+      if(node.isConnected)render(node,data,value=>{if(node.isConnected && choices===data)send(value)});
+    }).catch(()=>node.textContent='Не удалось открыть сведения');
   }
   function uploads(node){
     let view;
@@ -480,13 +486,7 @@
           {/if}
           <label id="request" for="answer">{question.text}</label>
           {#if choices}
-            <div class="choices" aria-label="Варианты ответа">
-              {#each choices.labels as label,i}
-                {#if choices.numbered || (label.trim() && !['/pause','/exit'].includes(label.trim()))}
-                  <button type="button" disabled={busy} onclick={()=>send(choices.numbered ? String(i+1) : label)}>{label}</button>
-                {/if}
-              {/each}
-            </div>
+            <fieldset class="choices" aria-label="Варианты ответа" disabled={busy} use:answerChoices></fieldset>
           {/if}
           </div>
           {/key}

@@ -484,6 +484,7 @@ fn routes(app: Shared) -> Router {
     let mut router = script_routes!(
         Router::new(),
         "access.js",
+        "answerChoices.js",
         "agenda.js",
         "agentImport.js",
         "reportReview.js",

@@ -42,8 +42,8 @@ Type a task and press Enter. The next task uses this folder and settings.
   /memory outbox   Inspect the local queue offline
   /memory retry   Confirm and retry pending entries
   /memory off   Disable memory for new tasks
-  /resume   Choose a paused task in this folder
-  /history  Reopen a completed conversation
+  /resume   Paused tasks. Expand a row or type ?1 to inspect the first
+  /history  Completed conversations. Preview and select as in /resume
   /journal [N]  Show 100 recent events or events before N
   /backups      Back up the journal or restore to a separate profile
   /progress  Show the most recent active task tree and actions

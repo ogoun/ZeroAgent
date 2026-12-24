@@ -1,0 +1,46 @@
+// Trusted form metadata is separate from task text. Expanding a native
+// disclosure never answers the prompt, even on a replay after reconnect.
+window.answerChoices=(root,choices,send)=>{
+  function add(parent,tag,text){
+    const el=document.createElement(tag);
+    if(text)el.textContent=text;
+    parent.append(el);
+    return el;
+  }
+  function button(parent,label,answer){
+    const b=add(parent,'button',label);
+    b.type='button';
+    b.onclick=()=>send(answer);
+  }
+  if(choices.previews){
+    const pane=root.closest('.request');
+    const date=new Intl.DateTimeFormat(document.documentElement.lang,{dateStyle:'medium',timeStyle:'medium'});
+    choices.previews.forEach(({title,status,task,detail,run,at},i)=>{
+      const number=String(i+1);
+      const row=add(root,'details');
+      const heading=add(row,'summary',number+'. ');
+      add(heading,'span',title);
+      const state=add(heading,'small');
+      if(at!=null){
+        const time=add(state,'time',date.format(at));
+        time.dateTime=new Date(at).toISOString();
+        state.append(' · ');
+      }
+      state.append(status);
+      row.ontoggle=()=>{
+        if(row.open && row.isConnected)
+          pane.scrollTop+=row.getBoundingClientRect().top-pane.getBoundingClientRect().top-5;
+      };
+      if(detail)add(row,'small',detail);
+      if(task)add(row,'p',task);
+      add(row,'code',run);
+      add(row,'br');
+      button(row,choices.action+' · '+number,number);
+    });
+  }else{
+    choices.labels.forEach((label,i)=>{
+      if(choices.numbered || (label.trim() && !['/pause','/exit'].includes(label.trim())))
+        button(root,label,choices.numbered?String(i+1):label);
+    });
+  }
+};

@@ -51,6 +51,7 @@ mod articles;
 mod backups;
 pub(crate) mod files;
 mod projects;
+mod sessions;
 pub(crate) use projects::overview;
 mod setup;
 mod study;
@@ -122,8 +123,8 @@ const HELP: &str = "\
   /memory outbox   Проверить очередь проекта без подключения к серверу
   /memory retry    Повторить отправку ожидающих записей после подтверждения
   /memory off   Выключить память для новых задач
-  /resume   Выбрать задачу на паузе в этой папке
-  /history  Вернуться к завершённому разговору
+  /resume   Задачи на паузе. Раскройте строку или введите ?1 для просмотра первой
+  /history  Завершённые разговоры. Просмотр и выбор как в /resume
   /journal [N]  Последние 100 событий проекта или события до номера N
   /backups      Создать копию журнала или восстановить в отдельный профиль
   /progress  Показать последнее активное дерево и его действия
@@ -949,60 +950,6 @@ fn resume(run: RunId, explicit: bool) -> RunAction {
         model: None,
         input: None,
     })
-}
-
-async fn pick_pause(home: &Path, project: &Path) -> Result<Option<RunId>, RunError> {
-    if !run::journal_dir(home, project)?
-        .join(run::JOURNAL_FILE)
-        .is_file()
-    {
-        return Ok(None);
-    }
-    let store = run::inspect_resume(home, project, None).await?;
-    let mut ids = Vec::new();
-    let masker = za_memory::process_mask(memory_token_from_env().as_ref()).current();
-    for (id, action) in store.pending_stops().await? {
-        ids.push(id);
-        let label = match action {
-            za_store::StopAction::Pause => copy("Apply saved pause", "Применить сохранённую паузу"),
-            za_store::StopAction::Resume => copy("Resume worker", "Продолжить исполнителя"),
-            za_store::StopAction::Correct => copy("Clarify the task", "Уточнить задание"),
-            za_store::StopAction::Cancel => copy("Finish cancelling", "Завершить отмену"),
-        };
-        eprintln!("  {}  {label} · {id}", ids.len());
-    }
-    for id in store.paused_runs().await?.into_iter().take(10 - ids.len()) {
-        let Some((_, snap)) = store.latest_snapshot(id).await? else {
-            continue;
-        };
-        let text = plain(&masker.mask(snap["task"].as_str().unwrap_or("")));
-        let task: String = text.chars().take(100).collect();
-        let memory = match MemoryMode::from_scope(
-            snap.pointer("/memory/recall_scope").and_then(Value::as_str),
-        ) {
-            MemoryMode::Full => copy(" · full memory", " · полная память"),
-            MemoryMode::Read => copy(" · read-only memory", " · чтение памяти"),
-            MemoryMode::Hints => copy(" · with memory", " · с памятью"),
-            MemoryMode::Off => "",
-        };
-        ids.push(id);
-        eprintln!("  {}  {task}{memory}", ids.len());
-    }
-    drop(store);
-    if ids.is_empty() {
-        return Ok(None);
-    }
-    let Some(s) = form_line(copy(
-        "Task number [Enter to cancel] > ",
-        "Номер задачи [Enter — отмена] > ",
-    ))?
-    else {
-        return Ok(None);
-    };
-    Ok(s.parse::<usize>()
-        .ok()
-        .and_then(|n| n.checked_sub(1))
-        .and_then(|i| ids.get(i).copied()))
 }
 
 /// Без аргументов. По умолчанию ни доверия, ни передачи подсказок.
@@ -2539,25 +2486,8 @@ async fn in_project(
                     );
                     continue;
                 }
-                let mask = za_memory::process_mask(memory_token_from_env().as_ref()).current();
-                for (i, (_, task)) in options.iter().enumerate() {
-                    let title: String = plain(&mask.mask(task)).chars().take(100).collect();
-                    eprintln!("  {}  {title}", i + 1);
-                }
-                let Some(s) = form_line(copy(
-                    "Conversation number [Enter to cancel] > ",
-                    "Номер разговора [Enter — отмена] > ",
-                ))?
-                else {
-                    continue;
-                };
-                if let Some((ids, _)) = s
-                    .parse::<usize>()
-                    .ok()
-                    .and_then(|i| i.checked_sub(1))
-                    .and_then(|i| options.get(i))
-                {
-                    dialog.history.select(ids.clone());
+                if let Some(ids) = sessions::pick_history(options, memory_mode)? {
+                    dialog.history.select(ids);
                     notice!(
                         "Conversation selected. Enter your next message.",
                         "История выбрана. Введите следующее сообщение."
@@ -2566,7 +2496,7 @@ async fn in_project(
                 continue;
             }
             "/resume" => {
-                let Some(run) = pick_pause(home, &project).await? else {
+                let Some(run) = sessions::pick_pause(home, &project).await? else {
                     notice!("No paused task selected.", "Нет выбранной задачи на паузе.");
                     continue;
                 };

@@ -98,6 +98,83 @@ test('S3 approve a new project, test it and publish into an isolated local direc
   },{script:true});
 });
 
+test('compare similar paused tasks on a phone and resume only the selected run',async({page},info)=>{
+  test.setTimeout(60000);
+  const calls=[];
+  const prefix='Проверь отчёт за декабрь и подготовь список уточнений. '.repeat(3);
+  const markers=['ARCHIVE-ONE','ARCHIVE-TWO'];
+  await withLocalModel(page,info,(messages,response)=>{
+    calls.push(messages);
+    if(calls.length<=2)return hold(response);
+    finish(response,'Выбран нужный отчёт.');
+  },async({ready})=>{
+    await page.setViewportSize({width:360,height:780});
+    for(const [i,marker] of markers.entries()){
+      await send(page,prefix+'\n'+marker+' <img src=x>');
+      await expect.poll(()=>calls.length).toBe(i+1);
+      await button(page,'Пауза').click();
+      await ready();
+    }
+    await send(page,'/resume');
+    const list=page.locator('.choices details');
+    await expect(list).toHaveCount(2);
+    await expect(list.locator('summary').first()).not.toContainText('ARCHIVE-');
+    await expect(page.locator('#prompt')).toBeFocused();
+    for(const [i,marker] of markers.entries()){
+      const row=list.filter({hasText:marker});
+      await row.locator('summary').click();
+      await expect(row.locator('p')).toBeVisible();
+      await expect(row.locator('p')).toContainText(marker+' <img src=x>');
+      await expect(row.locator('img')).toHaveCount(0);
+      await expect(row.locator('code')).toHaveText(/^[0-9a-f-]{36}$/);
+      await expect(row).toContainText(/Шаг \d+/);
+      await expect(row.locator('time')).toHaveAttribute('datetime',/^\d{4}-\d\d-\d\dT/);
+      await expect(row.locator('p')).toBeInViewport();
+      expect(await page.locator('.request').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+      if(i===0)await page.screenshot({path:info.outputPath('preview360.png')});
+    }
+    await page.keyboard.press('Escape');
+    await ready();
+    await expect(list).toHaveCount(0);
+    await send(page,'/resume');
+    await expect(list).toHaveCount(2);
+    await page.reload();
+    await expect(list).toHaveCount(2);
+    const older=list.filter({hasText:markers[0]});
+    await older.locator('summary').click();
+    expect(calls).toHaveLength(2);
+    await older.getByRole('button',{name:/Продолжить/}).click();
+    await expect(page.locator('.feed')).toContainText('Выбран нужный отчёт.');
+    await ready();
+    expect(calls).toHaveLength(3);
+    expect(JSON.stringify(calls[2])).toContain(markers[0]);
+    expect(JSON.stringify(calls[2])).not.toContain(markers[1]);
+  },{script:true});
+});
+
+test('completed conversation preview keeps the previous compatible user request private to the picker',async({page},info)=>{
+  const calls=[];
+  await withLocalModel(page,info,(messages,response)=>{
+    calls.push(messages);
+    finish(response,'RESULT-FIXTURE-'+calls.length);
+  },async({ready})=>{
+    for(const text of ['Опиши список работ для HISTORY-123','А потом?']){
+      await send(page,text);
+      await expect(page.locator('.feed')).toContainText('RESULT-FIXTURE-'+(text.startsWith('А')?2:1));
+      await ready();
+    }
+    await send(page,'/history');
+    const row=page.locator('.choices details').filter({hasText:'А потом?'});
+    await row.locator('summary').click();
+    await expect(row).toContainText('Предыдущий запрос');
+    await expect(row).toContainText('HISTORY-123');
+    await expect(row).not.toContainText('RESULT-FIXTURE');
+    await row.getByRole('button',{name:/Открыть разговор/}).click();
+    await ready();
+    expect(calls).toHaveLength(2);
+  },{script:true});
+});
+
 test('S9 pause, reconnect and redirect a resumed run without repeating completed edits',async({page},info)=>{
   test.setTimeout(45000);
   const calls=[];
@@ -128,6 +205,11 @@ test('S9 pause, reconnect and redirect a resumed run without repeating completed
     await page.reload();
     await ready();
     await send(page,'/resume');
+    const item=page.locator('.choices details');
+    await item.locator('summary').click();
+    await expect(item).toContainText('Открытые пункты плана');
+    await expect(item).toContainText('Записать old.txt');
+    expect(calls).toHaveLength(3);
     await page.getByLabel(/Номер задачи/).fill('1');
     await button(page,'Ответить').click();
     await expect.poll(()=>calls.length).toBe(4);

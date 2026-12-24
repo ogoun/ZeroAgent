@@ -122,12 +122,20 @@ async fn snapshot(store: &ProjectStore, id: RunId) -> Result<Option<Snapshot>, R
     Ok(Some(snap))
 }
 
+pub(crate) struct ConversationChoice {
+    pub ids: Vec<RunId>,
+    pub task: String,
+    pub step: u64,
+    pub model: String,
+    pub at: Option<jiff::Timestamp>,
+}
+
 pub(crate) async fn choices(
     store: &ProjectStore,
     project: &Path,
     model: Option<&str>,
     mode: crate::memory::MemoryMode,
-) -> Result<Vec<(Vec<RunId>, String)>, RunError> {
+) -> Result<Vec<ConversationChoice>, RunError> {
     let mut out = Vec::new();
     let check = trust_check(store, project).await?;
     if check.chain_broken || check.diff.is_some() {
@@ -148,7 +156,16 @@ pub(crate) async fn choices(
         {
             continue;
         }
-        out.push((lineage(row, id), snap.task));
+        out.push(ConversationChoice {
+            ids: lineage(row, id),
+            task: snap.task,
+            step: snap.step,
+            model: snap.setup.endpoint.0,
+            at: store
+                .latest_event(id, za_protocol::EventKind::RunStatus)
+                .await?
+                .map(|e| e.ts),
+        });
     }
     Ok(out)
 }

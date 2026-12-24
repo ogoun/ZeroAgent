@@ -290,7 +290,7 @@ impl OpenPlan {
 
     /// Recover only the labels covered by this snapshot. Neither completed
     /// labels nor the model's other arguments belong in the reminder.
-    pub(crate) fn recovery(&self, payload: &serde_json::Value) -> Option<String> {
+    pub fn pending_labels<'a>(&self, payload: &'a serde_json::Value) -> Option<Vec<&'a str>> {
         let items = payload.get("items")?.as_array()?;
         if self.pending.is_empty() || self.missing || items.len() != usize::from(self.total) {
             return None;
@@ -315,6 +315,11 @@ impl OpenPlan {
         if names.len() != self.pending.len() {
             return None;
         }
+        Some(names)
+    }
+
+    pub(crate) fn recovery(&self, payload: &serde_json::Value) -> Option<String> {
+        let names = self.pending_labels(payload)?;
         // Never truncate an individual label. Bound the rendered data even
         // if every input character expands during escaping.
         let mut lines = String::new();
