@@ -142,7 +142,11 @@ fn operator_notice(p: &Value) -> Option<&'static str> {
         return None;
     }
     let failed = p["is_error"] == true || p["command_ok"] == false;
-    let (en, ru) = match p["operator_notice"].as_str() {
+    operator_message(p["operator_notice"].as_str(), failed)
+}
+
+fn operator_message(code: Option<&str>, failed: bool) -> Option<&'static str> {
+    let (en, ru) = match code {
         Some("pending") if !failed => (
             "Waiting for the node. No approval needed.",
             "Ждём ответ узла. Подтверждение не требуется.",
@@ -179,6 +183,18 @@ fn operator_notice(p: &Value) -> Option<&'static str> {
         Some("unsupported") => (
             "This action is unavailable on the node.",
             "Это действие на узле недоступно.",
+        ),
+        Some("apt_prerequisites") => (
+            "The Operator responded but could not use APT. Check python3-apt and ID/VERSION_CODENAME in /etc/os-release.",
+            "Оператор ответил, но проверка APT недоступна. Проверьте python3-apt и поля ID и VERSION_CODENAME в /etc/os-release.",
+        ),
+        Some("apt_unavailable") => (
+            "This Operator does not advertise APT checks. The built-in check requires Debian or Ubuntu.",
+            "Оператор не заявил поддержку проверки APT. Встроенная проверка рассчитана на Debian и Ubuntu.",
+        ),
+        Some("not_advertised") => (
+            "The Operator does not advertise this check. No task was queued.",
+            "Оператор не заявил поддержку этой проверки. Задание не отправлено.",
         ),
         Some("protocol") => (
             "Operator identity or protocol check failed.",
@@ -333,7 +349,10 @@ pub(crate) async fn observe(store: &ProjectStore, ev: &AgentEvent, mask: &Secret
         let failed = p["is_error"] != false || p["command_ok"] == false;
         let ms = p["duration_ms"].as_u64();
         let pending = name == "operator_task" && p["operator_notice"] == "pending" && !failed;
-        let mut summary = if pending {
+        let page = operator::page(mask, p);
+        let mut summary = if page.as_ref().is_some_and(|r| r.partial) {
+            crate::interactive::copy("Partial", "Частично")
+        } else if pending {
             crate::interactive::copy("Pending", "Ожидание")
         } else if failed {
             crate::interactive::copy("Error", "Ошибка")
@@ -347,11 +366,21 @@ pub(crate) async fn observe(store: &ProjectStore, ev: &AgentEvent, mask: &Secret
                 crate::interactive::copy("ms", "мс")
             ));
         }
-        if let Some(notice) = plan_notice(p).or_else(|| operator_notice(p)) {
+        let mut issues = Vec::new();
+        if let Some(page) = page {
+            summary.push_str(" · ");
+            summary.push_str(&page.summary);
+            issues = page.details;
+        } else if let Some(notice) = plan_notice(p).or_else(|| operator_notice(p)) {
             summary.push_str(" · ");
             summary.push_str(notice);
         }
-        let row = json!({"key":key,"run":run,"error":failed,"summary":summary,
+        let issues = if issues.is_empty() {
+            String::new()
+        } else {
+            format!("\n{}", issues.join("\n"))
+        };
+        let row = json!({"key":key,"run":run,"error":failed,"summary":summary,"issues":issues,
             "ms":ms,"exit":p["exit_code"].as_i64(),"seq":ev.seq.map(|v|v.0)});
         output("result", format_args!("{row}"));
         if name == "plan_update" && p["is_error"] == false {

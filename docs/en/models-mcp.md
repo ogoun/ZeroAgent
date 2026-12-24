@@ -91,7 +91,7 @@ The `openai_responses` profile requires a separate API key. Successful routing b
 ## ChatGPT subscription through ZAM
 
 1. Install [Codex CLI](https://developers.openai.com/codex/auth/) and the ZeroAIMemory client, and add the `zam proxy serve` command to trusted PATH directories. Check `HTTPS_PROXY` in `~/.codex/.env`. On Windows this is `%USERPROFILE%\.codex\.env`. A proxy with the `http://` address and a CONNECT tunnel is supported. If `NO_PROXY` is set, only `localhost`, `127.0.0.1`, `::1`, and `[::1]` are allowed. If `HTTP_PROXY` is absent, the `HTTPS_PROXY` value is used.
-2. Run `bfg models login`. Complete the sign-in in the browser. The installed Codex stores a separate session in `ZA_HOME/chatgpt`. Keep that directory closed to other users. Do not move authorization files from your main profile into it. If the session expires or is revoked, run this command again. There is no automatic renewal during a task.
+2. Run `bfg models login`. Complete the sign-in in the browser. The installed Codex stores a separate session in `ZA_HOME/chatgpt`. Keep that directory closed to other users. Do not move authorization files from your main profile into it. On `401 token_expired` the agent asks Codex to refresh the session and retries the request once. If renewal fails or access is revoked, run `bfg models login` again.
 3. Add the connection to the global `ZA_HOME/config.toml`. The model name must be available for your subscription.
 
 ```toml

@@ -222,10 +222,29 @@ pub enum OperatorNotice {
     Unknown,
     Denied,
     Unsupported,
+    AptPrerequisites,
+    AptUnavailable,
+    NotAdvertised,
     Protocol,
     Job,
     Exit,
     Failed,
+}
+
+/// One bounded page of controller diagnostics. No worker output, addresses
+/// or command text. The names come from the owner's registration records.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OperatorSummary {
+    pub received: usize,
+    pub total: usize,
+    pub issues: Vec<OperatorIssue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OperatorIssue {
+    pub node: String,
+    pub code: OperatorNotice,
+    pub exit: Option<i32>,
 }
 
 /// Результат вызова инструмента; сериализуется в квитанцию эффекта.
@@ -241,6 +260,8 @@ pub struct ToolOutput {
     /// Local diagnostic code only. Never copy a peer's output into the UI event.
     #[serde(skip)]
     pub operator_notice: Option<OperatorNotice>,
+    #[serde(skip)]
+    pub operator_summary: Option<Box<OperatorSummary>>,
     /// Результат запущенного процесса. Ненулевой код не означает сбоя инструмента.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command_ok: Option<bool>,
@@ -254,9 +275,9 @@ pub struct ToolOutput {
     /// Сжатое представление вывода для контекста при выгрузке (D86).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub digest: Option<String>,
-    /// Постусловия (TOOL-004).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub post: Vec<Postcondition>,
+    /// Постусловия (TOOL-004). Как и requests, после возврата не растут.
+    #[serde(default, skip_serializing_if = "<[Postcondition]>::is_empty")]
+    pub post: Box<[Postcondition]>,
     /// Журнал сетевых обращений вызова (R1-C2 D112): по записи на HTTP-запрос шлюза.
     /// Пакет пишет из них события `web.request` (строки — через маску секретов) и в
     /// квитанцию эффекта поле не кладёт: URL с секретом в параметре оказался бы там без

@@ -2467,6 +2467,9 @@ impl Live {
                 if let Some(code) = receipt.out.operator_notice {
                     payload["operator_notice"] = json!(code);
                 }
+                if let Some(summary) = &receipt.out.operator_summary {
+                    payload["operator_summary"] = json!(summary);
+                }
                 if let Some(exit) = receipt.out.exit_code() {
                     payload["command_ok"] = json!(exit == 0);
                     payload["exit_code"] = json!(exit);
@@ -3104,6 +3107,7 @@ async fn shorten(out: ToolOutput, cut: Cut) -> ToolOutput {
         is_error,
         plan_notice,
         operator_notice,
+        operator_summary,
         command_ok,
         nonzero_exit,
         taint,
@@ -3118,6 +3122,7 @@ async fn shorten(out: ToolOutput, cut: Cut) -> ToolOutput {
             is_error,
             plan_notice,
             operator_notice,
+            operator_summary,
             command_ok,
             nonzero_exit,
             taint,

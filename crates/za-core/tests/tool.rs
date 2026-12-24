@@ -195,13 +195,13 @@ fn tool_output_reads_r1b_receipt() {
     let full = ToolOutput {
         taint: Some(taint_origin::NETWORK.into()),
         digest: Some("d".into()),
-        post: vec![
+        post: Box::new([
             Postcondition::FileHash {
                 path: "a.txt".into(),
                 blake3: "ab".into(),
             },
             Postcondition::FileAbsent { path: "b".into() },
-        ],
+        ]),
         ..ToolOutput::ok("x")
     };
     let v = serde_json::to_value(&full).unwrap();

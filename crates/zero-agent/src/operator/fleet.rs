@@ -24,10 +24,20 @@ pub(crate) struct Args {
     pub command: Option<String>,
     #[serde(default)]
     pub service: Option<za_operator::ServiceName>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "parse_batch")]
     pub batch: Option<u64>,
     #[serde(default)]
     pub offset: usize,
+}
+fn parse_batch<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<u64>, D::Error> {
+    Option::<Value>::deserialize(d)?
+        .map(|v| {
+            za_llm::http::operator_batch(&v)
+                .ok_or_else(|| serde::de::Error::custom("invalid batch id"))
+        })
+        .transpose()
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -49,6 +59,19 @@ pub(crate) enum Action {
     CancelBatch,
 }
 use Action::*;
+
+#[test]
+fn report_accepts_cloud_handle_and_original_local_number() {
+    for batch in [json!("op_000001_0000001"), json!(268435457)] {
+        let args: Args =
+            serde_json::from_value(json!({"action":"report","node":"*","batch":batch})).unwrap();
+        assert_eq!(args.batch, Some(268435457));
+    }
+    assert!(
+        serde_json::from_value::<Args>(json!({"action":"report","node":"*","batch":"fake"}))
+            .is_err()
+    );
+}
 
 #[derive(Clone, Serialize, PartialEq, Eq, Default)]
 pub(super) struct Member {

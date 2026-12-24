@@ -1251,10 +1251,10 @@ fn render_output(
             .to_string(),
     );
     ToolOutput {
-        post: vec![Postcondition::FileHash {
+        post: Box::new([Postcondition::FileHash {
             path: path.to_path_buf(),
             blake3: hashes.1.to_owned(),
-        }],
+        }]),
         ..ToolOutput::ok(content)
     }
 }

@@ -29,7 +29,15 @@ pub(super) fn outcome(result: Result<super::Result<Value>, tokio::task::JoinErro
     let (text, code) = match result {
         Ok(Ok(value)) => {
             let mut out = ToolOutput::ok(value.to_string());
-            if let Some(rows) = value["nodes"].as_array() {
+            if let Some(rows) = value["nodes"]
+                .as_array()
+                .filter(|rows| !rows.is_empty() && rows.iter().all(|r| r.get("result").is_some()))
+            {
+                let mut summary = za_core::OperatorSummary {
+                    received: rows.len(),
+                    total: value["total"].as_u64().unwrap_or(rows.len() as u64) as usize,
+                    issues: Vec::new(),
+                };
                 if rows.len() == 1
                     && value["total"] == 1
                     && rows[0]["result"]["command"]["code"] == 0
@@ -43,27 +51,45 @@ pub(super) fn outcome(result: Result<super::Result<Value>, tokio::task::JoinErro
                         Some("busy") => Some(Busy),
                         Some("offline") => Some(Offline),
                         Some("denied") => Some(Denied),
-                        Some("unsupported") => Some(Unsupported),
+                        Some("unsupported") => Some(match r["reason"].as_str() {
+                            Some("apt_prerequisites") => AptPrerequisites,
+                            Some("apt_unavailable") => AptUnavailable,
+                            Some("not_advertised") => NotAdvertised,
+                            _ => Unsupported,
+                        }),
                         Some("expired") => Some(Timeout),
                         Some("unknown" | "interrupted") => Some(Unknown),
                         Some("failed") => Some(Failed),
                         _ if result["command"]["code"].as_i64().is_some_and(|c| c != 0) => {
                             out.command_ok = Some(false);
-                            out.nonzero_exit = result["command"]["code"]
-                                .as_i64()
-                                .and_then(|v| i32::try_from(v).ok())
-                                .and_then(std::num::NonZeroI32::new);
+                            if summary.total == 1 {
+                                out.nonzero_exit = result["command"]["code"]
+                                    .as_i64()
+                                    .and_then(|v| i32::try_from(v).ok())
+                                    .and_then(std::num::NonZeroI32::new);
+                            }
                             Some(Exit)
                         }
                         _ => None,
                     };
                     if let Some(msg) = notice {
-                        out.operator_notice = Some(msg);
-                        if msg != Pending {
-                            out.is_error = true;
-                            break;
+                        if !out.is_error {
+                            out.operator_notice = Some(msg);
+                        }
+                        out.is_error |= msg != Pending;
+                        if let Some(name) = r["name"].as_str().filter(|s| za_operator::label(s)) {
+                            summary.issues.push(za_core::OperatorIssue {
+                                node: name.to_owned(),
+                                code: msg,
+                                exit: result["command"]["code"]
+                                    .as_i64()
+                                    .and_then(|n| i32::try_from(n).ok()),
+                            });
                         }
                     }
+                }
+                if summary.total > 1 || !summary.issues.is_empty() {
+                    out.operator_summary = Some(Box::new(summary));
                 }
             }
             return out;
@@ -270,7 +296,7 @@ pub(crate) fn register(
             "command":{"type":"string","description":"Exact command for action command only. Select one OS family."},
             "service":{"type":"string","description":"Service name for service_status or service_paths only"},
             "recipe":{"type":"string","description":"Exact advertised local name for recipe_* only"},
-            "batch":{"type":"integer","description":"For group report or cancel_batch (future runs only)"},
+            "batch":{"anyOf":[{"type":"integer"},{"type":"string"}],"description":"Copy the batch ID exactly for report or cancel_batch (future runs only)"},
             "offset":{"type":"integer","minimum":0,"description":"next_offset from inventory/report"},
             "action":{"type":"string","enum":operations}
         },
@@ -346,6 +372,35 @@ pub(crate) fn register(
         return None;
     }
     Some(digest)
+}
+
+#[test]
+fn operator_summary_collects_all_nodes_without_command_output() {
+    let rows = json!([
+        {"name":"lab","result":{"command":{"code":0,"stdout":"keep local"}}},
+        {"name":"lab2","result":"pending"},
+        {"name":"lab3","result":"unsupported","reason":"apt_prerequisites"},
+        {"name":"lab4","result":{"command":{"code":7,"stdout":"keep local"}}}
+    ]);
+    let out = outcome(Ok(Ok(json!({"nodes":rows,"total":4}))));
+    assert!(out.is_error);
+    assert_eq!(
+        out.operator_notice,
+        Some(za_core::OperatorNotice::AptPrerequisites)
+    );
+    assert!(out.nonzero_exit.is_none());
+    let summary = serde_json::to_value(&out.operator_summary).unwrap();
+    assert_eq!(summary["received"], 4);
+    assert_eq!(summary["issues"][0]["node"], "lab2");
+    assert_eq!(summary["issues"][1]["code"], "apt_prerequisites");
+    assert_eq!(summary["issues"][2]["exit"], 7);
+    assert!(!summary.to_string().contains("keep local"));
+    assert!(
+        serde_json::to_value(&out)
+            .unwrap()
+            .get("operator_summary")
+            .is_none()
+    );
 }
 
 #[test]

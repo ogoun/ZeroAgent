@@ -50,7 +50,7 @@ header{height:72px;padding:0 30px;border-bottom:1px solid var(--line)}
 .feed details small,.feed details code{display:block;color:var(--muted);margin:7px 0}
 .feed .failed summary{color:var(--warning)}
 article{margin:12px 0}
-article>div,article code{white-space:pre-wrap}
+article>div,article code,article details{white-space:pre-wrap}
 article strong{color:var(--accent);font-size:14px;display:block;margin:20px 0 6px}
 .accepted{background:var(--tint);padding:11px 16px;width:fit-content;max-width:85%;margin:24px 0 18px auto;border-radius:16px 16px 3px 16px}
 .decision{color:var(--accent);font-size:14px;font-weight:500;border-left:3px solid currentColor;padding:3px 12px}

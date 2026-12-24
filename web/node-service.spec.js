@@ -88,6 +88,7 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     await expect(btn('Нет (N)')).toHaveCount(0);
     await expect(feed).toContainText('answered-1',{timeout:10000});
     const lookup=feed.locator('article.tool details').last();
+    await expect(lookup.locator('summary')).toContainText('Успешно 2/2');
     await lookup.locator('summary').click();
     await expect(lookup).toContainText('Состояние службы · '+service+' · Все подходящие узлы');
     await ready();
@@ -154,6 +155,7 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     await finish(7);
     expect(results[6]).toContain('node-sample');
     await expect(feed).toContainText('ненулевой код выхода');
+    await expect(feed.locator('article.tool summary').last()).toContainText('lab · Команда');
     await expect(feed).toContainText('Код выхода 7');
     const after=await tasks();
     expect(after.history.at(-1).report.exit.code).toBe(7);

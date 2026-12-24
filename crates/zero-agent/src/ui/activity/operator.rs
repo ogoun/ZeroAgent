@@ -74,7 +74,7 @@ pub(super) fn description(mask: &SecretMasker, args: &Value) -> String {
             .join(", ");
         parts.push(format!("{} {tags}", copy("Tags", "Метки")));
     }
-    if let Some(id) = args["batch"].as_u64() {
+    if let Some(id) = za_llm::http::operator_batch(&args["batch"]) {
         parts.push(format!("{} #{id}", copy("Batch", "Группа заданий")));
     }
     if let Some(offset) = args["offset"].as_u64().filter(|&n| n != 0) {
@@ -84,10 +84,100 @@ pub(super) fn description(mask: &SecretMasker, args: &Value) -> String {
     parts.join(" · ")
 }
 
+pub(super) struct Page {
+    pub partial: bool,
+    pub summary: String,
+    pub details: Vec<String>,
+}
+
+pub(super) fn page(mask: &SecretMasker, p: &Value) -> Option<Page> {
+    if p["name"] != "operator_task" {
+        return None;
+    }
+    let result = &p["operator_summary"];
+    let count = result["received"].as_u64()?;
+    let total = result["total"].as_u64()?;
+    let issues = result["issues"].as_array()?;
+    if count == 0 || count > 80 || count > total || issues.len() as u64 > count {
+        return None;
+    }
+    let ok = count - issues.len() as u64;
+    let mut parts = Vec::new();
+    if total > 1 {
+        parts.push(format!("{} {ok}/{count}", copy("Successful", "Успешно")));
+    }
+    if total > count {
+        parts.push(format!(
+            "{} {total}",
+            copy("Nodes in selection", "Всего в выборке")
+        ));
+    }
+    let mut details = Vec::new();
+    for issue in issues {
+        let name = field(mask, &issue["node"], 48);
+        let code = issue["code"].as_str()?;
+        let message = super::operator_message(Some(code), code != "pending")?;
+        let mut line = format!("{name} · {message}");
+        if total > 1
+            && let Some(n) = issue["exit"].as_i64()
+        {
+            line.push_str(&format!(" {} {n}", copy("Exit code", "Код выхода")));
+        }
+        details.push(line);
+    }
+    if details.len() == 1 {
+        parts.append(&mut details);
+    } else if details.len() > 1 {
+        let names = issues
+            .iter()
+            .take(3)
+            .map(|i| field(mask, &i["node"], 48))
+            .collect::<Vec<_>>()
+            .join(", ");
+        parts.push(if details.len() > 3 {
+            format!("{names} …")
+        } else {
+            names
+        });
+    }
+    Some(Page {
+        partial: ok > 0 && ok < count,
+        summary: parts.join(" · "),
+        details,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn package_page_names_the_exception_and_preserves_every_other_issue() {
+        let mask = SecretMasker::default();
+        let mut receipt = json!({"name":"operator_task","operator_summary":{
+            "received":18,"total":18,"issues":[{"node":"demo","code":"apt_prerequisites"}]
+        }});
+        let single = page(&mask, &receipt).unwrap();
+        assert!(single.partial);
+        for field in ["17/18", "demo", "python3-apt", "VERSION_CODENAME"] {
+            assert!(single.summary.contains(field));
+        }
+        receipt["operator_summary"]["issues"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"node":"lab","code":"exit","exit":7}));
+        let many = page(&mask, &receipt).unwrap();
+        assert!(many.summary.contains("16/18"));
+        assert_eq!(many.details.len(), 2);
+        assert!(
+            many.details[0].contains("demo")
+                && many.details[1].contains("lab")
+                && many.details[1].ends_with(" 7")
+        );
+        receipt["operator_summary"]["received"] = json!(1);
+        assert!(page(&mask, &receipt).is_none());
+    }
 
     #[test]
     fn scripts_keep_newlines_and_mask_known_values_before_display() {

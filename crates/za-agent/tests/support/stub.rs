@@ -156,10 +156,10 @@ impl Tool for EditStub {
             if marker.exists() {
                 let b = std::fs::read(&p).unwrap_or_default();
                 return ToolOutput {
-                    post: vec![Postcondition::FileHash {
+                    post: Box::new([Postcondition::FileHash {
                         path: p.clone(),
                         blake3: hash(&b),
-                    }],
+                    }]),
                     ..ToolOutput::ok(format!("edited {} (retry)", p.display()))
                 };
             }
@@ -181,10 +181,10 @@ impl Tool for EditStub {
             std::fs::write(&marker, b"").unwrap();
             applied.fetch_add(1, Ordering::SeqCst);
             ToolOutput {
-                post: vec![Postcondition::FileHash {
+                post: Box::new([Postcondition::FileHash {
                     path: p.clone(),
                     blake3: hash(out.as_bytes()),
-                }],
+                }]),
                 ..ToolOutput::ok(format!("edited {}", p.display()))
             }
         })

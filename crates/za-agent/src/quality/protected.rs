@@ -544,10 +544,10 @@ mod tests {
         std::fs::write(&path, "edited").unwrap();
         assert_eq!(goal.audit_snapshot(&roots).await, Err(CHANGED));
         let mut result = za_core::ToolOutput::ok("changed");
-        result.post.push(za_core::Postcondition::FileHash {
+        result.post = Box::new([za_core::Postcondition::FileHash {
             path: path.clone(),
             blake3: digest("edited"),
-        });
+        }]);
         goal.observe(vec![proof(&planned.call, &result).unwrap()]);
         assert!(!goal.checked);
         let mut resumed: Goal =

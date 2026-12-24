@@ -13,6 +13,8 @@ use za_llm::{EndpointId, Secret, http::CodexSession};
 use za_secrets::MaskCell;
 
 use crate::models::CommandError::{self, Subscription};
+use std::sync::Arc;
+mod refresh;
 
 const NETWORK: CommandError = Subscription(
     "нужен HTTP-прокси HTTPS_PROXY в ~/.codex/.env и только локальные исключения NO_PROXY",
@@ -159,6 +161,9 @@ fn profile(home: &Path, create: bool) -> Result<PathBuf, CommandError> {
 pub async fn login(home: &Path) -> Result<ExitCode, CommandError> {
     let net = Network::load()?;
     let dir = profile(home, true)?;
+    let _guard = refresh::lock(&dir)
+        .await
+        .ok_or(Subscription("вход для этого профиля уже выполняется"))?;
     let mut cmd = net.command("codex", &dir, Duration::from_secs(600))?;
     cmd.args = ["login", "-c", "cli_auth_credentials_store=\"file\""]
         .map(Into::into)
@@ -305,10 +310,15 @@ impl Proxy {
 pub(crate) struct Connection {
     id: EndpointId,
     session: CodexSession,
+    renewal: Arc<refresh::Renewal>,
     _proxy: Proxy,
 }
 
 impl Connection {
+    pub(crate) fn refresh(&self, id: &EndpointId) -> Option<Arc<dyn za_llm::http::CodexRefresh>> {
+        (id == &self.id).then(|| self.renewal.clone() as Arc<dyn za_llm::http::CodexRefresh>)
+    }
+
     pub(crate) fn session(&self, id: &EndpointId) -> Option<CodexSession> {
         (id == &self.id).then(|| self.session.clone())
     }
@@ -317,7 +327,7 @@ impl Connection {
 pub(crate) async fn connect(
     home: &Path,
     id: &EndpointId,
-    cell: &MaskCell,
+    cell: &Arc<MaskCell>,
 ) -> Result<Connection, CommandError> {
     let dir = profile(home, false)?;
     let net = Network::load()?;
@@ -332,6 +342,7 @@ pub(crate) async fn connect(
     ]);
     Ok(Connection {
         id: id.clone(),
+        renewal: Arc::new(refresh::Renewal::new(home, &credentials, cell)),
         session: CodexSession {
             port,
             key: Secret::new(key),

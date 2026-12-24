@@ -80,6 +80,7 @@ pub struct HttpTransport {
 #[derive(Debug, Clone)]
 struct ZamRoute {
     subscription: Option<(Secret, Secret)>,
+    refresh: Option<std::sync::Arc<dyn super::CodexRefresh>>,
     base: String,
     path: &'static str,
     port: u16,
@@ -175,6 +176,7 @@ impl HttpTransport {
                 port: session.port,
                 key: session.key,
                 subscription: Some((session.access, session.account)),
+                refresh: source.subscription_refresh(&ep.id),
             });
             return Ok(routed);
         }
@@ -199,6 +201,7 @@ impl HttpTransport {
         };
         routed.zam = Some(ZamRoute {
             subscription: None,
+            refresh: None,
             base: ep.effective_base_url(),
             path,
             port: z.port,
@@ -264,9 +267,11 @@ impl HttpTransport {
         }
         let (target, mask) = self.target(url, redact)?;
         let redact = mask.as_slice();
-        let req = self.json_request(target.as_ref(), body, redact)?;
-        let resp = self.send(req, headers, redact).await?;
-        let mut resp = self.check_status(resp, redact).await?;
+        let mut resp = self
+            .request(headers, redact, |mask| {
+                self.json_request(target.as_ref(), body, mask)
+            })
+            .await?;
         let is_json = resp
             .headers()
             .get(CONTENT_TYPE)
@@ -274,6 +279,13 @@ impl HttpTransport {
             .is_some_and(|ct| ct.trim_start().starts_with("application/json"));
         if is_json {
             // 200 с JSON вместо стрима (прокси, сервер проигнорировал `stream`).
+            // При ротации доступа текущий токен мог смениться во время стрима.
+            if self.zam.as_ref().is_some_and(|z| z.subscription.is_some()) {
+                return Err(ModelError::new(
+                    ErrorClass::Malformed,
+                    "ожидался text/event-stream, получен application/json",
+                ));
+            }
             let body = self.error_body(&mut resp, redact).await;
             return Err(ModelError::new(
                 ErrorClass::Malformed,
@@ -300,8 +312,11 @@ impl HttpTransport {
     ) -> Result<Value, ModelError> {
         let (target, mask) = self.target(url, redact)?;
         let redact = mask.as_slice();
-        let req = self.client(redact)?.get(target.as_ref());
-        let resp = self.send(req, headers, redact).await?;
+        let resp = self
+            .request(headers, redact, |mask| {
+                Ok(self.client(mask)?.get(target.as_ref()))
+            })
+            .await?;
         self.read_json(resp, redact).await.map(|(v, _)| v)
     }
 
@@ -315,8 +330,11 @@ impl HttpTransport {
     ) -> Result<(Value, HeaderMap), ModelError> {
         let (target, mask) = self.target(url, redact)?;
         let redact = mask.as_slice();
-        let req = self.json_request(target.as_ref(), body, redact)?;
-        let resp = self.send(req, headers, redact).await?;
+        let resp = self
+            .request(headers, redact, |mask| {
+                self.json_request(target.as_ref(), body, mask)
+            })
+            .await?;
         self.read_json(resp, redact).await
     }
 
@@ -329,6 +347,68 @@ impl HttpTransport {
         })
     }
 
+    /// Повтор разрешён только до начала стрима после явного отказа в доступе.
+    /// Повторно проверяем тело и маскируем оба токена на том же маршруте ZAM.
+    async fn request(
+        &self,
+        mut headers: HeaderMap,
+        secrets: &[&Secret],
+        build: impl Fn(&[&Secret]) -> Result<reqwest::RequestBuilder, ModelError>,
+    ) -> Result<reqwest::Response, ModelError> {
+        let Some(ZamRoute {
+            subscription: Some((initial, account)),
+            refresh,
+            ..
+        }) = &self.zam
+        else {
+            let resp = self.send(build(secrets)?, headers, secrets).await?;
+            return self.check_status(resp, secrets).await;
+        };
+        let current = refresh.as_ref().map(|r| r.current());
+        let access = current.as_ref().unwrap_or(initial);
+        let mut mask = secrets.to_vec();
+        mask.extend(current.as_ref());
+        headers.insert("chatgpt-account-id", account.header_value("")?);
+        headers.insert("originator", HeaderValue::from_static("zero_agent"));
+        headers.insert(
+            reqwest::header::AUTHORIZATION,
+            access.header_value("Bearer ")?,
+        );
+        let mut resp = self.send(build(&mask)?, headers.clone(), &mask).await?;
+        if resp.status() != reqwest::StatusCode::UNAUTHORIZED {
+            return self.check_status(resp, &mask).await;
+        }
+        let body = self.error_body(&mut resp, &mask).await;
+        let login = || {
+            classify_status(
+                401,
+                &HeaderMap::new(),
+                "ChatGPT session expired. Sign in again with bfg models login.",
+            )
+        };
+        if !token_expired(&body) {
+            return Err(classify_status(401, resp.headers(), &body));
+        }
+        drop(resp);
+        let next = refresh
+            .as_ref()
+            .ok_or_else(login)?
+            .refresh(access)
+            .await
+            .filter(|s| !s.expose().is_empty() && s.expose() != access.expose())
+            .ok_or_else(login)?;
+        mask.push(&next);
+        headers.insert(
+            reqwest::header::AUTHORIZATION,
+            next.header_value("Bearer ")?,
+        );
+        let resp = self.send(build(&mask)?, headers, &mask).await?;
+        if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(login());
+        }
+        self.check_status(resp, &mask).await
+    }
+
     /// Отправка с таймаутом до заголовков ответа.
     async fn send(
         &self,
@@ -336,18 +416,6 @@ impl HttpTransport {
         mut headers: HeaderMap,
         secrets: &[&Secret],
     ) -> Result<reqwest::Response, ModelError> {
-        if let Some((access, account)) = self
-            .zam
-            .as_ref()
-            .and_then(|route| route.subscription.as_ref())
-        {
-            headers.insert(
-                reqwest::header::AUTHORIZATION,
-                access.header_value("Bearer ")?,
-            );
-            headers.insert("chatgpt-account-id", account.header_value("")?);
-            headers.insert("originator", HeaderValue::from_static("zero_agent"));
-        }
         mark_sensitive(&mut headers, secrets);
         let fut = req.headers(headers).send();
         match tokio::time::timeout(self.timeouts.first_byte, fut).await {
@@ -400,7 +468,7 @@ impl HttpTransport {
         resp: reqwest::Response,
         secrets: &[&Secret],
     ) -> Result<(Value, HeaderMap), ModelError> {
-        let mut resp = self.check_status(resp, secrets).await?;
+        let mut resp = resp;
         let headers = resp.headers().clone();
         let body = read_body(
             &mut resp,
@@ -414,6 +482,15 @@ impl HttpTransport {
             .map_err(|e| ModelError::new(ErrorClass::Malformed, format!("тело не JSON: {e}")))?;
         Ok((v, headers))
     }
+}
+
+fn token_expired(body: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<Value>(body) else {
+        return false;
+    };
+    ["/error/code", "/detail/code", "/code"]
+        .iter()
+        .any(|key| value.pointer(key).and_then(Value::as_str) == Some("token_expired"))
 }
 
 /// Ответ `text/event-stream`. Drop закрывает соединение.

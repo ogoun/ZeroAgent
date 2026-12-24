@@ -637,6 +637,95 @@ fn literal_api_key_in_config_is_rejected() {
     assert!(!text.contains("sk-literal-1"), "{text}");
 }
 
+#[tokio::test]
+async fn subscription_refreshes_once_only_for_structured_token_expired() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use za_llm::http::{CodexRefresh, CodexSession};
+    #[derive(Debug, Default)]
+    struct Rotation(AtomicUsize);
+    impl CodexRefresh for Rotation {
+        fn current(&self) -> Secret {
+            Secret::new(format!("sample-session-{}", self.0.load(Ordering::SeqCst)))
+        }
+        fn refresh<'a>(&'a self, rejected: &'a Secret) -> za_llm::BoxFuture<'a, Option<Secret>> {
+            assert!(rejected.expose() == self.current().expose());
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Some(self.current()) })
+        }
+    }
+    struct Source(Dedicated, Arc<Rotation>);
+    impl SecretSource for Source {
+        fn get(&self, _: &str) -> Option<Secret> {
+            panic!("no Vault lookup")
+        }
+        fn subscription(&self, id: &EndpointId) -> Option<CodexSession> {
+            self.0.subscription(id)
+        }
+        fn subscription_refresh(&self, id: &EndpointId) -> Option<Arc<dyn CodexRefresh>> {
+            assert_eq!(id.0, "astra");
+            Some(self.1.clone())
+        }
+    }
+    let key = "ce".repeat(16);
+    let route: &'static str =
+        Box::leak(format!("GET /k/{key}/codex/backend-api/codex/models").into_boxed_str());
+    let ok = || {
+        Reply::Json(
+            200,
+            json!({"models":[{"slug":"gpt-6.3-astra","context_window":272000}]}),
+        )
+    };
+    let expired = || Reply::Json(401, json!({"error":{"code":"token_expired"}}));
+    let srv = FakeServer::start(vec![(
+        route,
+        vec![
+            expired(),
+            ok(),
+            ok(),
+            Reply::Json(
+                401,
+                json!({"error":{"code":"revoked","message":"token_expired sample-session-1"}}),
+            ),
+            Reply::Json(401, json!({"detail":{"code":"token_expired"}})),
+            expired(),
+        ],
+    )])
+    .await;
+    let rotation = Arc::new(Rotation::default());
+    let source = Source(
+        Dedicated(CodexSession {
+            port: srv.base_url.rsplit_once(':').unwrap().1.parse().unwrap(),
+            key: Secret::new(key),
+            access: rotation.current(),
+            account: Secret::new("example-account".into()),
+        }),
+        rotation.clone(),
+    );
+    let e = ep(subscription_endpoint());
+    for _ in 0..2 {
+        ready(probe_endpoint(&e, &http(), &source).await);
+    }
+    assert_eq!(rotation.0.load(Ordering::SeqCst), 1);
+    for i in [1, 2] {
+        let EndpointState::Inactive { reason, .. } = probe_endpoint(&e, &http(), &source).await
+        else {
+            panic!()
+        };
+        assert!(!reason.contains("sample-session"));
+        assert_eq!(reason.contains("bfg models login"), i == 2);
+        assert_eq!(rotation.0.load(Ordering::SeqCst), i);
+    }
+    let requests = srv.requests(route);
+    assert_eq!(requests.len(), 6);
+    for (r, version) in requests.iter().zip([0, 1, 1, 1, 1, 2]) {
+        let expected = format!("Bearer sample-session-{version}");
+        assert!(r.header("authorization") == Some(expected.as_str()));
+    }
+}
+
 #[test]
 fn bad_key_ref_is_rejected_without_echo() {
     let cfg: ModelsConfig = serde_json::from_value(json!({

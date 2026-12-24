@@ -92,7 +92,15 @@ pub(super) fn query(
         if status == "pending" {
             pending.push((rows.len(), name, node));
         }
-        rows.push(json!({"name":name,"result":status}));
+        let mut row = json!({"name":name,"result":status});
+        if status == "unsupported" {
+            row["reason"] = if kind == Kind::PackageCheck {
+                json!("apt_unavailable")
+            } else {
+                json!("not_advertised")
+            };
+        }
+        rows.push(row);
     }
     let submitted = !pending.is_empty();
     while !pending.is_empty() && start.elapsed() < Duration::from_secs(32) {
@@ -109,6 +117,9 @@ pub(super) fn query(
                 .find(|r| r.job.batch == Some(receipt) && r.job.kind == kind)
             {
                 rows[i]["result"] = json!(r.report);
+                if kind == Kind::PackageCheck && r.report == za_operator::Report::Unsupported {
+                    rows[i]["reason"] = json!("apt_prerequisites");
+                }
             } else {
                 rest.push((i, name, node));
             }
@@ -125,6 +136,14 @@ pub(super) fn query(
 }
 
 fn explain(mut reply: Value) -> Value {
+    if reply["nodes"]
+        .as_array()
+        .is_some_and(|rows| rows.iter().any(|r| r["reason"] == "apt_prerequisites"))
+    {
+        reply["apt_prerequisites"] = json!(
+            "Operator responded but could not use APT. Check ID and VERSION_CODENAME in /etc/os-release and imports apt and apt_pkg in /usr/bin/python3 -I. This is not a zero update count. Diagnose only affected nodes before considering changes."
+        );
+    }
     let rows = reply["nodes"].as_array().unwrap();
     if rows.iter().any(|r| r["result"] == "pending") {
         reply["note"] = json!(

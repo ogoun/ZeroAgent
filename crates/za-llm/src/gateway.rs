@@ -1892,6 +1892,12 @@ fn inactive(id: &EndpointId, reason: &str) -> ModelError {
 /// `reasoning` конфигурации эндпоинта, если он задан.
 fn endpoint_request(ep: &Endpoint, req: &ChatRequest) -> ChatRequest {
     let mut req = req.clone();
+    if ep.cfg.pool() == crate::PoolKind::Cloud
+        || !ep.cfg.host_is_local()
+        || ep.cfg.zam_proxy.is_some()
+    {
+        crate::http::prepare_operator_results(&mut req.messages);
+    }
     if req.reasoning == ReasoningMode::Default
         && let Some(r) = &ep.cfg.reasoning
     {

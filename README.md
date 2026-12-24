@@ -739,6 +739,12 @@ bfg operator run --recipes C:\ProgramData\bfg\recipes.toml
 
 `check-recipes` validates syntax without running the commands. The worker reloads its catalog on contact. Schedule a new task after changing a recipe. For an application deployment, provision the reviewed installation commands under the same name on the relevant operating systems. Commands run under the worker account, without password prompts, with a 15-minute timeout. Return zero on success and a nonzero exit code on failure. The protocol carries recipe names, version identifiers and exit codes. Commands, chat arguments, stdout and stderr stay out of this channel.
 
+#### Reading Operator results
+
+For a group check, the action card shows how many nodes returned a successful result on the current page. Expand it to see the affected names and reasons. A failed APT check leaves the update count unknown. On that node, check the distribution ID and codename in `/etc/os-release` and verify that `/usr/bin/python3 -I -c "import apt, apt_pkg"` succeeds.
+
+The Operator runs commands on the node. ZeroAgent uses their results to plan the next step. A cloud model can receive node names, status and command output. The local privacy check covers this context too. Use a local model for tasks whose output must stay local.
+
 #### Worker permissions and package updates
 
 Update the controller first. Replace `bfg` on each node and restart the Operator with the same profile to enable the new actions. A controller upgrade alone leaves existing workers unchanged.

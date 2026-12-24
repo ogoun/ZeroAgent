@@ -126,7 +126,7 @@ pub(crate) fn proof(call: &ToolCall, result: &ToolOutput) -> Option<Proof> {
                 None,
             ))
         }
-        "edit" | "multi_edit" => match result.post.as_slice() {
+        "edit" | "multi_edit" => match result.post.as_ref() {
             [za_core::Postcondition::FileHash { path, blake3 }] if !result.is_error => {
                 Some(Proof::Edit(path.clone(), blake3.clone()))
             }

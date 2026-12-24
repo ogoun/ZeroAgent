@@ -120,7 +120,7 @@ impl StoreSecrets {
         home: &Path,
         id: Option<&za_llm::EndpointId>,
         ring: &KeyRing,
-        cell: &MaskCell,
+        cell: &std::sync::Arc<MaskCell>,
     ) -> Result<Self, crate::models::CommandError> {
         let subscription = match id {
             Some(id) => Some(crate::subscription::connect(home, id, cell).await?),
@@ -225,6 +225,13 @@ impl StoreSecrets {
 }
 
 impl SecretSource for StoreSecrets {
+    fn subscription_refresh(
+        &self,
+        id: &za_llm::EndpointId,
+    ) -> Option<std::sync::Arc<dyn za_llm::http::CodexRefresh>> {
+        self.subscription.as_ref()?.refresh(id)
+    }
+
     fn subscription(&self, id: &za_llm::EndpointId) -> Option<za_llm::http::CodexSession> {
         self.subscription.as_ref()?.session(id)
     }

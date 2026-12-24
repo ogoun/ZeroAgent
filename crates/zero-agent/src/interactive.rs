@@ -897,7 +897,10 @@ impl Dialog {
                     notice!(
                         "Paused ({reason}). {}",
                         "Пауза ({reason}). {}",
-                        run::PRIVACY_HINT
+                        copy(
+                            "A local privacy check stopped this cloud request. The check covers the entire request, including tool results and Operator command output. Choose a local model or start a new task without personal data, secrets or attachments.",
+                            run::PRIVACY_HINT
+                        )
                     );
                 } else {
                     notice!(

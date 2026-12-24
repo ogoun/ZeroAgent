@@ -54,9 +54,23 @@ pub struct CodexSession {
     pub account: Secret,
 }
 
+/// Обновляет только доступ к той же учётной записи. Данные для продления
+/// остаются у установленного клиента и в HTTP-транспорт не передаются.
+pub trait CodexRefresh: Send + Sync + std::fmt::Debug {
+    fn current(&self) -> Secret;
+    fn refresh<'a>(&'a self, rejected: &'a Secret) -> crate::BoxFuture<'a, Option<Secret>>;
+}
+
 /// Источник ключей по ссылке `key_ref` из конфигурации (D3, D4).
 pub trait SecretSource: Send + Sync {
     fn subscription(&self, _id: &crate::EndpointId) -> Option<CodexSession> {
+        None
+    }
+
+    fn subscription_refresh(
+        &self,
+        _id: &crate::EndpointId,
+    ) -> Option<std::sync::Arc<dyn CodexRefresh>> {
         None
     }
 

@@ -397,7 +397,7 @@ pub(crate) async fn register(
                 "node":{"type":"string","enum":names},
                 "action":{"type":"string","enum":actions},
                 "command":{"type":"string","description":"Exact text for action command only"},
-                "batch":{"type":"integer","description":"Use with report to retrieve a pending result without repeating it"},
+                "batch":{"anyOf":[{"type":"integer"},{"type":"string"}],"description":"Copy the batch ID exactly for report to retrieve a pending result without repeating it"},
                 "service":{"type":"string","description":"Service name for service_status or service_paths only"},
                 "recipe":{"type":"string","description":"Exact advertised name, only for recipe_once"}
             },"required":["node","action"],"additionalProperties":false}),

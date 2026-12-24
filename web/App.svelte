@@ -11,8 +11,7 @@
   let drafts = $state([]);
   let saved = $derived(drafts.filter(d=>d.project===project && d.general===general));
   let file=$state(null), reading=$state(false);
-  let pictures=$derived(file?.some(f=>f.image));
-  let canSubmit=$derived(taskReady && (!!draft.trim() || pictures));
+  let canSubmit=$derived(taskReady && (!!draft.trim() || file?.some(f=>f.image)));
   let canSave = $derived(!file && !reading && !!project && !!draft.trim() && !sending && drafts.length<20 && draft.length<=32768);
   let impact = $state('');
   let choices = $state(null), approval = $state(false), reason = $state('');
@@ -28,7 +27,7 @@
     correction=true;
     field?.focus();
   }
-  let canSteer = $derived(online && active && steering && !sending && !!draft.trim() && !question);
+  let canSteer = $derived(!busy && active && steering && !!draft.trim() && !question);
   let stream = $state(), field = $state(), focusInput;
   let followTail = true, messages = $state(), pinnedTop = 0;
   function follow(){
@@ -58,7 +57,7 @@
   let form = $derived(question?.kind === 'form');
   let promptTitle = $derived(question?.kind==='confirm'?'Требуется подтверждение':
     choices?'Выберите вариант или напишите ответ':form?'Заполните поле':'Нужен ответ');
-  let taskReady = $derived(online && ready && !sending && !reading);
+  let taskReady = $derived(!busy && ready && !reading);
   let allowed = $derived(taskReady && !file);
   let local = $state(false);
   let browserId = $derived(online && !general && !reading && (ready?question.id:!question && local && active));
@@ -310,7 +309,7 @@
   function submit(e) {
     e.preventDefault();
     if(question?.kind==='confirm')return;
-    if (ready && canSubmit) {
+    if (canSubmit) {
       if(!general && session.bind && !/^[/@]/.test(draft.trim()))return projectMemory();
       if(file && /^[/@]/.test(draft.trim())){error='Файл можно приложить только к обычной задаче.';return;}
       send(draft.trim()?draft:'Опиши прикреплённые изображения.','reply',true,file?.map(({name,text,image})=>({name,text,image})));
@@ -412,7 +411,7 @@
               {:else if item.tool}
                 <details class:failed={item.result?.error || item.unknown}>
                   <summary>{item.tool.name} · {item.result?.summary ?? (item.unknown?'Нет подтверждения':'В работе')}</summary>
-                  {item.tool.operation}
+                  {item.tool.operation}{item.result?.issues}
                   {#if item.tool.detail}<code>{item.tool.detail}</code>{/if}
                   {#if item.result?.exit!=null}<p>Код выхода {item.result.exit}</p>{/if}
                   <small>Запуск {item.tool.run} · #{item.tool.seq}{item.result?.seq?' → #'+item.result.seq:''}</small>
