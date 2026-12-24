@@ -6,6 +6,7 @@ test('cloud checks keep Operator receipts, withhold risky arguments and never re
   test.setTimeout(65000);
   const service='example-worker@lab.service';
   const address='synthetic@example.invalid';
+  const reply='checks-finished\n- **A:** `demo-backup@alpha.service`\n- **B:** `demo-backup@beta.service`\nNo changes.';
   const script=process.platform==='win32'?"Write-Output '"+address+"'; exit 7":"printf '"+address+"'; exit 7";
   const actions=[
     {action:'service_status',service,node:'lab'},
@@ -28,13 +29,14 @@ test('cloud checks keep Operator receipts, withhold risky arguments and never re
       res.end('data: [DONE]\n\n');
     };
     const n=requests.length;
-    if(n===3)return send('checks-finished');
-    const args=actions[n===4?2:n-1];
+    if(n===3)return send(reply);
+    if(n===4)return send('follow-up received');
+    const args=actions[n===5?2:n-1];
     if(!args)return send('unexpected');
     const tool={index:0,id:'case'+n,type:'function',function:{name:'operator_task',arguments:JSON.stringify(args)}};
     // A real block outside the paired arguments/results must still explain
     // what happens to previously issued jobs. No data leaves this fixture.
-    if(n===4)return send(address,tool);
+    if(n===5)return send(address,tool);
     return tool;
   },async({cwd,ready})=>{
     const command=(args,input)=>spawnSync(process.env.BFG_TEST_BIN||'bfg',['operator',...args],{
@@ -87,9 +89,22 @@ test('cloud checks keep Operator receipts, withhold risky arguments and never re
     expect(tasks.history[0].job.kind.service).toBe(service);
     expect(tasks.history[1].report.exit.code).toBe(7);
     await page.keyboard.press('Escape');
+    // A previous answer comes back as plain text in a new run, without
+    // the original paired calls. Only the outgoing copy should be changed.
+    await ask('Продолжи проверку на узле lab');
+    await expect(page.locator('.feed')).toContainText('follow-up received');
+    await ready();
+    await expect(page.locator('.feed')).toContainText('demo-backup@alpha.service');
+    const previous=requests[3].find(m=>m.role==='assistant'&&m.content?.includes('checks-finished'));
+    expect(previous.content).toContain('No changes.');
+    expect(previous.content.match(/identifier withheld/g)).toHaveLength(2);
+    expect(JSON.stringify(requests[3])).not.toContain('demo-backup@');
+    expect(requests[3].at(-1).content).toContain('Продолжи проверку на узле lab');
+    expect((await (await open())({action:'tasks',name:'lab',binding:lab.binding})).history).toHaveLength(2);
+    await page.keyboard.press('Escape');
     await ask('Проверь инвентарь узла lab');
     await expect(page.locator('.feed')).toContainText('Пауза (privacy)');
     await expect(page.locator('.feed')).toContainText('Оператор → Задания');
-    expect(requests).toHaveLength(4);
+    expect(requests).toHaveLength(5);
   },{script:true,trusted:null,operatorListen:'127.0.0.1:0',cloudFilter:true});
 });

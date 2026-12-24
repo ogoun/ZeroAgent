@@ -251,6 +251,30 @@ fn prepare(content: &mut String, call: &mut crate::ToolCall) {
     *content = format!("[untrusted content: tool]\n{value}");
 }
 
+/// A follow-up replays earlier answers without their original calls and
+/// receipts. Only change the outgoing copy. Never rewrite a user request,
+/// a tool argument, a signed replay or the local transcript here.
+pub(crate) fn prepare_operator_history(messages: &mut [Message]) {
+    let last_user = messages.iter().rposition(|msg| msg.role == Role::User);
+    for (index, msg) in messages.iter_mut().enumerate() {
+        if msg.role != Role::Assistant {
+            continue;
+        }
+        for part in &mut msg.parts {
+            let Part::Text(text) = part else { continue };
+            if let Some(safe) = super::privacy::omit_quoted_identifiers(text) {
+                *text = safe;
+            } else if last_user.is_some_and(|last| index < last)
+                && super::privacy::checked_body(text, &[]).is_err()
+            {
+                // Omit an unsafe historical field as a whole. Never splice
+                // fragments of a credential, command or opaque record.
+                *text = "[Earlier assistant reply withheld locally for privacy. Do not infer the missing details, reuse approvals or repeat actions. Check current status before proceeding. Ask if the target or intent is unclear.]".into();
+            }
+        }
+    }
+}
+
 pub(crate) fn prepare_operator_results(messages: &mut [Message]) {
     let mut ids = HashMap::new();
     for index in 0..messages.len() {
@@ -507,6 +531,64 @@ mod tests {
         call.name = "other".into();
         prepare_operator_results(&mut messages);
         assert!(checked_body(&messages, &[]).is_err());
+    }
+
+    fn text(role: Role, value: &str) -> Message {
+        Message {
+            role,
+            parts: vec![Part::Text(value.into())],
+        }
+    }
+
+    #[test]
+    fn operator_followup_retains_evidence_without_replaying_private_identifiers() {
+        let reply = "Status checked.\n- **A:** `backup@alpha.service`\n- **B:** `backup@beta.service`\nNo restart.";
+        let mut messages = vec![
+            text(Role::User, "Check the nodes"),
+            text(Role::Assistant, reply),
+            text(Role::User, "Continue with the second one"),
+        ];
+        let original = messages.clone();
+        assert!(checked_body(&messages, &[]).is_err());
+        prepare_operator_history(&mut messages);
+        let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
+        assert_eq!(wire.matches("[identifier withheld]").count(), 2);
+        assert!(wire.contains("No restart.") && wire.contains("Status checked."));
+        assert!(!wire.contains('@') && !wire.contains("alpha") && !wire.contains("beta"));
+        assert_eq!(messages[0], original[0]);
+        assert_eq!(messages[2], original[2]);
+        let once = messages.clone();
+        prepare_operator_history(&mut messages);
+        assert_eq!(messages, once);
+    }
+
+    #[test]
+    fn operator_history_never_rewrites_human_input_or_sends_fragments_of_unsafe_fields() {
+        for raw in [
+            "contact `mail@example.invalid`",
+            "contact mail@example.invalid",
+            "phone +7 (000) 000-00-00",
+            "password=not-for-cloud and `backup@demo.service`",
+            r#"{"pass\u0077ord":"not-for-cloud"}"#,
+        ] {
+            let mut messages = vec![text(Role::Assistant, raw), text(Role::User, "status")];
+            prepare_operator_history(&mut messages);
+            let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
+            assert!(wire.contains("withheld") && !wire.contains("not-for-cloud"));
+            assert!(!wire.contains("example.invalid") && !wire.contains("demo.service"));
+            for role in [Role::User, Role::System] {
+                let mut input = vec![text(role, raw), text(Role::User, "status")];
+                prepare_operator_history(&mut input);
+                assert_eq!(input[0], text(role, raw));
+                assert!(checked_body(&input, &[]).is_err());
+            }
+        }
+        let mut pending = vec![
+            text(Role::User, "status"),
+            text(Role::Assistant, "mail@example.invalid"),
+        ];
+        prepare_operator_history(&mut pending);
+        assert!(checked_body(&pending, &[]).is_err());
     }
 
     #[test]

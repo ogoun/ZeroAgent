@@ -18,11 +18,13 @@ fn blocked() -> ModelError {
     )
 }
 
+const EMAIL: &str = r"[\pL\pN._%+\-]+@[\pL\pN\-]+(?:\.[\pL\pN\-]+)+";
+
 fn rules() -> Result<&'static RegexSet, ModelError> {
     static RULES: OnceLock<Result<RegexSet, regex::Error>> = OnceLock::new();
     RULES.get_or_init(|| RegexSet::new([
         // Email, including internationalized addresses.
-        r"[\pL\pN._%+\-]+@[\pL\pN\-]+(?:\.[\pL\pN\-]+)+",
+        EMAIL,
         // An international phone number or a domestic number with an area code.
         r"(?:\+[1-9][0-9]{0,2}|\b[78])[ \x{a0}.-]?\(?[0-9]{3}\)?[ \x{a0}.-]?[0-9]{3}[ \x{a0}.-]?[0-9]{2}[ \x{a0}.-]?[0-9]{2}\b",
         r"(?i)\b(?:phone|mobile|телефон|моб|тел)\b[^\r\n\pL\pN]{0,10}\+?[0-9](?:[ ().-]?[0-9]){6,14}\b",
@@ -34,6 +36,30 @@ fn rules() -> Result<&'static RegexSet, ModelError> {
         r"(?i)\b(?:bearer|authorization:\s*basic)\s+[a-z0-9._+/=-]{8,}",
         r"(?i)\bdata:(?:image|audio|video|application)/",
     ])).as_ref().map_err(|_| blocked())
+}
+
+/// A code-formatted identifier in a reply may look exactly like a real
+/// address. Never classify it as public, even if it ends in ".service".
+/// Omit the whole quoted value or leave the field for the normal check.
+#[cfg(feature = "gateway")]
+pub(super) fn omit_quoted_identifiers(text: &str) -> Option<String> {
+    static QUOTED: OnceLock<Result<regex::Regex, regex::Error>> = OnceLock::new();
+    if !text.contains('@') || !text.contains('`') || text.len() > MAX_BYTES {
+        return None;
+    }
+    let pattern = QUOTED
+        .get_or_init(|| regex::Regex::new(&format!("`{EMAIL}`")))
+        .as_ref()
+        .ok()?;
+    if !pattern.is_match(text) || SecretMasker::new(Vec::new()).mask_counted(text).1 > 0 {
+        return None;
+    }
+    let mut result = pattern
+        .replace_all(text, "[identifier withheld]")
+        .into_owned();
+    result.push_str("\nSome quoted identifiers were withheld locally. Do not guess missing values. Verify the target and current status before acting.");
+    checked_body(&result, &[]).ok()?;
+    Some(result)
 }
 
 struct Check<'a> {
