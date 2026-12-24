@@ -83,7 +83,7 @@ impl Drop for Candidate {
     }
 }
 
-fn check_location(exe: &Path) -> Result<()> {
+pub(super) fn check_location(exe: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(exe).map_err(|_| Error::Storage)?;
     if !supported(exe) || !metadata.is_file() || !exe.is_absolute() {
         return Err(Error::Storage);

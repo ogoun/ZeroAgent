@@ -62,7 +62,11 @@ pub(super) async fn disable(home: &Path) -> Result<()> {
 }
 
 pub(super) async fn manage(home: &Path, action: Action) -> Result<()> {
-    let _guard = super::exclusive(home)?;
+    // Status reads the boot marker and the OS. A worker heartbeat can hold
+    // the profile lock immediately after join and throughout a long job.
+    let _guard = (action != Action::Status)
+        .then(|| super::exclusive(home))
+        .transpose()?;
     match action {
         Action::Enable => {
             if !NODE.exists(home) {
@@ -102,9 +106,15 @@ pub(super) async fn join(
         if NODE.exists(home) || BOOT.exists(home) {
             return Err(Error::Name);
         }
-        if enable(home).await.is_err() {
-            eprintln!("BFG_BOOT_UNAVAILABLE");
-            return Err(Error::Autostart);
+        if let Err(error) = enable(home).await {
+            use za_operator::install::BootIssue;
+            let issue = match error {
+                Error::Boot(issue) => issue,
+                _ if cfg!(windows) => BootIssue::Scheduler,
+                _ => BootIssue::Files,
+            };
+            eprintln!("{}", issue.marker());
+            return Err(issue.into());
         }
         if let Err(e) = profile.save(home) {
             disable(home).await?;

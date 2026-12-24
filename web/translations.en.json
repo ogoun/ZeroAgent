@@ -114,7 +114,7 @@
   "Сверьте ключ Ed25519 с консолью узла.": "Check the Ed25519 key against the node console.",
   "Включить приём на": "Start listening on",
   "Адрес для связи с агентом ·": "Agent address for this node ·",
-  "Агент создаст папку ZeroAgent-Operator и запустит Оператор от вашего имени сейчас и при загрузке узла. В Linux будет включён запуск служб пользователя без входа (linger), в Windows добавлено задание. Оператор будет получать подписанные обновления от агента в простое. Изменения на узле требуют подтверждения.": "The agent will create ZeroAgent-Operator and start the Operator as this user now and at boot. Linux will enable user services before sign-in (linger). Windows will register a scheduled task. The Operator will receive signed updates from the agent while idle. Changes on the node require confirmation.",
+  "Агент создаст папку ZeroAgent-Operator и запустит Оператор под учётной записью SSH сейчас и при загрузке узла. В Linux для root создаётся системная служба с правами root, для остальных пользователей включается linger. В Windows добавляется задание. Оператор будет получать подписанные обновления в простое. По умолчанию изменения требуют подтверждения.": "The agent will create ZeroAgent-Operator and start the Operator under the SSH account now and at boot. On Linux, root gets a system service with root privileges. Other accounts use lingering. Windows registers a scheduled task. The Operator receives signed updates while idle. Changes require confirmation by default.",
   "Доверять и установить": "Trust and install",
   "Проверьте IP, порт и состояние приёма.": "Check the IP, port and listener status.",
   "Состав группы ·": "Group members ·",

@@ -1,5 +1,7 @@
 //! Single-host, owner-initiated installation. The public interface cannot
 //! select a local file, remote path, executable, shell text or SSH options.
+mod boot;
+pub use boot::BootIssue;
 mod connection;
 mod platform;
 use connection::Host;
@@ -69,6 +71,8 @@ pub enum Failure {
         "Автозапуск недоступен. Проверьте systemd пользователя и право на linger в Linux или Планировщик заданий и права на запуск при загрузке в Windows."
     )]
     Autostart,
+    #[error(transparent)]
+    Boot(BootIssue),
 }
 type Result<T> = std::result::Result<T, Failure>;
 
@@ -238,13 +242,7 @@ async fn enroll(
     while let Some(event) = ch.wait().await {
         match event {
             ChannelMsg::ExitStatus { exit_status: 0 } if boot_ack(&output) => return Ok(()),
-            ChannelMsg::ExitStatus { .. }
-                if output
-                    .split(|&v| v == b'\n')
-                    .any(|line| line.trim_ascii() == b"BFG_BOOT_UNAVAILABLE") =>
-            {
-                return Err(Failure::Autostart);
-            }
+            ChannelMsg::ExitStatus { .. } => return Err(boot::failure(&output)),
             ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
                 if output.len() + data.len() > 8192 {
                     break;

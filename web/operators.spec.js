@@ -76,6 +76,8 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     await expect(ssh).toContainText('192.0.2.9:7744');
     await expect(ssh).toContainText('запустит Оператор');
     await expect(ssh).toContainText('при загрузке узла');
+    await expect(ssh).toContainText('системная служба с правами root');
+    await expect(ssh).toContainText('linger');
     await expect(ssh).toContainText(/node-[a-f0-9]{8}/);
     await expect(ssh).not.toContainText('node-192-0-2-5');
     await expect(button(ssh,'Назад')).toBeFocused();

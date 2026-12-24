@@ -85,6 +85,22 @@ impl Fixture {
 }
 
 #[test]
+fn boot_status_does_not_compete_with_the_worker_for_the_execution_lock() {
+    let node = env_in("operator", "boot-status", "");
+    std::fs::create_dir_all(&node.home).unwrap();
+    let worker = std::fs::File::create(node.home.join("operator-execution.lock")).unwrap();
+    worker.try_lock().unwrap();
+    let status = node.run(&["operator", "autostart", "status"]);
+    assert!(status.status.success() && status.stdout.contains("disabled"));
+    assert!(
+        !node
+            .run(&["operator", "autostart", "disable"])
+            .status
+            .success()
+    );
+}
+
+#[test]
 fn boot_changes_require_a_registered_profile_or_a_valid_invitation() {
     let mut node = env_in("operator", "boot", "");
     node.home = node.home.join("fresh");

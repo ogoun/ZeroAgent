@@ -212,6 +212,13 @@ pub(in crate::ui) async fn submit(
                 serde_json::json!({"linux":installed.linux,"running":running,"autostart":installed.autostart}),
             )
         }
+        Err(za_operator::install::Failure::Boot(issue))
+            if !headers
+                .get("x-zeroagent-lang")
+                .is_some_and(|lang| lang == "ru") =>
+        {
+            reply(Some(issue.english().to_owned()))
+        }
         Err(error) => reply(Some(error.to_string())),
     })
 }
