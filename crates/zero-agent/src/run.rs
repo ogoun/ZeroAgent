@@ -1381,6 +1381,7 @@ pub(crate) async fn run_checked(
             .as_deref()
             .is_some_and(|d| !d.targeted && d.editor.is_none());
     let mut route = None;
+    let mut alias_candidate = None;
     let resume_endpoint = match &args.action {
         RunAction::Resume(r) => {
             let store = inspect_resume(home, &project, Some(r.run)).await?;
@@ -1513,7 +1514,7 @@ pub(crate) async fn run_checked(
                 route = if let Some(d) = dialog.as_deref_mut() {
                     let route = d.history.route(&n.task);
                     if let Some(r) = &route {
-                        d.history.change_destination(r);
+                        alias_candidate = d.history.change_destination(r);
                     }
                     route
                 } else {
@@ -1525,14 +1526,10 @@ pub(crate) async fn run_checked(
                         "Укажите один узел по имени или уникальной метке либо выберите группу проекта.",
                     )));
                 }
-                if route.is_some()
-                    && (!interactive_owner
-                        || n.attachment.is_some()
-                        || matches!(n.run_mode, RunMode::ReadOnly | RunMode::Plan))
-                {
+                if route.is_some() && (!interactive_owner || n.attachment.is_some()) {
                     return Err(RunError::Operator(crate::interactive::copy(
-                        "Send a node request in chat without attachments, in Ask or Auto mode.",
-                        "Отправьте задачу для узла в чате без вложений в режиме ask или auto.",
+                        "Send a node request in chat without attachments.",
+                        "Отправьте задачу для узла в чате без вложений.",
                     )));
                 }
             }
@@ -1622,6 +1619,7 @@ pub(crate) async fn run_checked(
         subscription: plan.subscription,
         recall: (route.is_none() && args.memory_mode != MemoryMode::Off).then_some(mem),
         route,
+        alias_candidate,
         project: project.clone(),
         run,
         cfg,
@@ -1646,6 +1644,7 @@ pub(crate) async fn run_checked(
 /// Что `cmd_run` знает после ожидания Vault.
 struct Unlocked {
     route: Option<Route>,
+    alias_candidate: Option<Box<crate::dialogue::OperatorThread>>,
     peer: Option<crate::relay::TaskMode>,
     subscription: Option<EndpointId>,
     expected_trust: Option<String>,
@@ -1731,6 +1730,7 @@ async fn launch(
 ) -> Result<ExitCode, RunError> {
     let Unlocked {
         route,
+        alias_candidate,
         peer,
         subscription,
         expected_trust,
@@ -1934,7 +1934,6 @@ async fn launch(
             }
             let mut operator_scope = None;
             let mut operator_binding = None;
-            let saved_group = dialog.as_ref().and_then(|d| d.history.saved_group());
             let mut skill_router = None;
             if !matches!(route, Some(Route::One(_)))
                 && prep.trusted
@@ -1965,49 +1964,48 @@ async fn launch(
                 && !dialog.as_ref().is_some_and(|d| d.targeted)
                 && peer.is_none()
                 && review.is_none()
-                && let Some((version, roster)) = crate::operator::tool::register(
+                && let Some(group) = crate::operator::tool::register(
                     &mut tools,
                     home,
                     &project,
                     &store,
                     prep.set.hash(),
-                    saved_group.as_ref(),
+                    None,
                     route.as_ref(),
                 )
             {
-                operator_scope = Some(version);
-                operator_binding = Some(crate::dialogue::Binding::Group(roster));
+                operator_scope = Some(
+                    group
+                        .roster
+                        .scope(&store, group.version, route.as_ref())
+                        .await?,
+                );
+                operator_binding = Some(crate::dialogue::Binding::Group(group.roster));
             }
             match &route {
                 Some(Route::One(target)) => {
                     tools = ToolRegistry::default();
-                    let (version, binding) =
-                        direct::register(home, target, &n.task, None, &mut tools)
-                            .await
-                            .map_err(RunError::Operator)?;
+                    let (version, binding) = direct::register(home, target, None, &mut tools)
+                        .await
+                        .map_err(RunError::Operator)?;
                     operator_scope = Some(version);
                     operator_binding = Some(crate::dialogue::Binding::Direct(binding));
                 }
                 Some(Route::Lookup) => {
-                    let version = operator_scope.ok_or_else(|| {
+                    operator_scope.as_ref().ok_or_else(|| {
                         RunError::Operator(crate::interactive::copy(
                             "No registered nodes. Check Settings → Nodes.",
                             "Нет зарегистрированных узлов. Проверьте «Настройки → Узлы».",
                         ))
                     })?;
-                    operator_scope = Some(format!("lookup:{version}"));
                 }
                 Some(Route::Project) => {
-                    let version = operator_scope.ok_or_else(|| {
+                    operator_scope.as_ref().ok_or_else(|| {
                         RunError::Operator(crate::interactive::copy(
                             "For groups, grant this project access in Settings → Nodes. For a single node, specify its name or unique tag.",
                             "Для группы дайте проекту доступ в «Настройки → Узлы». Для одного узла укажите его имя или уникальную метку.",
                         ))
                     })?;
-                    let Some(crate::dialogue::Binding::Group(roster)) = &operator_binding else {
-                        return Err(RunError::Operator(direct::changed()));
-                    };
-                    operator_scope = Some(roster.scope(&store, version).await?);
                 }
                 Some(Route::Unclear | Route::Missing) => {
                     return Err(RunError::Operator(direct::changed()));
@@ -2148,8 +2146,14 @@ async fn launch(
                 if let Some(route) = &route {
                     let binding =
                         operator_binding.ok_or_else(|| RunError::Operator(direct::changed()))?;
-                    d.history
-                        .prepare_operator(run, context, route, binding, &n.task)?
+                    d.history.prepare_operator(
+                        run,
+                        context,
+                        route,
+                        binding,
+                        &n.task,
+                        alias_candidate,
+                    )?
                 } else {
                     d.history.prepare(run, context).await?
                 }
@@ -2357,20 +2361,15 @@ async fn launch(
             };
             crate::connectors::runtime::register(&mut tools, active, &project, Some(&snap));
             let mut resumed_binding = None;
+            let mut operator_refresh = None;
             if let Some(Route::One(target)) = &route {
                 tools = ToolRegistry::default();
                 let expected = snap["operator_scope"]
                     .as_str()
                     .ok_or_else(|| RunError::Operator(direct::changed()))?;
-                let (_, binding) = direct::register(
-                    home,
-                    target,
-                    snap["task"].as_str().unwrap_or_default(),
-                    Some(expected),
-                    &mut tools,
-                )
-                .await
-                .map_err(RunError::Operator)?;
+                let (_, binding) = direct::register(home, target, Some(expected), &mut tools)
+                    .await
+                    .map_err(RunError::Operator)?;
                 resumed_binding = Some(crate::dialogue::Binding::Direct(binding));
             } else if frozen_tools(&snap).contains(crate::operator::tool::NAME) {
                 let saved = crate::operator::tool::SavedRoster::load(&store, &snap).await?;
@@ -2388,8 +2387,20 @@ async fn launch(
                             route.as_ref(),
                         )
                     });
-                if let Some((_, roster)) = group {
-                    resumed_binding = Some(crate::dialogue::Binding::Group(roster));
+                if let Some(group) = group {
+                    if let Some((growth, previous)) = group.replay {
+                        let scope = group
+                            .roster
+                            .scope(&store, group.version, route.as_ref())
+                            .await?;
+                        let context = growth.announce(route == Some(Route::Lookup), &masker);
+                        operator_refresh = Some(za_agent::OperatorRefresh {
+                            scope,
+                            context,
+                            previous,
+                        });
+                    }
+                    resumed_binding = Some(crate::dialogue::Binding::Group(group.roster));
                 } else if route.is_some() {
                     return Err(RunError::Operator(crate::interactive::copy(
                         "Could not verify the original nodes, their permissions and settings. The task is paused. Check project access and the original nodes in Operator, then retry /resume.",
@@ -2471,6 +2482,7 @@ async fn launch(
                 args.checkpoint_timeout,
             );
             deps.crash = crash_hook(args.crash);
+            deps.operator_refresh = operator_refresh;
             deps.local_vision = endpoint
                 .as_ref()
                 .or(saved_endpoint.as_ref())

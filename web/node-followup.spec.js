@@ -200,8 +200,10 @@ test('adding two project nodes preserves the group goal, replacing a grant does 
     expect(messages.at(-1).content).toContain(followup);
     expect(results[1]).toContain('"total":20');
     for(const name of ['lab-1','lab-19','lab-20'])expect(results[1]).toContain('"'+name+'"');
-    await ask('Проверь ещё раз');
+    await ask('На каких узлах работает служба example?');
     await expect(feed).toContainText('answered-3',{timeout:12000});
+    expect(JSON.stringify(calls[2].messages)).toContain(goal);
+    expect(calls[2].tools[0].parameters.properties.action.enum).toContain('command');
     await ready();
     expect(JSON.stringify(calls[2].messages)).not.toContain('Operator registry:');
     const api=await open();

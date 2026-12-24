@@ -130,6 +130,37 @@ fn hex(s: &str) -> String {
     blake3::hash(s.as_bytes()).to_hex().to_string()
 }
 
+impl FrozenPrefix {
+    /// Only the list of names is dynamic. Keep tool capabilities, system
+    /// instructions and all other schemas from the saved model request.
+    pub(crate) fn refresh_operator_names(&mut self, current: &ToolSchema) -> bool {
+        let path = "/properties/node/description";
+        let Some(names) = current.parameters.pointer(path) else {
+            return false;
+        };
+        let mut changed = false;
+        for schema in self.tools.iter_mut().chain(&mut self.tool_docs) {
+            if schema.name == "operator_task"
+                && let Some(old) = schema.parameters.pointer_mut(path)
+                && old != names
+            {
+                old.clone_from(names);
+                changed = true;
+            }
+        }
+        if changed {
+            let blocks = PromptBlocks {
+                tools: self.tools.clone(),
+                core: self.system.clone(),
+                ..Default::default()
+            };
+            self.blocks.tools = hex(&render_tools(&blocks));
+            self.prefix_hash = prefix_hash(&blocks);
+        }
+        changed
+    }
+}
+
 /// Потолок инструкций capability, токены верхней оценки (байты): «правила инструментов
 /// ≤ 600, правила памяти ≤ 200» распределения Full (часть 02, §4); на младших тирах —
 /// тот же потолок, остаток лимита роли обычно меньше.

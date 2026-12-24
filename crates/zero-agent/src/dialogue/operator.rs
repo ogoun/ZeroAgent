@@ -4,14 +4,14 @@ use super::{Context, History, MAX_TURNS, clip, visible};
 use crate::{
     interactive::{copy, notice},
     operator::direct::{self, Route},
-    operator::tool::Roster,
+    operator::tool::{Growth, Roster},
     run::RunError,
 };
 use za_agent::PriorDialogue;
 use za_protocol::RunId;
 use za_secrets::SecretMasker;
 
-pub(super) struct Thread {
+pub(crate) struct Thread {
     route: Route,
     scope: String,
     binding: Binding,
@@ -34,10 +34,32 @@ impl Binding {
     }
 }
 
+impl Growth {
+    pub(crate) fn announce(&self, lookup: bool, masker: &SecretMasker) -> String {
+        let (before, now) = (self.before, self.now);
+        let names = visible(&self.names, masker);
+        notice!(
+            "Available nodes {before} → {now}. Added {names}. Continuing this conversation.",
+            "Доступно узлов {before} → {now}. Новые узлы — {names}. Продолжаю диалог."
+        );
+        let check = if lookup {
+            "Recheck the requested service on the current nodes."
+        } else {
+            "Refresh inventory with operator_task before acting. Respect the original filters and check previous results to avoid duplicate changes."
+        };
+        format!(
+            "[Operator registry: {before} → {now} available nodes. Newly accessible names: {names}. {check} Previous approvals do not cover new nodes. Adding nodes alone is not an instruction to change them.]"
+        )
+    }
+}
+
 impl History {
     pub fn route(&self, task: &str) -> Option<Route> {
         match (direct::route(task), self.operator.as_ref()) {
             (None, Some(t)) => Some(t.route.clone()),
+            // A service question in a project conversation stays within
+            // the project. Global discovery has a different audience.
+            (Some(Route::Lookup), Some(t)) if t.route == Route::Project => Some(Route::Project),
             (Some(Route::Missing), Some(t))
                 if matches!(t.route, Route::One(_)) && !direct::replacement(task) =>
             {
@@ -49,13 +71,6 @@ impl History {
 
     pub fn in_operator(&self) -> bool {
         self.operator.is_some()
-    }
-
-    pub fn saved_group(&self) -> Option<crate::operator::tool::SavedRoster> {
-        match &self.operator.as_ref()?.binding {
-            Binding::Group(roster) => roster.saved(),
-            Binding::Direct(_) => None,
-        }
     }
 
     pub fn project_trusted(&mut self) {
@@ -79,12 +94,15 @@ impl History {
         }
     }
 
-    // Drop the previous destination before looking up another node, even
-    // if the lookup fails. Never fall back to the last successful selection.
-    pub fn change_destination(&mut self, route: &Route) {
-        if self.operator.as_ref().is_some_and(|t| &t.route != route) {
-            self.operator = None;
+    // Take the old destination out of chat before resolving another name.
+    // An error must never silently select the previous node on a follow-up.
+    pub fn change_destination(&mut self, route: &Route) -> Option<Box<Thread>> {
+        let old = self.operator.as_ref()?;
+        if &old.route == route {
+            return None;
         }
+        let old = self.operator.take()?;
+        matches!((&old.route, route), (Route::One(_), Route::One(_))).then(|| Box::new(old))
     }
 
     pub fn prepare_operator(
@@ -94,10 +112,16 @@ impl History {
         route: &Route,
         binding: Binding,
         task: &str,
+        alias_candidate: Option<Box<Thread>>,
     ) -> Result<PriorDialogue, RunError> {
         self.recent.clear();
         // Never relax model, trust or memory isolation when the roster grows.
         let scope = cx.scope(matches!(route, Route::Project));
+        // A name and a unique tag can identify the same enrollment. Carry
+        // only conversation turns across aliases, never an old approval.
+        let alias_turns = alias_candidate
+            .filter(|t| t.scope == scope && binding.continues(&t.binding))
+            .map(|t| t.turns);
         let explicit = matches!(
             direct::route(task),
             Some(Route::One(_) | Route::Project | Route::Lookup)
@@ -119,20 +143,7 @@ impl History {
             (&binding, previous.as_ref().map(|t| &t.binding))
             && let Some(change) = new.growth(old)
         {
-            let (before, now) = (change.before, change.now);
-            let names = visible(&change.names, cx.masker);
-            notice!(
-                "Available nodes {before} → {now}. Added {names}. Continuing this conversation.",
-                "Доступно узлов {before} → {now}. Новые узлы — {names}. Продолжаю диалог."
-            );
-            let check = if matches!(route, Route::Lookup) {
-                "Recheck the requested service on the current nodes."
-            } else {
-                "Refresh inventory with operator_task before acting. Respect the original filters and check previous results to avoid duplicate changes."
-            };
-            context = Some(format!(
-                "[Operator registry: {before} → {now} available nodes. Newly accessible names: {names}. {check} Previous approvals do not cover new nodes. Adding nodes alone is not an instruction to change them.]"
-            ));
+            context = Some(change.announce(matches!(route, Route::Lookup), cx.masker));
         }
         let mut user = visible(task, cx.masker);
         clip(&mut user, 8192);
@@ -140,7 +151,10 @@ impl History {
             route: route.clone(),
             scope,
             binding,
-            turns: previous.map(|t| t.turns).unwrap_or_default(),
+            turns: previous
+                .map(|t| t.turns)
+                .or(alias_turns)
+                .unwrap_or_default(),
             pending: Some((run, user)),
         });
         let mut prior = t.prior((cx.window as usize / 4).min(8192));

@@ -1,6 +1,5 @@
-//! A new conversation can grow. Resumed operations keep their original
-//! selection, including on short follow-ups. Names only narrow the selection,
-//! they never replace the digest of the actual grants and identities.
+//! Reconstruct the recipients of an in-flight call from current authorizations.
+//! Each new model decision uses the complete, verified live registry.
 use super::{Arc, Members};
 use std::collections::BTreeSet;
 use za_store::{ProjectStore, StoreError};
@@ -18,12 +17,10 @@ impl SavedRoster {
         let Some(scope) = snapshot["operator_scope"].as_str() else {
             return Ok(None);
         };
-        let Some(group) = scope.strip_prefix("group:") else {
-            return Ok(Some(Self {
-                digest: scope.strip_prefix("lookup:").unwrap_or(scope).into(),
-                names: BTreeSet::new(),
-            }));
-        };
+        let group = scope
+            .strip_prefix("group:")
+            .or_else(|| scope.strip_prefix("lookup:"))
+            .unwrap_or(scope);
         let (digest, aliases) = if let Some((digest, hash)) = group.split_once(':') {
             if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
                 return Ok(None);
@@ -40,7 +37,10 @@ impl SavedRoster {
         } else {
             // Legacy runs only persisted the aliases in the frozen schema.
             let names = snapshot
-                .pointer("/frozen/tools/0/parameters/properties/node/description")
+                .pointer("/frozen/tools")
+                .and_then(serde_json::Value::as_array)
+                .and_then(|tools| tools.iter().find(|t| t["name"] == super::NAME))
+                .and_then(|tool| tool.pointer("/parameters/properties/node/description"))
                 .and_then(serde_json::Value::as_str)
                 .and_then(|s| s.split_once("Known names: "))
                 .map_or("", |(_, names)| names);
@@ -66,7 +66,6 @@ impl SavedRoster {
 pub(crate) struct Roster {
     project: String,
     nodes: Arc<Members>,
-    pub(super) pinned: Option<String>,
 }
 
 pub(crate) struct Growth {
@@ -77,30 +76,25 @@ pub(crate) struct Growth {
 
 impl Roster {
     pub(super) fn new(project: String, nodes: Arc<Members>) -> Self {
-        Self {
-            project,
-            nodes,
-            pinned: None,
-        }
-    }
-
-    pub(crate) fn saved(&self) -> Option<SavedRoster> {
-        Some(SavedRoster {
-            digest: self.pinned.clone()?,
-            names: self.nodes.keys().cloned().collect(),
-        })
+        Self { project, nodes }
     }
 
     pub(crate) async fn scope(
         &self,
         store: &ProjectStore,
         version: String,
+        route: Option<&super::super::direct::Route>,
     ) -> Result<String, StoreError> {
         // Store a single content-addressed alias list even for large fleets.
         // No credentials, permissions or additional tokens in the model input.
         let aliases = self.nodes.keys().cloned().collect::<Vec<_>>().join(", ");
         let hash = store.put_blob(aliases.as_bytes()).await?;
-        Ok(format!("group:{version}:{}", hash.0))
+        let prefix = match route {
+            Some(super::super::direct::Route::Lookup) => "lookup:",
+            Some(super::super::direct::Route::Project) => "group:",
+            _ => "",
+        };
+        Ok(format!("{prefix}{version}:{}", hash.0))
     }
 
     // Ignore heartbeat timestamps, just like the full tool digest. Newly
@@ -176,11 +170,17 @@ mod tests {
                 let scope = if count == 18 {
                     format!("group:{expected}")
                 } else {
-                    old.scope(&store, expected.clone()).await.unwrap()
+                    old.scope(
+                        &store,
+                        expected.clone(),
+                        Some(&crate::operator::direct::Route::Project),
+                    )
+                    .await
+                    .unwrap()
                 };
                 let schema = super::super::alias_schema(&old.nodes);
                 let snap = serde_json::json!({"operator_scope":scope,
-                    "frozen":{"tools":[{"parameters":{"properties":{"node":schema}}}]}});
+                    "frozen":{"tools":[{"name":"operator_task","parameters":{"properties":{"node":schema}}}]}});
                 let saved = SavedRoster::load(&store, &snap).await.unwrap().unwrap();
                 let mut live = nodes(count + 2);
                 live.get_mut("node-01").unwrap().seen += 200;

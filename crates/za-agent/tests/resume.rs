@@ -1457,6 +1457,79 @@ async fn resume_after_approval_executes_call() {
     assert_eq!(f.incr.load(Ordering::SeqCst), 1);
 }
 
+#[tokio::test]
+async fn enrollment_during_approval_changes_only_the_next_operator_decision() {
+    let operator = |names: &str, count: Arc<AtomicUsize>| -> Arc<dyn Tool> {
+        let mut spec = tool_spec(
+            "operator_task",
+            ToolKind::Remote,
+            EffectClass::NonIdempotent,
+        );
+        spec.schema.parameters = json!({"type":"object","properties":{
+            "node":{"type":"string","description":names},"n":{"type":"integer"}
+        }});
+        Arc::new(Incr { spec, count })
+    };
+    let mut f = fx("operator_approval");
+    let base = (*f.deps.tools).clone();
+    let previous = operator("first", f.incr.clone());
+    Arc::make_mut(&mut f.deps.tools)
+        .register(previous.clone())
+        .unwrap();
+    let mut spec = ask();
+    spec.operator_scope = Some("group:before".into());
+    f.model.push(calls(&[("c1", "operator_task")]));
+    let LoopOutcome::Paused {
+        interrupt: Some(id),
+        ..
+    } = start(&f, spec).await.unwrap()
+    else {
+        panic!("expected first approval")
+    };
+    let mut current = base;
+    current
+        .register(operator("first, second", f.charge.clone()))
+        .unwrap();
+    f.deps.tools = Arc::new(current);
+    f.deps.operator_refresh = Some(za_agent::OperatorRefresh {
+        previous,
+        scope: "group:after".into(),
+        context: "New node available".into(),
+    });
+    assert!(
+        f.store
+            .resolve_interrupt(&id, json!({"approved":true}))
+            .await
+            .unwrap()
+    );
+    f.model.push(calls(&[("c2", "operator_task")]));
+    let LoopOutcome::Paused {
+        interrupt: Some(next),
+        ..
+    } = resume(&f, ResumeChange::default()).await.unwrap()
+    else {
+        panic!("expected a separate approval for the new call")
+    };
+    assert_eq!(f.incr.load(Ordering::SeqCst), 1);
+    assert_eq!(f.charge.load(Ordering::SeqCst), 0);
+    let (_, snap) = last_snapshot(&f.store, f.run).await;
+    assert_eq!(snap.operator_scope.as_deref(), Some("group:after"));
+    assert_eq!(f.model.calls().len(), 2);
+    assert!(
+        f.store
+            .resolve_interrupt(&next, json!({"approved":true}))
+            .await
+            .unwrap()
+    );
+    f.model.push(answer("done"));
+    assert_eq!(
+        resume(&f, ResumeChange::default()).await.unwrap(),
+        done("done")
+    );
+    assert_eq!(f.incr.load(Ordering::SeqCst), 1);
+    assert_eq!(f.charge.load(Ordering::SeqCst), 1);
+}
+
 /// D26: упавший в `pausing` run — `paused (command)`, затем `running`.
 #[tokio::test]
 async fn resume_from_pausing_after_crash() {

@@ -81,7 +81,7 @@ pub use detect::{
 };
 pub use driver::{
     CrashHook, CrashPoint, DEFAULT_N_CTX, FaultHook, FaultPoint, LoopDeps, LoopError, LoopOutcome,
-    PriorDialogue, RunSpec, start_run,
+    OperatorRefresh, PriorDialogue, RunSpec, start_run,
 };
 pub use exit::{LoopExit, exit_for_effect_error, exit_for_model_error};
 pub use exposure::{Exposure, RuleOfTwoNotice, rule_of_two_marked};

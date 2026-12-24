@@ -145,14 +145,10 @@ struct Selection {
     name: String,
     version: String,
     nodes: Arc<Members>,
-    security: bool,
 }
 
 impl Selection {
     fn parse(&self, value: &Value) -> Option<Args> {
-        if !self.security && value["action"] == "security_updates_once" {
-            return None;
-        }
         let mut args = serde_json::from_value::<Args>(value.clone()).ok()?;
         if args.node.eq_ignore_ascii_case(&self.target)
             || args.node.eq_ignore_ascii_case(&self.name)
@@ -220,7 +216,7 @@ impl Selection {
         }
         let checked = |hub: &mut Controller| {
             let nodes = fleet::direct_member(hub, &self.name).ok_or(Error::Changed)?;
-            if version(&self.target, &nodes, self.security)? != self.version {
+            if version(&self.target, &nodes)? != self.version {
                 return Err(Error::Changed);
             }
             args.direct_run(hub, &nodes)
@@ -233,13 +229,11 @@ impl Selection {
     }
 }
 
-fn version(target: &str, nodes: &Members, security: bool) -> Result<String, Error> {
-    let role = if security {
-        "direct-security-v1"
-    } else {
-        "direct-v1"
-    };
-    Ok(format!("direct:{}", fleet::digest(role, target, nodes)?))
+fn version(target: &str, nodes: &Members) -> Result<String, Error> {
+    Ok(format!(
+        "direct:{}",
+        fleet::digest("direct-v1", target, nodes)?
+    ))
 }
 
 struct Direct {
@@ -294,12 +288,9 @@ impl Tool for Direct {
 pub(crate) async fn register(
     home: &Path,
     target: &str,
-    task: &str,
     expected: Option<&str>,
     reg: &mut ToolRegistry,
 ) -> Result<(String, String), &'static str> {
-    let task = task.to_lowercase();
-    let security = task.contains("безопасност") || task.contains("security");
     let (home, target) = (home.to_owned(), target.to_owned());
     let result = tokio::task::spawn_blocking(move || {
         if !super::CONTROLLER.exists(&home) {
@@ -309,7 +300,7 @@ pub(crate) async fn register(
         let hub = db.enrolled()?;
         let name = resolve(&hub, &target)?;
         let nodes = fleet::direct_member(&hub, &name).ok_or(Error::Offline)?;
-        let version = version(&target, &nodes, security)?;
+        let version = version(&target, &nodes)?;
         let info = &hub.details(&name).ok_or(Error::Job)?.inventory;
         let mut actions = vec!["inventory", "report"];
         if info.services {
@@ -330,7 +321,7 @@ pub(crate) async fn register(
         if info.listeners {
             actions.push("listeners_once")
         }
-        if security && info.allows(za_operator::Kind::SecurityUpdates) {
+        if info.allows(za_operator::Kind::SecurityUpdates) {
             actions.push("security_updates_once")
         }
         if !info.recipes.is_empty() {
@@ -343,7 +334,6 @@ pub(crate) async fn register(
                 name,
                 version,
                 nodes: Arc::new(nodes),
-                security,
             },
             actions,
         ))
@@ -363,8 +353,14 @@ pub(crate) async fn register(
             "Не удалось прочитать реестр Оператора.",
         ),
     })?;
-    if expected.is_some_and(|v| v != selection.version) {
-        return Err(changed());
+    if let Some(old) = expected.filter(|v| **v != selection.version) {
+        // Older versions used a separate digest when the request contained
+        // a security keyword. Validate it without reinterpreting user text.
+        let legacy = fleet::digest("direct-security-v1", &selection.target, &selection.nodes)
+            .map_err(|_| changed())?;
+        if old != format!("direct:{legacy}") {
+            return Err(changed());
+        }
     }
     let mut names = vec![&selection.name];
     if selection.name != selection.target {
@@ -442,9 +438,8 @@ pub(crate) fn restrict(deps: &mut za_agent::LoopDeps) {
 #[cfg(test)]
 pub(super) async fn ask_services(home: &Path, tag: &str) -> Value {
     use za_protocol::{EffectKey, RunId};
-    let task = "Какие сервисы кроме immich есть на этом узле, которые не являются системными?";
     let mut reg = ToolRegistry::default();
-    register(home, tag, task, None, &mut reg).await.unwrap();
+    register(home, tag, None, &mut reg).await.unwrap();
     let tool = reg.get(NAME).unwrap();
     let cmd = "systemctl list-units --type=service --all";
     let args = json!({"node":tag,"action":"command","command":cmd});
@@ -512,9 +507,7 @@ pub(super) async fn ask_locations(home: &Path, tag: &str, service: &str) -> Valu
         panic!("no direct route")
     };
     let mut reg = ToolRegistry::default();
-    register(home, &target, &task, None, &mut reg)
-        .await
-        .unwrap();
+    register(home, &target, None, &mut reg).await.unwrap();
     let tool = reg.get(NAME).unwrap();
     let schema = &tool.spec().schema;
     assert!(

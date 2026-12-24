@@ -4,7 +4,7 @@ import {withLocalModel} from './test-model.js';
 
 test('route by tag from an untrusted folder without SSH or local tools',async({page},info)=>{
   test.setTimeout(80000);
-  const calls=[],results=[],button=(box,name)=>box.getByRole('button',{name,exact:true});
+  const calls=[],results=[],turns=[],button=(box,name)=>box.getByRole('button',{name,exact:true});
   await withLocalModel(page,info,(messages,res,tools)=>{
     if(messages.at(-1).role==='tool'){
       results.push(String(messages.at(-1).content));
@@ -15,6 +15,7 @@ test('route by tag from an untrusted folder without SSH or local tools',async({p
       return;
     }
     calls.push(tools.map(t=>t.function));
+    turns.push(JSON.stringify(messages));
     if(calls.length===3)return {index:0,id:'case3',type:'function',function:{
       name:'bash',arguments:JSON.stringify({cmd:'echo unexpected-local-execution'})
     }};
@@ -48,7 +49,8 @@ test('route by tag from an untrusted folder without SSH or local tools',async({p
       await button(page,'Отправить').click();
     };
     await page.getByLabel('Режим работы').selectOption('auto');
-    await ask('Обнови Debian и пакеты на узле Photos, сохрани установленный сервис');
+    const goal='Обнови Debian и пакеты на узле Photos, сохрани установленный сервис';
+    await ask(goal);
     await expect.poll(()=>results.length,{timeout:12000}).toBe(1);
     await expect(button(page,'Нет (N)')).toHaveCount(0);
     expect(calls[0].map(t=>t.name)).toEqual(['operator_task']);
@@ -58,13 +60,15 @@ test('route by tag from an untrusted folder without SSH or local tools',async({p
     expect(results[0]).toContain('node-abc123');
     await expect(page.locator('.feed')).toContainText('Ответ принят');
     await ready();
-    await ask('Проверь порты на узле photos один раз');
+    await ask('Проверь порты на узле '+name+' один раз');
     await expect.poll(()=>{
       if(results.length<2)expect(tick().status).toBe(0);
       return results.length;
     },{timeout:13000,intervals:[500,1000]}).toBe(2);
     await expect(button(page,'Нет (N)')).toHaveCount(0);
     expect(calls[1].map(t=>t.name)).toEqual(['operator_task']);
+    expect(turns[1]).toContain(goal);
+    expect(turns[1]).toContain('Ответ принят');
     expect(results[1]).toContain('"ports"');
     await ready();
     const refresh=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
@@ -92,6 +96,7 @@ test('route by tag from an untrusted folder without SSH or local tools',async({p
     await expect.poll(()=>results.length).toBe(3);
     await ready();
     expect(calls[2].map(t=>t.name)).toEqual(['operator_task']);
+    expect(turns[2]).not.toContain(goal);
     expect(results[2]).toContain('unknown tool');
     expect(results[2]).not.toContain('unexpected-local-execution');
   },{script:true,operatorListen:'127.0.0.1:0',trusted:null});

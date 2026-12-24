@@ -5,7 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {withLocalModel} from './test-model.js';
 
 for(const restore of [false,true,'grow'])test(restore==='grow'?
-  'an existing paused copy retains its original nodes after enrollment, including wildcard commands and follow-ups':restore?
+  'an existing paused copy uses current authorized nodes for new wildcard commands and follow-ups':restore?
   'restoring a cancelled operator task keeps its receipt and destination for follow-ups':
   'a stale local file grant claim is corrected once in a node conversation',async({page},info)=>{
   test.setTimeout(80000);
@@ -30,11 +30,12 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
       res.on('close',()=>clearInterval(timer));
       return;
     }
-    if(restore==='grow' && n===9)return {index:0,id:'case9',type:'function',function:{
+    if((restore==='grow' && n===9)||(!restore && (n===7||n===10)))return {index:0,id:'case'+n,type:'function',function:{
       name:'operator_task',arguments:JSON.stringify({node:'*',action:'inventory'})
     }};
     const read=win?"Get-Content -LiteralPath (Join-Path "+dir+" 'probe')":"cat "+dir+"/probe";
-    const command=n===3?write:n===5?failed:restore==='grow'&&n===7?read:null;
+    const command=n===3?write:n===5?failed:restore==='grow'&&n===7?read:
+      !restore&&(n===8||n===11)?write:null;
     if(command)return {index:0,id:'case'+n,type:'function',function:{
       name:'operator_task',arguments:JSON.stringify({node:'*',action:'command',command})
     }};
@@ -46,7 +47,9 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
       // failure, the controller must never initiate another attempt.
       6:restore?'Результат сохранённой команды подтверждён.':'Код 13. request_grant недоступен и не поможет.',
       7:'Каталог проверен ранее.',
-      8:'Проверена исходная группа.',
+      8:'Проверены доступные узлы.',
+      9:'Только чтение.',
+      12:'План составлен.',
       10:'Список проверен.'
     })[n]||'unexpected';
     res.writeHead(200,{'Content-Type':'text/event-stream'});
@@ -78,9 +81,12 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
     const config=await api({action:'manage',revision,edit:{kind:'override',names:[name],mode:'auto'}});
     expect(config.nodes[0].automatic).toBe(true);
     await page.keyboard.press('Escape');
-    const finish=async count=>{
+    const finish=async (count,extra)=>{
       await expect.poll(()=>{
-        if(calls.length<count)expect(tick()).toBe(0);
+        if(calls.length<count){
+          expect(tick()).toBe(0);
+          if(extra)expect(worker(['run','--once'],undefined,extra)).toBe(0);
+        }
         return calls.length;
       },{timeout:17000,intervals:[500,1200]}).toBe(count);
       await ready();
@@ -140,16 +146,22 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
         await expect(row.locator('code')).toHaveCount(2);
         expect((await row.locator('code').allTextContents()).map(s=>s.replaceAll('-',''))).toEqual([run,source]);
         await row.getByRole('button',{name:/Продолжить/}).click();
-        await expect(feed).toContainText('исходные узлы 1 из 2');
-        await finish(8);
-        expect(calls[7].messages.at(-1).content).toContain('"code":0');
-        expect(calls[7].messages.at(-1).content).not.toContain('"later"');
+        await expect(feed).toContainText('Доступно узлов 1 → 2');
+        await expect(btn('Да (y)')).toBeVisible({timeout:10000});
+        expect(calls[6].tools[0].function.parameters.properties.node.description).toContain('later');
+        expect(JSON.stringify(calls[6].messages)).toContain('Operator registry:');
+        await expect(feed).toContainText('[lab, later]');
+        await btn('Да (y)').click();
+        await finish(8,added);
+        expect(calls[7].messages.at(-1).content.match(/"code":0/g)).toHaveLength(2);
+        expect(calls[7].messages.at(-1).content).toContain('"later"');
         await ask('А кто в списке?');
         await expect(feed).toContainText('Список проверен.');
         expect(calls[8].tools.map(t=>t.function.name)).toEqual(['operator_task']);
-        expect(calls[8].tools[0].function.parameters.properties.node.description).not.toContain('later');
+        expect(calls[8].tools[0].function.parameters.properties.node.description).toContain('later');
         expect(calls[9].messages.at(-1).content).toContain('"name":"lab"');
-        expect(calls[9].messages.at(-1).content).not.toContain('"later"');
+        expect(calls[9].messages.at(-1).content).toContain('"later"');
+        expect(calls[9].messages.at(-1).content).toContain('"total":2');
         expect(readFileSync(path+'/probe','utf8')).toBe('ok');
         return;
       }
@@ -181,5 +193,15 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
     await expect(feed).toContainText('Код 13.');
     expect(calls[5].messages.at(-1).content).toContain('"code":13');
     expect(calls).toHaveLength(6);
+    for(const [mode,count] of [['read-only',9],['plan',12]]){
+      await ask('/mode '+mode);
+      await ready();
+      await ask(goal);
+      await finish(count);
+      expect(calls[count-2].messages.at(-1).content).toContain('"name":"lab"');
+      expect(calls[count-1].messages.at(-1).content).toContain('denied:');
+      expect(tick()).toBe(0);
+      expect(readFileSync(path+'/probe','utf8')).toBe('ok');
+    }
   },{script:true,operatorListen:'127.0.0.1:0'});
 });

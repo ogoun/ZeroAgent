@@ -538,6 +538,43 @@ async fn group_review_is_atomic_and_tracks_mixed_os_results() {
     };
     let request = json!({"node":"*","action":"recipe_daily","recipe":"verify","os":"linux","tags":["office","WEB"]});
     let members = super::super::fleet::members(&db.project("p").unwrap(), "p", "trust");
+    // The advertised capabilities depend on the enrolled worker, including
+    // for a conversation that did not start with a request about updates.
+    {
+        use super::super::{direct, fleet};
+        let name = "lab-00";
+        let mut reg = za_core::ToolRegistry::default();
+        let (version, _) = direct::register(dir, name, None, &mut reg).await.unwrap();
+        let tool = reg.get("operator_task").unwrap();
+        let schema = &tool.spec().schema;
+        let action = "security_updates_once";
+        assert!(
+            schema.parameters["properties"]["action"]["enum"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(action))
+        );
+        let args = json!({"node":name,"action":action});
+        assert_eq!(tool.scope_denial(&args), None);
+        assert!(!tool.remote_observation(&args) && !tool.remote_preapproved(&args));
+        let selected = fleet::direct_member(&db.enrolled().unwrap(), name).unwrap();
+        let legacy = fleet::digest("direct-security-v1", name, &selected).unwrap();
+        let legacy = format!("direct:{legacy}");
+        assert_ne!(legacy, version);
+        let mut restored = za_core::ToolRegistry::default();
+        assert_eq!(
+            direct::register(dir, name, Some(&legacy), &mut restored)
+                .await
+                .unwrap()
+                .0,
+            version
+        );
+        assert!(
+            direct::register(dir, "lab-01", Some(&legacy), &mut restored)
+                .await
+                .is_err()
+        );
+    }
     let shell = json!({"node":"*", "action":"command","command":"echo sample"});
     let mixed: Args = serde_json::from_value(shell.clone()).unwrap();
     assert!(mixed.approval(&members).is_none());

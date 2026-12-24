@@ -201,6 +201,7 @@ pub type TrustSetFn = Arc<dyn Fn(&Path) -> Value + Send + Sync>;
 /// Окружение пакета.
 #[derive(Clone)]
 pub struct ToolEnv {
+    pub(crate) replay_operator: Option<Arc<dyn za_core::Tool>>,
     pub images: Option<za_core::vision::Inputs>,
     pub(crate) tool_docs: Vec<ToolSchema>,
     pub(crate) indexed_reads: Vec<za_core::memory::ReadCheck>,
@@ -294,6 +295,7 @@ impl ToolEnv {
     ) -> Self {
         let roots = Arc::new(fallback_roots(&project_dir));
         Self {
+            replay_operator: None,
             images: None,
             indexed_reads: Vec::new(),
             run,
@@ -841,6 +843,13 @@ async fn prepare(
             .withdrawn(&call.name)
             .map_or_else(|| unknown_tool_text(&call.name), str::to_owned);
         return Ok(Prep::Done(result(call, text, true)));
+    };
+    // Resolve the original selection before checking an approval, its
+    // preview, automatic mode, or the actual call. Withdrawals still win.
+    let tool = if call.name == "operator_task" {
+        env.replay_operator.clone().unwrap_or(tool)
+    } else {
+        tool
     };
     if let Some(reason) = tool.scope_denial(&call.arguments) {
         return Ok(Prep::Done(result(call, denied_text(reason), true)));

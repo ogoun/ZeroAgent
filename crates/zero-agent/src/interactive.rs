@@ -2542,7 +2542,6 @@ async fn in_project(
                 }
                 let text = if !text.starts_with('/')
                     && attachment.is_none()
-                    && !matches!(dialog.mode, RunMode::ReadOnly | RunMode::Plan)
                     && dialog.history.route(&text) == Some(crate::operator::direct::Route::Missing)
                 {
                     let Some(task) = crate::operator::direct::choose(home, &text)? else {

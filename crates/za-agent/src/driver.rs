@@ -153,9 +153,19 @@ pub enum FaultPoint {
 /// `After*` — ошибку записи журнала после эффекта (`StoreError::Io`), как настоящая (D72).
 pub type FaultHook = Arc<dyn Fn(FaultPoint) -> bool + Send + Sync>;
 
+/// A pending batch may carry a decision made before the inventory changed.
+/// Only that batch needs the verified previous recipients.
+#[derive(Clone)]
+pub struct OperatorRefresh {
+    pub scope: String,
+    pub context: String,
+    pub previous: Arc<dyn za_core::Tool>,
+}
+
 /// Зависимости цикла.
 #[derive(Clone)]
 pub struct LoopDeps {
+    pub operator_refresh: Option<OperatorRefresh>,
     pub journal: Journal,
     pub model: Arc<dyn ModelPort>,
     /// Инструменты run, включая встроенные (`builtin_tools`), если они нужны роли.
@@ -194,6 +204,7 @@ impl LoopDeps {
     /// чекпоинтов и маски; корни — от `RunSpec.project_dir`.
     pub fn new(journal: Journal, model: Arc<dyn ModelPort>, tools: Arc<ToolRegistry>) -> Self {
         Self {
+            operator_refresh: None,
             journal,
             model,
             tools,
@@ -2340,6 +2351,25 @@ async fn boundary_tail(
     step: u64,
 ) -> Result<Transition, LoopError> {
     let deps = &sh.deps;
+    // At this point any previous model decision has finished replaying.
+    // Persist the refreshed scope together with the next model snapshot.
+    if let Some(update) = &deps.operator_refresh
+        && st.operator_scope.as_ref() != Some(&update.scope)
+        && let Some(tool) = sh.registry.get("operator_task")
+    {
+        if st.frozen.refresh_operator_names(&tool.spec().schema) {
+            st.tools.clone_from(&st.frozen.tools);
+            st.frozen_ref = put_json(st.ctx.store(), &st.frozen).await?;
+            st.meter.reset();
+        }
+        st.conv.push_user(render_control(
+            ControlFrom::Runtime,
+            ControlAction::Reminder,
+            "",
+            &update.context,
+        ))?;
+        st.operator_scope = Some(update.scope.clone());
+    }
     // (7) Напоминания хуков: чистые функции позиции, реплей зовёт их снова.
     let info = za_core::BoundaryInfo {
         run: st.run,
@@ -3644,6 +3674,11 @@ async fn tools_node(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopE
         return finish_with(st, RunStatus::Blocked);
     }
     let env = ToolEnv {
+        replay_operator: deps
+            .operator_refresh
+            .as_ref()
+            .filter(|update| st.operator_scope.as_ref() != Some(&update.scope))
+            .map(|update| update.previous.clone()),
         images: (deps.local_vision && deps.model.vision(&st.setup.endpoint) != Some(false))
             .then(|| st.images.clone()),
         run: st.run,
