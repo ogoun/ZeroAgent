@@ -199,7 +199,7 @@ pub(super) fn outcome(result: Result<super::Result<Value>, tokio::task::JoinErro
             Busy,
         ),
         Ok(Err(Error::Changed)) => (
-            "Enrollment, capabilities or access changed. Start a new request.",
+            "The original Operator nodes, their permissions or execution capabilities no longer match. Do not retry in this run. Check existing jobs before any new changes. Ask the user to confirm the intended targets in a new message.",
             Changed,
         ),
         Ok(Err(Error::Offline)) => (
@@ -420,23 +420,25 @@ pub(crate) fn register(
     if nodes.is_empty() {
         return None;
     }
-    let fingerprint = |members: &Members| {
-        if lookup {
-            digest("service-lookup-v1", "", members)
-        } else {
-            digest(&id, &trust, members)
-        }
+    let (domain, policy) = if lookup {
+        ("service-lookup-v1", "")
+    } else {
+        (id.as_str(), trust.as_str())
     };
-    let version = fingerprint(&nodes).ok()?;
+    let version = digest(domain, policy, &nodes).ok()?;
     // Only the pending tool batch can still have an approval or receipt
     // for the previous roster. Never expand its wildcard on replay.
     let previous = if let Some(saved) = expected.filter(|s| s.digest != version) {
         let mut old = nodes.clone();
         saved.restrict(&mut old);
-        if old.is_empty() || old.len() == nodes.len() || fingerprint(&old).ok()? != saved.digest {
+        let stable = digest(domain, policy, &old).ok()?;
+        if old.is_empty()
+            || (stable != saved.digest
+                && super::fleet::legacy_digest(domain, policy, &old).ok()? != saved.digest)
+        {
             return None;
         }
-        Some((Arc::new(old), saved.digest.clone()))
+        (old.len() < nodes.len()).then(|| (Arc::new(old), stable))
     } else {
         None
     };

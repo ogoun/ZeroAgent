@@ -2084,6 +2084,13 @@ async fn launch(
             }
             let mut operator_scope = None;
             let mut operator_binding = None;
+            let refresh_scope = dialog
+                .as_deref()
+                .and_then(|d| d.refresh.as_ref()?.operator.as_ref());
+            if refresh_scope.is_some_and(|(source, _)| Some(source) != route.as_ref()) {
+                return Err(RunError::Operator(direct::changed()));
+            }
+            let refresh_scope = refresh_scope.map(|(_, scope)| scope.as_str());
             let mut skill_router = None;
             if !matches!(route, Some(Route::One(_)))
                 && prep.trusted
@@ -2124,20 +2131,28 @@ async fn launch(
                     route.as_ref(),
                 )
             {
-                operator_scope = Some(
-                    group
+                let scope = group
+                    .roster
+                    .scope(&store, group.version, route.as_ref())
+                    .await?;
+                if let Some(saved) = refresh_scope
+                    && saved != scope
+                    && !group
                         .roster
-                        .scope(&store, group.version, route.as_ref())
-                        .await?,
-                );
+                        .matches_legacy_scope(&prep.set.hash(), &scope, saved)
+                {
+                    return Err(RunError::Operator(direct::changed()));
+                }
+                operator_scope = Some(scope);
                 operator_binding = Some(crate::dialogue::Binding::Group(group.roster));
             }
             match &route {
                 Some(Route::One(target)) => {
                     tools = ToolRegistry::default();
-                    let (version, binding) = direct::register(home, target, None, &mut tools)
-                        .await
-                        .map_err(RunError::Operator)?;
+                    let (version, binding) =
+                        direct::register(home, target, refresh_scope, &mut tools)
+                            .await
+                            .map_err(RunError::Operator)?;
                     operator_scope = Some(version);
                     operator_binding = Some(crate::dialogue::Binding::Direct(binding));
                 }
@@ -2334,9 +2349,7 @@ async fn launch(
                         "Подключение памяти изменилось. Проверьте доступ проекта и повторите «Продолжай».",
                     )));
                 }
-                if let Some((_, scope)) = fresh.operator
-                    && operator_scope.as_ref() != Some(&scope)
-                {
+                if fresh.operator.is_some() && operator_scope.is_none() {
                     return Err(RunError::Operator(direct::changed()));
                 }
                 dialogue.refresh_tasks = fresh.tasks;

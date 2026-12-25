@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Operator self-updates no longer interrupt inventory, commands, result checks or follow-up messages when node identities, permissions and execution capabilities stay the same.
+
 ## [0.0.5] - 2026-12-26
 
 - Windows checks for another application holding bfg.exe before downloading and again before installation. If the file becomes busy after download, the verified package stays ready for retry.

@@ -161,8 +161,8 @@ fn operator_message(code: Option<&str>, failed: bool) -> Option<&'static str> {
             "Нет свежего ответа Оператора. Задание на этот узел не отправлено. Время последнего сеанса есть в разделе «Оператор».",
         ),
         Some("changed") => (
-            "The node or its permissions changed. Submit a new request.",
-            "Узел или его права изменились. Отправьте новый запрос.",
+            "Node identity, permissions or available actions changed. Check Operator → Tasks before sending a new message with the intended nodes.",
+            "Узел, права или доступные действия изменились. Сверьте результаты в «Оператор → Задания» и укажите нужные узлы в новом сообщении.",
         ),
         Some("storage") => (
             "Could not read or save the Operator registry.",

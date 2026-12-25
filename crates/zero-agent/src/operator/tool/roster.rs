@@ -98,7 +98,24 @@ impl Roster {
         Ok(format!("{prefix}{version}:{}", hash.0))
     }
 
-    // Ignore heartbeat timestamps, just like the full tool digest. Newly
+    // A new run from a paused memory task must retain the exact route and
+    // alias list. Allow the pre-0.0.6 encoding only if it still matches live.
+    pub(crate) fn matches_legacy_scope(&self, trust: &str, current: &str, saved: &str) -> bool {
+        let (prefix, domain, policy) = if current.starts_with("lookup:") {
+            ("lookup:", "service-lookup-v1", "")
+        } else if current.starts_with("group:") {
+            ("group:", self.project.as_str(), trust)
+        } else {
+            return false;
+        };
+        let Some((_, aliases)) = current[prefix.len()..].split_once(':') else {
+            return false;
+        };
+        super::super::fleet::legacy_digest(domain, policy, &self.nodes)
+            .is_ok_and(|hash| saved == format!("{prefix}{hash}:{aliases}"))
+    }
+
+    // Ignore heartbeat and updater status, just like the full tool digest. Newly
     // granted access under the same name is not the previous grant.
     pub(crate) fn extends(&self, old: &Self) -> bool {
         self.project == old.project
@@ -107,7 +124,7 @@ impl Roster {
                 self.nodes.get(name).is_some_and(|node| {
                     node.binding == prev.binding
                         && node.grant == prev.grant
-                        && node.details == prev.details
+                        && super::super::fleet::same_access(&node.details, &prev.details)
                 })
             })
     }
@@ -209,6 +226,65 @@ mod tests {
             }
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rolling_updates_keep_chat_and_scope_without_relaxing_legacy_checks() {
+        use crate::operator::fleet::legacy_digest;
+        let mut initial = nodes(20);
+        for node in initial.values_mut() {
+            node.details.inventory.version = Some([0, 0, 3]);
+            node.details.inventory.self_update = true;
+        }
+        let group = roster(initial.clone());
+        let key = |n: &Members| digest("same-project", "trust", n).unwrap();
+        let stable = key(&initial);
+        let legacy = legacy_digest("same-project", "trust", &initial).unwrap();
+        let scope = format!("group:{stable}:aliases");
+        let old_scope = format!("group:{legacy}:aliases");
+        assert_ne!(stable, legacy);
+        assert!(group.matches_legacy_scope("trust", &scope, &old_scope));
+        assert!(!group.matches_legacy_scope("other", &scope, &old_scope));
+        assert!(!group.matches_legacy_scope("trust", &scope, &format!("{old_scope}x")));
+        assert!(!group.matches_legacy_scope(
+            "trust",
+            &scope,
+            &old_scope.replace("group:", "lookup:")
+        ));
+        let mut live = initial;
+        for i in 1..=20 {
+            let inv = &mut live
+                .get_mut(&format!("node-{i:02}"))
+                .unwrap()
+                .details
+                .inventory;
+            inv.version = Some([0, 0, 5]);
+            inv.self_update = i != 2;
+            inv.update_failed = i == 3;
+            assert_eq!(key(&live), stable);
+            assert!(roster(live.clone()).extends(&group));
+        }
+        assert!(!roster(live.clone()).matches_legacy_scope("trust", &scope, &old_scope));
+        let changes: [fn(&mut Member); 7] = [
+            |m| m.details.inventory.maintenance = true,
+            |m| m.details.inventory.console = Some(za_operator::ConsoleMode::Read),
+            |m| m.details.inventory.services = true,
+            |m| m.details.inventory.platform = za_operator::Platform::Windows,
+            |m| m.details.management.protected = true,
+            |m| m.details.inventory.security_updates = true,
+            |m| {
+                m.details.inventory.recipes.insert(
+                    "verify".into(),
+                    za_operator::RecipeId::from_local("verify", "true"),
+                );
+            },
+        ];
+        for change in changes {
+            let mut changed = live.clone();
+            change(changed.get_mut("node-01").unwrap());
+            assert_ne!(key(&changed), stable);
+            assert!(!roster(changed).extends(&group));
+        }
     }
 
     #[test]

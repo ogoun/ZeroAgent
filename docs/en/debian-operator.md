@@ -31,6 +31,10 @@ read -r -p 'Agent IP:port > ' agent
 "$HOME/.local/bin/bfg" operator updates status
 ```
 
+An Operator update alone does not invalidate task permissions. If a node key, permissions, tags, group or available actions change, the agent rejects calls that depend on the previous settings. Open **Operator → Tasks** to check the results of commands already sent, then name the intended nodes in a new message. Verify the previous outcome before repeating an installation.
+
+On controller versions up to 0.0.5, updating even one Operator can trigger the same warning across the project. Wait for the nodes to reconnect and check their versions, then follow the steps above. You do not need to register them again.
+
 5. In **Nodes**, open **Tasks → Actions without a model**. Choose **Once** and click **Check ports**. Refresh after 15–30 seconds. The list describes listeners inside the guest OS. In a current build, try “Show available actions on node debian-vm” in a new chat message from any folder. Ask “Which nodes run the ssh service?” to check registered nodes without an approval prompt. Group changes and schedules in chat require a trusted project with access to those nodes. Check the operation and targets before approving. [Groups, local Bash recipes and security updates](../../README.md#group-tasks-and-local-commands).
 
 The Operator reconnects when the controller returns at the same address. For an existing registration, use `bfg operator autostart enable` to start at boot. If registration was interrupted, try `operator run --once` before pairing again. To disconnect the node, stop its worker, revoke it on the controller and run `"$HOME/.local/bin/bfg" operator forget debian-vm` on Debian.

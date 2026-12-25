@@ -352,9 +352,11 @@ pub(crate) async fn register(
     if let Some(old) = expected.filter(|v| **v != selection.version) {
         // Older versions used a separate digest when the request contained
         // a security keyword. Validate it without reinterpreting user text.
-        let legacy = fleet::digest("direct-security-v1", &selection.target, &selection.nodes)
-            .map_err(|_| changed())?;
-        if old != format!("direct:{legacy}") {
+        let legacy = |domain| {
+            fleet::legacy_digest(domain, &selection.target, &selection.nodes)
+                .is_ok_and(|hash| old == format!("direct:{hash}"))
+        };
+        if !legacy("direct-v1") && !legacy("direct-security-v1") {
             return Err(changed());
         }
     }

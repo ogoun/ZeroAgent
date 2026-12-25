@@ -260,7 +260,9 @@ pub(super) fn verify(
         .find(|s| s.name == name)
         .ok_or(Error::Changed)?;
     if s.binding != expected.binding
-        || hub.details(name) != Some(&expected.details)
+        || !hub
+            .details(name)
+            .is_some_and(|live| super::fleet::same_access(live, &expected.details))
         || scope.is_some_and(|(project, trust)| {
             hub.authorization(name, project, trust) != Some(expected.grant.as_str())
         })

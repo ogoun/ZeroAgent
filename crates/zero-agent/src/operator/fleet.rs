@@ -148,9 +148,51 @@ pub(super) fn members(hub: &Controller, project: &str, trust: &str) -> Members {
         .collect()
 }
 
-pub(super) fn digest(project: &str, trust: &str, nodes: &Members) -> Result<String> {
+// A worker can install a signed release between any two polls. Its updater
+// reports status, not permission to execute a job. Keep every other field
+// (including future capabilities) in the approval and result checks.
+fn omit_update_status(details: &mut Details) {
+    details.inventory.version = None;
+    details.inventory.self_update = false;
+    details.inventory.update_failed = false;
+}
+
+pub(super) fn same_access(a: &Details, b: &Details) -> bool {
+    if a == b {
+        return true;
+    }
+    let (mut a, mut b) = (a.clone(), b.clone());
+    omit_update_status(&mut a);
+    omit_update_status(&mut b);
+    a == b
+}
+
+// Up to 0.0.5 checkpoints included the exact updater state. Accept that
+// format only on an exact match against the original, still authorized nodes.
+pub(super) fn legacy_digest(project: &str, trust: &str, nodes: &Members) -> Result<String> {
     let bytes = serde_json::to_vec(&(project, trust, nodes)).map_err(|_| Error::Job)?;
     Ok(blake3::hash(&bytes).to_hex().to_string())
+}
+
+pub(super) fn digest(project: &str, trust: &str, nodes: &Members) -> Result<String> {
+    // Keep at most one temporary member for large fleets. The registry and
+    // the UI still see the complete inventory, including update failures.
+    struct Access<'a>(&'a Members);
+    impl Serialize for Access<'_> {
+        fn serialize<S: serde::Serializer>(
+            &self,
+            serializer: S,
+        ) -> std::result::Result<S::Ok, S::Error> {
+            serializer.collect_map(self.0.iter().map(|(name, member)| {
+                let mut row = member.clone();
+                omit_update_status(&mut row.details);
+                (name, row)
+            }))
+        }
+    }
+    let mut hash = blake3::Hasher::new();
+    serde_json::to_writer(&mut hash, &(project, trust, Access(nodes))).map_err(|_| Error::Job)?;
+    Ok(hash.finalize().to_hex().to_string())
 }
 
 /// Re-read grants and identities, restricting wildcard selection to the

@@ -501,6 +501,207 @@ async fn fleet_5000() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn rolling_operator_update_keeps_access_but_capability_loss_stops_dispatch() {
+    use super::super::{direct, fleet, listener, probe, tool};
+    use serde_json::json;
+    use za_operator::{ConsoleMode, Inventory, Platform, Report};
+
+    let temp = Home::new();
+    let dir = &temp.0;
+    let mut db = Registry::open(dir, true).unwrap();
+    let server = listener::start(dir, "127.0.0.1:0".parse().unwrap()).unwrap();
+    let addr = server.address;
+    let id = crate::home::project_id(dir).unwrap();
+    let mut info = Inventory {
+        platform: Platform::Debian,
+        version: Some([0, 0, 3]),
+        self_update: true,
+        services: true,
+        maintenance: true,
+        console: Some(ConsoleMode::Confirm),
+        ..Default::default()
+    };
+    let mut workers = Vec::new();
+    for name in ["first", "second"] {
+        let at = now().unwrap();
+        let token = db.issue(name, at).unwrap().0;
+        let mut op = Operator::from_invite(addr, &token, at).unwrap();
+        op.check_in(at, info.clone()).await.unwrap();
+        db.change(name, |hub| hub.assign(name, &id, Some(("trust", "grant"))))
+            .unwrap();
+        workers.push(op);
+    }
+    let hub = db.project(&id).unwrap();
+    let nodes = fleet::members(&hub, &id, "trust");
+    let version = fleet::digest(&id, "trust", &nodes).unwrap();
+    let store = za_store::ProjectStore::open(&dir.join("journal")).unwrap();
+    let route = Some(&direct::Route::Project);
+    let register = |saved: Option<&tool::SavedRoster>| {
+        tool::register(
+            &mut za_core::ToolRegistry::default(),
+            dir,
+            dir,
+            &store,
+            "trust".into(),
+            saved,
+            route,
+        )
+    };
+    let roster = register(None).unwrap().roster;
+    let checkpoint = |hash| roster.scope(&store, hash, route);
+    let saved = checkpoint(version.clone()).await.unwrap();
+    let legacy = checkpoint(fleet::legacy_digest(&id, "trust", &nodes).unwrap())
+        .await
+        .unwrap();
+    let saved = tool::SavedRoster::load(&store, &json!({"operator_scope":saved}))
+        .await
+        .unwrap()
+        .unwrap();
+    let legacy = tool::SavedRoster::load(&store, &json!({"operator_scope":legacy}))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(register(Some(&legacy)).unwrap().replay.is_none());
+    let single = fleet::direct_member(&hub, "first").unwrap();
+    let prior = format!(
+        "direct:{}",
+        fleet::legacy_digest("direct-v1", "first", &single).unwrap()
+    );
+    direct::register(
+        dir,
+        "first",
+        Some(&prior),
+        &mut za_core::ToolRegistry::default(),
+    )
+    .await
+    .unwrap();
+    let direct = direct::register(dir, "first", None, &mut za_core::ToolRegistry::default())
+        .await
+        .unwrap()
+        .0;
+    let inventory: fleet::Args =
+        serde_json::from_value(json!({"node":"second","action":"inventory"})).unwrap();
+    let inspect = || inventory.perform(&db, &id, "trust", &version, Some(&nodes), None);
+    assert_eq!(inspect().unwrap()["total"], 1);
+    // A different node updates during the run, without changing any grant.
+    info.version = Some([0, 0, 5]);
+    workers[0]
+        .check_in(now().unwrap(), info.clone())
+        .await
+        .unwrap();
+    assert_eq!(inspect().unwrap()["total"], 1);
+    assert!(register(Some(&saved)).unwrap().replay.is_none());
+    assert!(register(Some(&legacy)).is_none());
+    assert!(
+        direct::register(
+            dir,
+            "first",
+            Some(&prior),
+            &mut za_core::ToolRegistry::default()
+        )
+        .await
+        .is_err()
+    );
+    let live = db.node("first").unwrap();
+    assert_eq!(
+        live.details("first").unwrap().inventory.version,
+        info.version
+    );
+    direct::register(
+        dir,
+        "first",
+        Some(&direct),
+        &mut za_core::ToolRegistry::default(),
+    )
+    .await
+    .unwrap();
+    let command: fleet::Args = serde_json::from_value(json!({
+        "node":"first","action":"command","command":"systemctl list-units --type=service --all"
+    }))
+    .unwrap();
+    let scope = Some((id.as_str(), "trust"));
+    // A second version change after dispatch must not hide a successful receipt.
+    let result = tokio::task::spawn_blocking({
+        let dir = dir.clone();
+        let id = id.clone();
+        let nodes = nodes.clone();
+        let command = command.clone();
+        move || {
+            probe::command(
+                &Registry::open(&dir, false).unwrap(),
+                &command,
+                &nodes,
+                Some((&id, "trust")),
+                "run",
+                "first-call",
+            )
+        }
+    });
+    let job = tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        loop {
+            if let Some(job) = workers[0]
+                .check_in(now().unwrap(), info.clone())
+                .await
+                .unwrap()
+            {
+                break job;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        job.kind,
+        Kind::Command(workers[0].take_command().unwrap().id())
+    );
+    workers[0]
+        .complete(
+            job,
+            Report::Command(za_operator::ConsoleResult {
+                code: 0,
+                stdout: "sample".into(),
+                stderr: String::new(),
+                truncated: false,
+            }),
+        )
+        .unwrap();
+    workers[0].deliver().await.unwrap();
+    info.version = Some([0, 0, 6]);
+    workers[0]
+        .check_in(now().unwrap(), info.clone())
+        .await
+        .unwrap();
+    let reply = result.await.unwrap().unwrap();
+    assert_eq!(reply["nodes"][0]["result"]["command"]["stdout"], "sample");
+    let report: fleet::Args = serde_json::from_value(json!({
+        "node":"first","action":"report","batch":reply["batch"]
+    }))
+    .unwrap();
+    assert_eq!(
+        probe::command(&db, &report, &nodes, scope, "run", "report").unwrap()["nodes"],
+        reply["nodes"]
+    );
+    assert_eq!(
+        probe::command(&db, &command, &nodes, scope, "run", "first-call"),
+        Err(Error::Duplicate)
+    );
+    info.maintenance = false;
+    workers[0].check_in(now().unwrap(), info).await.unwrap();
+    assert!(register(Some(&saved)).is_none());
+    assert_eq!(inspect(), Err(Error::Changed));
+    assert_eq!(
+        probe::command(&db, &command, &nodes, scope, "run", "second-call"),
+        Err(Error::Changed)
+    );
+    let live = db.node("first").unwrap();
+    let overview = live.overview("first").unwrap();
+    assert!(overview.schedules.is_empty() && overview.active.is_none());
+    assert_eq!(overview.history.len(), 1);
+    drop(server);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn group_review_is_atomic_and_tracks_mixed_os_results() {
     use super::super::fleet::{Args, panel};
     use serde_json::{Value, json};
