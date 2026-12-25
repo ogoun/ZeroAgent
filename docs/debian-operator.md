@@ -6,13 +6,13 @@
 
 Для ручной регистрации через приглашение выполните все шаги.
 
-1. На Debian скачайте [архив Linux x86-64](https://github.com/ogoun/ZeroAgent/releases/download/v0.0.2/ZeroAgent-0.0.2-linux-x86_64.tar.gz). Проверьте сумму архива и [подпись распакованного комплекта](release.md) до запуска. В каталоге загрузки выполните команды ниже. Первая команда должна вывести `x86_64`. Если в `~/.local/bin` уже есть `bfg`, сохраните его перед заменой.
+1. На Debian скачайте [архив Linux x86-64](https://github.com/ogoun/ZeroAgent/releases/download/v0.0.3/ZeroAgent-0.0.3-linux-x86_64.tar.gz). Проверьте сумму архива и [подпись распакованного комплекта](release.md) до запуска. В каталоге загрузки выполните команды ниже. Первая команда должна вывести `x86_64`. Если в `~/.local/bin` уже есть `bfg`, сохраните его перед заменой.
 
 ```bash
 uname -m
-echo "44688cecd5dbfa5e4b23833b701ead28229ebdf5632a542212183ddc1ea5480f  ZeroAgent-0.0.2-linux-x86_64.tar.gz" | sha256sum -c - &&
-tar -xzf ZeroAgent-0.0.2-linux-x86_64.tar.gz &&
-install -Dm755 ZeroAgent-0.0.2-linux-x86_64/bfg "$HOME/.local/bin/bfg" &&
+echo "34d1ab8adba21cecb4e13886f2a8d047a96d9540f0fe7c08faee84a43ea8d8d2  ZeroAgent-0.0.3-linux-x86_64.tar.gz" | sha256sum -c - &&
+tar -xzf ZeroAgent-0.0.3-linux-x86_64.tar.gz &&
+install -Dm755 ZeroAgent-0.0.3-linux-x86_64/bfg "$HOME/.local/bin/bfg" &&
 "$HOME/.local/bin/bfg" --version
 ```
 

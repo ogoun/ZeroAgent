@@ -14,9 +14,9 @@ To work with code you need the agent and a model. Add the Operator for a remote 
 
 ### Install the agent
 
-Copy the entire block for your OS. It downloads [ZeroAgent 0.0.2](https://github.com/ogoun/ZeroAgent/releases/tag/v0.0.2), checks SHA-256, adds `bfg` to your user `PATH` and prints `bfg 0.0.2`. These commands are for a fresh installation under a regular user account. If you already have another version, check `Get-Command bfg` or `command -v bfg` first.
+Copy the entire block for your OS. It downloads [ZeroAgent 0.0.3](https://github.com/ogoun/ZeroAgent/releases/tag/v0.0.3), checks SHA-256, adds `bfg` to your user `PATH` and prints `bfg 0.0.3`. These commands are for a fresh installation under a regular user account. If you already have another version, check `Get-Command bfg` or `command -v bfg` first.
 
-For an additional [signature check](https://github.com/ogoun/ZeroAgent/blob/v0.0.2/docs/en/release.md), omit `bfg --version` from the block and run it after verification.
+For an additional [signature check](https://github.com/ogoun/ZeroAgent/blob/v0.0.3/docs/en/release.md), omit `bfg --version` from the block and run it after verification.
 
 <details>
 <summary><strong>Windows x64 · PowerShell 5.1 or later</strong></summary>
@@ -26,15 +26,15 @@ You need `curl.exe`. The command works immediately in this window. Restart the t
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $pkg = 'ZeroAgent-0.0.2-windows-x86_64'
-  $url = 'https://github.com/ogoun/ZeroAgent/releases/download/v0.0.2'
+  $pkg = 'ZeroAgent-0.0.3-windows-x86_64'
+  $url = 'https://github.com/ogoun/ZeroAgent/releases/download/v0.0.3'
   $root = Join-Path $env:LOCALAPPDATA 'Programs'
   $bin = Join-Path $root $pkg
   $zip = Join-Path $env:TEMP "$pkg.zip"
   if (Test-Path -LiteralPath $bin) { throw 'Already installed' }
   curl.exe -fL --retry 2 "$url/$pkg.zip" -o $zip
   if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
-  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '0c0738da97f96a90b900de6e4f695a2a60e1ddf14535b73a39e2926d6b2e0c20') { throw 'SHA256' }
+  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '2ab26a1662da575104e7d9ab49014ca2dbd24d1e3d7e3912f20dab5dceaa758d') { throw 'SHA256' }
   Expand-Archive -LiteralPath $zip -DestinationPath $root
   $old = [Environment]::GetEnvironmentVariable('Path', 'User')
   if ($bin -notin ($old -split ';')) {
@@ -56,17 +56,17 @@ You need `curl`, `tar`, `gzip` and `coreutils`. On minimal Debian or Ubuntu, run
 export PATH="$HOME/.local/bin:$PATH"
 (
   set -eu
-  pkg=ZeroAgent-0.0.2-linux-x86_64
-  url=https://github.com/ogoun/ZeroAgent/releases/download/v0.0.2
+  pkg=ZeroAgent-0.0.3-linux-x86_64
+  url=https://github.com/ogoun/ZeroAgent/releases/download/v0.0.3
   mkdir -p "$HOME/.local/opt"
   cd "$HOME/.local/opt"
-  dist="$HOME/.local/bin/versions/0.0.2"
+  dist="$HOME/.local/bin/versions/0.0.3"
   if [ -e "$HOME/.local/bin/bfg" ] || [ -L "$HOME/.local/bin/bfg" ] || [ -e "$dist" ]; then
     echo 'Already installed' >&2
     exit 1
   fi
   curl -fL --retry 2 "$url/$pkg.tar.gz" -o "$pkg.tar.gz"
-  echo "44688cecd5dbfa5e4b23833b701ead28229ebdf5632a542212183ddc1ea5480f  $pkg.tar.gz" | sha256sum -c -
+  echo "34d1ab8adba21cecb4e13886f2a8d047a96d9540f0fe7c08faee84a43ea8d8d2  $pkg.tar.gz" | sha256sum -c -
   mkdir -p "$HOME/.local/bin/versions"
   mkdir -m 755 "$dist"
   tar -xzf "$pkg.tar.gz" --strip-components=1 -C "$dist"
@@ -80,7 +80,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 </details>
 
-Keep the installation folder on Windows and `~/.local/bin/versions/0.0.2` on Linux. They contain signed Operator updates for both operating systems.
+Keep the installation folder on Windows and `~/.local/bin/versions/0.0.3` on Linux. They contain signed Operator updates for both operating systems.
 
 **First run.** Open a terminal in your project folder. By default the agent uses a running llama.cpp server at `http://127.0.0.1:8080`. Chat requires a model that supports tool calls. You can set up nodes and memory before starting a model.
 
@@ -96,7 +96,38 @@ Starting with **0.0.3**, run `bfg ui` and sign in from the computer that started
 
 ZeroAgent verifies both signed Operator packages, keeps the previous executable in `versions/<version>/previous` beside `bfg`, and restarts on the same address. Your project, conversation and text drafts return in the tab. Paused jobs stay paused. If the new UI fails to start, ZeroAgent tries the previous executable. The separate relay updates independently.
 
-The owner’s browser checks GitHub when opened and hourly while visible. The check sends no project, prompts or model credentials. Set `ZA_NO_UPDATE_CHECK=1` before launch to disable it. For 0.0.2 or earlier, install a fresh release once using the commands above. Keep the existing profile. [Update and recovery details](docs/en/release.md).
+The owner’s browser checks GitHub when opened and hourly while visible. The check sends no project, prompts or model credentials. Set `ZA_NO_UPDATE_CHECK=1` before launch to disable it. [Update and recovery details](docs/en/release.md).
+
+<details>
+<summary><strong>Upgrade from 0.0.1 or 0.0.2</strong></summary>
+
+Let work finish, close the running agent instances and keep the profile. On Windows run the installation block above. It prepends the new folder to your user PATH. Verify the path with `Get-Command bfg`. For an existing Linux installation in `~/.local/bin`, use this block in place of the first installation. It saves the previous binary in `versions/0.0.3/previous`.
+
+```bash
+(
+  set -eu
+  bin="$HOME/.local/bin"
+  test -f "$bin/bfg" && test ! -L "$bin/bfg" || exit 1
+  case "$("$bin/bfg" --version)" in
+    "bfg 0.0.1"|"bfg 0.0.2") ;;
+    *) echo 'Check the installed version' >&2; exit 1 ;;
+  esac
+  pkg=ZeroAgent-0.0.3-linux-x86_64.tar.gz
+  dist="$bin/versions/0.0.3"
+  mkdir -p "$bin/versions"
+  mkdir -m 755 "$dist"
+  curl -fL --retry 2 "https://github.com/ogoun/ZeroAgent/releases/download/v0.0.3/$pkg" -o "$dist/$pkg"
+  echo "34d1ab8adba21cecb4e13886f2a8d047a96d9540f0fe7c08faee84a43ea8d8d2  $dist/$pkg" | sha256sum -c -
+  tar -xzf "$dist/$pkg" --strip-components=1 -C "$dist"
+  test "$("$dist/bfg" --version)" = "bfg 0.0.3"
+  install -Dm755 "$bin/bfg" "$dist/previous/bfg"
+  install -m755 "$dist/bfg" "$dist/next"
+  mv -T "$dist/next" "$bin/bfg"
+  "$bin/bfg" --version
+)
+```
+
+</details>
 
 ### Install the Operator
 
@@ -198,21 +229,21 @@ Use the server root URL, such as `http://127.0.0.1:7700` on the same machine or 
 <details>
 <summary><strong>Need a server? Install ZeroAIMemory on Windows or Linux</strong></summary>
 
-Run one block on the server machine. It downloads [ZeroAIMemory 0.0.44 for CPU](https://github.com/ogoun/ZeroAIMemory/releases/tag/v0.0.44), checks SHA-256 and starts the server with full-text search. Set the `admin` password when prompted. Only its hash goes into `config.toml`. The server listens on loopback. For remote access, configure HTTPS through a reverse proxy.
+Run one block on the server machine. It downloads [ZeroAIMemory 0.0.45 for CPU](https://github.com/ogoun/ZeroAIMemory/releases/tag/v0.0.45), checks SHA-256 and starts the server with full-text search. Set the `admin` password when prompted. Only its hash goes into `config.toml`. The server listens on loopback. For remote access, configure HTTPS through a reverse proxy.
 
 **Windows x64 · PowerShell**
 
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $pkg = 'zam-server-0.0.44-windows-x64-cpu'
-  $url = 'https://github.com/ogoun/ZeroAIMemory/releases/download/v0.0.44'
+  $pkg = 'zam-server-0.0.45-windows-x64-cpu'
+  $url = 'https://github.com/ogoun/ZeroAIMemory/releases/download/v0.0.45'
   $zip = Join-Path $env:TEMP "$pkg.zip"
   $dir = Join-Path $env:LOCALAPPDATA $pkg
   if (Test-Path -LiteralPath $dir) { throw 'Already installed' }
   curl.exe -fL --retry 2 "$url/$pkg.zip" -o $zip
   if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
-  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '61a0ddebb3d26d544653cf73faf9589dd9c10ebe4a08daf1e90440f4c578c557') { throw 'SHA256' }
+  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'daae19beb0787ceb975d1023e9751017d4d46313d70b8eb7d71cdfe9321dd01e') { throw 'SHA256' }
   Expand-Archive -LiteralPath $zip -DestinationPath $env:LOCALAPPDATA
   Set-Location -LiteralPath $dir
   $hash = .\zam-server.exe hash-password
@@ -229,15 +260,15 @@ Run one block on the server machine. It downloads [ZeroAIMemory 0.0.44 for CPU](
 (
   set -eu
   umask 077
-  pkg=zam-server-0.0.44-linux-x64-cpu
-  url=https://github.com/ogoun/ZeroAIMemory/releases/download/v0.0.44
+  pkg=zam-server-0.0.45-linux-x64-cpu
+  url=https://github.com/ogoun/ZeroAIMemory/releases/download/v0.0.45
   cd "$HOME"
   if [ -e "$pkg" ]; then
     echo 'Already installed' >&2
     exit 1
   fi
   curl -fL --retry 2 "$url/$pkg.tar.gz" -o "$pkg.tar.gz"
-  echo "d2bf5982f1b73db18bced7fe0429de0cecea5622fb81a915c04760c07cc53c88  $pkg.tar.gz" | sha256sum -c -
+  echo "51beeb240252089226e7a6120082a8f4d6c60e77546e6fd742de12baa9ae422b  $pkg.tar.gz" | sha256sum -c -
   tar -xzf "$pkg.tar.gz"
   cd "$pkg"
   hash=$(./zam-server hash-password)
@@ -253,14 +284,14 @@ After Ctrl+C, restart from the same directory. It contains `config.toml` and you
 **Windows**
 
 ```powershell
-Set-Location -LiteralPath "$env:LOCALAPPDATA\zam-server-0.0.44-windows-x64-cpu"
+Set-Location -LiteralPath "$env:LOCALAPPDATA\zam-server-0.0.45-windows-x64-cpu"
 .\zam-server.exe serve --config config.toml
 ```
 
 **Linux**
 
 ```bash
-cd "$HOME/zam-server-0.0.44-linux-x64-cpu" && ./zam-server serve --config config.toml
+cd "$HOME/zam-server-0.0.45-linux-x64-cpu" && ./zam-server serve --config config.toml
 ```
 
 </details>
