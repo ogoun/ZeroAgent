@@ -158,7 +158,9 @@ In current builds the dedicated copy in `ZeroAgent-Operator` receives signed upd
 
 Self-update runs during ordinary `operator run` on x86-64 Linux and Windows. One-shot, read-only, explicit permission and custom recipe modes skip replacement. An idle Operator requests an update only when the agent runs a newer version. The agent distributes its own release. Both sides check the publisher signature, OS, version, size and SHA-256. The Operator tests startup, leaves a `bfg.previous-*` backup and restarts with its existing profile. If verification fails it keeps running and retries in a minute.
 
-On the agent machine keep `release.json` and `release.json.sig` beside the signed release binary. For another platform, place its unpacked `bfg` or `bfg.exe` and both manifest and signature files in `ZA_HOME/operator-updates/linux-x86_64/` or `ZA_HOME/operator-updates/windows-x86_64/`. These directories take priority, so refresh them when upgrading the agent. Nodes need no GitHub access. Unsigned local builds and same-version rebuilds are excluded from automatic installation.
+Keep the **entire signed package** on the agent machine. A paired package includes `release.json`, `release.json.sig` and an `operator-updates/` directory for the other OS. Run the included `bfg` in place or use the [standalone updater](docs/en/release.md), which keeps these files in `versions/<version>/` beside the active command. Start `bfg ui` and check each node's reported version after it reconnects. A green connection indicator alone confirms only connectivity.
+
+For a manual distribution, put the signed release for each target in `ZA_HOME/operator-updates/linux-x86_64/` or `ZA_HOME/operator-updates/windows-x86_64/`. The agent checks that location first, then its installed version and the unpacked package. Nodes need no GitHub access. The update requires a strictly higher version and a valid publisher signature.
 
 #### Protect service maintenance
 

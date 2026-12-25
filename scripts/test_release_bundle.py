@@ -11,13 +11,14 @@ from pathlib import Path
 import subprocess
 import tempfile
 import threading
+import tomllib
 import unittest
 from unittest.mock import patch
 
 import release_bundle as bundle
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.0.2"
+VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
 
 
 @contextmanager
@@ -340,6 +341,7 @@ class ReleaseTest(unittest.TestCase):
             self.skipTest("set BFG_TEST_RELEASE_DIR and BFG_TEST_PRIOR_AGENT to run both binaries")
         self.install()
         shutil.copy2(old, self.active)
+        prior_version = bundle.run_agent(self.active, self.profile, "--version")
         folder = self.base / "mismatch"
         mismatch = "99.99.99"
         bundle.prepare(Path(path), folder, mismatch)
@@ -347,7 +349,7 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "executable version mismatch"):
             bundle.update(folder, mismatch, self.trust, self.active, self.profile, [self.project])
         self.assertEqual(self.active.read_bytes(), Path(old).read_bytes())
-        self.assertEqual(bundle.run_agent(self.active, self.profile, "--version"), "bfg " + VERSION)
+        self.assertEqual(bundle.run_agent(self.active, self.profile, "--version"), prior_version)
         self.assertIsNone(bundle.schema(self.active, self.profile, self.project))
         print("Verified return to the previous executable after the post-switch version check")
 

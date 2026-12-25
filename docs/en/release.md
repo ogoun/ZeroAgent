@@ -4,6 +4,8 @@
 
 The `scripts/release_bundle.py` scenario works with a folder containing `bfg`, `zero-agent-relay`, `release.json`, and `release.json.sig`. On Windows, both executables have the `.exe` extension. The OpenSSH signature covers two programs at once. It is stored separately from the executables.
 
+Paired x86-64 packages include a second signed distribution in `operator-updates/<platform>/`. The `verify`, `stage` and `update` commands check both bundles against the same key and version. Keep both manifests and signatures. For a standalone installation the agent locates these files in `versions/<version>/` beside the active command. The four-file `fetch` command downloads only the native package.
+
 ## Install into a new folder
 
 You need a trusted copy of the scenario, Python 3.11 or later, and the `ssh-keygen` system utility with `-Y verify` support. On Windows it is included with the OpenSSH Client. On Linux, use `/usr/bin/ssh-keygen`. Run the commands from the trusted copy of the sources.
@@ -63,4 +65,10 @@ ssh-keygen -Y sign -f $key -n zeroagent-release target/distribution/release.json
 python -I -B scripts/release_bundle.py verify target/distribution --version $version --trusted-signers $signers
 ```
 
-Distribute only the four files from the verified folder. Each public build requires a unique number. The signature does not indicate which of the signed versions is the most recent. When the key changes, update the trust file through an independent channel. Test keys are removed along with the temporary verification folder and are unsuitable for releases.
+To support both x86-64 node platforms, point `$linux` and `$windows` at the two signed native packages. Create a new output directory with this command.
+
+```powershell
+python -I -B scripts/release_bundle.py pair $linux --windows $windows --version $version --trusted-signers $signers --into target/paired
+```
+
+Distribute each folder under `target/paired` in full. An idle Operator accepts only a higher version. Assign a unique version to each release. Distribute replacement public keys through an independent channel and reserve test keys for tests.

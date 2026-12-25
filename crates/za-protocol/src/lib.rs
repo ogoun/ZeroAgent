@@ -10,6 +10,7 @@ pub mod mask;
 pub mod mode;
 pub mod resource;
 pub mod run;
+pub mod tool;
 
 pub use budget::{Budget, BudgetKind};
 pub use canonical::canonical_json;
