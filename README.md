@@ -14,9 +14,9 @@ To work with code you need the agent and a model. Add the Operator for a remote 
 
 ### Install the agent
 
-Copy the entire block for your OS. It downloads [ZeroAgent 0.0.1](https://github.com/ogoun/ZeroAgent/releases/tag/v0.0.1), checks SHA-256, adds `bfg` to your user `PATH` and prints `bfg 0.0.1`. These commands are for a fresh installation under a regular user account. If you already have another version, check `Get-Command bfg` or `command -v bfg` first.
+Copy the entire block for your OS. It downloads [ZeroAgent 0.0.2](https://github.com/ogoun/ZeroAgent/releases/tag/v0.0.2), checks SHA-256, adds `bfg` to your user `PATH` and prints `bfg 0.0.2`. These commands are for a fresh installation under a regular user account. If you already have another version, check `Get-Command bfg` or `command -v bfg` first.
 
-For an additional [signature check](https://github.com/ogoun/ZeroAgent/blob/v0.0.1/docs/en/release.md), omit `bfg --version` from the block and run it after verification.
+For an additional [signature check](https://github.com/ogoun/ZeroAgent/blob/v0.0.2/docs/en/release.md), omit `bfg --version` from the block and run it after verification.
 
 <details>
 <summary><strong>Windows x64 · PowerShell 5.1 or later</strong></summary>
@@ -26,15 +26,15 @@ You need `curl.exe`. The command works immediately in this window. Restart the t
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $pkg = 'ZeroAgent-0.0.1-windows-x86_64'
-  $url = 'https://github.com/ogoun/ZeroAgent/releases/download/v0.0.1'
+  $pkg = 'ZeroAgent-0.0.2-windows-x86_64'
+  $url = 'https://github.com/ogoun/ZeroAgent/releases/download/v0.0.2'
   $root = Join-Path $env:LOCALAPPDATA 'Programs'
   $bin = Join-Path $root $pkg
   $zip = Join-Path $env:TEMP "$pkg.zip"
   if (Test-Path -LiteralPath $bin) { throw 'Already installed' }
   curl.exe -fL --retry 2 "$url/$pkg.zip" -o $zip
   if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
-  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '93ee50ec6fb0766d77843a915756919be639b689abe1095d6d78e04ac384a8b4') { throw 'SHA256' }
+  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '0c0738da97f96a90b900de6e4f695a2a60e1ddf14535b73a39e2926d6b2e0c20') { throw 'SHA256' }
   Expand-Archive -LiteralPath $zip -DestinationPath $root
   $old = [Environment]::GetEnvironmentVariable('Path', 'User')
   if ($bin -notin ($old -split ';')) {
@@ -56,25 +56,31 @@ You need `curl`, `tar`, `gzip` and `coreutils`. On minimal Debian or Ubuntu, run
 export PATH="$HOME/.local/bin:$PATH"
 (
   set -eu
-  pkg=ZeroAgent-0.0.1-linux-x86_64
-  url=https://github.com/ogoun/ZeroAgent/releases/download/v0.0.1
+  pkg=ZeroAgent-0.0.2-linux-x86_64
+  url=https://github.com/ogoun/ZeroAgent/releases/download/v0.0.2
   mkdir -p "$HOME/.local/opt"
   cd "$HOME/.local/opt"
-  if [ -e "$HOME/.local/bin/bfg" ] || [ -e "$pkg" ]; then
+  dist="$HOME/.local/bin/versions/0.0.2"
+  if [ -e "$HOME/.local/bin/bfg" ] || [ -L "$HOME/.local/bin/bfg" ] || [ -e "$dist" ]; then
     echo 'Already installed' >&2
     exit 1
   fi
   curl -fL --retry 2 "$url/$pkg.tar.gz" -o "$pkg.tar.gz"
-  echo "c83bdc22c58354d9c4235ef7b2ae80d699e08a76a2c2a8acf38b0e1b078a2237  $pkg.tar.gz" | sha256sum -c -
-  tar -xzf "$pkg.tar.gz"
-  install -Dm755 "$pkg/bfg" "$HOME/.local/bin/bfg"
+  echo "44688cecd5dbfa5e4b23833b701ead28229ebdf5632a542212183ddc1ea5480f  $pkg.tar.gz" | sha256sum -c -
+  mkdir -p "$HOME/.local/bin/versions"
+  mkdir -m 755 "$dist"
+  tar -xzf "$pkg.tar.gz" --strip-components=1 -C "$dist"
+  install -m755 "$dist/bfg" "$HOME/.local/bin/bfg"
   line='export PATH="$HOME/.local/bin:$PATH"'
+  touch "$HOME/.bashrc"
   grep -qxF "$line" "$HOME/.bashrc" 2>/dev/null || echo "$line" >> "$HOME/.bashrc"
   bfg --version
 )
 ```
 
 </details>
+
+Keep the installation folder on Windows and `~/.local/bin/versions/0.0.2` on Linux. They contain signed Operator updates for both operating systems.
 
 **First run.** Open a terminal in your project folder. By default the agent uses a running llama.cpp server at `http://127.0.0.1:8080`. Chat requires a model that supports tool calls. You can set up nodes and memory before starting a model.
 
@@ -96,7 +102,7 @@ Run `~/ZeroAgent-Operator/bfg operator autostart status` on Linux or `.\ZeroAgen
 
 Replace `status` with `enable` on a previously registered node with the updated executable, or `disable` to remove boot startup. `operator stop` stops the current process. `operator forget NAME` also removes the startup entry. Linux lingering stays enabled because other user services can rely on it. Extra permissions from a manual session do not carry over to the next boot.
 
-**Manual installation, including version 0.0.1**
+**Manual installation with an invitation**
 
 **On the node**, follow [Install the agent](#install-the-agent) for the node's OS up to and including the version check. The same `bfg` binary contains the Operator. You can skip the UI, model and memory token on the node. For example, with a Windows agent and a Debian node, run only the Linux installation block on Debian.
 
@@ -119,7 +125,7 @@ bfg operator invite node-1
 ```powershell
 & {
   $ticket = Read-Host 'bfg invite' -AsSecureString
-  [Net.NetworkCredential]::new('', $ticket).Password | bfg operator join --agent 192.168.1.10:7744
+  [Net.NetworkCredential]::new('', $ticket).Password | bfg operator join --agent 192.168.1.10:7744 --autostart
 }
 ```
 
@@ -129,20 +135,20 @@ bfg operator invite node-1
 (
   IFS= read -rs -p 'bfg invite > ' ticket
   echo
-  printf '%s\n' "$ticket" | bfg operator join --agent 192.168.1.10:7744
+  printf '%s\n' "$ticket" | bfg operator join --agent 192.168.1.10:7744 --autostart
 )
 ```
 
-After registration, check connectivity on the node. If the first command succeeds, the second keeps the Operator running until you press Ctrl+C.
+On the node, `--autostart` sets up startup at boot and starts the Operator immediately. Linux requires systemd. On Windows the account must be able to create a boot task. Check both settings on the node. Each should report `enabled`.
 
 ```sh
-bfg operator run --once
-bfg operator run
+bfg operator autostart status
+bfg operator updates status
 ```
 
-**On the agent machine**, run `bfg operator list`. Look for the last response time next to `node-1`. Current builds enable built-in checks by default. A single check-in with `--once` can also execute a queued job. Grant a trusted project access to the node under **Settings → Nodes**.
+**On the agent machine**, run `bfg operator list`. Look for the last response time beside `node-1`. Check the version under **Operator**. If you started a standalone `operator serve`, use the same address after restarting it. Once connected, the Operator downloads signed updates while idle. For group jobs, grant a trusted project access to the nodes.
 
-If you used a standalone listener, restart it at the same address. For manual enrollment on current builds, run `bfg operator autostart enable` once on the node. With release 0.0.1, run `bfg operator run` after rebooting. Registration survives restarts. To disconnect, stop the worker, run `bfg operator revoke node-1` on the agent machine and `bfg operator forget node-1` on the node.
+To run in the foreground, omit `--autostart` on first registration and run `bfg operator run` on the node. For an existing registration, use `bfg operator autostart enable` to start at boot. To disconnect, stop the worker, run `bfg operator revoke node-1` on the agent machine and `bfg operator forget node-1` on the node.
 
 #### Update the Operator
 

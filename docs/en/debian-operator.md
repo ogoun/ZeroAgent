@@ -4,14 +4,15 @@
 
 The Operator is built into `bfg`. This check runs without a model, memory service, relay or root access on the VM. In a Windows build with the Linux binary included, open **Settings → Nodes → Install via SSH**. Enter the node IP, username and password or key. Verify the host key and confirm installation. A fresh installation as `root` creates a system-wide `zeroagent-operator.service` with root privileges, even on images without a `systemd --user` session. The installer sets up a user service with lingering for standard accounts. In both cases it verifies that the node checks in after SSH closes. Run `~/ZeroAgent-Operator/bfg operator autostart status` on the node. With `enabled`, the Operator starts before anyone signs in after a reboot. That completes the connection test. For a port check, skip to step 5. Current builds enable checks at startup. [SSH instructions](../../README.md#install-the-operator).
 
-For manual registration with an invitation, including version 0.0.1, follow all steps below.
+For manual registration with an invitation, follow all steps below.
 
-1. On Debian download the [Linux x86-64 archive](https://github.com/ogoun/ZeroAgent/releases/download/v0.0.1/ZeroAgent-0.0.1-linux-x86_64.tar.gz). Verify its checksum and [the unpacked package signature](release.md) before running it. Run the following in the download directory. Confirm that the first command reports `x86_64`. Back up any existing `~/.local/bin/bfg` before replacing it.
+1. On Debian download the [Linux x86-64 archive](https://github.com/ogoun/ZeroAgent/releases/download/v0.0.2/ZeroAgent-0.0.2-linux-x86_64.tar.gz). Verify its checksum and [the unpacked package signature](release.md) before running it. Run the following in the download directory. Confirm that the first command reports `x86_64`. Back up any existing `~/.local/bin/bfg` before replacing it.
 
 ```bash
 uname -m
-tar -xzf ZeroAgent-0.0.1-linux-x86_64.tar.gz
-install -Dm755 ZeroAgent-0.0.1-linux-x86_64/bfg "$HOME/.local/bin/bfg"
+echo "44688cecd5dbfa5e4b23833b701ead28229ebdf5632a542212183ddc1ea5480f  ZeroAgent-0.0.2-linux-x86_64.tar.gz" | sha256sum -c - &&
+tar -xzf ZeroAgent-0.0.2-linux-x86_64.tar.gz &&
+install -Dm755 ZeroAgent-0.0.2-linux-x86_64/bfg "$HOME/.local/bin/bfg" &&
 "$HOME/.local/bin/bfg" --version
 ```
 
@@ -20,16 +21,16 @@ install -Dm755 ZeroAgent-0.0.1-linux-x86_64/bfg "$HOME/.local/bin/bfg"
 
 ```bash
 read -r -p 'Agent IP:port > ' agent
-"$HOME/.local/bin/bfg" operator join --agent "$agent" < bfg.invite
+"$HOME/.local/bin/bfg" operator join --agent "$agent" --autostart < bfg.invite
 ```
 
-4. After registration remove both copies of the invitation. The commands below are for the 0.0.1 archive. Run them as the same user. With a current build, run `bfg operator run` or use `bfg operator run --read-only` for checks only. A single check-in with `--once` can execute a queued job. Press Ctrl+C to stop the worker.
+4. After registration, remove both copies of the invitation. Check startup at boot and automatic updates. Both commands should report `enabled`. If the node lacks systemd, omit `--autostart` when joining and start `bfg operator run` manually.
 
 ```bash
-"$HOME/.local/bin/bfg" operator run --once
-"$HOME/.local/bin/bfg" operator run --allow-listeners
+"$HOME/.local/bin/bfg" operator autostart status
+"$HOME/.local/bin/bfg" operator updates status
 ```
 
-5. In **Nodes**, open **Tasks → Actions without a model**. Choose **Once** and click **Check ports**. Refresh after 15–30 seconds. The list describes listeners inside the guest OS. In a current build, try “Show available actions on node debian-vm” in a new chat message from any folder. Ask “Which nodes run the ssh service?” to check registered nodes without an approval prompt. Group changes and schedules in chat require a trusted project with access to those nodes. Check the operation and targets before approving. Version 0.0.1 supports port checks on Debian. For [groups, local Bash recipes and security updates](../../README.md#group-tasks-and-local-commands), build the current source for both the controller and worker.
+5. In **Nodes**, open **Tasks → Actions without a model**. Choose **Once** and click **Check ports**. Refresh after 15–30 seconds. The list describes listeners inside the guest OS. In a current build, try “Show available actions on node debian-vm” in a new chat message from any folder. Ask “Which nodes run the ssh service?” to check registered nodes without an approval prompt. Group changes and schedules in chat require a trusted project with access to those nodes. Check the operation and targets before approving. [Groups, local Bash recipes and security updates](../../README.md#group-tasks-and-local-commands).
 
-A running Operator reconnects when the controller returns at the same address. For a manual installation of a current build, run `bfg operator autostart enable` once on the node. With version 0.0.1, start `operator run` after each reboot. If registration was interrupted, try `operator run --once` before pairing again. To disconnect the node, stop its worker, revoke it on the controller and run `"$HOME/.local/bin/bfg" operator forget debian-vm` on Debian.
+The Operator reconnects when the controller returns at the same address. For an existing registration, use `bfg operator autostart enable` to start at boot. If registration was interrupted, try `operator run --once` before pairing again. To disconnect the node, stop its worker, revoke it on the controller and run `"$HOME/.local/bin/bfg" operator forget debian-vm` on Debian.
