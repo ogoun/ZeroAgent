@@ -30,10 +30,9 @@ fn configured(home: &Path, exe: &Path) -> Result<bool> {
         return Ok(false);
     }
     Ok(match UPDATES.read(home).map_err(|_| Error::Storage)? {
-        None => exe
-            .parent()
-            .and_then(Path::file_name)
-            .is_some_and(|d| d == "ZeroAgent-Operator"),
+        // A manual installation has the same default as an SSH installation.
+        // An explicit choice still disables updates or pins one executable.
+        None => true,
         Some(marker) => marker == exe.as_os_str().as_encoded_bytes(),
     })
 }
@@ -237,15 +236,26 @@ mod tests {
     }
     #[test]
     #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
-    fn default_only_for_the_dedicated_installation() {
+    fn updates_default_on_for_manual_and_ssh_installs_and_respect_explicit_choices() {
         let dir = std::env::temp_dir().join(format!("mode-{}", za_protocol::RunId::new()));
         let name = if cfg!(windows) { "bfg.exe" } else { "bfg" };
         let dedicated = dir.join("ZeroAgent-Operator").join(name);
+        let manual = dir.join(name);
         assert!(configured(&dir, &dedicated).unwrap());
-        assert!(!configured(&dir, &dir.join(name)).unwrap());
+        assert!(configured(&dir, &manual).unwrap());
         assert!(!configured(&dir, &dedicated.with_file_name("other")).unwrap());
         fs::create_dir(&dir).unwrap();
         UPDATES.replace(&dir, None, Some(b"disabled")).unwrap();
+        assert!(!configured(&dir, &dedicated).unwrap());
+        assert!(!configured(&dir, &manual).unwrap());
+        UPDATES
+            .replace(
+                &dir,
+                Some(b"disabled"),
+                Some(manual.as_os_str().as_encoded_bytes()),
+            )
+            .unwrap();
+        assert!(configured(&dir, &manual).unwrap());
         assert!(!configured(&dir, &dedicated).unwrap());
         fs::remove_dir_all(&dir).unwrap();
     }

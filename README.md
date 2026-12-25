@@ -148,11 +148,11 @@ If you used a standalone listener, restart it at the same address. For manual en
 
 Update the agent first. **Settings → Nodes** shows the version and update mode for each node. If the version is missing, replace `bfg` once under the original account and restart the service. On Debian after SSH installation, run `systemctl --user restart zeroagent-operator.service`. Keep the same profile and executable path. No new `join` is needed.
 
-In current builds the dedicated copy in `ZeroAgent-Operator` receives signed updates automatically. For a manual installation, run these commands on the node from the directory containing the intended binary. On Windows use `.\bfg.exe` in place of `./bfg`.
+Starting with 0.0.2, signed updates are enabled by default for both SSH and manual installations, regardless of the directory name. A previous opt-out remains in effect. An update replaces the running Operator's `bfg` file, so keep a separate copy if other applications need a fixed version. On 0.0.1, a manual installation outside `ZeroAgent-Operator` may need a one-time opt-in. Run these commands on the node from the directory containing the Operator. On Windows use `.\bfg.exe` in place of `./bfg`.
 
 ```sh
 ./bfg operator updates status
-./bfg operator updates enable
+# To opt back in, run ./bfg operator updates enable
 # To opt out, run ./bfg operator updates disable
 ```
 

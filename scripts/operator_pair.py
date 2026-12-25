@@ -53,6 +53,11 @@ def check(binary: Path) -> None:
         run("hub", "invite", "LAB", success=False)
         with server() as addr:
             run("worker", "join", "--agent", addr, data=secret)
+            assert run("worker", "updates", "status").strip().endswith(b": enabled")
+            run("worker", "updates", "disable")
+            assert run("worker", "updates", "status").strip().endswith(b": disabled")
+            run("worker", "updates", "enable")
+            assert run("worker", "updates", "status").strip().endswith(b": enabled")
             run("other", "join", "--agent", addr, data=secret, success=False)
             run("worker", "join", "--agent", addr, data=secret, success=False)
             run("worker", "run", "--once")
