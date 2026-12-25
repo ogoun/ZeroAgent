@@ -1,17 +1,13 @@
 //! One published channel. Never accept a repository, path or URL from a browser.
 use crate::operator::update;
-use reqwest::{Client, Url};
 use serde::Deserialize;
 use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    time::Duration,
 };
 use za_operator::release::{self, Distribution, Version};
 
-const LATEST: &str = "https://api.github.com/repos/ogoun/ZeroAgent/releases/latest";
-const MAX_FEED: usize = 540 * 1024 * 1024;
 type Result<T> = std::result::Result<T, &'static str>;
 
 pub(super) fn label([x, y, z]: Version) -> String {
@@ -48,62 +44,12 @@ impl Latest {
             && self
                 .assets
                 .iter()
-                .any(|a| a.name == asset(v) && (1..=MAX_FEED).contains(&a.size)))
+                .any(|a| a.name == asset(v) && (1..=za_web::MAX_RELEASE_BYTES).contains(&a.size)))
         .then_some(v)
     }
 }
-fn allowed(url: &Url) -> bool {
-    url.scheme() == "https"
-        && url.port().is_none()
-        && url.username().is_empty()
-        && url.password().is_none()
-        && matches!(
-            url.host_str(),
-            Some(
-                "github.com"
-                    | "release-assets.githubusercontent.com"
-                    | "objects.githubusercontent.com"
-            )
-        )
-}
-fn client() -> Result<Client> {
-    Client::builder()
-        .https_only(true)
-        .user_agent("ZeroAgent-Updater")
-        .redirect(reqwest::redirect::Policy::custom(|a| {
-            if a.previous().len() < 4 && allowed(a.url()) {
-                a.follow()
-            } else {
-                a.stop()
-            }
-        }))
-        .connect_timeout(Duration::from_secs(10))
-        .build()
-        .map_err(|_| "network")
-}
-async fn fetch(url: &str, limit: usize, secs: u64) -> Result<Vec<u8>> {
-    let mut res = client()?
-        .get(url)
-        .timeout(Duration::from_secs(secs))
-        .send()
-        .await
-        .map_err(|_| "network")?;
-    if res.status() != reqwest::StatusCode::OK
-        || res.content_length().is_some_and(|n| n > limit as u64)
-    {
-        return Err("network");
-    }
-    let mut bytes = Vec::new();
-    while let Some(b) = res.chunk().await.map_err(|_| "network")? {
-        if b.len() > limit - bytes.len() {
-            return Err("invalid");
-        }
-        bytes.extend_from_slice(&b);
-    }
-    Ok(bytes)
-}
 pub(super) async fn check() -> Result<Option<Version>> {
-    let bytes = fetch(LATEST, 512 * 1024, 15).await?;
+    let bytes = za_web::release_bytes(None).await?;
     serde_json::from_slice::<Latest>(&bytes)
         .map(|row| row.available())
         .map_err(|_| "invalid")
@@ -129,12 +75,7 @@ impl Install {
         })
     }
     pub async fn prepare(&self, v: Version) -> Result<Candidate> {
-        let url = format!(
-            "https://github.com/ogoun/ZeroAgent/releases/download/v{}/{}",
-            label(v),
-            asset(v)
-        );
-        let bytes = fetch(&url, MAX_FEED, 600).await?;
+        let bytes = za_web::release_bytes(Some(v)).await?;
         self.stage(v, bytes).await
     }
     async fn stage(&self, v: Version, bytes: Vec<u8>) -> Result<Candidate> {
@@ -342,20 +283,5 @@ mod tests {
         assert_eq!(row.available(), Some([999, 0, 0]));
         row.prerelease = true;
         assert_eq!(row.available(), None);
-    }
-    #[test]
-    fn only_release_redirects() {
-        for u in [
-            "http://github.com",
-            "https://github.com.evil.test",
-            "https://x@github.com",
-            "https://localhost/",
-            "https://github.com:123/",
-        ] {
-            assert!(!allowed(&Url::parse(u).unwrap()))
-        }
-        assert!(allowed(
-            &Url::parse("https://release-assets.githubusercontent.com/a?b").unwrap()
-        ));
     }
 }

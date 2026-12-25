@@ -52,12 +52,11 @@ zeroize.workspace = true
 # Адрес поставщика поиска `[web.search] url` (D122): разбор и проверка при чтении
 # конфигурации; уже в `Cargo.lock` через `za-web` и `reqwest`.
 url.workspace = true
-reqwest.workspace = true
 flate2.workspace = true
 clap.workspace = true
 # `macros` — `join!` проверок doctor и `select!` команды `run`, `time` — ожидание зондов и
 # `resources --watch`, `signal` — Ctrl+C команды `run` (пауза, второй — выход).
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "signal", "sync", "net","process","io-util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "signal", "sync", "net"] }
 axum = { workspace = true, features = ["ws"] }
 getrandom.workspace = true
 futures-util.workspace = true

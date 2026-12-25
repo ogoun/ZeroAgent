@@ -4738,7 +4738,6 @@ dependencies = [
  "qrcodegen",
  "rcgen",
  "regex",
- "reqwest",
  "ring",
  "rusqlite",
  "serde",

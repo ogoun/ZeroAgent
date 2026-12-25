@@ -946,3 +946,126 @@ fn io_text(io: &std::io::Error) -> String {
     };
     t.into()
 }
+
+pub const MAX_RELEASE_BYTES: usize = 540 * 1024 * 1024;
+
+fn release_host(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && matches!(
+            url.host_str(),
+            Some(
+                "github.com"
+                    | "release-assets.githubusercontent.com"
+                    | "objects.githubusercontent.com"
+            )
+        )
+}
+
+/// Return stable-release metadata or a signed pair. Never accept remote URLs from a caller.
+/// GitHub issues a temporary download URL. Validate every hop before the filtered lookup.
+pub async fn release_bytes(version: Option<[u32; 3]>) -> Result<Vec<u8>, &'static str> {
+    let (url, limit, seconds) = if let Some([a, b, c]) = version {
+        (
+            format!(
+                "https://github.com/ogoun/ZeroAgent/releases/download/v{a}.{b}.{c}/ZeroAgent-{a}.{b}.{c}-update.gz"
+            ),
+            MAX_RELEASE_BYTES,
+            600,
+        )
+    } else {
+        (
+            "https://api.github.com/repos/ogoun/ZeroAgent/releases/latest".to_owned(),
+            512 * 1024,
+            15,
+        )
+    };
+    let mut url = Url::parse(&url).map_err(|_| "invalid")?;
+    let client = build_client(
+        &WebConfig::default(),
+        Arc::new(FilteredResolver::new()),
+        HeaderMap::new(),
+    )
+    .map_err(|_| "network")?;
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    for hop in 0..=3 {
+        let mut res = client
+            .get(url.clone())
+            .timeout(deadline.saturating_duration_since(Instant::now()))
+            .send()
+            .await
+            .map_err(|_| "network")?;
+        if res.status().is_redirection() && hop < 3 && version.is_some() {
+            let location = res
+                .headers()
+                .get(LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .ok_or("network")?;
+            url = url.join(location).map_err(|_| "invalid")?;
+            if !release_host(&url) {
+                return Err("invalid");
+            }
+            continue;
+        }
+        if res.status() != reqwest::StatusCode::OK
+            || res.content_length().is_some_and(|n| n > limit as u64)
+        {
+            return Err("network");
+        }
+        let mut bytes = Vec::new();
+        while let Some(b) = res.chunk().await.map_err(|_| "network")? {
+            if b.len() > limit - bytes.len() {
+                return Err("invalid");
+            }
+            bytes.extend_from_slice(&b)
+        }
+        return Ok(bytes);
+    }
+    Err("network")
+}
+
+/// Only the local UI can attest to the new cycle. The marker is never sent as a credential.
+pub async fn wait_for_ui(port: u16, cycle: &str) -> std::io::Result<()> {
+    let client = build_client(
+        &WebConfig::default(),
+        Arc::new(SystemResolver),
+        HeaderMap::new(),
+    )
+    .map_err(|_| std::io::Error::other("UI client"))?;
+    let url = format!("http://127.0.0.1:{port}/");
+    loop {
+        if let Ok(r) = client
+            .get(&url)
+            .timeout(Duration::from_secs(2))
+            .send()
+            .await
+            && r.status().is_success()
+            && r.headers().get("x-bfg-cycle").is_some_and(|h| h == cycle)
+        {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+#[cfg(test)]
+mod release_tests {
+    use super::*;
+    #[test]
+    fn only_release_redirects() {
+        for u in [
+            "http://github.com",
+            "https://github.com.evil.test",
+            "https://x@github.com",
+            "https://localhost/",
+            "https://github.com:123/",
+        ] {
+            assert!(!release_host(&Url::parse(u).unwrap()))
+        }
+        assert!(release_host(
+            &Url::parse("https://release-assets.githubusercontent.com/a?b").unwrap()
+        ));
+    }
+}

@@ -8,14 +8,10 @@ use super::{
 use serde::{Deserialize, Serialize};
 use std::{
     io,
-    process::Stdio,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use tokio::{
-    io::AsyncWriteExt,
-    sync::{OwnedRwLockWriteGuard, RwLock, mpsc},
-};
+use tokio::sync::{OwnedRwLockWriteGuard, RwLock, mpsc};
 use za_operator::release::Version;
 
 #[derive(Default)]
@@ -244,47 +240,14 @@ pub(super) struct Launch {
 }
 impl Launch {
     async fn start(&self, original: bool) -> io::Result<()> {
-        let mut cmd = tokio::process::Command::new(&self.switch.exe);
-        cmd.args(std::env::args_os().skip(1).filter(|a| a != "--ui-handoff"))
-            .arg("--ui-handoff")
-            .stdin(Stdio::piped());
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(2))
-            .build()
-            .map_err(io::Error::other)?;
         let bytes = serde_json::to_vec(&self.saved).map_err(io::Error::other)?;
         self.switch.check(original)?;
-        let mut child = cmd.spawn()?;
-        let url = format!("http://127.0.0.1:{}/", self.saved.port);
-        let result = tokio::time::timeout(Duration::from_secs(60), async {
-            let mut pipe = child
-                .stdin
-                .take()
-                .ok_or(io::Error::other("missing restart pipe"))?;
-            pipe.write_all(&bytes).await?;
-            drop(pipe);
-            loop {
-                if child.try_wait()?.is_some() {
-                    return Err(io::Error::other("updated bfg exited"));
-                }
-                if let Ok(r) = client.get(&url).send().await
-                    && r.headers()
-                        .get("x-bfg-cycle")
-                        .is_some_and(|h| h == self.saved.cycle.as_str())
-                {
-                    return Ok(());
-                }
-                tokio::time::sleep(Duration::from_millis(200)).await;
-            }
-        })
+        za_jail::DirectRunner::handoff_ui(
+            &self.switch.exe,
+            &bytes,
+            za_web::wait_for_ui(self.saved.port, &self.saved.cycle),
+        )
         .await
-        .unwrap_or_else(|_| Err(io::Error::other("bfg restart timed out")));
-        if result.is_err() && child.try_wait()?.is_none() {
-            child.kill().await?
-        }
-        result
     }
     pub async fn run(self) -> io::Result<()> {
         if self.start(false).await.is_err() {

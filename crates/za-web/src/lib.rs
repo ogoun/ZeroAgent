@@ -38,7 +38,10 @@ use std::time::Duration;
 pub use addr::{Block, IANA_SNAPSHOT, IPV4_SPECIAL, IPV6_SPECIAL, check_ip, parse_url};
 pub use convert::{Converted, HTML_TYPES, META_SCAN_BYTES, TEXT_TYPES, convert};
 pub use fetch::{WEB_FETCH, web_fetch_tool};
-pub use gateway::{MetricsCollector, PROVIDER_MAX_BYTES, PROVIDER_TIMEOUT, WebGateway};
+pub use gateway::{
+    MAX_RELEASE_BYTES, MetricsCollector, PROVIDER_MAX_BYTES, PROVIDER_TIMEOUT, WebGateway,
+    release_bytes, wait_for_ui,
+};
 pub use limit::RateLimiter;
 pub use otlp::MetricSample;
 pub use rank::rank_passages;

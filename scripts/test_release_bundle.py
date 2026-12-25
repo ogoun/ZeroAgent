@@ -126,6 +126,31 @@ class ReleaseTest(unittest.TestCase):
                 payload = (platforms[platform] / program).read_bytes()
                 self.assertEqual(stream.read(len(payload)), payload)
             self.assertEqual(stream.read(), b"")
+        import tarfile
+        import zipfile
+        prefix = f"ZeroAgent-{VERSION}"
+        public = self.base / "public"
+        hashes = bundle.assets(paired / "linux-x86_64", VERSION, self.trust, public)
+        self.assertEqual(len(hashes), 5)
+        self.assertEqual(set(p.name for p in public.iterdir()), {*hashes, "SHA256SUMS"})
+        self.assertEqual((public / (prefix + "-update.gz")).read_bytes(), feed.read_bytes())
+        self.assertEqual((public / "SHA256SUMS").read_text("ascii"), "".join(
+            hashlib.sha256((public / name).read_bytes()).hexdigest() + "  " + name + "\n"
+            for name in sorted(hashes)))
+        with self.assertRaises(FileExistsError):
+            bundle.assets(paired / "linux-x86_64", VERSION, self.trust, public)
+        for platform, ext in (("linux-x86_64", ".tar.gz"), ("windows-x86_64", ".zip")):
+            root = f"{prefix}-{platform}"
+            base = paired / platform
+            expected = {root + "/" + p.relative_to(base).as_posix(): p.read_bytes()
+                        for p in base.rglob("*") if p.is_file()}
+            if ext == ".zip":
+                with zipfile.ZipFile(public / (root + ext)) as z:
+                    self.assertEqual({n: z.read(n) for n in z.namelist()}, expected)
+            else:
+                with tarfile.open(public / (root + ext)) as z:
+                    self.assertEqual({i.name: z.extractfile(i).read() for i in z}, expected)
+                    self.assertEqual(z.getmember(root + "/bfg").mode, 0o755)
         with self.assertRaises(ValueError):
             bundle.feed(platforms["linux-x86_64"], VERSION, self.trust, self.base / "bad.gz")
         bundle.verify(paired / target, VERSION, self.trust, self.dest)

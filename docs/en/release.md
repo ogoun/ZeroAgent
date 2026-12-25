@@ -37,7 +37,7 @@ python -I -B scripts/release_bundle.py fetch $url --version $version --trusted-s
 
 The download goes over direct HTTPS without authentication or redirects. Paths consisting of ASCII letters, digits, dots, hyphens, underscores, and separators are supported. The size of each program is limited to 256 MiB. The scenario verifies the signature before moving files out of the temporary folder.
 
-To update a separate, already installed command, `bfg` stops the running agent instances. Specify the absolute paths to the known installation, the existing profile, and the project folders. The scenario runs the specified active program to check the journals and create copies. Take it from your own installation. The `--project` parameter can be repeated. A separate backup copy is created for each project with a journal. Make sure all the required projects are listed.
+Before updating an existing standalone `bfg`, stop the running agent instances. Specify the absolute paths to the known installation, the existing profile, and the project folders. The scenario runs the specified active program to check the journals and create copies. Take it from your own installation. The `--project` parameter can be repeated. A separate backup copy is created for each project with a journal. Make sure all the required projects are listed.
 
 ```powershell
 $current = (Get-Command bfg.exe -CommandType Application).Source
@@ -77,8 +77,21 @@ Distribute each folder under `target/paired` in full. An idle Operator accepts o
 
 The installation directory must be writable by its owner. On Linux use an owner-controlled directory such as `~/.local/bin`. The update requires both signed x86-64 programs and space for an extra local copy. Preserve the `versions` subdirectory for Operator updates. If startup and automatic rollback both fail, stop the UI, inspect the files and restore the previous executable from `versions/<version>/previous`. Keep your profile and project journals. Check the task history before continuing an interrupted operation.
 
-Publishers run the following command after `pair`, with the same trusted signers. Upload this asset with the two regular archives and include it in SHA256SUMS before publishing the stable GitHub release. The feed carries both signed manifests, signatures and bfg executables, in fixed platform order. It contains no archive paths or instructions. The UI never accepts an alternate repository or key.
+The update file contains both signed manifests, signatures and executables in a fixed order. It carries no paths or commands. The browser cannot supply a repository or a signing key.
+
+## Publishing a stable GitHub release
+
+1. Bump the workspace and lockfile version. Push the candidate to `release/<version>`. Wait for both **ci** and **Release packages** to pass on exactly the same commit. The Linux job checks Debian 12 and 13. Windows embeds the Linux executable from that run.
+2. Download both artifacts from that run and check their SHA-256 digests against the workflow. Review each native manifest, sign it offline and run `pair` as shown above. Keep the private key outside GitHub. Use an independent allowed-signers file containing just the public release key in the single-line format above.
+3. Build the two full archives, update file, public key, signers and SHA256SUMS in a new directory. This step uses the authenticated Linux package and its signed Windows companion. It needs no private key.
 
 ```powershell
-python -I -B scripts/release_bundle.py feed "$paired/linux-x86_64" --version $version --trusted-signers $signers --into "ZeroAgent-$version-update.gz"
+$paired = 'target/paired'
+$out = "target/github-$version"
+python -I -B scripts/release_bundle.py assets "$paired/linux-x86_64" --version $version --trusted-signers $signers --into $out
+if ($LASTEXITCODE) { throw 'Release verification failed' }
+Get-Content -LiteralPath "$out/SHA256SUMS"
 ```
+
+4. Verify the archives and test the upgrade in an isolated profile. Update the download version and checksums in both installation guides. Tag the tested commit as `v<version>`. Attach exactly the six output files to a **draft**. Compare their sizes and digests against the local files, then publish as the latest stable release. A draft, prerelease, old version or release without `ZeroAgent-<version>-update.gz` will not appear in the UI.
+5. Test the public release with a previous update-capable installation. Check the same tab, draft, history, executable version and signed Operator packages. If only the update file is needed for testing, use `feed` instead of `assets` and supply a new file name with `--into`.

@@ -1,6 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
+import {withLocalModel} from './test-model.js';
 import {mkdirSync} from 'node:fs';
 import {createInterface} from 'node:readline';
 
@@ -43,4 +44,43 @@ test('only the owner can request a release, a bad download preserves the task an
     expect(actions).not.toContain('restart');
     await expect(page.locator('.badge')).toHaveText('Ready to work');
   }finally{proc.kill();await done}
+});
+
+test('wait for the running task, allow cancellation, then use its latest draft', async({page},info)=>{
+  test.setTimeout(60000);
+  const control=page.locator('header .upgrade');
+  const restarts=[];
+  let response;
+  await page.route('**/api/upgrade',async route=>{
+    const op=route.request().postDataJSON();
+    if(op.action==='restore')return route.continue();
+    if(op.action==='restart'){
+      restarts.push(JSON.parse(op.draft));
+      return route.fulfill({json:{error:'changed'}});
+    }
+    await route.fulfill({json:{version:'1.2.3',ready:op.action==='prepare'}});
+  });
+  await withLocalModel(page,info,(_,res)=>{response=res},async({ready})=>{
+    const draft=page.getByLabel('Задача',{exact:true});
+    await draft.fill('Объясни что такое HTTP');
+    await page.getByLabel('Отправить',{exact:true}).click();
+    await expect.poll(()=>!!response,{timeout:15000}).toBe(true);
+    await control.click();
+    await expect(control).toHaveText('После задачи · отменить');
+    await control.click();
+    await expect(control).toContainText('1.2.3');
+    await control.click();
+    await expect(control).toHaveText('После задачи · отменить');
+    await draft.fill('Сохранить до перезапуска');
+    expect(restarts).toHaveLength(0);
+    response.writeHead(200,{'Content-Type':'text/event-stream'});
+    for(const [delta,finish_reason] of [[{role:'assistant',content:'Ответ до обновления'},null],[{},'stop']])
+      response.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+    response.end('data: [DONE]\n\n');
+    await ready();
+    await expect.poll(()=>restarts.map(item=>item.draft)).toEqual(['Сохранить до перезапуска']);
+    await expect(page.locator('.feed')).toContainText('Ответ до обновления');
+    await expect(draft).toHaveValue('Сохранить до перезапуска');
+    await expect(control).toBeEnabled();
+  },{trusted:null});
 });

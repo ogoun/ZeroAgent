@@ -319,10 +319,15 @@ def update(package, version, trusted, current, profile, projects):
 
 def feed(package, version, trusted, dest):
     """Fixed order, no paths from the wire. The agent checks both signatures again."""
-    import gzip
     linux, doc, windows = authenticated(package, version, trusted, target="linux-x86_64")
     if not windows:
         raise ValueError("the update feed needs both signed platforms")
+    write_feed(linux, windows, dest)
+    return doc
+
+
+def write_feed(linux, windows, dest):
+    import gzip
     with dest.open("xb") as out, gzip.GzipFile(filename="", mode="wb", fileobj=out,
                                                compresslevel=5, mtime=0) as stream:
         stream.write(b"BFG1")
@@ -333,13 +338,60 @@ def feed(package, version, trusted, dest):
                     raise ValueError("invalid feed header")
                 stream.write(len(data).to_bytes(2, "big") + data)
             stream.write(files[executable])
-    return doc
+
+
+def assets(package, version, trusted, dest):
+    """Build the complete GitHub asset set from the same authenticated bytes."""
+    import gzip
+    import io
+    import tarfile
+    import zipfile
+    signers = read(trusted, 64 * 1024)
+    match = re.fullmatch(rb'zeroagent namespaces="zeroagent-release" (ssh-ed25519 [A-Za-z0-9+/=]+)\r?\n?', signers)
+    if not match:
+        raise ValueError("use the single public ZeroAgent release signer without comments")
+    linux, doc, windows = authenticated(package, version, trusted, target="linux-x86_64")
+    if not windows or signers != read(trusted, 64 * 1024):
+        raise ValueError("need a verified pair and unchanged signers")
+    prefix = f"ZeroAgent-{version}"
+    dest.mkdir(mode=0o700)
+    (dest / "ZeroAgent.allowed").write_bytes(signers)
+    (dest / "ZeroAgent-release-key.pub").write_bytes(match[1] + b"\n")
+    write_feed(linux, windows, dest / f"{prefix}-update.gz")
+    # Explicit file names and fixed timestamps. Never archive arbitrary neighbours.
+    for platform, native, other in (("linux-x86_64", linux, windows), ("windows-x86_64", windows, linux)):
+        root = f"{prefix}-{platform}"
+        files = {f"{root}/{name}": data for name, data in native.items()}
+        files.update({f"{root}/{UPDATES}/{COMPANION[platform]}/{name}": data for name, data in other.items()})
+        if platform == "linux-x86_64":
+            with (dest / f"{root}.tar.gz").open("xb") as output, \
+                    gzip.GzipFile(filename="", mode="wb", fileobj=output, compresslevel=5, mtime=0) as raw, \
+                    tarfile.open(fileobj=raw, mode="w|") as archive:
+                for name, data in sorted(files.items()):
+                    item = tarfile.TarInfo(name)
+                    item.size = len(data)
+                    item.mode = 0o755 if name.rsplit("/", 1)[-1] in ("bfg", "zero-agent-relay") else 0o644
+                    archive.addfile(item, io.BytesIO(data))
+        else:
+            with zipfile.ZipFile(dest / f"{root}.zip", "x") as archive:
+                for name, data in sorted(files.items()):
+                    archive.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=5)
+    sums = {}
+    for suffix in ("-linux-x86_64.tar.gz", "-windows-x86_64.zip", "-update.gz"):
+        sums[prefix + suffix] = None
+    sums.update({"ZeroAgent-release-key.pub": None, "ZeroAgent.allowed": None})
+    with (dest / "SHA256SUMS").open("x", encoding="ascii", newline="\n") as out:
+        for name in sorted(sums):
+            with (dest / name).open("rb") as file:
+                sums[name] = hashlib.file_digest(file, "sha256").hexdigest()
+            out.write(f"{sums[name]}  {name}\n")
+    return sums
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    for name in ("prepare", "fetch", "verify", "stage", "update", "pair", "feed"):
+    for name in ("prepare", "fetch", "verify", "stage", "update", "pair", "feed", "assets"):
         sub = commands.add_parser(name)
         sub.add_argument("source", type=str if name == "fetch" else Path)
         sub.add_argument("--version", required=True)
@@ -347,7 +399,7 @@ def main():
             sub.add_argument("--trusted-signers", type=Path, required=True)
         if name == "pair":
             sub.add_argument("--windows", type=Path, required=True)
-        if name in {"prepare", "stage", "fetch", "pair", "feed"}:
+        if name in {"prepare", "stage", "fetch", "pair", "feed", "assets"}:
             sub.add_argument("--into", type=Path, required=True)
         if name == "update":
             sub.add_argument("--current", type=Path, required=True)
@@ -358,6 +410,8 @@ def main():
         if args.action == "prepare":
             doc = prepare(args.source, args.into, args.version)
             print("Unsigned bundle. Sign release.json independently before distribution.", file=sys.stderr)
+        elif args.action == "assets":
+            doc = assets(args.source, args.version, args.trusted_signers, args.into)
         elif args.action == "feed":
             doc = feed(args.source, args.version, args.trusted_signers, args.into)
         elif args.action == "pair":

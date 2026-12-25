@@ -24,6 +24,50 @@ const FAR: Duration = Duration::from_secs(10 * 365 * 24 * 3600);
 pub struct DirectRunner;
 
 impl DirectRunner {
+    /// Start the verified replacement on the same terminal. Unlike a tool, a
+    /// successful successor must outlive the parent. Never accept custom argv.
+    pub async fn handoff_ui(
+        exe: &Path,
+        snapshot: &[u8],
+        ready: impl std::future::Future<Output = std::io::Result<()>>,
+    ) -> std::io::Result<()> {
+        use std::io::Error;
+        if !exe.is_absolute()
+            || exe.file_name()
+                != Some(std::ffi::OsStr::new(if cfg!(windows) {
+                    "bfg.exe"
+                } else {
+                    "bfg"
+                }))
+        {
+            return Err(Error::other("expected an installed bfg"));
+        }
+        let mut child = tokio::process::Command::new(exe)
+            .args(std::env::args_os().skip(1).filter(|a| a != "--ui-handoff"))
+            .arg("--ui-handoff")
+            .stdin(Stdio::piped())
+            .spawn()?;
+        let result = tokio::time::timeout(Duration::from_secs(60), async {
+            let mut pipe = child
+                .stdin
+                .take()
+                .ok_or(Error::other("missing restart pipe"))?;
+            pipe.write_all(snapshot).await?;
+            drop(pipe);
+            tokio::select! {
+                biased;
+                _=child.wait()=>Err(Error::other("updated bfg exited")),
+                result=ready=>result,
+            }
+        })
+        .await
+        .unwrap_or_else(|_| Err(Error::other("bfg restart timed out")));
+        if result.is_err() && child.try_wait()?.is_none() {
+            child.kill().await?
+        }
+        result
+    }
+
     /// Keep the systemd MainPID when an idle Operator adopts a signed update.
     #[cfg(target_os = "linux")]
     pub fn exec_operator(exe: &Path, home: &Path) -> std::io::Error {

@@ -170,7 +170,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           ./node_modules/.bin/playwright install --with-deps chromium --only-shell
-          BFG_TEST_BIN="$GITHUB_WORKSPACE/target/debug/bfg" npm test -- memory-settings.spec.js settings.spec.js table-replies.spec.js operators.spec.js
+          BFG_TEST_BIN="$GITHUB_WORKSPACE/target/debug/bfg" npm test -- memory-settings.spec.js settings.spec.js table-replies.spec.js operators.spec.js upgrade.spec.js
       # Ядро отдельно: при --workspace функции объединяются, и za-core видел бы za-llm
       # с gateway/http (ARC-011).
       - if: ${{ !cancelled() }}
