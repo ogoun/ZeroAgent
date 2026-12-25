@@ -1041,6 +1041,7 @@ async fn step_zero(
         at_boundary: AtBoundary::default(),
         meter: crate::ContextMeter {
             read_previews: true,
+            keep_answers: true,
             ..Default::default()
         },
         legacy_step: false,
@@ -3182,8 +3183,9 @@ async fn prune_results(
     let (conv, run, dir) = (st.conv.clone(), st.run, st.setup.project_dir.clone());
     // Результаты активных скиллов не удаляются (R1-C2 D118).
     let keep: BTreeSet<String> = st.skills.iter().filter_map(|s| s.call_id.clone()).collect();
+    let keep_answers = st.meter.keep_answers;
     let pruned = match tokio::task::spawn_blocking(move || {
-        prune_boundary(&conv, run, &dir, &keep, previews)
+        prune_boundary(&conv, run, &dir, &keep, previews, keep_answers)
     })
     .await
     {

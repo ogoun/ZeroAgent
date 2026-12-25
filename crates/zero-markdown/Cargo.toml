@@ -7,7 +7,7 @@ rust-version = "1.92"
 description = "Shared local Markdown renderer for ZeroAIMemory and ZeroAgent"
 
 [dependencies]
-ammonia = "=4.2.5"
+ammonia = "=4.2.7"
 comrak = { version = "=0.56.0", default-features = false }
 mime_guess = "=2.0.5"
 syntect = { version = "=5.3.0", default-features = false, features = ["default-syntaxes", "default-themes", "html", "regex-fancy"] }

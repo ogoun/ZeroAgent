@@ -75,7 +75,7 @@ fn texts_match_appendix() {
             );
         }
     }
-    assert_eq!(PROMPT_VERSION, "r1d.16");
+    assert_eq!(PROMPT_VERSION, "r1d.17");
 }
 
 /// Окно байтов «4 ASCII-цифры, '-', 2 ASCII-цифры» (дата вида 2026-11).

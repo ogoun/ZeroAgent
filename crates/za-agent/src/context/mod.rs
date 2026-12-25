@@ -312,6 +312,10 @@ pub struct ContextMeter {
     /// шага тем же способом, которым считался записанный эффект context.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub read_previews: bool,
+    /// Keep human answers available for compaction. Old snapshots replay the
+    /// original pruning policy, including its recorded context effects.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keep_answers: bool,
 }
 
 impl ContextMeter {

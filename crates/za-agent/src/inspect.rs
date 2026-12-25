@@ -230,7 +230,7 @@ async fn verified(
         inspection,
         bytes,
         cached: usage.and_then(|u| u.cached),
-        candidates: crate::context::prune_candidates(&next, &latest.keep),
+        candidates: crate::context::prune_candidates(&next, &latest.keep, latest.keep_answers),
         config: latest.config,
         window: latest.n_ctx,
     }))
@@ -437,6 +437,7 @@ struct Latest {
     messages: Vec<BlobHash>,
     config: Option<crate::context::ContextConfig>,
     keep: BTreeSet<String>,
+    keep_answers: bool,
 }
 
 impl Latest {
@@ -463,6 +464,7 @@ impl Latest {
             config: setup
                 .get("context")
                 .and_then(|v| serde_json::from_value(v.clone()).ok()),
+            keep_answers: snap["meter"]["keep_answers"] == true,
             keep: snap["skills"]
                 .as_array()
                 .into_iter()

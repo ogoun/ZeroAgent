@@ -47,8 +47,19 @@ pub fn prune(
     min_bytes: usize,
     keep: &BTreeSet<String>,
 ) -> io::Result<(Conversation, usize)> {
-    rewrite(conv, run, project_dir, keep_turns, min_bytes, keep, false)
-        .map(|(history, count, _)| (history, count))
+    rewrite(
+        conv,
+        run,
+        project_dir,
+        keep_turns,
+        min_bytes,
+        keep,
+        Options {
+            previews: false,
+            keep_answers: true,
+        },
+    )
+    .map(|(history, count, _)| (history, count))
 }
 
 /// В коротком окне перед сжатием можно оставить выдержки из уже показанных
@@ -60,6 +71,7 @@ pub(crate) fn prune_boundary(
     project_dir: &Path,
     keep: &BTreeSet<String>,
     previews: bool,
+    keep_answers: bool,
 ) -> io::Result<(Conversation, usize, usize)> {
     rewrite(
         conv,
@@ -68,7 +80,10 @@ pub(crate) fn prune_boundary(
         PRUNE_KEEP_TURNS,
         PRUNE_MIN_BYTES,
         keep,
-        previews,
+        Options {
+            previews,
+            keep_answers,
+        },
     )
 }
 
@@ -114,12 +129,18 @@ fn consecutive_reads(conv: &Conversation) -> usize {
 
 /// Потенциальные замены до дополнительной обработки недавних чтений.
 /// Результаты считаются по сообщениям без создания файлов выгрузки.
-pub(crate) fn prune_candidates(conv: &Conversation, keep: &BTreeSet<String>) -> (usize, usize) {
+pub(crate) fn prune_candidates(
+    conv: &Conversation,
+    keep: &BTreeSet<String>,
+    keep_answers: bool,
+) -> (usize, usize) {
+    let answers = answer_calls(conv, keep_answers);
     let mut remaining = conv
         .messages()
         .iter()
         .filter(|m| m.role == Role::Assistant)
         .count();
+    let turns = remaining;
     let mut candidates = (0, 0);
     for msg in conv.messages() {
         if msg.role == Role::Assistant {
@@ -135,6 +156,7 @@ pub(crate) fn prune_candidates(conv: &Conversation, keep: &BTreeSet<String>) -> 
                 } = part
                     && content.len() > PRUNE_MIN_BYTES
                     && !keep.contains(call_id)
+                    && !answers.contains(&((turns - remaining).saturating_sub(1), call_id.as_str()))
                 {
                     candidates.0 += 1;
                     candidates.1 += content.len();
@@ -145,6 +167,34 @@ pub(crate) fn prune_candidates(conv: &Conversation, keep: &BTreeSet<String>) -> 
     candidates
 }
 
+struct Options {
+    previews: bool,
+    keep_answers: bool,
+}
+
+/// A tool result carrying a human clarification is input for the next
+/// summary. Call IDs may repeat on later turns, even for different tools.
+fn answer_calls(conv: &Conversation, enabled: bool) -> BTreeSet<(usize, &str)> {
+    let mut answers = BTreeSet::new();
+    if enabled {
+        for (turn, msg) in conv
+            .messages()
+            .iter()
+            .filter(|m| m.role == Role::Assistant)
+            .enumerate()
+        {
+            for part in &msg.parts {
+                if let Part::ToolCall(call) = part
+                    && call.name == crate::tools::ASK_USER_TOOL
+                {
+                    answers.insert((turn, call.id.as_str()));
+                }
+            }
+        }
+    }
+    answers
+}
+
 fn rewrite(
     conv: &Conversation,
     run: RunId,
@@ -152,8 +202,10 @@ fn rewrite(
     keep_turns: usize,
     min_bytes: usize,
     keep: &BTreeSet<String>,
-    previews: bool,
+    options: Options,
 ) -> io::Result<(Conversation, usize, usize)> {
+    let answers = answer_calls(conv, options.keep_answers);
+    let previews = options.previews;
     let turns = conv
         .messages()
         .iter()
@@ -172,6 +224,7 @@ fn rewrite(
                 || (turn >= old_before && !preview)
                 || content.len() <= min_bytes
                 || keep.contains(call_id)
+                || answers.contains(&(turn, call_id))
             {
                 return None;
             }
@@ -249,12 +302,12 @@ mod tests {
         for _ in 0..2 {
             turn(&mut c, &["read"], false, &full);
         }
-        assert_eq!(prune_candidates(&c, &keep), (0, 0));
+        assert_eq!(prune_candidates(&c, &keep, true), (0, 0));
         turn(&mut c, &["read"], false, &full);
         turn(&mut c, &["read"], false, &full);
-        assert_eq!(prune_candidates(&c, &keep), (1, 1026));
+        assert_eq!(prune_candidates(&c, &keep, true), (1, 1026));
         let root = dir();
-        let (_, actual, _) = prune_boundary(&c, RunId::new(), &root, &keep, false).unwrap();
+        let (_, actual, _) = prune_boundary(&c, RunId::new(), &root, &keep, false, true).unwrap();
         assert_eq!(actual, 1);
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -269,7 +322,7 @@ mod tests {
         turn(&mut c, &["read", "read"], false, &full);
         turn(&mut c, &["read"], false, &full);
         let keep = BTreeSet::from(["1".to_string()]);
-        let (out, count, previews) = prune_boundary(&c, run, &root, &keep, true).unwrap();
+        let (out, count, previews) = prune_boundary(&c, run, &root, &keep, true, true).unwrap();
         assert_eq!((count, previews), (1, 1));
         let path = spill_path(&content_name(run, &full));
         assert_eq!(std::fs::read_to_string(root.join(&path)).unwrap(), full);
@@ -280,13 +333,16 @@ mod tests {
         assert!(content.len() <= PRUNE_MIN_BYTES && content.contains(&format!("search {path}")));
         assert_eq!(out.messages()[2].parts[1], c.messages()[2].parts[1]);
         assert_eq!(out.messages()[4], c.messages()[4]);
-        assert_eq!(prune_boundary(&c, run, &root, &keep, true).unwrap().0, out);
         assert_eq!(
-            prune_boundary(&out, run, &root, &keep, true).unwrap(),
+            prune_boundary(&c, run, &root, &keep, true, true).unwrap().0,
+            out
+        );
+        assert_eq!(
+            prune_boundary(&out, run, &root, &keep, true, true).unwrap(),
             (out, 0, 0)
         );
         assert_eq!(
-            prune_boundary(&c, run, &root, &keep, false).unwrap(),
+            prune_boundary(&c, run, &root, &keep, false, true).unwrap(),
             (c, 0, 0)
         );
     }
@@ -307,16 +363,51 @@ mod tests {
             turn(&mut c, &["read"], false, &big);
             assert_eq!(consecutive_reads(&c), 1);
             assert_eq!(
-                prune_boundary(&c, RunId::new(), &dir(), &BTreeSet::new(), true).unwrap(),
+                prune_boundary(&c, RunId::new(), &dir(), &BTreeSet::new(), true, true).unwrap(),
                 (c, 0, 0)
             );
         }
     }
 
     #[test]
+    fn human_answers_survive_pruning_even_when_the_next_tool_reuses_the_id() {
+        let mut c = Conversation::default();
+        c.push_user("review".into()).unwrap();
+        let answer = "important ".repeat(120);
+        turn(&mut c, &["ask_user"], false, &answer);
+        turn(&mut c, &["read"], false, &"r".repeat(1300));
+        for _ in 0..4 {
+            turn(&mut c, &["edit"], false, "ok");
+        }
+        let root = dir();
+        let keep = BTreeSet::new();
+        for (current, expected) in [(true, (1, 1300)), (false, (2, 2500))] {
+            assert_eq!(prune_candidates(&c, &keep, current), expected);
+            let (out, count, _) =
+                prune_boundary(&c, RunId::new(), &root, &keep, false, current).unwrap();
+            assert_eq!(count, expected.0);
+            assert_eq!(
+                out.messages()
+                    .iter()
+                    .flat_map(|m| &m.parts)
+                    .any(|p| matches!(p, Part::ToolResult{content,..} if content == &answer)),
+                current
+            );
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn old_meter_does_not_change_context_replay() {
         let meter: crate::ContextMeter = serde_json::from_str("{}").unwrap();
         assert!(!meter.read_previews);
+        assert!(!meter.keep_answers);
+        assert!(
+            serde_json::to_value(&meter)
+                .unwrap()
+                .get("keep_answers")
+                .is_none()
+        );
         assert!(
             serde_json::to_value(&meter)
                 .unwrap()
@@ -325,9 +416,11 @@ mod tests {
         );
         let current = crate::ContextMeter {
             read_previews: true,
+            keep_answers: true,
             ..meter
         };
         let saved = serde_json::to_value(&current).unwrap();
+        assert_eq!(saved["keep_answers"], true);
         assert!(
             serde_json::from_value::<crate::ContextMeter>(saved)
                 .unwrap()
