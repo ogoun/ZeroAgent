@@ -1247,15 +1247,44 @@ fn terminal_history_limits_pairs_and_masks_previous_user_text() {
     let c = Case::new("interactive-limit", |_| text_reply(&["ок"]));
     let secret = ["temporary", "marker", "297"].join("-");
     let out = c.e.dialog(
-        &format!("oldest-620\nprevious-621 {secret}\naaa\nbbb\nccc\nddd\n/exit\n"),
+        &format!("oldest-620\nprevious-621\naaa {secret}\nbbb\nccc\nddd\n/exit\n"),
         &[("ZA_SECRET_TEST", &secret)],
     );
     let bodies = c.bodies();
     assert_eq!(bodies.len(), 6, "{out:?}");
     let last = bodies.last().unwrap().to_string();
-    assert!(!last.contains("oldest-620"));
-    assert!(last.contains("previous-621"));
+    assert!(last.contains("oldest-620"));
+    assert!(!last.contains("previous-621"));
+    assert!(last.contains("History shortened") && last.contains("aaa") && last.contains("ccc"));
     assert!(!last.contains(&secret));
+}
+
+#[test]
+fn terminal_model_handoff_needs_consent_and_survives_a_round_trip() {
+    let c = Case::new("interactive-handoff", |_| text_reply(&["FROM-A"]));
+    let other = Fake::start(N_CTX, true, |_| text_reply(&["FROM-B"]));
+    let config = format!(
+        "{}\n[[models.endpoints]]\nid = \"other\"\nbackend = \"llama_cpp\"\nbase_url = \"{}\"\n",
+        llama_config(&c.srv.as_ref().unwrap().base),
+        other.base
+    );
+    std::fs::write(c.e.home.join("config.toml"), config).unwrap();
+    c.trust();
+    let out = c.e.dialog(
+        "TASK-A\n/model other\ny\nTASK-B\n/model local\ny\nTASK-C\n/exit\n",
+        &[],
+    );
+    let calls = c.bodies();
+    assert_eq!(calls.len(), 2, "{out:?}");
+    assert!(other.bodies()[0].to_string().contains("TASK-A"));
+    for token in ["TASK-A", "FROM-A", "TASK-B", "FROM-B", "TASK-C"] {
+        assert!(calls[1].to_string().contains(token), "{token}");
+    }
+    let reopened =
+        c.e.dialog("/history\n1\nNEXT\n/model other\nn\nFRESH\n/exit\n", &[]);
+    assert!(c.bodies()[2].to_string().contains("TASK-B"), "{reopened:?}");
+    let fresh = other.bodies()[1].to_string();
+    assert!(fresh.contains("FRESH") && !fresh.contains("TASK-A") && !fresh.contains("NEXT"));
 }
 
 #[test]

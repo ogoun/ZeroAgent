@@ -41,6 +41,7 @@ enum Sort {
     Name,
     Address,
     Seen,
+    Attention,
     Os,
     Group,
     Mode,
@@ -273,6 +274,27 @@ pub(crate) fn page(
             continue;
         }
         let key = match view.sort {
+            Sort::Attention => {
+                let rank = if let Some(v) = hub.overview(&node.name) {
+                    let job = job_state(&v, at);
+                    if v.recovery_unverified {
+                        0
+                    } else if matches!(job, "failed" | "denied" | "unsupported" | "unknown")
+                        || !v.warnings().is_empty()
+                    {
+                        1
+                    } else if matches!(job, "issued" | "queued") {
+                        2
+                    } else if state != Connection::Online {
+                        3
+                    } else {
+                        4
+                    }
+                } else {
+                    5
+                };
+                format!("{rank}:{:020}", node.last_seen.unwrap_or_default())
+            }
             Sort::Name => name.clone(),
             Sort::Address => match address {
                 Some(std::net::IpAddr::V4(v)) => format!("4{:08x}", v.to_bits()),
@@ -306,6 +328,22 @@ pub(crate) fn page(
         v["address"] = json!(hub.last_ip(&node.name));
         v["automatic"] = details.management.automatic().into();
         if let Some(state) = hub.overview(&node.name) {
+            let status = job_state(&state, at);
+            if status != "idle" {
+                let last = state.history.last();
+                let id = match status {
+                    "queued" => None,
+                    "issued" => state
+                        .active
+                        .map(|j| j.id)
+                        .or_else(|| last.map(|r| r.job.id)),
+                    _ => last.map(|r| r.job.id),
+                };
+                let result_at = last
+                    .filter(|r| status != "issued" && Some(r.job.id) == id)
+                    .map(|r| r.at);
+                v["job"] = json!({"state":status,"id":id,"result_at":result_at});
+            }
             if let Some(notice) = state.reboot {
                 v["reboot"] = json!(notice);
             }
@@ -323,5 +361,14 @@ pub(crate) fn page(
     }
     Ok(
         json!({"controller_version":za_operator::release::current(),"nodes":nodes,"total":total,"offset":start,"limit":PAGE,"all":all,"online":online,"groups":groups,"revision":revision,"matches":matches,"now":at}),
+    )
+}
+
+fn job_state(state: &za_operator::Overview<'_>, at: u64) -> &'static str {
+    super::fleet::task_status(
+        state.active,
+        state.schedules.iter().min_by_key(|s| s.due),
+        state.history.last(),
+        at,
     )
 }

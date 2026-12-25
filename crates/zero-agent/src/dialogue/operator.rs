@@ -1,6 +1,6 @@
 //! Never link an operator exchange into the project's /history. In particular,
 //! a reply based on an untrusted report cannot become a local shell prompt.
-use super::{Context, History, MAX_TURNS, clip, visible};
+use super::{Context, History, MAX_TURNS, clip, pack, visible};
 use crate::{
     interactive::{copy, notice},
     operator::direct::{self, Route},
@@ -16,6 +16,7 @@ pub(crate) struct Thread {
     scope: String,
     binding: Binding,
     turns: Vec<(String, String)>,
+    gap: bool,
     pending: Option<(RunId, String)>,
 }
 
@@ -116,18 +117,20 @@ impl History {
     ) -> Result<PriorDialogue, RunError> {
         self.recent.clear();
         // Never relax model, trust or memory isolation when the roster grows.
-        let scope = cx.scope(matches!(route, Route::Project));
+        let project = matches!(route, Route::Project);
+        let scope = cx.scope(project);
+        let previous_scope = cx.scope_for(self.source(&cx)?, project);
         // A name and a unique tag can identify the same enrollment. Carry
         // only conversation turns across aliases, never an old approval.
         let alias_turns = alias_candidate
-            .filter(|t| t.scope == scope && binding.continues(&t.binding))
-            .map(|t| t.turns);
+            .filter(|t| t.scope == previous_scope && binding.continues(&t.binding))
+            .map(|t| (t.turns, t.gap));
         let explicit = matches!(
             direct::route(task),
             Some(Route::One(_) | Route::Project | Route::Lookup)
         );
         if self.operator.as_ref().is_some_and(|t| {
-            t.scope != scope || &t.route != route || !binding.continues(&t.binding)
+            t.scope != previous_scope || &t.route != route || !binding.continues(&t.binding)
         }) {
             if !explicit {
                 return Err(RunError::Operator(copy(
@@ -146,15 +149,19 @@ impl History {
             context = Some(change.announce(matches!(route, Route::Lookup), cx.masker));
         }
         let mut user = visible(task, cx.masker);
+        let (turns, gap) = previous
+            .map(|t| (t.turns, t.gap))
+            .or(alias_turns)
+            .unwrap_or_default();
+        let gap = gap || user.len() > 8192;
         clip(&mut user, 8192);
+        self.transfer = None;
         let t = self.operator.insert(Thread {
             route: route.clone(),
             scope,
             binding,
-            turns: previous
-                .map(|t| t.turns)
-                .or(alias_turns)
-                .unwrap_or_default(),
+            turns,
+            gap,
             pending: Some((run, user)),
         });
         let mut prior = t.prior((cx.window as usize / 4).min(8192));
@@ -184,8 +191,10 @@ impl History {
         }
         self.clear();
         let mut user = visible(task, cx.masker);
+        let gap = user.len() > 8192;
         clip(&mut user, 8192);
         self.operator = Some(Thread {
+            gap,
             route: route.clone(),
             scope,
             binding,
@@ -206,10 +215,12 @@ impl History {
         }
         let (_, user) = t.pending.take()?;
         let mut answer = visible(answer, mask);
+        t.gap |= answer.len() > 8192;
         clip(&mut answer, 8192);
         if !user.trim().is_empty() && !answer.trim().is_empty() {
             if t.turns.len() == MAX_TURNS {
                 t.turns.remove(1);
+                t.gap = true;
             }
             t.turns.push((user, answer));
         }
@@ -218,31 +229,17 @@ impl History {
 }
 
 impl Thread {
-    // Preserve the initial goal and the latest exchange even if a report
-    // was long. Use spare room for the intermediate turns, newest first.
-    fn prior(&self, mut left: usize) -> PriorDialogue {
-        let mut prior = PriorDialogue::default();
-        let reserve = self.turns.first().map_or(0, |(user, answer)| {
-            (user.len() + answer.len().min(512)).min(left / 2)
-        });
-        for (i, (user, answer)) in self.turns.iter().enumerate().rev() {
-            let room = if i == 0 {
-                left
-            } else {
-                left.saturating_sub(reserve)
-            };
-            if room < 64 || (i > 0 && i + 1 < self.turns.len() && user.len() + answer.len() > room)
-            {
-                continue;
-            }
-            let (mut user, mut answer) = (user.clone(), answer.clone());
-            clip(&mut user, (room / 2).max(room.saturating_sub(answer.len())));
-            clip(&mut answer, room - user.len());
-            left -= user.len() + answer.len();
-            prior.turns.push((user, answer));
+    pub(super) fn ready(&self) -> bool {
+        self.pending.is_none() && !self.turns.is_empty()
+    }
+
+    fn prior(&self, budget: usize) -> PriorDialogue {
+        let mut turns = self.turns.clone();
+        pack(&mut turns, budget, self.gap);
+        PriorDialogue {
+            turns,
+            ..Default::default()
         }
-        prior.turns.reverse();
-        prior
     }
 }
 
@@ -259,6 +256,7 @@ mod tests {
         let value = ["masked", "value", "example"].concat();
         let mask = SecretMasker::new(vec![("test".into(), value.clone())]);
         history.operator = Some(Thread {
+            gap: false,
             route: route.clone(),
             scope: String::new(),
             binding: Binding::Direct("lab".into()),

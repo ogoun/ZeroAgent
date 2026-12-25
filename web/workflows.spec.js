@@ -212,6 +212,31 @@ test('resume a cancelled model stream in a copy on a different endpoint after on
   },{script:true,twoModels:true});
 });
 
+test('switching models shares eligible messages only after consent and the next send',async({page},info)=>{
+  const calls=[];
+  await withLocalModel(page,info,(messages,response)=>{
+    calls.push(messages);
+    finish(response,'TURN-FIXTURE-'+calls.length);
+  },async({ready})=>{
+    await send(page,'Сохрани в диалоге цель PROJECT-FLAG без правок.');
+    await expect(page.locator('.feed')).toContainText('TURN-FIXTURE-1');
+    await ready();
+    for(const [model,answer,turn] of [['second','Да (y)',2],['first','Нет (N)',3]]){
+      await page.getByTitle('Выбрать модель',{exact:true}).click();
+      await button(page,'Выбрать '+model).click();
+      const card=page.locator('.answer');
+      await expect(card).toContainText('Разрешения не переносятся');
+      await button(card,answer).click();
+      await ready();
+      expect(calls).toHaveLength(turn-1);
+      await send(page,'Уточни цель.');
+      await expect(page.locator('.feed')).toContainText('TURN-FIXTURE-'+turn);
+      await ready();
+      expect(JSON.stringify(calls.at(-1)).includes('PROJECT-FLAG')).toBe(turn===2);
+    }
+  },{script:true,twoModels:true});
+});
+
 test('completed conversation preview keeps the previous compatible user request private to the picker',async({page},info)=>{
   const calls=[];
   await withLocalModel(page,info,(messages,response)=>{

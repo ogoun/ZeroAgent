@@ -2,6 +2,7 @@
 window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask,manage,rename},nodes,now,query,upgrade,filtered)=>{
     if(!nodes.length)el(body,'p',query||filtered?'Нет совпадений. Проверьте поиск и фильтры.':'Подключите первый узел по SSH или создайте приглашение.','node-empty');
     const list=el(body,'ul','','node-list');
+    const stamp=at=>new Date(at*1000).toLocaleString('ru-RU');
     for(const node of nodes){
       const name=node.name,binding=node.binding;
       const card=el(list,'li'),line=el(card,'div','','node-line');
@@ -12,7 +13,7 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask,manage
       const live=connected&&seconds<45;
       const status=el(line,'span',node.expires?(node.expires<=now?'Истекло':'Ожидает подключения'):
         !connected?'Ожидает ответа':live?'На связи':seconds<60?'Ответ менее минуты назад':'Ответ '+Math.floor(seconds/60)+' мин назад',live?'node-state live':'node-state');
-      if(connected)status.title=new Date(node.last_seen*1000).toLocaleString('ru-RU');
+      if(connected)status.title=stamp(node.last_seen);
       if(connected){
         manage(node,line,main);
         const {inventory,tags}=node.details;
@@ -21,6 +22,11 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask,manage
         if(tags.length)el(meta,'span',tags.join(' · '));
         window.operatorReboot(card,node,el,button,call,query===name);
         const access=el(card,'div','','node-access');
+        if(node.job){
+          const {state,id,result_at}=node.job;
+          const label=({issued:'Ожидаем результат',queued:'В очереди',completed:'Завершено',failed:'Ошибка',unsupported:'Недоступно',denied:'Отклонено узлом'})[state]||'Исход неизвестен';
+          el(access,'span',[id?'Задание #'+id:'Задание',label,result_at&&stamp(result_at)].filter(Boolean).join(' · '),'node-job');
+        }
         el(access,'span',node.enabled?'Проект подключён':node.assigned?'Доверие изменилось':node.trusted?'Без доступа проекта':'Для групп подтвердите доверие к папке');
         const available=[inventory.console==='read'?'Команды чтения':inventory.console&&'Консольные команды',inventory.service_paths&&'Каталоги служб',inventory.services&&'Проверка служб',inventory.packages&&(inventory.security_updates?'Обновления пакетов APT':'Проверка пакетов APT'),inventory.listeners&&'Слушающие TCP-порты',inventory.security_updates&&'Обновления безопасности',...Object.keys(inventory.recipes)].filter(Boolean);
         el(access,'span',available.join(' · ')||'Разрешён только просмотр сведений');
@@ -48,4 +54,3 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask,manage
     }
  };
 window.operatorJobName=(k,title,recipes)=>k.command?'Команда на узле':k.service_paths?'Каталоги служб'+' · '+k.service_paths:k.service?'Служба · '+k.service:k==='package_check'?'Проверка пакетов':k==='package_updates'?'Обновление пакетов':title[k]||recipes.find(([,id])=>id===k.recipe)?.[0]||'Сценарий';
-window.operatorServiceState=s=>({running:'Запущена',stopped:'Остановлена',paused:'Приостановлена',missing:'Отсутствует',failed:'Ошибка',transitioning:'Меняет состояние'})[s];

@@ -173,6 +173,48 @@ pub(super) fn checked_members(
     Ok(current)
 }
 
+// A recent poll only describes connectivity. Queued work must not inherit
+// yesterday's successful exit, nor should a future timer hide a failed run.
+pub(super) fn task_status(
+    active: Option<za_operator::Job>,
+    scheduled: Option<&za_operator::Schedule>,
+    last: Option<&za_operator::ResultRow>,
+    at: u64,
+) -> &'static str {
+    use za_operator::Report as R;
+    if active.is_some() {
+        return "issued";
+    }
+    if scheduled.is_some_and(|s| s.due <= at || s.frequency == Frequency::Once) {
+        return "queued";
+    }
+    let Some(row) = last else {
+        return if scheduled.is_some() {
+            "queued"
+        } else {
+            "idle"
+        };
+    };
+    match row.report {
+        R::Exit { code: 0 }
+        | R::Ports { .. }
+        | R::Service(_)
+        | R::ServicePaths(_)
+        | R::Packages { .. }
+        | R::Updated { .. } => "completed",
+        R::Interrupted | R::Expired => "unknown",
+        R::Unsupported => match row.apt {
+            Some(za_operator::AptDiagnosis::Pending) => "issued",
+            Some(za_operator::AptDiagnosis::Checked(f)) if f.cached_upgradable.is_some() => {
+                "completed"
+            }
+            _ => "unsupported",
+        },
+        R::Denied => "denied",
+        _ => "failed",
+    }
+}
+
 impl Args {
     pub(super) fn direct_allowed(&self, nodes: &Members) -> bool {
         self.single()
@@ -575,6 +617,7 @@ impl Args {
     }
     fn rows(&self, hub: &Controller, nodes: &Members) -> Result<Value> {
         let selected = self.selected(nodes)?;
+        let selection = selected.len();
         let at = now()?;
         if self.legacy() {
             let mut row = serde_json::to_value(hub.overview(&self.node).ok_or(Error::Job)?)
@@ -591,41 +634,17 @@ impl Args {
             let info = &node.details.inventory;
             let state = hub.overview(name).ok_or(Error::Job)?;
             let matches = |id: Option<u64>| self.batch.is_none() || self.batch == id;
-            let scheduled = state.schedules.iter().find(|s| matches(s.batch));
+            let scheduled = state
+                .schedules
+                .iter()
+                .filter(|s| matches(s.batch))
+                .min_by_key(|s| s.due);
             let active = state.active.filter(|j| matches(j.batch));
             let last = state.history.iter().rev().find(|r| matches(r.job.batch));
             if self.batch.is_some() && active.is_none() && last.is_none() && scheduled.is_none() {
                 continue;
             }
-            let status = if active.is_some() {
-                "issued"
-            } else if let Some(row) = last {
-                use za_operator::Report as R;
-                match row.report {
-                    R::Exit { code: 0 }
-                    | R::Ports { .. }
-                    | R::Service(_)
-                    | R::ServicePaths(_)
-                    | R::Packages { .. }
-                    | R::Updated { .. } => "completed",
-                    R::Interrupted | R::Expired => "unknown",
-                    R::Unsupported => match row.apt {
-                        Some(za_operator::AptDiagnosis::Pending) => "issued",
-                        Some(za_operator::AptDiagnosis::Checked(f))
-                            if f.cached_upgradable.is_some() =>
-                        {
-                            "completed"
-                        }
-                        _ => "unsupported",
-                    },
-                    R::Denied => "denied",
-                    _ => "failed",
-                }
-            } else if scheduled.is_some() {
-                "queued"
-            } else {
-                "idle"
-            };
+            let status = task_status(active, scheduled, last, at);
             *counts.entry(status).or_default() += 1;
             total += 1;
             if total <= self.offset || full {
@@ -669,9 +688,17 @@ impl Args {
             rows.push(item);
         }
         let offset = self.offset.saturating_add(rows.len());
-        Ok(
-            json!({"total":total,"counts":counts,"nodes":rows,"next_offset":(offset<total).then_some(offset)}),
-        )
+        let mut page = json!({"total":total,"counts":counts,"nodes":rows,"next_offset":(offset<total).then_some(offset)});
+        if self.batch.is_some() && total < selection {
+            page["unmatched"] = json!(selection - total);
+            page["coverage"] = json!(
+                "Counts include only matching receipts. Unmatched nodes may be outside the batch or missing history. Check against the original targets. Do not retry changes."
+            );
+        }
+        if total > 0 && self.offset >= total {
+            return Err(Error::Job);
+        }
+        Ok(page)
     }
 
     fn change(&self, hub: &mut Controller, nodes: &Members) -> Result<(Value, Vec<String>)> {
@@ -716,13 +743,14 @@ impl Args {
         trust: &str,
         expected: &str,
         limit: Option<&Members>,
+        effect: Option<&str>,
     ) -> Result<Value> {
         let checked = |hub: &Controller| checked_members(hub, project, trust, expected, limit);
         if self.read() {
             let hub = db.project(project)?;
             return self.report(&hub, &checked(&hub)?);
         }
-        db.group(project, |hub| {
+        db.dispatch(Some(project), &self.node, effect, |hub| {
             let nodes = checked(hub)?;
             self.change(hub, &nodes)
         })
@@ -756,10 +784,10 @@ pub(crate) fn panel(
         if proof != token {
             return Err(Error::Changed);
         }
-        return args.perform(&db, project, trust, &version, None);
+        return args.perform(&db, project, trust, &version, None, None);
     }
     if args.observation() {
-        return args.perform(&db, project, trust, &version, None);
+        return args.perform(&db, project, trust, &version, None, None);
     }
     let at = now()?;
     let mut blocked = 0;

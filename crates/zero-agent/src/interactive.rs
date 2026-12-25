@@ -1651,12 +1651,38 @@ async fn in_project(
                     );
                     continue;
                 }
+                if before != model {
+                    let endpoint = |id: &Option<String>| {
+                        cfg.models
+                            .as_ref()?
+                            .endpoints
+                            .iter()
+                            .find(|ep| Some(&ep.id.0) == id.as_ref())
+                    };
+                    let mut carry = false;
+                    if dialog.history.transferable()
+                        && let (Some(old), Some(new)) = (endpoint(&before), endpoint(&model))
+                    {
+                        let label = model_label(new);
+                        let Some(yes) = confirm(&message!(
+                            "Continue with {label}? Share recent messages and the original goal on your next request. No permissions transfer. Choose No to start fresh.",
+                            "Продолжить с {label}? Следующий запрос передаст исходную цель и недавние реплики. Разрешения не переносятся. Выберите «Нет» для нового диалога."
+                        ))?
+                        else {
+                            break;
+                        };
+                        if yes {
+                            dialog.history.transfer(old, new);
+                            carry = true;
+                        }
+                    }
+                    chat.clear();
+                    if !carry {
+                        dialog.history.clear();
+                    }
+                }
                 if before != model || !id.is_empty() {
                     preferences::remember_model(home, &project, &cfg, model.as_deref()).await;
-                }
-                if before != model {
-                    chat.clear();
-                    dialog.history.clear();
                 }
                 continue;
             }

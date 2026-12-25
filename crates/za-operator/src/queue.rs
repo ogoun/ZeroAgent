@@ -340,8 +340,13 @@ impl Queue {
         batch: u64,
         grant: &str,
     ) -> Result<()> {
-        if self.grants.contains_key(&batch) {
-            return Err(Error::Job);
+        // Once issued, a one-shot job no longer owns a schedule grant.
+        // Reject collisions with a live job or a retained receipt as well.
+        if self.grants.contains_key(&batch)
+            || self.active.is_some_and(|job| job.batch == Some(batch))
+            || self.history.iter().any(|r| r.job.batch == Some(batch))
+        {
+            return Err(Error::Duplicate);
         }
         self.schedule(kind, frequency, now)?;
         self.schedules.last_mut().ok_or(Error::Job)?.batch = Some(batch);
@@ -574,6 +579,10 @@ mod console_tests {
         };
         q.console(cmd.clone(), 10, 1, "scope", "run").unwrap();
         let job = q.poll(10).unwrap().unwrap();
+        assert_eq!(
+            q.batch(Kind::Listeners, Frequency::Once, 11, 1, "scope"),
+            Err(Error::Duplicate)
+        );
         let output = crate::ConsoleResult {
             code: 7,
             stdout: "sample".into(),
@@ -586,6 +595,8 @@ mod console_tests {
         q.command = body;
         q.finish(job.id, report.clone(), 12).unwrap();
         q.finish(job.id, report, 13).unwrap();
+        let mut q: Queue = serde_json::from_slice(&serde_json::to_vec(&q).unwrap()).unwrap();
+        assert_eq!(q.console(cmd, 14, 1, "scope", "run"), Err(Error::Duplicate));
         assert!(q.poll(15).unwrap().is_none());
         assert_eq!(q.history.len(), 1);
         assert!(q.command.is_none());

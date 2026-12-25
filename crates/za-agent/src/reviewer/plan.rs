@@ -94,8 +94,13 @@ impl ReviewPlan {
 }
 
 pub(super) fn two_questions(task: &str) -> bool {
-    task.split_once('|')
-        .is_some_and(|(a, b)| !a.trim().is_empty() && !b.trim().is_empty() && !b.contains('|'))
+    task.split_once('|').is_some_and(|(a, b)| {
+        // Keep case and punctuation significant for paths and code.
+        !a.trim().is_empty()
+            && !b.trim().is_empty()
+            && !b.contains('|')
+            && !a.split_whitespace().eq(b.split_whitespace())
+    })
 }
 
 #[cfg(test)]
@@ -108,6 +113,8 @@ mod tests {
             (2, "one", 6, 1),
             (2, "a | b | c", 6, 1),
             (2, "a | ", 6, 1),
+            (2, "check docs | check   docs ", 6, 1),
+            (2, "check A | check a", 6, 2),
             (1, "a | b", 6, 1),
             (2, "a | b", 4, 1),
             (2, "a | b", 5, 2),

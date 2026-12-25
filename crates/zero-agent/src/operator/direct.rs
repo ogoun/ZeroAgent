@@ -185,7 +185,9 @@ impl Selection {
         if args.read() {
             checked(&mut db.node(&self.name)?)
         } else {
-            db.change(&self.name, checked)
+            db.dispatch(None, &self.name, Some(&cx.effect_key.0), |hub| {
+                Ok((checked(hub)?, vec![self.name.clone()]))
+            })
         }
     }
 }

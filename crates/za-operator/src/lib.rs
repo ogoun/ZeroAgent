@@ -18,6 +18,8 @@ pub use pairing::{Controller, Listener, Operator, Record, Request, Response, Sta
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Error {
+    #[error("Отправка уже зарегистрирована. Сверьте результат задания")]
+    Duplicate,
     #[error("Такое задание уже ожидает выполнения или исполняется")]
     Busy,
     #[error("Не удалось настроить автозапуск Оператора при загрузке узла")]

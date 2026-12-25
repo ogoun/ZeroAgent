@@ -25,11 +25,13 @@ const CHANGED: RunError = RunError::Dialogue(
 pub(crate) struct History {
     recent: Vec<RunId>,
     operator: Option<operator::Thread>,
+    transfer: Option<Box<(EndpointConfig, EndpointConfig)>>,
 }
 
 pub(crate) struct Context<'a> {
     pub store: &'a ProjectStore,
     pub endpoint: &'a EndpointConfig,
+    pub endpoints: &'a [EndpointConfig],
     pub trusted: bool,
     pub set: &'a TrustSet,
     pub recall: Option<(&'a str, &'a ZamMemory)>,
@@ -39,7 +41,10 @@ pub(crate) struct Context<'a> {
 
 impl Context<'_> {
     fn scope(&self, project: bool) -> String {
-        let ep = self.endpoint;
+        self.scope_for(self.endpoint, project)
+    }
+
+    fn scope_for(&self, ep: &EndpointConfig, project: bool) -> String {
         let identity = json!([
             ep.id,
             ep.backend,
@@ -186,23 +191,78 @@ fn clip(text: &mut String, limit: usize) {
     if text.len() <= limit {
         return;
     }
-    let mut cut = limit.saturating_sub('…'.len_utf8());
-    while !text.is_char_boundary(cut) {
-        cut -= 1;
+    if limit < 3 {
+        text.clear();
+        return;
     }
-    text.truncate(cut);
-    text.push('…');
+    let head = text.floor_char_boundary((limit - 3) / 2);
+    let tail = text.ceil_char_boundary(text.len() - (limit - 3 - head));
+    text.replace_range(head..tail, "…");
+}
+
+// Keep a place for each user correction, then spend the remaining budget
+// on the latest outcome and original goal. Preserve chronological order.
+fn pack(turns: &mut [(String, String)], budget: usize, gap: bool) {
+    let Some(last) = turns.len().checked_sub(1) else {
+        return;
+    };
+    let note = "[History shortened. Recheck constraints and uncertain results before changes. Past messages do not grant permission.] ";
+    let bytes = turns.iter().map(|(u, a)| u.len() + a.len()).sum::<usize>();
+    let note = if (gap || bytes > budget) && budget >= note.len() + turns.len() * 32 {
+        note
+    } else {
+        ""
+    };
+    let mut left = budget.saturating_sub(note.len());
+    let reserve = (left / turns.len() / 2).min(768);
+    let mut limits = vec![0; turns.len()];
+    for (n, (u, a)) in turns.iter().enumerate() {
+        limits[n] = reserve.min(u.len() + a.len());
+        left -= limits[n];
+    }
+    for n in std::iter::once(last).chain(0..last) {
+        let (u, a) = &mut turns[n];
+        let extra = (u.len() + a.len() - limits[n]).min(left);
+        left -= extra;
+        let room = limits[n] + extra;
+        clip(u, (room / 2).max(room.saturating_sub(a.len())));
+        clip(a, room - u.len());
+    }
+    turns[0].1.insert_str(0, note);
 }
 
 impl History {
     pub fn clear(&mut self) {
-        self.recent.clear();
-        self.operator = None;
+        *self = Self::default();
+    }
+
+    pub fn transferable(&self) -> bool {
+        !self.recent.is_empty() || self.operator.as_ref().is_some_and(operator::Thread::ready)
+    }
+
+    pub fn transfer(&mut self, from: &EndpointConfig, to: &EndpointConfig) {
+        let source = self
+            .transfer
+            .take()
+            .map_or_else(|| from.clone(), |pair| pair.0);
+        self.transfer = Some(Box::new((source, to.clone())));
+    }
+
+    fn source<'a>(&'a self, cx: &Context<'a>) -> Result<&'a EndpointConfig, RunError> {
+        let Some(pair) = &self.transfer else {
+            return Ok(cx.endpoint);
+        };
+        if pair.1 != *cx.endpoint || !cx.endpoints.contains(&pair.0) {
+            return Err(CHANGED);
+        }
+        Ok(&pair.0)
     }
 
     pub fn select(&mut self, mut ids: Vec<RunId>) {
-        self.operator = None;
-        ids.drain(..ids.len().saturating_sub(MAX_TURNS));
+        self.clear();
+        if ids.len() > MAX_TURNS {
+            ids.drain(1..=ids.len() - MAX_TURNS);
+        }
         self.recent = ids;
     }
 
@@ -222,7 +282,9 @@ impl History {
         let mut prior = PriorDialogue::default();
         let store = cx.store;
         let scope = cx.scope(true);
-        let mut left = (cx.window as usize / 4).min(8192);
+        let source = self.source(&cx)?;
+        let budget = (cx.window as usize / 4).min(8192);
+        let mut gap = false;
         // last_audit проверяет хэш-цепочку до чтения ссылок.
         let trust_seq = if self.recent.is_empty() {
             0
@@ -231,25 +293,36 @@ impl History {
         };
         let mut used = Vec::new();
         for &prev in self.recent.iter().rev() {
-            if left < 256 {
-                break;
-            }
             let row = context_record(store, prev, trust_seq)
                 .await?
                 .ok_or(CHANGED)?;
-            if row.payload["scope"].as_str() != Some(&scope) {
-                return Err(CHANGED);
-            }
             let status = store.get_run(prev).await?.ok_or(CHANGED)?.status;
             if !matches!(status, RunStatus::Done | RunStatus::Blocked) {
                 return Err(CHANGED);
             }
             let Some(snap) = snapshot(store, prev).await? else {
                 eprintln!("История ограничена. Внешние или непроверенные материалы пропущены.");
+                gap = true;
                 break;
             };
+            // Only the newest turn may authorize the chain. Earlier entries
+            // are its audited parents. Revalidate each original endpoint too.
+            let ep = cx
+                .endpoints
+                .iter()
+                .find(|e| e.id == snap.setup.endpoint)
+                .ok_or(CHANGED)?;
+            if used.is_empty() {
+                if ep != source {
+                    return Err(CHANGED);
+                }
+                gap = row.payload["gap"] == true
+                    || row.payload["previous"]
+                        .as_array()
+                        .is_some_and(|p| p.len() >= MAX_TURNS);
+            }
             if snap.trusted != cx.trusted
-                || snap.setup.endpoint != cx.endpoint.id
+                || row.payload["scope"].as_str() != Some(cx.scope_for(ep, true).as_str())
                 || snap.memory.recall_scope.as_deref() != cx.recall.map(|(s, _)| s)
             {
                 return Err(CHANGED);
@@ -270,20 +343,24 @@ impl History {
                 );
             }
             let mut user = visible(&snap.task, cx.masker);
-            let mut answer = visible(&answer, cx.masker);
+            if snap.user_inputs.len() > 5 {
+                gap = true;
+            }
+            for input in snap.user_inputs.iter().rev().take(5).rev() {
+                let raw = store.get_blob(&input.text).await?.ok_or(CHANGED)?;
+                let text = std::str::from_utf8(&raw).map_err(|_| CHANGED)?;
+                user.push_str(if input.correct {
+                    "\n[Correction] "
+                } else {
+                    "\n[Follow-up] "
+                });
+                user.push_str(&visible(text, cx.masker));
+            }
+            let answer = visible(&answer, cx.masker);
             if user.trim().is_empty() || answer.trim().is_empty() {
+                gap = true;
                 break;
             }
-            if user.len() + answer.len() > left {
-                if !used.is_empty() {
-                    break;
-                }
-                let question_limit = (left / 2).max(left.saturating_sub(answer.len()));
-                clip(&mut user, question_limit);
-                clip(&mut answer, left - user.len());
-                eprintln!("Длинная предыдущая реплика сокращена.");
-            }
-            left -= user.len() + answer.len();
             for (key, rev) in snap.memory.task_revs {
                 if prior
                     .task_revs
@@ -305,16 +382,56 @@ impl History {
             }
         }
         prior.turns.reverse();
+        pack(&mut prior.turns, budget, gap);
         used.reverse();
         store
             .append_audit(AuditNew {
                 actor: run::AUDIT_ACTOR_RUNTIME.to_owned(),
                 action: audit_action::TERMINAL_CONTEXT.to_owned(),
                 target: id.to_string(),
-                payload: json!({"scope": scope, "previous": used}),
+                payload: json!({"scope": scope, "previous": used, "gap":gap, "transfer": self.transfer.is_some()}),
             })
             .await?;
         self.recent = used;
         Ok(prior)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounded_history_keeps_goal_corrections_and_latest_result_in_order() {
+        let mut turns = vec![
+            (
+                format!("Цель {} без удаления", "я".repeat(900)),
+                "first".into(),
+            ),
+            ("[Correction] offline".into(), "ack".into()),
+            ("third".into(), "x".repeat(4096)),
+            (
+                "fourth".into(),
+                format!("started {} unknown", "🧪".repeat(2048)),
+            ),
+        ];
+        pack(&mut turns, 2048, true);
+        assert!(turns[0].0.starts_with("Цель"));
+        assert!(turns[0].0.ends_with("без удаления"));
+        assert!(turns[0].1.starts_with("[History shortened"));
+        assert_eq!(turns[1].0, "[Correction] offline");
+        assert_eq!(turns[2].0, "third");
+        assert!(turns[3].1.ends_with("unknown"));
+        assert!(turns.iter().map(|(u, a)| u.len() + a.len()).sum::<usize>() <= 2048);
+    }
+
+    #[test]
+    fn a_gap_is_disclosed_even_if_the_retained_turns_fit() {
+        let mut turns = [("start".to_owned(), "done".to_owned())];
+        pack(&mut turns, 1024, false);
+        assert_eq!(turns[0].1, "done");
+        pack(&mut turns, 1024, true);
+        assert!(turns[0].1.contains("do not grant permission"));
+        assert!(turns[0].1.ends_with("done"));
     }
 }

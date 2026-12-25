@@ -129,6 +129,11 @@ pub(super) fn page(mask: &SecretMasker, p: &Value) -> Option<Page> {
             "Command queued on 0/{total} nodes",
             "Команда не отправлена ни на один из {total} узлов"
         ));
+    } else if total > count {
+        parts.push(format!(
+            "{} {ok}/{count}",
+            copy("Successful on this page", "Успешно на странице")
+        ));
     } else if total > 1 {
         parts.push(format!("{} {ok}/{count}", copy("Successful", "Успешно")));
     }
@@ -186,7 +191,7 @@ pub(super) fn page(mask: &SecretMasker, p: &Value) -> Option<Page> {
         });
     }
     Some(Page {
-        partial: ok > 0 && ok < count,
+        partial: !none_queued && ok > 0 && ok < total,
         summary: parts.join(" · "),
         details,
     })
@@ -235,6 +240,21 @@ fn apt_message(facts: za_core::OperatorApt) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn one_full_page_is_not_a_complete_fleet() {
+        let receipt = json!({"name":"operator_task","operator_summary":{
+            "received":8,"total":20,"issues":[]
+        }});
+        for ru in [true, false] {
+            let result = crate::ui::dialog::with_language(ru, || {
+                page(&SecretMasker::default(), &receipt).unwrap()
+            });
+            assert!(
+                result.partial && result.summary.contains("8/8") && result.summary.contains("20")
+            );
+        }
+    }
 
     #[test]
     fn last_contact_belongs_to_the_request_and_a_rolled_back_command_has_no_successes() {

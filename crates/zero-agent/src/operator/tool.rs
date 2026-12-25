@@ -66,24 +66,57 @@ pub(super) fn outcome(result: Result<super::Result<Value>, tokio::task::JoinErro
     let (text, code) = match result {
         Ok(Ok(value)) => {
             let mut out = ToolOutput::ok(value.to_string());
-            if let Some(rows) = value["nodes"]
-                .as_array()
-                .filter(|rows| !rows.is_empty() && rows.iter().all(|r| r.get("result").is_some()))
-            {
+            if value["state"] == "queued" {
+                out.operator_notice = Some(Pending);
+            }
+            if value["unmatched"].is_u64() && value["total"] == 0 {
+                out.operator_notice = Some(Unknown);
+                out.is_error = true;
+            }
+            let rows = value["nodes"].as_array();
+            let receipts = value.get("check").is_some()
+                || (value.get("batch").is_some()
+                    && value.get("next_offset").is_some()
+                    && value.get("counts").is_none())
+                || rows.is_some_and(|rows| rows.iter().any(|r| r.get("result").is_some()));
+            if receipts {
+                let Some(rows) = rows.filter(|r| !r.is_empty()) else {
+                    return ToolOutput {
+                        operator_notice: Some(Protocol),
+                        ..ToolOutput::error(
+                            "Missing results. Verify the original batch. Do not retry changes.",
+                        )
+                    };
+                };
                 let mut summary = za_core::OperatorSummary {
                     received: rows.len(),
                     none_queued: value["queued"] == 0,
                     total: value["total"].as_u64().unwrap_or(rows.len() as u64) as usize,
                     issues: Vec::new(),
                 };
-                if rows.len() == 1
-                    && value["total"] == 1
-                    && rows[0]["result"]["command"]["code"] == 0
+                let mut names = std::collections::BTreeSet::new();
+                if rows.len() > summary.total
+                    || rows.iter().any(|r| {
+                        !r["name"]
+                            .as_str()
+                            .is_some_and(|s| za_operator::label(s) && names.insert(s))
+                    })
                 {
-                    out.command_ok = Some(true);
+                    return ToolOutput {
+                        operator_notice: Some(Protocol),
+                        ..ToolOutput::error(
+                            "Invalid result set. Check the original batch. Do not retry changes.",
+                        )
+                    };
                 }
                 for r in rows {
                     let result = &r["result"];
+                    // A later command or a different run only sees the exit
+                    // receipt. Losing access to stdout cannot turn failure into success.
+                    let exit = result["command"]["code"]
+                        .as_i64()
+                        .or_else(|| result["exit"]["code"].as_i64())
+                        .and_then(|n| i32::try_from(n).ok());
                     let apt = r.get("apt").and_then(|v| {
                         serde_json::from_value::<za_core::OperatorApt>(v.clone()).ok()
                     });
@@ -111,17 +144,29 @@ pub(super) fn outcome(result: Result<super::Result<Value>, tokio::task::JoinErro
                         Some("expired") => Some(Timeout),
                         Some("unknown" | "interrupted") => Some(Unknown),
                         Some("failed") => Some(Failed),
-                        _ if result["command"]["code"].as_i64().is_some_and(|c| c != 0) => {
+                        _ if exit == Some(0) => {
+                            if summary.total == 1 {
+                                out.command_ok = Some(true);
+                            }
+                            None
+                        }
+                        _ if exit.is_some() => {
                             out.command_ok = Some(false);
                             if summary.total == 1 {
-                                out.nonzero_exit = result["command"]["code"]
-                                    .as_i64()
-                                    .and_then(|v| i32::try_from(v).ok())
-                                    .and_then(std::num::NonZeroI32::new);
+                                out.nonzero_exit = exit.and_then(std::num::NonZeroI32::new);
                             }
                             Some(Exit)
                         }
-                        _ => None,
+                        _ => match serde_json::from_value::<za_operator::Report>(result.clone()) {
+                            Ok(
+                                za_operator::Report::Ports { .. }
+                                | za_operator::Report::Packages { .. }
+                                | za_operator::Report::Service(_)
+                                | za_operator::Report::ServicePaths(_)
+                                | za_operator::Report::Updated { .. },
+                            ) => None,
+                            _ => Some(Unknown),
+                        },
                     };
                     if let Some(msg) = notice {
                         if !out.is_error && !counted {
@@ -134,9 +179,7 @@ pub(super) fn outcome(result: Result<super::Result<Value>, tokio::task::JoinErro
                                 code: msg,
                                 apt,
                                 contact_age_s: r["contact_age_s"].as_u64(),
-                                exit: result["command"]["code"]
-                                    .as_i64()
-                                    .and_then(|n| i32::try_from(n).ok()),
+                                exit,
                             });
                         }
                     }
@@ -147,6 +190,10 @@ pub(super) fn outcome(result: Result<super::Result<Value>, tokio::task::JoinErro
             }
             return out;
         }
+        Ok(Err(Error::Duplicate)) => (
+            "Dispatch already recorded. No duplicate job sent. Check report and verify state before any new action.",
+            Unknown,
+        ),
         Ok(Err(Error::Busy)) => (
             "Another command is queued or running. Read report. No approval is pending.",
             Busy,
@@ -326,6 +373,7 @@ impl Tool for Task {
                         &scope.trust,
                         &scope.version,
                         Some(&scope.nodes),
+                        Some(&cx.effect_key.0),
                     )
                 })
                 .await,
@@ -515,6 +563,37 @@ pub(crate) fn register(
         roster,
         replay,
     })
+}
+
+#[test]
+fn missing_duplicate_and_failed_receipts_never_look_successful() {
+    let one = |result: Value| {
+        outcome(Ok(Ok(
+            json!({"nodes":[{"name":"lab","result":result}],"total":1}),
+        )))
+    };
+    let out = one(json!({"exit":{"code":71}}));
+    assert!(out.is_error && out.command_ok == Some(false));
+    assert_eq!(out.nonzero_exit.unwrap().get(), 71);
+    assert_eq!(one(json!({"exit":{"code":0}})).command_ok, Some(true));
+    assert!(one(json!("future_status")).is_error);
+    let row = json!({"name":"lab", "result":{"exit":{"code":0}}});
+    let duplicate = outcome(Ok(Ok(json!({"nodes":[row,row],"total":2}))));
+    assert!(duplicate.is_error && duplicate.operator_summary.is_none());
+    let incomplete = outcome(Ok(Ok(json!({"nodes":[row,{"name":"lab2"}],"total":2}))));
+    assert!(incomplete.is_error);
+    assert!(outcome(Ok(Ok(json!({"check":"listeners","nodes":[]})))).is_error);
+    assert!(
+        !outcome(Ok(Ok(
+            json!({"counts":{"idle":1},"nodes":[{"name":"lab","state":"idle"}]})
+        )))
+        .is_error
+    );
+    let queued = outcome(Ok(Ok(json!({"state":"queued","batch":9}))));
+    assert_eq!(
+        queued.operator_notice,
+        Some(za_core::OperatorNotice::Pending)
+    );
 }
 
 #[test]

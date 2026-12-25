@@ -419,7 +419,9 @@ base_url = "http://127.0.0.1:8000/v1"
 model = "my-model"
 ```
 
-Select a profile with `/model` or `/model local` in the session. Use a local endpoint for `models.default`. An explicit `models.roles.top` takes priority over that default. Switching models clears dialogue carryover between tasks.
+Select a profile with `/model` or `/model local` in the session. Use a local endpoint for `models.default`. An explicit `models.roles.top` takes priority over that default.
+
+When switching profiles, you can share eligible conversation history with the new model. Answer **y** to include it with your next request, or **N** to start fresh. This can send previous messages to a cloud provider. The agent retains the first exchange and up to three recent ones within the model's limit and 8 KiB. It marks shortened history. Check important constraints before making changes. One-time permissions stay with the original task. Operator conversations remain separate from project history.
 
 ### Subscription and API providers
 
@@ -707,6 +709,8 @@ If bfg closes before saving a pause, use `/resume` to find the interrupted task.
 When you resume an Operator task or ask a follow-up, bfg checks the latest contacts before the next new model decision. An earlier “offline” result describes that attempt only. Inventory and reports include `online` and `contact_age_s`. After an interruption, the question about whether an action ran concerns its outcome. It leaves permissions unchanged. For console commands queued by this version, bfg matches the interrupted call to the controller history and shows the recorded outcome when available. It never resubmits the command during this check. If the record is missing or expired, verify the result on the node before repeating a change.
 
 If some Operators still have not responded, checks return results for the reachable nodes. A group console command is queued only if all selected Operators are reachable. The activity card shows the age of the last contact at the time of the request. If a previous job is still awaiting a result, check its history in **Operator** before issuing it again.
+
+In **Operator**, choose **Sort by → Needs attention first**. Each node shows connectivity separately from task status. An online worker may still have an unknown result. Check the task ID and history before deciding what to do. After a lost response, use the same batch ID to retrieve more results. A repeated delivery of the same recorded action cannot enqueue a second job in this registry. A fresh command has a new ID and may run again.
 
 **Tasks** lists pending jobs, active schedules and recent results. A one-time request creates no schedule. For direct controls, expand **Actions without a model**. Check the interval before confirming a recurring task. The first run starts on the next contact. Cancel future runs from the task list.
 

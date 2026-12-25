@@ -16,7 +16,7 @@ window.models=async(id,request,send,act,loadModule)=>{
   const close=el(top,'button','×');
   close.setAttribute('aria-label','Закрыть выбор модели');
   close.onclick=()=>d.close();
-  el(d,'p','При смене подключения у следующей задачи будет новый контекст. Сообщения останутся в окне.');
+  el(d,'p','По умолчанию — новый контекст. Перенос истории требует вашего согласия.');
   const cloud=!data.general&&data.rows.some(r=>r.active&&!r.local);
   if(cloud){
     el(d,'strong','Разделение работы');

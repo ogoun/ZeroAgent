@@ -302,7 +302,7 @@ pub(super) fn query(
     let mut rows = Vec::new();
     let mut pending = Vec::new();
     let limit = page_size(kind);
-    for (name, node) in selection.into_iter().skip(args.offset).take(limit) {
+    for &(name, node) in selection.iter().skip(args.offset).take(limit) {
         let mut row = db.change(name, |hub| {
             let seen = verify(hub, name, node, scope)?;
             let at = now()?;
@@ -360,6 +360,31 @@ pub(super) fn query(
     let mut reply = json!({"check":kind,"total":total,"nodes":rows,"next_offset":(offset<total).then_some(offset)});
     if submitted {
         reply["batch"] = json!(receipt);
+    }
+    checked_page(reply, &selection, args.offset)
+}
+
+// The selector is ordered and unique. Check the exact slice rather than just
+// the count: a repeated page must not stand in for the missing nodes.
+fn checked_page(mut reply: Value, selected: &[(&String, &Member)], start: usize) -> Result<Value> {
+    let rows = reply["nodes"].as_array().ok_or(Error::Protocol)?;
+    let end = start.checked_add(rows.len()).ok_or(Error::Protocol)?;
+    let expected = selected.get(start..end).ok_or(Error::Job)?;
+    if rows.is_empty() {
+        return Err(Error::Job);
+    }
+    if rows.iter().zip(expected).any(|(row, (name, _))| {
+        row["name"].as_str() != Some(name.as_str()) || row["result"].is_null()
+    }) || reply["total"] != selected.len()
+        || reply["next_offset"] != json!((end < selected.len()).then_some(end))
+    {
+        return Err(Error::Protocol);
+    }
+    if rows.len() < selected.len() {
+        reply["offset"] = json!(start);
+        reply["coverage"] = json!(
+            "Partial page. Count distinct nodes across all offsets. For command output use report with the same batch and selector, never reissue the command. Repeat only read-only checks with next_offset."
+        );
     }
     Ok(explain(reply))
 }
@@ -480,8 +505,11 @@ pub(super) fn command(
             }
             Ok(((), changed))
         };
-        let result = if let Some((project, trust)) = scope {
-            db.group(project, |hub| {
+        if scope.is_none() && selected.len() != 1 {
+            return Err(Error::Job);
+        }
+        let result = db.dispatch(scope.map(|s| s.0), &args.node, Some(effect_key), |hub| {
+            if let Some((project, trust)) = scope {
                 checked_members(
                     hub,
                     project,
@@ -489,14 +517,9 @@ pub(super) fn command(
                     &digest(project, trust, nodes)?,
                     Some(nodes),
                 )?;
-                enqueue(hub)
-            })
-        } else {
-            if selected.len() != 1 {
-                return Err(Error::Job);
             }
-            db.change(&args.node, |hub| enqueue(hub).map(|_| ()))
-        };
+            enqueue(hub)
+        });
         // The entire transaction rolled back. Identify the first blocking
         // node without implying success on the rest or inventing a receipt.
         if let (Err(Error::Offline), Some(issue)) = (&result, blocker) {
@@ -509,7 +532,7 @@ pub(super) fn command(
     let total = selected.len();
     let mut rows = Vec::new();
     let mut size = 0;
-    for (name, node) in selected.into_iter().skip(args.offset).take(80) {
+    for &(name, node) in selected.iter().skip(args.offset).take(80) {
         let mut row = json!({"name":name});
         loop {
             let hub = db.node(name)?;
@@ -547,7 +570,36 @@ pub(super) fn command(
         rows.push(row);
     }
     let offset = args.offset.saturating_add(rows.len());
-    Ok(explain(
+    checked_page(
         json!({"batch":batch,"nodes":rows,"total":total,"next_offset":(offset<total).then_some(offset)}),
-    ))
+        &selected,
+        args.offset,
+    )
+}
+
+#[test]
+fn coverage_requires_the_exact_unique_slice() {
+    let members: Members = (0..20)
+        .map(|i| (format!("lab{i:02}"), Member::default()))
+        .collect();
+    let selected: Vec<_> = members.iter().collect();
+    let rows: Vec<_> = members
+        .keys()
+        .map(|name| json!({"name":name,"result":"pending"}))
+        .collect();
+    let mut page = json!({"total":20, "nodes":rows, "next_offset":null});
+    assert!(checked_page(page.clone(), &selected, 0).is_ok());
+    page["nodes"][18] = rows[0].clone();
+    page["nodes"][19] = rows[1].clone();
+    assert_eq!(
+        checked_page(page.clone(), &selected, 0),
+        Err(Error::Protocol)
+    );
+    page["nodes"] = json!(&rows[..10]);
+    assert_eq!(
+        checked_page(page.clone(), &selected, 10),
+        Err(Error::Protocol)
+    );
+    page["next_offset"] = json!(10);
+    assert_eq!(checked_page(page, &selected, 0).unwrap()["offset"], 0);
 }

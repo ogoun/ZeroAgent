@@ -1,6 +1,44 @@
 import {test,expect} from '@playwright/test';
 import {withLocalModel} from './test-model.js';
 
+test('a live worker can have an outstanding or unknown result',async({page},info)=>{
+  await withLocalModel(page,info,()=>{},async({ready})=>{
+    const now=1500000000;
+    const details={tags:[],inventory:{platform:'debian',recipes:{},version:[1,0,0]}};
+    await page.route('**/api/operators',route=>{
+      const sorted=route.request().postDataJSON().view?.sort==='attention';
+      const job={id:42,state:sorted?'unknown':'issued',result_at:sorted?now:null};
+      const nodes=[{name:'photos',last_seen:now,details,job}];
+      return route.fulfill({json:{controller_version:[1,0,0],nodes,total:1,limit:50,offset:0,now,listen:'0.0.0.0:7744'}});
+    });
+    for(const [language,menu,online,issued,unknown] of [
+      ['ru','Оператор','На связи','Задание #42 · Ожидаем результат','Исход неизвестен'],
+      ['en','Operator','Online','Task #42 · Awaiting result','Outcome unknown']
+    ]){
+      await page.setViewportSize({width:1440,height:900});
+      if(language==='en'){
+        await page.evaluate(()=>localStorage.setItem('zero.appearance.v1',JSON.stringify({language:'en'})));
+        await page.reload();
+      }
+      await page.getByRole('button',{name:menu,exact:true}).click();
+      const d=page.locator('dialog.operators');
+      await expect(d.locator('.node-job')).toHaveText(issued);
+      await d.locator('select').filter({has:page.locator('option[value=attention]')}).selectOption('attention');
+      await expect(d.locator('.node-job')).toContainText(unknown);
+      await expect(d.locator('.node-state')).toHaveText(online);
+      await page.setViewportSize({width:360,height:800});
+      expect(await d.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+      await d.locator('.node-job').scrollIntoViewIfNeeded();
+      await expect(d.locator('.node-job')).toBeInViewport({ratio:1});
+      await d.screenshot({path:info.outputPath(language+'-job.png')});
+      await page.keyboard.press('Escape');
+    }
+    await page.evaluate(()=>localStorage.setItem('zero.appearance.v1',JSON.stringify({language:'ru'})));
+    await page.reload();
+    await ready();
+  });
+});
+
 test('service paths show the application components and incomplete evidence on a phone',async({page},info)=>{
   await page.setViewportSize({width:360,height:800});
   await withLocalModel(page,info,()=>{},async()=>{

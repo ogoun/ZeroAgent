@@ -2,6 +2,15 @@
 
 25 December 2026 · [Русский](../../research/2026-12-25-agent-patterns.md)
 
+## Changes implemented after the study
+
+- The conversation retains the initial goal, recent exchanges and corrections. Sharing them when switching profiles requires consent. The agent marks shortened history and rechecks access and memory revisions.
+- The Operator registry commits the action identifier and queue changes together. Redelivery of that action cannot enqueue another job. A fresh command with identical text is a separate action.
+- Node cards separate connectivity from job state. For paged command results and checks, bfg verifies the order of nodes, selection size and offset. A partial page cannot establish success across the group.
+- In `/team`, questions that differ only in whitespace use one reader. ZeroAIMemory spelling suggestions use only the current results. The user chooses whether to edit and submit the alternative.
+
+Both projects use their own implementations. Building and running them requires none of the four repositories. Delta-only model handoffs, additional adapters and comparative cost measurements remain research topics.
+
 **Start with continuity.** After a change of model, device or process, the agent needs the user's goal, verified outcomes, remaining uncertainty and the next safe step. A compact record of these facts can reduce both repeated work and context cost. Next, check whether a result really covers the request. Increase parallelism only where measurements support it.
 
 This review compares selected sources from four pinned revisions with ZeroAgent `a4539bd` and the ZeroAIMemory working tree based on `3f708ff6`. The review used 56 files verified against Git trees. No third-party applications ran. The recommendations below include one new offline spelling experiment.

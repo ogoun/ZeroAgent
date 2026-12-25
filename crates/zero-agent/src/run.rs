@@ -2202,6 +2202,10 @@ async fn launch(
                 let context = crate::dialogue::Context {
                     store: &store,
                     endpoint: ep,
+                    endpoints: cfg
+                        .models
+                        .as_ref()
+                        .map_or(&[][..], |m| m.endpoints.as_slice()),
                     trusted: prep.trusted,
                     set: &prep.set,
                     recall: recall.as_ref().map(|r| (r.scope.as_str(), r.port.as_ref())),
@@ -2688,6 +2692,10 @@ async fn launch(
                 let cx = crate::dialogue::Context {
                     store: &store,
                     endpoint: ep,
+                    endpoints: cfg
+                        .models
+                        .as_ref()
+                        .map_or(&[][..], |m| m.endpoints.as_slice()),
                     trusted: prep.trusted,
                     set: &prep.set,
                     recall: recall.as_ref().map(|r| (r.scope.as_str(), r.port.as_ref())),

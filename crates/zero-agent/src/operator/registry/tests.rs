@@ -136,6 +136,34 @@ fn broken_profiles_are_never_overwritten() {
 }
 
 #[test]
+fn dispatch_claim_rolls_back_with_queue_and_survives_reopen() {
+    let tmp = Home::new();
+    let mut db = Registry::open(&tmp.0, true).unwrap();
+    db.issue("lab", 1000).unwrap();
+    let effect = Some("run:7:2");
+    assert_eq!(
+        db.dispatch::<()>(None, "lab", effect, |_| Err(Error::Changed)),
+        Err(Error::Changed)
+    );
+    db.dispatch(None, "lab", effect, |_| Ok(((), vec!["lab".into()])))
+        .unwrap();
+    drop(db);
+    let db = Registry::open(&tmp.0, false).unwrap();
+    for project in [None, Some("another")] {
+        assert_eq!(
+            db.dispatch::<()>(project, "lab", effect, |_| panic!(
+                "duplicate reached queue"
+            )),
+            Err(Error::Duplicate)
+        );
+    }
+    db.dispatch(None, "lab", Some("run:7:3"), |_| {
+        Ok(((), vec!["lab".into()]))
+    })
+    .unwrap();
+}
+
+#[test]
 fn expiry_and_rollback_are_scoped_to_the_right_node() {
     let tmp = Home::new();
     let mut db = Registry::open(&tmp.0, true).unwrap();
@@ -860,7 +888,7 @@ async fn package_check_diagnoses_a_legacy_debian_worker_and_recovers_the_cached_
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn group_checks_wait_for_selected_workers_and_never_resubmit() {
-    use super::super::{fleet, listener, probe, tool};
+    use super::super::{directory, fleet, listener, probe, tool};
     use serde_json::json;
     use tokio::time::{sleep, timeout};
     use za_operator::{ConsoleMode, Inventory, Platform, Report};
@@ -1103,6 +1131,19 @@ async fn group_checks_wait_for_selected_workers_and_never_resubmit() {
         let members = fleet::members(&hub, "p", "trusted");
         probe::contacts(&hub, &members, now().unwrap(), Some(key))
     };
+    let attention = || {
+        let view = serde_json::from_value(json!({"sort":"attention"})).unwrap();
+        directory::page(dir, "p", Some("trusted"), "", 0, &view).unwrap()["nodes"].clone()
+    };
+    let before = attention();
+    let pending = before
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "later")
+        .unwrap();
+    assert_eq!(pending["job"]["state"], "queued");
+    assert!(pending["job"]["result_at"].is_null());
     assert_eq!(
         recover(za_protocol::EffectKey("another:2:1".into())).matched,
         0
@@ -1122,6 +1163,11 @@ async fn group_checks_wait_for_selected_workers_and_never_resubmit() {
         recover(key).recovered,
         [("later".into(), za_core::OperatorJob::Expired)]
     );
+    let after = attention();
+    assert_eq!(after[0]["name"], "later");
+    assert_eq!(after[0]["job"]["state"], "unknown");
+    assert!(after[0]["job"]["result_at"].is_u64());
+    assert!(after[0]["last_seen"].is_u64());
     db.change("later", |hub| hub.assign("later", "p", None))
         .unwrap();
     assert_eq!(

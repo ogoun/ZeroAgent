@@ -1,3 +1,4 @@
+window.operatorServiceState=s=>({running:'Запущена',stopped:'Остановлена',paused:'Приостановлена',missing:'Отсутствует',failed:'Ошибка',transitioning:'Меняет состояние'})[s];
 window.operatorErrors={denied:'Нет разрешения на узле',failed:'Ошибка выполнения',unsupported:'Система не поддерживается',interrupted:'Выполнение прервано. Проверьте узел перед повтором',expired:'Срок истёк. Результат неизвестен'};
 window.operatorTasks=(ui,name,binding,{schedules,active,history,added,removed,details,reboot})=>{
   const {body,alert,controls,button,call,confirmation,el,ask}=ui;

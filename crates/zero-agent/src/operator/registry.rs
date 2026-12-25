@@ -369,14 +369,42 @@ impl Registry {
 
     /// Re-read all grants and selected bindings under the same lock as the writes.
     /// No worker sees a partially committed group.
-    pub(super) fn group<T>(
+    pub(super) fn dispatch<T>(
         &self,
-        project: &str,
+        project: Option<&str>,
+        node: &str,
+        effect: Option<&str>,
         apply: impl FnOnce(&mut Controller) -> Result<(T, Vec<String>)>,
     ) -> Result<T> {
         let tx = rusqlite::Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)
             .map_err(storage)?;
-        let mut hub = self.project(project)?;
+        // Same transaction as the queue writes. A crash before commit frees
+        // the key. After commit even expiry, cancellation and history rotation
+        // cannot allow a second dispatch. Never persist output or credentials.
+        if let Some(key) = effect {
+            if key.is_empty() {
+                return Err(Error::Job);
+            }
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS dispatched(effect BLOB PRIMARY KEY) WITHOUT ROWID",
+            )
+            .map_err(storage)?;
+            let digest = blake3::hash(key.as_bytes());
+            if tx
+                .execute(
+                    "INSERT INTO dispatched VALUES(?) ON CONFLICT(effect) DO NOTHING",
+                    [digest.as_bytes()],
+                )
+                .map_err(storage)?
+                != 1
+            {
+                return Err(Error::Duplicate);
+            }
+        }
+        let mut hub = match project {
+            Some(project) => self.project(project)?,
+            None => self.node(node)?,
+        };
         let (value, changed) = apply(&mut hub)?;
         let mut records = hub.take_records();
         for name in changed {

@@ -156,7 +156,7 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
   filter('os','Все системы',[['linux','Linux'],['debian','Debian'],['ubuntu','Ubuntu'],['windows','Windows'],['other','Другие'],['unknown','Неизвестно']]);
   filter('group','Все группы',[['','Без группы'],...options]);
   filter('mode','Все режимы',[...modes,['inherit','По умолчанию']]);
-  const order=select(filters,'Сортировка',[['name','По имени'],['address','По IP-адресу'],['seen','По последней связи'],['os','По системе'],['group','По группе'],['mode','По режиму']],view.sort);
+  const order=select(filters,'Сортировка',[['name','По имени'],['attention','Важные сверху'],['address','По IP-адресу'],['seen','По последней связи'],['os','По системе'],['group','По группе'],['mode','По режиму']],view.sort);
   order.onchange=()=>{view.sort=order.value;view.desc=view.sort==='seen';refresh(0,search.value.trim())};
   const direction=button(filters,view.desc?'↓':'↑',()=>{view.desc=!view.desc;refresh(0,search.value.trim())});
   direction.setAttribute('aria-label',view.desc?'По убыванию':'По возрастанию');
