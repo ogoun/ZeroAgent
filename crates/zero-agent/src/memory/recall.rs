@@ -257,6 +257,32 @@ pub async fn run_recall(
     Ok(Some(RunRecall { scope, port, queue }))
 }
 
+/// Read task revisions without binding the old run, delivering outbox
+/// entries, asking for Vault credentials or changing its session.
+pub(crate) async fn pause_port(
+    home: &Path,
+    project: &Path,
+    cfg: &AgentConfig,
+    store: &ProjectStore,
+) -> Result<(String, ZamMemory), RunError> {
+    let (bound, _) = super::checked_binding_with_reader(
+        home,
+        project,
+        super::JournalAccess::ReadOnly,
+        None,
+        Some(store),
+    )
+    .await?;
+    if !bound.trusted {
+        return Err(RunError::Recall(TRUST));
+    }
+    let token = crate::config::memory_token_from_env();
+    let cell = Arc::new(za_memory::process_mask(token.as_ref()));
+    let vault = bound.vault();
+    let mem = super::memory_runtime(cfg, bound.binding, vault, token, &cell).await;
+    prepare_port(MemoryMode::Full, mem, cfg, &cell, store, project).await
+}
+
 pub(super) async fn prepare_port(
     mode: MemoryMode,
     mem: Memory,
@@ -360,9 +386,10 @@ async fn check_tasks(
                     za_agent::reject_stale_work(store, port, run, za_protocol::Seq(after), project)
                         .await?;
                 }
-                return Err(RunError::Recall(
-                    "задача в памяти изменилась или её исходная версия неизвестна. Введите задачу заново.",
-                ));
+                return Err(RunError::Recall(crate::interactive::copy(
+                    "The saved task revision no longer matches memory. The old run was not replayed. Type Continue to check the current task.",
+                    "Версия задачи в паузе не совпадает с памятью. Старые действия не повторялись. Напишите «Продолжай» для проверки текущего шага.",
+                )));
             }
             None => {
                 return Err(RunError::Recall(

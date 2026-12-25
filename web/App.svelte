@@ -365,7 +365,7 @@
 <svelte:window onkeydown={shortcut}/>
 
 {#snippet brand()}
-  <div class="brand"><svg viewBox="0 0 32 32" width="31" height="31" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M9 10h13l-12 12h13M10 15l-2 2m16-2-2 2" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>ZeroAgent</div>
+  <div class="brand"><svg viewBox="0 0 32 32" width="31" height="31" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M9 10h13l-12 12h13M10 15l-2 2m16-2-2 2" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>ZeroAgent<small>v{document.documentElement.dataset.version}</small></span></div>
 {/snippet}
 {#if connection==='login' || connection==='denied' || connection==='occupied'}
   <link rel="stylesheet" href="/login.css"/>

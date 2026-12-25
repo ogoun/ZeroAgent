@@ -52,7 +52,7 @@ mod backups;
 pub(crate) mod files;
 mod preferences;
 mod projects;
-mod sessions;
+pub(crate) mod sessions;
 pub(crate) use projects::overview;
 mod setup;
 mod study;
@@ -765,6 +765,7 @@ pub(crate) struct Dialog {
     question: Option<Question>,
     paused: Option<RunId>,
     pub(crate) selected_status: Option<(RunId, za_protocol::Seq)>,
+    pub(crate) refresh: Option<sessions::Refresh>,
     fresh: bool,
     limit: Option<BudgetKind>,
     saved_mode: Option<u64>,
@@ -1609,6 +1610,7 @@ async fn in_project(
             None
         };
         dialog.selected_status = None;
+        dialog.refresh = None;
         let mut action = match text.as_str() {
             "" => continue,
             "/exit" | "/quit" => break,
@@ -3060,6 +3062,16 @@ async fn in_project(
                     dialog.selected_status = at.map(|seq| (request.run, seq));
                     dialog.history.resume(request.run);
                     action = RunAction::Resume(request);
+                }
+                Ok(sessions::Pick::Current(fresh)) => {
+                    notice!(
+                        "The task has advanced. Checking its current step in ZeroAIMemory without replaying previous actions.",
+                        "Задача обновилась. Сверяю текущий шаг в ZeroAIMemory. Действия из старой паузы не повторяю."
+                    );
+                    dialog.history.clear();
+                    dialog.paused = None;
+                    dialog.limit = None;
+                    dialog.refresh = Some(fresh);
                 }
                 Ok(sessions::Pick::Cancelled) => continue,
                 Ok(sessions::Pick::Empty) if dialog.paused.is_some() => {

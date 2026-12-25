@@ -42,7 +42,7 @@ window.answerChoices=(root,choices,send)=>{
       };
       if(detail)add(row,'small',detail);
       if(task)add(row,'p',task);
-      add(add(row,'small','Запуск · '),'code',run);
+      if(run)add(add(row,'small','Запуск · '),'code',run);
       if(source)add(add(row,'small','Оригинал · '),'code',source);
       button(row,(action||choices.action)+' · '+number,number);
       if(alternate)button(row,alternate+' · '+number+'+',number+'+');

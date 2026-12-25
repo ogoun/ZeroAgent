@@ -204,6 +204,21 @@ pub(crate) fn prepare(memory: &mut MemoryState, task: &str, text: &mut String) -
     false
 }
 
+/// The user may have picked a specific branch while other tasks were
+/// added to the same project. Keep the chosen task IDs and general rules.
+pub(crate) fn focus_refresh(
+    memory: &mut MemoryState,
+    selected: &std::collections::BTreeMap<String, u64>,
+    text: &mut String,
+) {
+    memory.task_revs.retain(|id, _| selected.contains_key(id));
+    *text = text
+        .lines()
+        .filter(|line| candidate(line).is_none_or(|id| selected.contains_key(id)))
+        .collect::<Vec<_>>()
+        .join("\n");
+}
+
 fn label(index: usize, id: &str, line: &str) -> String {
     let title = line.split_once("] ").map_or("", |(_, s)| s);
     let title = title.split(" — ").next().unwrap_or("");
@@ -534,6 +549,21 @@ mod tests {
         assert_eq!(text, "rule\nend");
         assert_eq!(m.task_choices.len(), 2);
         assert_eq!(label(1, B, &m.task_choices[1].1), format!("2 · Two · {B}"));
+    }
+    #[test]
+    fn refresh_preserves_project_rules_without_switching_to_a_parallel_task() {
+        let mut m = MemoryState {
+            recall_scope: Some("full:project".into()),
+            task_revs: [(A.into(), 25), (B.into(), 4)].into(),
+            ..MemoryState::default()
+        };
+        let mut text = format!(
+            "rule\nZeroAIMemory: [in_progress] Two — далее: second — {B}\nZeroAIMemory: [in_progress] One — далее: first — {A}"
+        );
+        focus_refresh(&mut m, &[(A.into(), 25)].into(), &mut text);
+        assert!(prepare(&mut m, "Продолжай", &mut text));
+        assert!(text.contains("rule") && text.contains("first") && !text.contains("second"));
+        assert!(!m.task_revs.contains_key(B));
     }
     #[test]
     fn blocked_unlisted_and_other_claims_are_not_choices() {

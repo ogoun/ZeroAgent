@@ -257,15 +257,19 @@ async fn index(State(app): State<Shared>) -> Result<axum::response::Html<String>
     let auth = &devices.owner;
     let page = include_str!("ui/assets/index.html");
     // A public identifier prevents reusing browser state after a port is recycled.
-    let page = if auth.launch.is_none() {
-        page.replacen(
-            "<html ",
-            &format!("<html data-bfg=\"{}\" ", auth.instance),
-            1,
-        )
+    let instance = if auth.launch.is_none() {
+        format!(" data-bfg=\"{}\"", auth.instance)
     } else {
-        page.to_owned()
+        String::new()
     };
+    let page = page.replacen(
+        "<html ",
+        &format!(
+            "<html{instance} data-version=\"{}\" ",
+            env!("CARGO_PKG_VERSION")
+        ),
+        1,
+    );
     Ok(axum::response::Html(page))
 }
 

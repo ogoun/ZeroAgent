@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-25
+
+- Continue checks task revisions in ZeroAIMemory before listing pauses. A newer active step can start a clean run without replaying older commands or approvals.
+- The web interface shows the running version under the ZeroAgent logo on the sign-in page and in the navigation menu.
+
 ## [0.0.3] - 2026-12-25
 
 - Signed browser updates on Windows and Linux x86-64, private session handoff, startup check and rollback.

@@ -922,6 +922,15 @@ impl ZamMemory {
         self.ask(run, ask, budget, ideas).await
     }
 
+    /// One batched, read-only view for the paused-task picker. This is
+    /// advisory only. The actual run still checks its own frozen revisions.
+    pub async fn current_task_versions(
+        &self,
+        tasks: &BTreeMap<String, u64>,
+    ) -> Option<BTreeMap<String, u64>> {
+        crate::task_versions::read(&self.parts, tasks).await
+    }
+
     /// Сверка до воспроизведения ответов и выполнения действий.
     pub async fn tasks_unchanged(&self, versions: &BTreeMap<String, u64>) -> Option<bool> {
         crate::task_versions::unchanged(&self.parts, versions).await

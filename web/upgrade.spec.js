@@ -18,6 +18,9 @@ test('only the owner can request a release, a bad download preserves the task an
     const link=new URL((await out.next()).value);
     const code=(await out.next()).value.match(/\d{8}/)[0];
     await page.goto(link.href);
+    const running=await page.locator('html').getAttribute('data-version');
+    expect(running).toMatch(/^\d+\.\d+\.\d+$/);
+    await expect(page.locator('.brand small')).toHaveText('v'+running);
     const denied=await page.evaluate(async()=> (await fetch('/api/upgrade',{method:'POST',body:'{"action":"check"}'})).status);
     expect(denied).toBe(401);
     const actions=[];
@@ -32,6 +35,7 @@ test('only the owner can request a release, a bad download preserves the task an
     const control=page.locator('header .upgrade');
     await expect(control).toBeVisible({timeout:15000});
     await expect(control).toHaveAccessibleName(/1\.2\.3/);
+    await expect(page.locator('aside .brand small')).toHaveText('v'+running);
     await expect(page.locator('.badge')).toHaveText('Ready to work');
     const field=page.locator('footer textarea:visible').first();
     await field.fill('my unsent text');

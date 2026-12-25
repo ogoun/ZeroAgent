@@ -75,7 +75,7 @@ async fn read_batch(parts: &ZamParts, tasks: &Versions) -> Option<Versions> {
     parse(&answer, tasks)
 }
 
-async fn read(parts: &ZamParts, tasks: &Versions) -> Option<Versions> {
+pub(crate) async fn read(parts: &ZamParts, tasks: &Versions) -> Option<Versions> {
     let mut pending = tasks.iter();
     let mut found = Versions::new();
     while pending.len() > 0 {

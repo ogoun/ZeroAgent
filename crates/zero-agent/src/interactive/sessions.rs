@@ -323,7 +323,142 @@ async fn recover_copy(home: &Path, project: &Path, id: RunId, seq: Seq) -> Resul
         .ok_or_else(changed)
 }
 
+type Versions = std::collections::BTreeMap<String, u64>;
+
+/// Only a routing hint and memory revisions, never pending messages,
+/// responses to prompts, grants, or command results from an old checkpoint.
+pub(crate) struct Refresh {
+    pub anchors: Vec<(RunId, Seq)>,
+    pub scope: String,
+    pub tasks: Versions,
+    pub operator: Option<(crate::operator::direct::Route, String)>,
+}
+
+struct Saved {
+    anchor: Option<(RunId, Seq)>,
+    scope: String,
+    versions: Versions,
+    safe: bool,
+    operator: Option<(crate::operator::direct::Route, String)>,
+}
+
+impl Saved {
+    fn from_snapshot(
+        snap: &Value,
+        status: Option<&Value>,
+        anchor: Option<(RunId, Seq)>,
+    ) -> Result<Self, RunError> {
+        let versions = match snap.pointer("/memory/task_revs") {
+            Some(v) => serde_json::from_value(v.clone()).map_err(|_| bad_versions())?,
+            None => Versions::new(),
+        };
+        let operator = run::snapshot_route(snap)?.map(|r| {
+            (
+                r,
+                snap["operator_scope"].as_str().unwrap_or_default().into(),
+            )
+        });
+        let safe = status
+            .is_some_and(|s| s["to"] == "paused" && s["reason"] != reason::NEEDS_DECISION)
+            && snap["counters"]["operator_unresolved"] != true
+            && snap["memory"]["unsent_hashes"]
+                .as_object()
+                .is_none_or(serde_json::Map::is_empty)
+            && snap["setup"]["run_mode"] != "bypass";
+        Ok(Self {
+            scope: snap["memory"]["recall_scope"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+            versions,
+            anchor,
+            safe,
+            operator,
+        })
+    }
+
+    fn changed(&self, current: &Versions) -> Result<Option<Versions>, RunError> {
+        let mut updated = Versions::new();
+        for (key, saved) in &self.versions {
+            let Some(&now) = current.get(key) else {
+                return Err(bad_versions());
+            };
+            if now == 0 || now < *saved {
+                return Err(bad_versions());
+            }
+            if now != *saved {
+                updated.insert(key.clone(), now);
+            }
+        }
+        Ok((!updated.is_empty()).then_some(updated))
+    }
+}
+
+// Preserve journal ordering only within valid pauses. Several checkpoints
+// of one task can refer to the same current step. Keep all status anchors
+// so a concurrent resume cannot be mistaken for an untouched old pause.
+fn reconcile(
+    saved: &[Saved],
+    scope: &str,
+    current: &Versions,
+) -> Result<(Vec<usize>, Vec<Refresh>), RunError> {
+    let mut keep = Vec::new();
+    let mut changed = Vec::new();
+    for (i, s) in saved.iter().enumerate() {
+        if s.scope != scope {
+            continue;
+        }
+        if let Some(revs) = s.changed(current)? {
+            changed.push((s, revs));
+        } else {
+            keep.push(i);
+        }
+    }
+    let mut targets: Vec<Refresh> = Vec::new();
+    for (s, mut tasks) in changed {
+        tasks.retain(|key, _| {
+            !keep
+                .iter()
+                .any(|&i| saved[i].operator == s.operator && saved[i].versions.contains_key(key))
+        });
+        if tasks.is_empty() {
+            continue;
+        }
+        let Some(anchor) = s.anchor.filter(|_| s.safe) else {
+            return Err(RunError::Dialogue(copy(
+                "The task changed while work was pending. Check previous job results before starting new work.",
+                "Задача изменилась во время выполнения. Сверьте результат уже выданных заданий перед новыми действиями.",
+            )));
+        };
+        if let Some(existing) = targets
+            .iter_mut()
+            .find(|t| t.tasks == tasks && t.operator == s.operator)
+        {
+            existing.anchors.push(anchor);
+        } else {
+            targets.push(Refresh {
+                scope: scope.to_owned(),
+                tasks,
+                operator: s.operator.clone(),
+                anchors: vec![anchor],
+            });
+        }
+    }
+    if keep.is_empty() && targets.is_empty() {
+        return Err(bad_versions());
+    }
+    Ok((keep, targets))
+}
+
+fn bad_versions() -> RunError {
+    RunError::Recall(copy(
+        "Could not verify paused tasks. Check the memory connection and retry Continue.",
+        "Не удалось сверить задачи на паузе. Проверьте связь с памятью и повторите «Продолжай».",
+    ))
+}
+
 pub(super) enum Pick {
+    Current(Refresh),
     Empty,
     Cancelled,
     Ready(super::ResumeArgs, Option<Seq>),
@@ -368,6 +503,7 @@ pub(super) async fn pick_pause(
     let mut rows = Vec::new();
     let mut ids = Vec::new();
     let mut anchors = Vec::new();
+    let mut saved = Vec::new();
     let mut direct = false;
     let pending = store.pending_stops().await?;
     // inspect_resume holds the exclusive project journal lock. A running
@@ -426,6 +562,13 @@ pub(super) async fn pick_pause(
             EventKind::RunStatus
         };
         let status = store.latest_event(id, kind).await?;
+        if intent.is_some() {
+            saved.push(Saved::from_snapshot(
+                snap,
+                status.as_ref().map(|e| &e.payload),
+                status.as_ref().map(|e| (id, e.seq)),
+            )?);
+        }
         anchors.push(status.as_ref().map(|e| e.seq));
         if status.is_none() {
             direct = false
@@ -524,7 +667,72 @@ pub(super) async fn pick_pause(
         rows.push(row);
         ids.push((id, fork));
     }
+    let mut refresh = Vec::new();
+    let mut titles = Vec::new();
+    if saved.iter().any(|s| !s.versions.is_empty()) {
+        let (scope, port) = crate::memory::pause_port(home, project, cfg, &store).await?;
+        let requested: Versions = saved
+            .iter()
+            .filter(|s| s.scope == scope)
+            .flat_map(|s| s.versions.iter().map(|(k, v)| (k.clone(), *v)))
+            .collect();
+        let current = port
+            .current_task_versions(&requested)
+            .await
+            .ok_or_else(bad_versions)?;
+        let (keep, targets) = reconcile(&saved, &scope, &current)?;
+        // A masked title identifies the earlier conversation without
+        // presenting its timestamp or next step as current.
+        for target in &targets {
+            let at = saved
+                .iter()
+                .position(|s| s.anchor == target.anchors.first().copied())
+                .ok_or_else(bad_versions)?;
+            titles.push(rows[at].title.clone());
+        }
+        if keep.len() != rows.len() {
+            direct = false;
+            let mut retained = keep.into_iter().rev().peekable();
+            for i in (0..rows.len()).rev() {
+                if retained.next_if_eq(&i).is_none() {
+                    rows.remove(i);
+                    ids.remove(i);
+                    anchors.remove(i);
+                }
+            }
+        }
+        refresh = targets;
+    }
     drop(store);
+    if !refresh.is_empty() {
+        if rows.is_empty() && refresh.len() == 1 {
+            return Ok(Pick::Current(refresh.remove(0)));
+        }
+        for (target, title) in refresh.iter().zip(titles) {
+            let label = copy("Current step in ZeroAIMemory", "Текущий шаг в ZeroAIMemory");
+            let refs = target
+                .tasks
+                .iter()
+                .map(|(k, r)| format!("{k} · {r}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            rows.push(Preview {
+                title,
+                at: None,
+                status: format!("{label} · {}", refs.replace('\n', ", ")),
+                task: copy(
+                    "Check current progress without replaying old actions.",
+                    "Сверить текущий шаг без повтора старых действий.",
+                )
+                .to_owned(),
+                detail: String::new(),
+                run: String::new(),
+                source: None,
+                alternate: None,
+                action: Some(copy("Continue from memory", "Продолжить из памяти").to_owned()),
+            });
+        }
+    }
     if rows.is_empty() {
         if intent.is_some() {
             return Ok(Pick::Empty);
@@ -542,6 +750,9 @@ pub(super) async fn pick_pause(
     } else {
         return Ok(Pick::Cancelled);
     };
+    if i >= ids.len() {
+        return Ok(Pick::Current(refresh.swap_remove(i - ids.len())));
+    }
     let (id, fork) = ids[i];
     let model = selected.filter(|_| switch).map(str::to_owned);
     if let Some(ep) = cfg
@@ -585,6 +796,79 @@ pub(super) async fn pick_pause(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn paused(key: &str, rev: u64, seq: u64) -> Saved {
+        let snap = json!({"memory":{"recall_scope":"here", "task_revs":{(key):rev}}});
+        Saved::from_snapshot(
+            &snap,
+            Some(&json!({"to":"paused", "reason":"command"})),
+            Some((RunId::new(), Seq(seq))),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn continue_checks_revisions_instead_of_local_timestamps() {
+        let saved = [paused("a", 19, 100), paused("a", 3, 80), paused("a", 3, 70)];
+        let current = Versions::from([("a".into(), 25)]);
+        let (keep, targets) = reconcile(&saved, "here", &current).unwrap();
+        assert!(keep.is_empty());
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].tasks, current);
+        assert_eq!(targets[0].anchors.len(), 3);
+        let mut saved = Vec::from(saved);
+        saved.insert(1, paused("a", 25, 90));
+        let (keep, targets) = reconcile(&saved, "here", &current).unwrap();
+        assert_eq!(keep, [1]);
+        assert!(targets.is_empty());
+    }
+
+    #[test]
+    fn parallel_tasks_and_routes_remain_separate() {
+        let mut saved = [
+            paused("b", 4, 100),
+            paused("a", 3, 80),
+            paused("a", 3, 70),
+            paused("c", 1, 60),
+            paused("d", 2, 40),
+        ];
+        saved[2].operator = Some((
+            crate::operator::direct::Route::Project,
+            "group:other".into(),
+        ));
+        saved[4].scope = "other".into();
+        let current = Versions::from([("a".into(), 25), ("b".into(), 4), ("c".into(), 3)]);
+        let (keep, targets) = reconcile(&saved, "here", &current).unwrap();
+        assert_eq!(keep, [0]);
+        assert_eq!(targets.len(), 3);
+        assert!(targets[0].operator.is_none() && targets[1].operator.is_some());
+        assert_eq!(targets[2].tasks["c"], 3);
+        saved[1].versions.insert("a".into(), 25);
+        let (keep, targets) = reconcile(&saved, "here", &current).unwrap();
+        assert_eq!(keep, [0, 1]);
+        assert_eq!(targets.len(), 2);
+        assert!(targets[0].operator.is_some());
+    }
+
+    #[test]
+    fn unverifiable_or_in_flight_work_is_never_replayed() {
+        let current = Versions::from([("a".into(), 25)]);
+        for s in [paused("a", 26, 1), paused("missing", 2, 2)] {
+            assert!(reconcile(&[s], "here", &current).is_err());
+        }
+        let mut s = paused("a", 0, 1);
+        assert_eq!(s.changed(&current).unwrap(), Some(current.clone()));
+        s.safe = false;
+        assert!(reconcile(&[s], "here", &current).is_err());
+        for v in [
+            json!({"counters":{"operator_unresolved":true}}),
+            json!({"memory":{"unsent_hashes":{"x":"y"}}}),
+            json!({"setup":{"run_mode":"bypass"}}),
+        ] {
+            let item = Saved::from_snapshot(&v, Some(&json!({"to":"paused"})), None).unwrap();
+            assert!(!item.safe);
+        }
+    }
 
     #[test]
     fn resume_requires_full_trusted_and_non_private() {

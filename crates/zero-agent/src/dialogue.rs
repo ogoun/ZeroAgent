@@ -349,7 +349,12 @@ impl History {
         Ok(())
     }
 
-    pub async fn prepare(&mut self, id: RunId, cx: Context<'_>) -> Result<PriorDialogue, RunError> {
+    pub async fn prepare(
+        &mut self,
+        id: RunId,
+        cx: Context<'_>,
+        mut allow_refresh: bool,
+    ) -> Result<PriorDialogue, RunError> {
         self.operator = None;
         let mut prior = PriorDialogue::default();
         let store = cx.store;
@@ -444,6 +449,9 @@ impl History {
                 gap = true;
                 break;
             }
+            allow_refresh &= status == RunStatus::Done
+                && !snap.counters.operator_unresolved
+                && snap.memory.hashes.is_empty();
             for (key, rev) in snap.memory.task_revs {
                 // Traversal is newest first. An older legitimate revision
                 // of a task must not invalidate its own subsequent update.
@@ -457,10 +465,36 @@ impl History {
         }
         if !prior.task_revs.is_empty() {
             let (_, port) = cx.recall.ok_or(CHANGED)?;
-            if port.tasks_unchanged(&prior.task_revs).await != Some(true) {
-                return Err(RunError::Dialogue(
-                    "задача в памяти изменилась или недоступна. Начните новый разговор через /new.",
-                ));
+            let current = port.current_task_versions(&prior.task_revs).await;
+            if current.as_ref() != Some(&prior.task_revs) {
+                if let Some(revs) = current.filter(|now| {
+                    full && allow_refresh
+                        && prior
+                            .task_revs
+                            .iter()
+                            .all(|(k, rev)| now.get(k).is_some_and(|v| v >= rev))
+                }) {
+                    // A plain Continue may switch to current memory. Never
+                    // combine old conversation turns with the new task.
+                    prior = PriorDialogue {
+                        refresh_tasks: revs,
+                        ..Default::default()
+                    };
+                    used.clear();
+                    gap = false;
+                    eprintln!(
+                        "{}",
+                        crate::interactive::copy(
+                            "The task has advanced. Checking the current step in ZeroAIMemory.",
+                            "Задача обновилась. Сверяю текущий шаг в ZeroAIMemory."
+                        )
+                    );
+                } else {
+                    return Err(RunError::Dialogue(crate::interactive::copy(
+                        "The task has changed or is unavailable. Check the memory connection and current task.",
+                        "Задача в памяти изменилась или недоступна. Проверьте подключение и текущую задачу.",
+                    )));
+                }
             }
         }
         prior.turns.reverse();

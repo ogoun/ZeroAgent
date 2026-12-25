@@ -40,7 +40,7 @@ pub use sync::publish::{upload_document, upload_report};
 pub use sync::{check_refs, sync_code, verify_refs};
 mod step;
 pub use recall::{MemoryMode, OutboxAction, outbox, run_recall};
-pub(crate) use recall::{queue_reader, queue_stats, queue_warning, report_delivery};
+pub(crate) use recall::{pause_port, queue_reader, queue_stats, queue_warning, report_delivery};
 #[cfg(feature = "test-hooks")]
 pub mod trial;
 

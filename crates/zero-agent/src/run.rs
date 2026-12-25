@@ -1385,22 +1385,80 @@ pub async fn cmd_run(home: &Path, args: RunArgs) -> Result<ExitCode, RunError> {
     run_once(home, args, None).await
 }
 
+pub(crate) fn snapshot_route(snap: &Value) -> Result<Option<Route>, RunError> {
+    let mut route = None;
+    let scope = snap["operator_scope"].as_str().unwrap_or_default();
+    if scope.starts_with("direct:") || scope.starts_with("group:") || scope.starts_with("lookup:") {
+        let one = scope.starts_with("direct:");
+        // A follow-up need not repeat the name. The last allowed
+        // node value is the original selector (alias or tag).
+        // register() still verifies the full frozen scope digest.
+        route = if one {
+            snap.pointer("/frozen/tools")
+                .and_then(Value::as_array)
+                .and_then(|tools| {
+                    tools
+                        .iter()
+                        .find(|t| t["name"] == crate::operator::tool::NAME)
+                })
+                .and_then(|t| t.pointer("/parameters/properties/node/enum"))
+                .and_then(Value::as_array)
+                .and_then(|names| names.last())
+                .and_then(Value::as_str)
+                .map(|name| Route::One(name.to_owned()))
+        } else if scope.starts_with("lookup:") {
+            Some(Route::Lookup)
+        } else {
+            Some(Route::Project)
+        };
+        if matches!(route, None | Some(Route::Unclear | Route::Missing))
+            || one != matches!(route, Some(Route::One(_)))
+            || !za_agent::operator_tools(
+                frozen_tools(snap).iter().map(String::as_str),
+                snap.pointer("/memory/recall_scope")
+                    .and_then(Value::as_str)
+                    .is_some(),
+            )
+        {
+            return Err(RunError::Operator(direct::changed()));
+        }
+    }
+    Ok(route)
+}
+
+async fn check_anchor(
+    store: &ProjectStore,
+    run: RunId,
+    seq: za_protocol::Seq,
+) -> Result<(), RunError> {
+    if store.pending_stop(run).await?.is_some()
+        || store
+            .latest_event(run, za_protocol::EventKind::RunStatus)
+            .await?
+            .is_none_or(|e| e.seq != seq)
+    {
+        return Err(selection_changed());
+    }
+    Ok(())
+}
+
+fn selection_changed() -> RunError {
+    RunError::Dialogue(crate::interactive::copy(
+        "The run changed. Check its current outcome before continuing.",
+        "Состояние задачи уже изменилось. Проверьте текущий результат перед продолжением.",
+    ))
+}
+
 async fn check_selection(
     store: &ProjectStore,
     dialog: Option<&Dialog>,
     run: RunId,
 ) -> Result<(), RunError> {
-    if let Some((id, seq)) = dialog.and_then(|d| d.selected_status)
-        && (id != run
-            || store.pending_stop(run).await?.is_some()
-            || store
-                .latest_event(run, za_protocol::EventKind::RunStatus)
-                .await?
-                .is_none_or(|e| e.seq != seq))
-    {
-        return Err(RunError::Dialogue(
-            "состояние задачи уже изменилось. Проверьте текущий результат перед продолжением",
-        ));
+    if let Some((id, seq)) = dialog.and_then(|d| d.selected_status) {
+        if id != run {
+            return Err(selection_changed());
+        }
+        check_anchor(store, run, seq).await?;
     }
     Ok(())
 }
@@ -1520,48 +1578,12 @@ pub(crate) async fn run_checked(
                 .into());
             }
             if let Some((_, snap)) = &snapshot {
-                let scope = snap["operator_scope"].as_str().unwrap_or_default();
-                if scope.starts_with("direct:")
-                    || scope.starts_with("group:")
-                    || scope.starts_with("lookup:")
-                {
-                    let one = scope.starts_with("direct:");
-                    if (one || scope.starts_with("lookup:")) && !interactive_owner {
-                        return Err(RunError::Operator(direct::changed()));
-                    }
-                    // A follow-up need not repeat the name. The last allowed
-                    // node value is the original selector (alias or tag).
-                    // register() still verifies the full frozen scope digest.
-                    route = if one {
-                        snap.pointer("/frozen/tools")
-                            .and_then(Value::as_array)
-                            .and_then(|tools| {
-                                tools
-                                    .iter()
-                                    .find(|t| t["name"] == crate::operator::tool::NAME)
-                            })
-                            .and_then(|t| t.pointer("/parameters/properties/node/enum"))
-                            .and_then(Value::as_array)
-                            .and_then(|names| names.last())
-                            .and_then(Value::as_str)
-                            .map(|name| Route::One(name.to_owned()))
-                    } else if scope.starts_with("lookup:") {
-                        Some(Route::Lookup)
-                    } else {
-                        Some(Route::Project)
-                    };
-                    if matches!(route, None | Some(Route::Unclear | Route::Missing))
-                        || one != matches!(route, Some(Route::One(_)))
-                        || !za_agent::operator_tools(
-                            frozen_tools(snap).iter().map(String::as_str),
-                            snap.pointer("/memory/recall_scope")
-                                .and_then(Value::as_str)
-                                .is_some(),
-                        )
-                    {
-                        return Err(RunError::Operator(direct::changed()));
-                    }
-                } else if interactive_owner
+                route = snapshot_route(snap)?;
+                if matches!(route, Some(Route::One(_) | Route::Lookup)) && !interactive_owner {
+                    return Err(RunError::Operator(direct::changed()));
+                }
+                if route.is_none()
+                    && interactive_owner
                     && snap["task"].as_str().and_then(direct::route).is_some()
                     && frozen_tools(snap).contains("bash")
                 {
@@ -1586,7 +1608,12 @@ pub(crate) async fn run_checked(
                 && n.work.is_none()
                 && !n.task.starts_with("/goal ")
             {
-                route = if let Some(d) = dialog.as_deref_mut() {
+                route = if let Some((source, _)) = dialog
+                    .as_deref()
+                    .and_then(|d| d.refresh.as_ref()?.operator.as_ref())
+                {
+                    Some(source.clone())
+                } else if let Some(d) = dialog.as_deref_mut() {
                     let route = d.history.route(&n.task);
                     if let Some(r) = &route {
                         alias_candidate = d.history.change_destination(r);
@@ -1912,6 +1939,10 @@ async fn launch(
 
     match args.action {
         RunAction::New(n) => {
+            let resume = n.attachment.is_none()
+                && n.work.is_none()
+                && n.review.is_none()
+                && za_agent::resume_intent(&n.task);
             let mut goal = za_agent::quality::Goal::parse(&n.task).map_err(RunError::Dialogue)?;
             if cfg.context.previews_replies() {
                 register_table(&mut tools);
@@ -1959,6 +1990,11 @@ async fn launch(
             }
             let dir = journal_dir(home, &project)?;
             let store = ProjectStore::open(&dir)?;
+            if let Some(refresh) = dialog.as_deref().and_then(|d| d.refresh.as_ref()) {
+                for &(id, seq) in &refresh.anchors {
+                    check_anchor(&store, id, seq).await?;
+                }
+            }
             let prep = prepare(&project, &store, &cfg, pre, dialog.is_some()).await?;
             if let Some(editor) = dialog.as_ref().and_then(|d| d.editor.as_ref()) {
                 editor.check(&store, &prep.set, n.run_mode).await?;
@@ -2282,11 +2318,29 @@ async fn launch(
                         alias_candidate,
                     )?
                 } else {
-                    d.history.prepare(run, context).await?
+                    d.history.prepare(run, context, resume).await?
                 }
             } else {
                 Default::default()
             };
+            if let Some(fresh) = dialog.as_deref_mut().and_then(|d| d.refresh.take()) {
+                if !prep.trusted
+                    || !za_agent::resume_intent(&n.task)
+                    || recall.as_ref().map(|r| &r.scope) != Some(&fresh.scope)
+                    || !dialogue.turns.is_empty()
+                {
+                    return Err(RunError::Dialogue(crate::interactive::copy(
+                        "The memory connection changed. Check project access and retry Continue.",
+                        "Подключение памяти изменилось. Проверьте доступ проекта и повторите «Продолжай».",
+                    )));
+                }
+                if let Some((_, scope)) = fresh.operator
+                    && operator_scope.as_ref() != Some(&scope)
+                {
+                    return Err(RunError::Operator(direct::changed()));
+                }
+                dialogue.refresh_tasks = fresh.tasks;
+            }
             dialogue.interactive = expected_trust.is_none()
                 && peer.is_none()
                 && dialog
