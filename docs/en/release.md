@@ -72,3 +72,13 @@ python -I -B scripts/release_bundle.py pair $linux --windows $windows --version 
 ```
 
 Distribute each folder under `target/paired` in full. An idle Operator accepts only a higher version. Assign a unique version to each release. Distribute replacement public keys through an independent channel and reserve test keys for tests.
+
+## Browser updates from 0.0.3
+
+The installation directory must be writable by its owner. On Linux use an owner-controlled directory such as `~/.local/bin`. The update requires both signed x86-64 programs and space for an extra local copy. Preserve the `versions` subdirectory for Operator updates. If startup and automatic rollback both fail, stop the UI, inspect the files and restore the previous executable from `versions/<version>/previous`. Keep your profile and project journals. Check the task history before continuing an interrupted operation.
+
+Publishers run the following command after `pair`, with the same trusted signers. Upload this asset with the two regular archives and include it in SHA256SUMS before publishing the stable GitHub release. The feed carries both signed manifests, signatures and bfg executables, in fixed platform order. It contains no archive paths or instructions. The UI never accepts an alternate repository or key.
+
+```powershell
+python -I -B scripts/release_bundle.py feed "$paired/linux-x86_64" --version $version --trusted-signers $signers --into "ZeroAgent-$version-update.gz"
+```

@@ -5,8 +5,8 @@ if (location.hash) history.replaceState(null, '', '/');
 // A new process on the same port must always start with its own invitation.
 const instance = document.documentElement.dataset.bfg;
 let proof = '';
-export const paired = !!instance;
-export const hasLink = !instance && /^[\da-f]{64}$/.test(link);
+export const hasLink = (!instance || link.startsWith('phone-')) && /^(phone-)?[\da-f]{64}$/.test(link);
+export const paired = !!instance && !hasLink;
 // Reloading to switch languages must keep an unused invitation in the fragment.
 // Never persist the pairing link in web storage or send it in an HTTP URL.
 window.addEventListener('zero-before-language-reload', () => {
@@ -42,6 +42,7 @@ export async function listen(receive,status,nodes,load) {
     const controller = new AbortController();
     const abort = () => controller.abort();
     window.addEventListener('offline',abort);
+    window.addEventListener('pagehide',abort);
     let timer=setTimeout(abort,35000);
     try {
       if (!proof) {
@@ -87,7 +88,7 @@ export async function listen(receive,status,nodes,load) {
         }
       }
     } catch { /* Повторяем только чтение с последнего обработанного номера. */ }
-    finally {clearTimeout(timer);window.removeEventListener('offline',abort);abort();}
+    finally {clearTimeout(timer);window.removeEventListener('offline',abort);window.removeEventListener('pagehide',abort);abort();}
     status('offline');
     await new Promise(resolve=>setTimeout(resolve,delay));
     delay = Math.min(5000, delay*2);

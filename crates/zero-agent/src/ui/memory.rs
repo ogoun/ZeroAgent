@@ -313,7 +313,7 @@ async fn migration(profile: &Profile, solution: uuid::Uuid, lang: &str) -> Optio
 // Inspect only the trusted local binding. A different saved server may be
 // active now, so do not imply that it has confirmed this solution.
 async fn current_solution(profile: &Profile, project: &Path) -> Option<(uuid::Uuid, String)> {
-    let set = super::settings::trusted_files(&profile.home, project)
+    let set = super::settings::trusted_files(&profile.home, project, None)
         .await
         .ok()??;
     trusted_solution(profile, project, &set)
@@ -397,9 +397,17 @@ fn delivery_reason(kind: Option<&str>) -> &'static str {
     }
 }
 
-async fn queue(home: &Path, project: &Path, after: i64) -> Result<Response, crate::run::RunError> {
+async fn queue(
+    home: &Path,
+    project: &Path,
+    after: i64,
+    active: Option<za_store::ProjectStore>,
+) -> Result<Response, crate::run::RunError> {
     const SIZE: usize = 25;
-    let Some(db) = crate::memory::queue_reader(home, project).await? else {
+    let Some(db) = (match active {
+        Some(db) => Some(db),
+        None => crate::memory::queue_reader(home, project).await?,
+    }) else {
         return Ok(reply(json!({"rows":[],"pending":0,"failed":0})));
     };
     let stats = db.outbox_stats().await?;
@@ -434,8 +442,29 @@ async fn queue(home: &Path, project: &Path, after: i64) -> Result<Response, crat
         })
         .collect::<Vec<_>>();
     Ok(reply(
-        json!({"rows":rows,"next":next,"pending":stats.pending,"failed":stats.failed}),
+        json!({"rows":rows,"next":next,"pending":stats.pending,"failed":stats.failed,"overdue":stats.overdue,"high_volume":stats.high_volume()}),
     ))
+}
+
+async fn verified_session(
+    profile: &Profile,
+    project: &Path,
+    run: Option<za_protocol::RunId>,
+) -> Option<String> {
+    profile.info();
+    crate::inspect::memory_session(&profile.home, project, run)
+        .await
+        .ok()
+        .filter(|link| {
+            let state = profile.state();
+            let base = state
+                .cfg
+                .as_ref()
+                .filter(|c| c.enabled)
+                .and_then(|c| address(&c.url));
+            base.is_some_and(|url| link.starts_with(&format!("{url}/#/sessions/")))
+                && !state.value.as_ref().is_some_and(|v| link.contains(v))
+        })
 }
 
 async fn activity(
@@ -474,19 +503,7 @@ async fn activity(
         .collect::<Vec<_>>();
     let next = page.before.map(|seq| format!("{}:{seq}", page.root));
     // Same local proof as /memory session. Never use an address from an event.
-    let session = crate::inspect::memory_session(home, project, Some(page.root))
-        .await
-        .ok()
-        .filter(|link| {
-            let state = profile.state();
-            let base = state
-                .cfg
-                .as_ref()
-                .filter(|c| c.enabled)
-                .and_then(|c| address(&c.url));
-            base.is_some_and(|url| link.starts_with(&format!("{url}/#/sessions/")))
-                && !state.value.as_ref().is_some_and(|v| link.contains(v))
-        });
+    let session = verified_session(profile, project, Some(page.root)).await;
     Ok(reply(
         json!({"run":page.root.to_string(),"rows":rows,"next":next,"session":session}),
     ))
@@ -564,13 +581,31 @@ pub(super) async fn settings(
     {
         return Err(Code::BAD_REQUEST);
     }
+    let visible = || s.visible_project(id).map(|(_, p)| p).ok_or(Code::CONFLICT);
+    if action == "session" && after.is_none() {
+        let path = visible()?;
+        // Never substitute an earlier task if this run has no confirmed session.
+        let link = super::dialog::with_memory_profile(
+            s,
+            verified_session(profile, &path, s.viewed_run(id)),
+        )
+        .await;
+        visible()?;
+        return Ok(reply(json!({"link":link})));
+    }
     if action == "activity" {
-        let path = s.with_ready(id, |p| (p.to_owned(), false))?;
-        let report = activity(profile, &path, run, after.as_deref());
+        let path = visible()?;
+        let report = activity(
+            profile,
+            &path,
+            run.or_else(|| s.viewed_run(id)),
+            after.as_deref(),
+        );
         let ru = headers.get("x-zeroagent-lang").is_some_and(|v| v == "ru");
         let result =
             super::dialog::in_language(ru, super::dialog::with_memory_profile(s, report)).await?;
-        return s.with_ready(id, |_| (result, false));
+        visible()?;
+        return Ok(result);
     }
     if action == "queue" {
         let after = after
@@ -580,11 +615,12 @@ pub(super) async fn settings(
             .ok()
             .filter(|v| *v >= 0)
             .ok_or(Code::BAD_REQUEST)?;
-        let path = s.with_ready(id, |p| (p.to_owned(), false))?;
-        let response = queue(&profile.home, &path, after)
+        let path = visible()?;
+        let response = queue(&profile.home, &path, after, s.view_store(id))
             .await
             .unwrap_or_else(|_| error("Не удалось прочитать очередь проекта."));
-        return s.with_ready(id, |_| (response, false));
+        visible()?;
+        return Ok(response);
     }
     if after.is_some() {
         return Err(Code::BAD_REQUEST);
@@ -593,13 +629,15 @@ pub(super) async fn settings(
     match action.as_str() {
         "registry" => {
             use crate::memory::{MemoryMode, registry};
-            let (home, project) = s.current_project(id).ok_or(Code::CONFLICT)?;
+            let (home, project) = s.visible_project(id).ok_or(Code::CONFLICT)?;
             if !matches!(s.current_memory_mode(), MemoryMode::Read | MemoryMode::Full) {
                 return Ok(error(
                     "Подключите память и разрешите чтение в этом проекте.",
                 ));
             }
-            let query = registry::project_list(&home, &project, history.as_deref());
+            let reader = s.view_store(id);
+            let query =
+                registry::project_list(&home, &project, history.as_deref(), reader.as_ref());
             let rows = super::dialog::with_memory_profile(s, query)
                 .await
                 .map(|mut data| {
@@ -626,7 +664,8 @@ pub(super) async fn settings(
                     "Не удалось проверить реестр. Проверьте доверие, привязку проекта и доступ к Knowledge.",
                 ),
             };
-            return s.with_ready(id, |_| (result, false));
+            visible()?;
+            return Ok(result);
         }
         "knowledge" | "utilities" => {
             let current = || s.catalog(id).is_some_and(|(_, _, general)| general);
@@ -662,29 +701,42 @@ pub(super) async fn settings(
         "forget" => return change(&app, id, None, None, Access::Off).await,
         "wiki" => {
             use crate::memory::MemoryMode;
-            let path = s.with_ready(id, |p| (p.to_owned(), false))?;
+            let path = visible()?;
             if !matches!(s.current_memory_mode(), MemoryMode::Read | MemoryMode::Full) {
                 return Ok(error(
                     "Выберите «Только чтение» или «Полный доступ» в настройках памяти.",
                 ));
             }
-            let response = match wiki::read(profile, &path, area.as_deref()).await {
+            let response = match wiki::read(
+                profile,
+                &path,
+                area.as_deref(),
+                s.view_store(id).as_ref(),
+            )
+            .await
+            {
                 Ok(data) => reply(data),
                 Err(message) => error(message),
             };
-            return s.with_ready(id, |_| (response, false));
+            visible()?;
+            return Ok(response);
         }
         "solutions" => {
-            let path = s.with_ready(id, |p| (p.to_owned(), false))?;
+            let path = s.current_project(id).ok_or(Code::CONFLICT)?.1;
             let response = solutions(profile, &path).await;
-            return s.with_ready(id, |_| (response, false));
+            visible()?;
+            return Ok(response);
         }
         "project" | "migration" => {
-            let path = s.with_ready(id, |p| (p.to_owned(), false))?;
-            let set = super::settings::trusted_files(&profile.home, &path)
-                .await
-                .ok()
-                .flatten();
+            if action == "migration" {
+                s.current_project(id).ok_or(Code::CONFLICT)?;
+            }
+            let path = visible()?;
+            let set =
+                super::settings::trusted_files(&profile.home, &path, s.view_store(id).as_ref())
+                    .await
+                    .ok()
+                    .flatten();
             let binding = set
                 .as_ref()
                 .and_then(|set| trusted_solution(profile, &path, set));
@@ -726,7 +778,8 @@ pub(super) async fn settings(
                 });
                 reply(info)
             };
-            return s.with_ready(id, |_| (response, false));
+            visible()?;
+            return Ok(response);
         }
         "test" | "save" => s.with_ready(id, |_| ((), false))?,
         _ => return Err(Code::BAD_REQUEST),

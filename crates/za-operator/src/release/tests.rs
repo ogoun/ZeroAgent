@@ -30,6 +30,20 @@ fn signed_header_binds_platform_version_and_exact_bytes() {
 }
 
 #[test]
+fn feed_requires_a_newer_release_and_pinned_header_before_payload() {
+    let v = [999, 0, 1];
+    let h = signed_linux();
+    let mut input = b"BFG1".to_vec();
+    for field in [h.manifest, h.signature] {
+        input.extend_from_slice(&u16::try_from(field.len()).unwrap().to_be_bytes());
+        input.extend_from_slice(field.as_bytes());
+    }
+    assert!(Distribution::from_reader(input.as_slice(), current()).is_err());
+    assert!(Distribution::from_reader(input.as_slice(), v).is_err());
+    assert!(Distribution::from_reader(&b"BFG1\xff\xff"[..], v).is_err());
+}
+
+#[test]
 fn reject_tamper_and_size_mismatch() {
     let info = || File {
         bytes: 3,

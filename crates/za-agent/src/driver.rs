@@ -287,6 +287,9 @@ pub struct RunSpec {
 /// Только видимый текст. Инструменты и разрешения предыдущих запусков не наследуются.
 #[derive(Clone, Debug, Default)]
 pub struct PriorDialogue {
+    pub interactive: bool,
+    pub branch: Option<RunId>,
+    pub parents: Vec<RunId>,
     pub turns: Vec<(String, String)>,
     pub task_revs: BTreeMap<String, u64>,
     /// Controller observation for this turn only. Never part of the stored user goal.
@@ -953,6 +956,49 @@ async fn step_zero(
     // Отдельные роли сохраняют авторство. Свежая задача, её подсказки и навык
     // остаются вместе в последнем запросе. Повторный запуск читает снимок целиком.
     let has_history = !spec.dialogue.turns.is_empty();
+    if memory.full()
+        && spec.trusted
+        && spec.role == RunRole::Top
+        && !spec.from_peer
+        && attachment.is_none()
+    {
+        let root = spec
+            .dialogue
+            .branch
+            .or_else(|| spec.dialogue.parents.first().copied())
+            .unwrap_or(run);
+        let previous = spec.dialogue.parents.last().copied();
+        let goal = spec
+            .dialogue
+            .turns
+            .first()
+            .map_or_else(|| spec.task.clone(), |(text, _)| text.clone());
+        if crate::select_task::continuation(&goal)
+            && spec.dialogue.turns.is_empty()
+            && !memory.answer_only
+        {
+            task_text.push_str("\nIf the precise work is unclear, use memory_read s:recent and read the matching session snapshot and steps. Check task versions and actual job receipts. A summary is not an execution receipt. Ask which work if ambiguous. Do not retry unknown operations.");
+        }
+        let task_context = memory_text
+            .as_deref()
+            .filter(|_| resuming_task)
+            .and_then(|b| {
+                b.lines()
+                    .find(|line| crate::select_task::candidate(line).is_some())
+            })
+            .map(str::to_owned);
+        memory.work = Some(crate::state::Work {
+            interactive: spec.dialogue.interactive,
+            root,
+            previous,
+            goal,
+            task_context,
+            initial: 1 + spec.dialogue.turns.len() * 2,
+            archived_inputs: 0,
+            rotated: 0,
+            history: Vec::new(),
+        });
+    }
     if has_history
         && setup.operator_only(&frozen.tools)
         && spec
@@ -2410,6 +2456,7 @@ async fn boundary_tail(
             }
         }
     }
+    crate::working_context::refresh(st)?;
     // (7') Оценка запроса хода (R1-B2 D42): ввод и напоминания уже в истории.
     let est = context_effect(deps, st, step, 0).await?;
     after_effect(
@@ -3036,6 +3083,15 @@ async fn run_compaction(
         .setup
         .show_local_grants(&st.frozen)
         .then(|| grants_text(&st.grants, &deps.roots_for(&st.setup.project_dir).project));
+    let compact_goal = st
+        .memory
+        .work
+        .as_ref()
+        .filter(|w| w.goal != st.task)
+        .map_or_else(
+            || st.task.clone(),
+            |w| format!("{}\nCurrent user message: {}", w.goal, st.task),
+        );
     let r = compact(
         &mut st.ctx,
         &deps.journal,
@@ -3047,7 +3103,7 @@ async fn run_compaction(
             setup: &st.setup,
             conv: &st.conv,
             env: &st.env_text,
-            goal: &st.task,
+            goal: &compact_goal,
             user_inputs: &st.user_inputs,
             last_next_step: &st.last_next_step,
             emergency,
@@ -3072,6 +3128,11 @@ async fn run_compaction(
             st.last_next_step = c.next_step;
             if st.memory.full() {
                 st.memory.compact_summary = Some(c.summary);
+                if let Some(work) = st.memory.work.as_mut() {
+                    work.initial = 1;
+                    work.rotated = st.turn;
+                    work.history.clear();
+                }
             }
             st.skills = c.skills;
             st.epoch += 1;
@@ -3696,6 +3757,9 @@ async fn model_output(
         return finish_with(st, RunStatus::Done);
     }
     st.conv.commit_turn(out.service, rev.assistant.clone())?;
+    if rev.calls.is_empty() {
+        Box::pin(crate::session_notes::record(deps, st, &rev.assistant, None)).await;
+    }
     // База счётчика (D41): ход принят, история включает его ответ.
     st.meter
         .after_reply(st.conv.messages().len(), &out.usage, Some(&rev.assistant));
@@ -4011,6 +4075,13 @@ async fn tools_node(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopE
             .await?;
         }
         crate::session_notes::observe(deps, st, &out);
+        Box::pin(crate::session_notes::record(
+            deps,
+            st,
+            &rev.assistant,
+            Some(&out),
+        ))
+        .await;
         if let Some(goal) = &mut st.counters.goal {
             goal.observe(std::mem::take(&mut out.proofs));
         } else if st.setup.role == RunRole::Top && st.setup.run_mode != RunMode::Plan {
@@ -5370,6 +5441,118 @@ mod tests {
         let (ctl, rx) = control_channel(store.clone(), run);
         let st = step_zero(&deps, run, spec, rx, g).await.unwrap();
         (deps, store, model, run, ctl, st)
+    }
+
+    #[tokio::test]
+    async fn journal_window_preserves_user_and_tool_boundaries() {
+        use za_llm::{Message, Role, ToolCall};
+        let (deps, store, _, run, _ctl, mut st) = unit_state("journal-window").await;
+        st.memory.recall_scope = Some(format!("full:{}", "5".repeat(64)));
+        st.memory.work = Some(crate::state::Work {
+            interactive: true,
+            root: run,
+            previous: None,
+            goal: "t".into(),
+            task_context: None,
+            initial: 1,
+            archived_inputs: 0,
+            rotated: 0,
+            history: vec![],
+        });
+        let mut baseline = st.conv.clone();
+        let mut total = [0u64; 2];
+        let mut last = [0u32; 2];
+        for i in 1..=109 {
+            st.turn = i;
+            let name = match i {
+                2 => "ask_user",
+                3 => "plan_update",
+                7 => "activate_skill",
+                8 | 10 | 11 | 12 | 13 => "operator_task",
+                9 => "edit",
+                _ => "read",
+            };
+            let call = ToolCall {
+                id: i.to_string(),
+                name: name.into(),
+                arguments: if (10..=13).contains(&i) {
+                    json!({"action":"inventory","node":"test"})
+                } else {
+                    json!({"index":i})
+                },
+                raw_arguments: None,
+            };
+            let reply = Message {
+                role: Role::Assistant,
+                parts: vec![Part::ToolCall(call)],
+            };
+            let result = Part::ToolResult {
+                call_id: i.to_string(),
+                content: format!(
+                    "item-{} {}",
+                    if (10..=12).contains(&i) { 10 } else { i },
+                    "test data ".repeat(120)
+                ),
+                is_error: false,
+            };
+            for conv in [&mut baseline, &mut st.conv] {
+                conv.commit_turn(Vec::new(), reply.clone()).unwrap();
+                conv.push_results(vec![result.clone()]).unwrap();
+            }
+            if [4, 45, 77].contains(&i) {
+                let text = format!("Do not change {i}");
+                st.conv.push_user(text.clone()).unwrap();
+                baseline.push_user(text.clone()).unwrap();
+                push_input(&store, &mut st, &text, true).await.unwrap();
+            }
+            if i == 12 {
+                st.counters.operator_unresolved = true;
+                crate::working_context::refresh(&mut st).unwrap();
+                assert_eq!(st.conv.messages(), baseline.messages());
+                st.counters.operator_unresolved = false;
+            }
+            crate::working_context::refresh(&mut st).unwrap();
+            for (j, conv) in [&baseline, &st.conv].into_iter().enumerate() {
+                let req = build_request(&st.frozen, &st.setup, conv, &turn_options(&st));
+                last[j] = st
+                    .meter
+                    .estimate(&req, deps.model.as_ref(), &st.setup.endpoint)
+                    .await
+                    .tokens;
+                total[j] += u64::from(last[j]);
+            }
+        }
+        let m = st.conv.messages();
+        assert_eq!(m[0], baseline.messages()[0]);
+        for (u, i) in st.user_inputs.iter().zip([4, 45, 77]) {
+            assert_eq!(
+                m[u.at.unwrap()].parts,
+                [Part::Text(format!("Do not change {i}"))]
+            );
+        }
+        assert!(
+            !m.iter().flat_map(|m| &m.parts).any(
+                |p| matches!(p,Part::ToolResult{call_id,..} if call_id=="10" || call_id=="11")
+            )
+        );
+        for i in [2, 3, 7, 8, 9, 12, 13, 104, 105, 106, 107, 108, 109] {
+            assert!(
+                m.iter()
+                    .flat_map(|m| &m.parts)
+                    .any(|p| matches!(p,Part::ToolResult{call_id,..} if call_id==&i.to_string()))
+            );
+        }
+        st.conv.validate().unwrap();
+        let saved = st.conv.persist(&store).await.unwrap();
+        assert_eq!(
+            Conversation::load(&store, &saved.refs)
+                .await
+                .unwrap()
+                .messages(),
+            st.conv.messages()
+        );
+        eprintln!("synthetic 109 turns, baseline/working context, total {total:?}, last {last:?}");
+        assert!(total[1] < total[0] / 2 && last[1] < last[0] / 3);
     }
 
     fn transfer_action(st: &mut LoopState, name: &str, outcome: &str) {

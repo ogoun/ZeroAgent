@@ -328,19 +328,41 @@ test('session link is bound to the project and server and survives reload',async
       add.run('memory.connected',JSON.stringify({level:'L2',url:'https://ignored.example.invalid',
         session_hash:createHash('sha256').update(link).digest('hex')}));
       add.run('memory.recall',JSON.stringify({event:'session_start',state:'hits',tokens:41}));
-      const open=async()=>{
+      const menuLink=async()=>{
         await page.getByRole('button',{name:'Меню',exact:true}).click();
         await page.getByRole('button',{name:'Сеанс в ZeroAIMemory',exact:true}).click();
+      };
+      const open=async()=>{
+        const field=page.getByLabel('Задача',{exact:true});
+        await field.fill('/memory session');
+        await field.press('Enter');
         await expect(page.locator('.accepted').last()).toHaveText('/memory session');
         await ready();
       };
       setServer('https://other.example.invalid');
       await checkHistory(false);
+      await menuLink();
+      await expect(page.getByRole('dialog')).toContainText('пока нет подтверждённой ссылки');
+      await page.keyboard.press('Escape');
       await open();
       await expect(page.locator('.feed')).toContainText('Нет подтверждённой ссылки');
       await expect(page.locator('.feed a')).toHaveCount(0);
       setServer(server+'/');
       await checkHistory(true);
+      const visits=[];
+      await page.context().route('https://*.example.invalid/**',route=>{
+        visits.push([route.request().url(),route.request().headers().referer]);
+        return route.fulfill({contentType:'text/html',body:'memory'});
+      });
+      const pending=page.waitForEvent('popup');
+      const before=await page.locator('.feed').innerText();
+      await menuLink();
+      const sessionTab=await pending;
+      await expect(sessionTab).toHaveURL(link);
+      expect(await sessionTab.evaluate(()=>window.opener===null)).toBe(true);
+      expect(visits).toEqual([[server+'/',undefined]]);
+      expect(await page.locator('.feed').innerText()).toBe(before);
+      await sessionTab.close();
       await open();
       for (const reload of [false,true]) {
         if(reload){await page.reload();await ready();}
@@ -387,6 +409,13 @@ test('phone shows pending memory writes and the event journal without sending da
       for (const [i,state] of ['pending','failed','pending','sent','dropped'].entries())add.run('private-key-'+i,state);
       db.exec("UPDATE memory_outbox SET created_at=datetime('now','-31 days') WHERE idem_key IN ('private-key-0','private-key-1','private-key-3')");
       await menu('Очередь памяти');
+      const panel=page.getByRole('dialog',{name:'Очередь памяти'});
+      await expect(panel).toContainText('Ожидают отправки 2 · Ошибки 1 · ждут 30 дней и дольше 1');
+      await expect(panel).not.toContainText('private-');
+      await page.keyboard.press('Escape');
+      const task=page.getByLabel('Задача',{exact:true});
+      await task.fill('/memory outbox');
+      await task.press('Enter');
       await expect(feed).toContainText('Ожидают отправки 2 · Ошибки 1 · ждут 30 дней и дольше 1');
       await expect(feed).toContainText('Настройки → Очередь памяти');
       await expect(feed).not.toContainText('bfg memory outbox');

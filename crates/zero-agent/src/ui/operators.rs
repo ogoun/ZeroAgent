@@ -127,6 +127,14 @@ impl Panel {
         }
     }
 
+    pub(super) fn listening(&self) -> bool {
+        self.serving.lock().is_ok_and(|s| s.active.is_some())
+    }
+    pub(super) fn stop_listener(&self) {
+        if let Ok(mut s) = self.serving.lock() {
+            s.active.take();
+        }
+    }
     pub fn configured(&self) -> bool {
         super::profile::CONTROLLER.exists(&self.home)
     }
@@ -273,7 +281,12 @@ pub(super) async fn settings(
         offset,
         view,
     } = serde_json::from_str(&input).map_err(|_| Code::BAD_REQUEST)?;
-    let path = app.session.with_ready(id, |p| (p.to_path_buf(), false))?;
+    let browsing = matches!(op, Action::List {} | Action::Tasks { .. });
+    let path = if browsing {
+        app.session.visible_project(id).ok_or(Code::CONFLICT)?.1
+    } else {
+        app.session.with_ready(id, |p| (p.to_path_buf(), false))?
+    };
     let project = crate::home::project_id(&path).map_err(|_| Code::CONFLICT)?;
     let trust = if matches!(
         op,
@@ -289,14 +302,32 @@ pub(super) async fn settings(
             | Action::Revoke { .. }
             | Action::Invite { .. }
     ) {
-        super::settings::trusted_files(&app.operators.home, &path)
-            .await
-            .ok()
-            .flatten()
-            .map(|t| t.hash())
+        super::settings::trusted_files(
+            &app.operators.home,
+            &path,
+            app.session.view_store(id).as_ref(),
+        )
+        .await
+        .ok()
+        .flatten()
+        .map(|t| t.hash())
     } else {
         None
     };
+    // Reading the fleet must not hold up the agent's event stream.
+    if browsing {
+        let mut data = app
+            .operators
+            .apply(op, &project, trust.as_deref(), &query, offset, &view)
+            .unwrap_or_else(|e| json!({"error":e.to_string()}));
+        if app.session.visible_project(id).ok_or(Code::CONFLICT)?.1 != path {
+            return Err(Code::CONFLICT);
+        }
+        if app.session.current_project(id).is_none() {
+            data["read_only"] = json!(true);
+        }
+        return Ok(super::settings::response(data));
+    }
     app.session.with_ready(id, |current| {
         if current != path {
             return (Code::CONFLICT.into_response(), false);

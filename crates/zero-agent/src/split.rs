@@ -224,8 +224,8 @@ pub(crate) async fn report(
             if calls == 0 {
                 if id == &choice.id {
                     notice!(
-                        "Local helper {} · 0 calls. The main model handled the task.",
-                        "Локальный помощник {} · запросов 0. Задачу вела основная модель.",
+                        "Local helper {} · 0 calls. The main model did not delegate analysis.",
+                        "Локальный помощник {} · запросов 0. Основная модель не передавала ему анализ.",
                         id
                     );
                 }

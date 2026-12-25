@@ -108,7 +108,7 @@ fn report_accepts_cloud_handle_and_original_local_number() {
     );
 }
 
-#[derive(Clone, Serialize, PartialEq, Eq, Default)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub(super) struct Member {
     pub(super) binding: String,
     pub(super) grant: String,

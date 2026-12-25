@@ -319,6 +319,17 @@ pub struct CommandNote {
     pub failed: bool,
 }
 
+/// A model turn in the project journal. No reasoning, shell arguments or raw tool output.
+pub struct JournalTurn {
+    pub run: RunId,
+    pub root: RunId,
+    pub scope: String,
+    pub prompt: Option<String>,
+    pub answer: Option<String>,
+    pub calls: Vec<(String, String, bool)>,
+    pub partial: bool,
+}
+
 /// Нейтральный снимок сессии (D138, D149): собирает `za-agent` (или бинарник для
 /// `catch_up`), отправляет порт.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -552,6 +563,11 @@ pub trait MemoryPort: Send + Sync {
         _ideas: Option<IdeasSignal>,
     ) -> BoxFuture<'_, RecallReply> {
         Box::pin(async { Recall::Unavailable.into() })
+    }
+
+    /// Persist the safe projection separately from the execution journal.
+    fn journal_turn(&self, _turn: JournalTurn) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
     }
 
     /// Снимок сессии (D149).

@@ -50,11 +50,33 @@ pub struct ChoicePrefix {
     pub texts_hash: String,
 }
 
+/// Persistent conversation links. No grants, tool arguments or controller secrets.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Work {
+    #[serde(default)]
+    pub interactive: bool,
+    pub root: RunId,
+    pub previous: Option<RunId>,
+    pub goal: String,
+    /// Quoted card selected from memory, never used as instructions or a grant.
+    #[serde(default)]
+    pub task_context: Option<String>,
+    pub initial: usize,
+    #[serde(default)]
+    pub archived_inputs: usize,
+    #[serde(default)]
+    pub rotated: u32,
+    #[serde(default)]
+    pub history: Vec<String>,
+}
+
 /// Состояние памяти run (R1-M D140, D161, D168, D169), часть снимка v5. Выводится только из
 /// значений эффектов и квитанций журнала: реплей даёт то же состояние.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MemoryState {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work: Option<Work>,
     /// Непрозрачный отпечаток области явно включённых подсказок. Старые запуски без него.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recall_scope: Option<String>,

@@ -14,9 +14,9 @@ export default defineConfig(({mode}) => ({
     reportCompressedSize: true,
     license: {fileName: 'licenses.txt'},
     rolldownOptions: {
-      input: {app:'index.html', access:'access.js', answerChoices:'answerChoices.js',
+      input: {app:'index.html', access:'access.js', upgrade:'upgrade.js', devices:'devices.js', sessionLink:'sessionLink.js', reference:'reference.js', viewMode:'viewMode.js', answerChoices:'answerChoices.js',
         knowledge:'knowledge.js', projects:'projects.js', skills:'skills.js', utilities:'utilities.js', utilityRecipe:'utilityRecipe.js', agenda:'agenda.js', models:'models.js', evidence:'evidence.js', contextView:'contextView.js', progressView:'progressView.js', resources:'resources.js', taskDetails:'taskDetails.js', feedCard:'feedCard.js', commands:'commands.js', workspace:'workspace.js', finder:'finder.js', fileRecords:'fileRecords.js', fileStudies:'fileStudies.js', fileCompare:'fileCompare.js', policyView:'policyView.js', operators:'operators.js', operatorNodes:'operatorNodes.js', operatorDirectory:'operatorDirectory.js', operatorTasks:'operatorTasks.js', operatorFleet:'operatorFleet.js', operatorAlerts:'operatorAlerts.js', operatorInstall:'operatorInstall.js', auditView:'auditView.js', fileChecks:'fileChecks.js', fileText:'fileText.js', fileFind:'fileFind.js', fileMigrations:'fileMigrations.js', fileEditor:'fileEditor.js', fileHistory:'fileHistory.js', fileNotes:'fileNotes.js', fileExcerpt:'fileExcerpt.js', fileReplay:'fileReplay.js', projectMemory:'projectMemory.js',agentImport:'agentImport.js',reportReview:'reportReview.js', memoryHistory:'memoryHistory.js', peers:'peers.js', settings:'settings.js', memory:'memory.js', markdown:'markdown.js', attachment:'attachment.js',uploads:'uploads.js',csv:'csv.js', dictation:'dictation.js'},
-      output: {entryFileNames: '[name].js', assetFileNames: 'app[extname]'}
+      output: {chunkFileNames:'[name].js',entryFileNames: '[name].js', assetFileNames: 'app[extname]'}
     }
   }
 }));

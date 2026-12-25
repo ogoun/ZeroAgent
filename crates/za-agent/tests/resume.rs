@@ -525,7 +525,7 @@ async fn crash_between_intent_and_receipt_asks_user() {
 }
 
 #[tokio::test]
-async fn resume_does_not_copy_operator_arguments_or_claim_node_changes() {
+async fn resume_does_not_copy_operator_or_shell_arguments_or_claim_changes() {
     let f = fx("operator_state");
     f.store
         .create_run(NewRun {
@@ -546,6 +546,7 @@ async fn resume_does_not_copy_operator_arguments_or_claim_node_changes() {
             "operator_task",
             json!({"action":"command","command":"echo private-text"}),
         ),
+        ("bash", json!({"cmd":"(12+12345678901)/1GB"})),
         ("incr", json!({"n":1})),
     ]
     .into_iter()
@@ -570,6 +571,8 @@ async fn resume_does_not_copy_operator_arguments_or_claim_node_changes() {
     let text = state_block(&f.store, f.run).await.unwrap();
     assert!(text.contains("operator_task intents: 2"));
     assert!(text.contains(r#"other changes made: incr({"n":1})"#));
+    assert!(text.contains("bash intents: 1"));
+    assert!(!text.contains("bash(") && !text.contains("12345678901"));
     assert!(!text.contains("operator_task("));
     assert!(!text.contains("demo@") && !text.contains("private-text"));
 }

@@ -22,7 +22,7 @@ use za_protocol::{EffectClass, RunRole, Tier};
 mod select;
 pub(crate) use select::{choose, replacement};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Route {
     One(String),
     Project,

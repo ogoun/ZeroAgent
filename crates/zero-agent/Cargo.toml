@@ -52,15 +52,17 @@ zeroize.workspace = true
 # Адрес поставщика поиска `[web.search] url` (D122): разбор и проверка при чтении
 # конфигурации; уже в `Cargo.lock` через `za-web` и `reqwest`.
 url.workspace = true
+reqwest.workspace = true
+flate2.workspace = true
 clap.workspace = true
 # `macros` — `join!` проверок doctor и `select!` команды `run`, `time` — ожидание зондов и
 # `resources --watch`, `signal` — Ctrl+C команды `run` (пауза, второй — выход).
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "signal", "sync", "net"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "signal", "sync", "net","process","io-util"] }
 axum = { workspace = true, features = ["ws"] }
 getrandom.workspace = true
 futures-util.workspace = true
 toml.workspace = true
-serde.workspace = true
+serde = {workspace = true, features = ["rc"]}
 serde_json.workspace = true
 similar.workspace = true
 uuid.workspace = true
@@ -78,6 +80,7 @@ rusqlite = { workspace = true, features = ["serialize", "limits", "hooks"] }
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+qrcodegen = "=1.8.0"
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Security_Cryptography_DataProtection", "Storage_Streams"] }

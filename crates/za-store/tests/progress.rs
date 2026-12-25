@@ -180,6 +180,13 @@ async fn live_tool_ignores_intermediate_events_and_stops_at_finish_or_pause() {
             Some("bash"),
         ),
         (EventKind::ToolFinished, Actor::Tool, "bash", None),
+        (
+            EventKind::ToolStarted,
+            Actor::Runtime,
+            "local_analyze",
+            Some("local_analyze"),
+        ),
+        (EventKind::ToolFinished, Actor::Tool, "local_analyze", None),
         (EventKind::ToolStarted, Actor::Runtime, "hidden", None),
         (EventKind::ToolStarted, Actor::User, "read", None),
         (

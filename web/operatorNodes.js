@@ -1,5 +1,6 @@
+import {jobState} from './viewMode.js';
 // Build only the current page. Names and tags are text, never markup.
-window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask,manage,rename},nodes,now,query,upgrade,filtered)=>{
+window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask,manage,rename,readOnly},nodes,now,query,upgrade,filtered)=>{
     if(!nodes.length)el(body,'p',query||filtered?'Нет совпадений. Проверьте поиск и фильтры.':'Подключите первый узел по SSH или создайте приглашение.','node-empty');
     const list=el(body,'ul','','node-list');
     const stamp=at=>new Date(at*1000).toLocaleString('ru-RU');
@@ -20,13 +21,9 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask,manage
         const meta=el(main,'div','','node-meta');
         el(meta,'span',inventory.platform);
         if(tags.length)el(meta,'span',tags.join(' · '));
-        window.operatorReboot(card,node,el,button,call,query===name);
+        window.operatorReboot(card,node,el,readOnly?null:button,call,query===name);
         const access=el(card,'div','','node-access');
-        if(node.job){
-          const {state,id,result_at}=node.job;
-          const label=({issued:'Ожидаем результат',queued:'В очереди',completed:'Завершено',failed:'Ошибка',unsupported:'Недоступно',denied:'Отклонено узлом'})[state]||'Исход неизвестен';
-          el(access,'span',[id?'Задание #'+id:'Задание',label,result_at&&stamp(result_at)].filter(Boolean).join(' · '),'node-job');
-        }
+        jobState(access,node,stamp);
         el(access,'span',node.enabled?'Проект подключён':node.assigned?'Доверие изменилось':node.trusted?'Без доступа проекта':'Для групп подтвердите доверие к папке');
         const available=[inventory.console==='read'?'Команды чтения':inventory.console&&'Консольные команды',inventory.service_paths&&'Каталоги служб',inventory.services&&'Проверка служб',inventory.packages&&(inventory.security_updates?'Обновления пакетов APT':'Проверка пакетов APT'),inventory.listeners&&'Слушающие TCP-порты',inventory.security_updates&&'Обновления безопасности',...Object.keys(inventory.recipes)].filter(Boolean);
         el(access,'span',available.join(' · ')||'Разрешён только просмотр сведений');
@@ -39,6 +36,10 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask,manage
         }else if(inventory.platform!=='other')el(access,'span','Один раз обновите bfg на узле и перезапустите службу.');
       }
       const row=controls(card);
+      if(readOnly){
+        if(connected)button(row,'Задания',()=>call({action:'tasks',name,binding}));
+        continue;
+      }
       if(connected){
         button(row,'В чат',()=>ask(name),true);
         button(row,'Задания',()=>call({action:'tasks',name,binding}));

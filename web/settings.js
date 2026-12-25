@@ -1,14 +1,11 @@
+import {el,readOnlyNote,settingsLinks} from './viewMode.js';
 // The server supplies a fixed set of fields. Actions never come from settings values.
 window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>true)=>{
   const load=params=>request(params,undefined,'settings');
   if(send===null)return (await loadModule('operators'))(null,id,request,el,loadModule);
   const data=await load(id);
   if(!current())return;
-  function el(parent,tag,text='',cls=''){
-    const node=document.createElement(tag);
-    node.textContent=text;node.className=cls;
-    parent.append(node);return node;
-  }
+
   const d=el(document.body,'dialog','','palette prefs');
   d.onclose=()=>d.remove();
   d.setAttribute('aria-label','Настройки');
@@ -21,22 +18,19 @@ window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>
   let connectPort;
   if(!data.error){
     if(data.broken)note.textContent='Ошибка чтения настроек. Сохраните их заново.';
-    const controls=[
-      ['Память','/memory setup','primary'],['Решение проекта','/memory bind'],
-      ['Очередь памяти','/memory queue'],['Состояние памяти','/memory status'],
-      ['История памяти','/memory activity'],
-      ['Доверие','/trust'],['Ресурсы','/resources']
-    ];
+
     const actions=el(d,'div','','prefs-actions');
     const buttons=(box,items)=>{
       for(const [name,command,cls] of items)el(box,'button',name,cls).onclick=()=>{d.close();send(command)};
     };
-    buttons(actions,controls);
+    if(!act)el(d,'p',readOnlyNote);
+    buttons(actions,settingsLinks(act));
     const panel=(nav,title,name)=>{
       el(nav,'button',title).onclick=()=>loadModule(name).then(show=>show(d,id,request,el,loadModule)).catch(()=>note.textContent='Откройте настройки заново.');
     };
     panel(actions,'Узлы','operators');
     const edit=el(actions,'button','Изменить');
+    edit.hidden=!act;
     const bar=el(d,'footer','','prefs-actions');
     bar.hidden=true;
     const save=el(bar,'button','Применить','primary'),reset=el(bar,'button','Сбросить'),cancel=el(bar,'button','Отмена');
@@ -57,7 +51,7 @@ window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>
         el(line,'strong',value);
         el(line,'small',source);
         if(key==='context.text_replies')el(section,'p',data.tip);
-        if(!key)continue;
+        if(!key||!act)continue;
         const choices=key==='advisor.endpoint'?[['-','Нет'],...data.models]:
           /(\.enabled|_replies|_history|\.tool_search)$/.test(key)&&[['true','Да'],['false','Нет']];
         const input=el(line,choices?'select':'input');
@@ -95,10 +89,10 @@ window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>
         const nav=el(section,'nav','','prefs-actions');
         panel(nav,'Правила и инструкции','policyView');
         panel(nav,'Журнал доступа','auditView');
-        panel(nav,'Шаблоны задач','templates');
+        if(act)panel(nav,'Шаблоны задач','templates');
         buttons(nav,[['Установить навык','/packs'],['Копии журнала','/backups'],['Сохранить режим','/mode save'],['Отозвать доверие','/untrust']]);
       }
-      if(name==='Модели')buttons(el(section,'nav','','prefs-actions'),data.models.map(([id,text])=>[text,'/model '+id]));
+      if(act&&name==='Модели')buttons(el(section,'nav','','prefs-actions'),data.models.map(([id,text])=>[text,'/model '+id]));
       if(name==='Навыки и MCP'){
         const nav=el(section,'nav','','prefs-actions'),button=el(nav,'button','Показать состав');
         let page=0;
@@ -120,6 +114,7 @@ window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>
       if(name==='ZeroAIMemory'){
         const nav=el(section,'nav','','prefs-actions');
         panel(nav,'Вики кода','wiki');
+        if(!act)continue;
         buttons(nav,[['Подсказки','/memory hints'],['Только чтение','/memory read'],['Полный доступ','/memory full'],['Отключить','/memory off']]);
         buttons(nav,[['Обновить карту','/memory sync'],['Автообновление карты','/memory sync auto'],['Остановить обновления','/memory sync off']]);
       }

@@ -346,6 +346,7 @@ fn public_tool(name: &str) -> bool {
     matches!(
         name,
         "read"
+            | "local_analyze"
             | "plan_update"
             | "report_progress"
             | "memory"

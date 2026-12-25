@@ -1899,7 +1899,7 @@ fn endpoint_request(ep: &Endpoint, req: &ChatRequest) -> ChatRequest {
         if req.tools.iter().any(|t| t.name == "operator_task") {
             crate::http::prepare_operator_history(&mut req.messages);
         }
-        crate::http::prepare_operator_results(&mut req.messages);
+        crate::http::prepare_command_results(&mut req.messages);
     }
     if req.reasoning == ReasoningMode::Default
         && let Some(r) = &ep.cfg.reasoning

@@ -63,6 +63,7 @@ impl SavedRoster {
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Roster {
     project: String,
     nodes: Arc<Members>,

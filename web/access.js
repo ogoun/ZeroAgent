@@ -32,7 +32,7 @@ window.access = async ({pair,instance,signal,status}) => {
   const reopen = () => fetch('/api/reopen',{method:'POST',headers,signal});
   let response = await reopen();
   // A just-closed tab can still be releasing its event stream.
-  if (response.status === 409) {
+  for(let n=0;n<6 && response.status===409;n++) {
     await new Promise(resolve=>setTimeout(resolve,300));
     response = await reopen();
   }

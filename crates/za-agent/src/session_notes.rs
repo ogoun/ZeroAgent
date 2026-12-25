@@ -312,8 +312,248 @@ async fn candidate(deps: &LoopDeps, st: &LoopState, trigger: &str) -> Option<Can
     })
 }
 
+fn result_label(name: &str, failed: bool, unknown: bool) -> String {
+    let status = if unknown {
+        "unconfirmed, check receipt before any change"
+    } else if failed {
+        "failed"
+    } else {
+        "tool returned"
+    };
+    format!("{name} ({status})")
+}
+
+/// Record only model-visible text and observed outcomes. Never serialize the raw
+/// conversation, arguments, grants, tool output, provider replay data or reasoning.
+pub(crate) async fn record(
+    deps: &LoopDeps,
+    st: &mut LoopState,
+    msg: &Message,
+    out: Option<&ToolsOutcome>,
+) {
+    if !active(st) {
+        return;
+    }
+    let publish = deps.memory.can_write() && !st.exposure.private;
+    let share_plan = publish && st.policy.permits_plan_sync() && deps.policy.permits_plan_sync();
+    let Some(w) = &mut st.memory.work else { return };
+    let mut prompts = Vec::new();
+    if publish && st.turn == 1 {
+        prompts.push(st.task.clone());
+    }
+    for input in st
+        .user_inputs
+        .iter()
+        .skip(w.archived_inputs)
+        .filter(|_| publish)
+    {
+        if let Ok(Some(bytes)) = deps.journal.store().get_blob(&input.text).await {
+            let tag = if input.correct {
+                "[correction]"
+            } else {
+                "[follow-up]"
+            };
+            prompts.push(format!("{tag} {}", String::from_utf8_lossy(&bytes)));
+        }
+    }
+    w.archived_inputs = st.user_inputs.len();
+    let mut answer = String::new();
+    let mut calls = Vec::new();
+    let mut partial = false;
+    for part in &msg.parts {
+        match part {
+            Part::Text(text) if !st.exposure.private => answer.push_str(text),
+            Part::ToolCall(c) => {
+                let status = out.and_then(|o| {
+                    o.results.iter().find_map(|r| match r {
+                        Part::ToolResult {
+                            call_id, is_error, ..
+                        } if call_id == &c.id => Some(*is_error),
+                        _ => None,
+                    })
+                });
+                let unknown = status.is_none()
+                    || out.is_some_and(|o| c.name == "operator_task" && o.operator_unresolved);
+                partial |= unknown;
+                let failed = status == Some(true);
+                // A rejected tool name may itself contain untrusted text.
+                let known = st.frozen.tools.iter().find(|t| t.name == c.name);
+                let name = known.map_or("unknown_tool", |t| t.name.as_str());
+                let label = if name == "operator_task" {
+                    c.arguments["action"]
+                        .as_str()
+                        .filter(|a| {
+                            known
+                                .and_then(|t| {
+                                    t.parameters["properties"]["action"]["enum"].as_array()
+                                })
+                                .is_some_and(|values| values.iter().any(|v| v.as_str() == Some(*a)))
+                        })
+                        .map(|a| format!("operator_task {a}"))
+                        .unwrap_or_else(|| name.to_owned())
+                } else {
+                    name.to_owned()
+                };
+                let summary = result_label(&label, failed, unknown);
+                if publish && !failed && !unknown {
+                    // Only the answer to an explicit question is user data.
+                    // Keep all user and model text out of the controller reminder.
+                    if c.name == "ask_user"
+                        && let Some(reply) = out.and_then(|o| {
+                            o.results.iter().find_map(|r| match r {
+                                Part::ToolResult {
+                                    call_id,
+                                    content,
+                                    is_error: false,
+                                } if call_id == &c.id => Some(content),
+                                _ => None,
+                            })
+                        })
+                    {
+                        prompts.push(format!("[answer to question] {reply}"));
+                    } else if share_plan
+                        && c.name == "plan_update"
+                        && let Some(items) = c.arguments["items"].as_array()
+                    {
+                        for item in items {
+                            if let (Some(status), Some(step)) =
+                                (item["status"].as_str(), item["step"].as_str())
+                            {
+                                answer.push_str(&format!("\n[plan · {status}] {step}"));
+                            }
+                        }
+                    } else if share_plan && c.name == "report_progress" {
+                        for key in ["done", "next", "blocked"] {
+                            if let Some(text) = c.arguments[key].as_str() {
+                                answer.push_str(&format!("\n[progress · {key}] {text}"));
+                            }
+                        }
+                    }
+                }
+                calls.push((name.to_owned(), summary.clone(), failed));
+                w.history.push(format!("{} {summary}", st.turn));
+            }
+            _ => {}
+        }
+    }
+    if w.history.len() > 32 {
+        w.history.drain(..w.history.len() - 32);
+    }
+    if !publish {
+        return;
+    }
+    if let Some(out) = out
+        && let Some(f) = &out.finish
+        && !st.exposure.private
+    {
+        answer.clone_from(&f.result)
+    }
+    let turn = za_core::memory::JournalTurn {
+        run: st.run,
+        root: w.root,
+        scope: st.memory.recall_scope.clone().unwrap_or_default(),
+        prompt: (!prompts.is_empty()).then(|| prompts.join("\n")),
+        answer: (!answer.trim().is_empty()).then_some(answer),
+        calls,
+        partial,
+    };
+    deps.memory.journal_turn(turn).await;
+}
+
+async fn handoff(deps: &LoopDeps, st: &LoopState, trigger: &str) -> Option<String> {
+    let Some(work) = st.memory.work.as_ref() else {
+        return st.memory.compact_summary.clone();
+    };
+    let mut lines = Vec::new();
+    if let Some(text) = &st.memory.compact_summary {
+        lines.push(
+            text.chars()
+                .rev()
+                .take(1100)
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect(),
+        );
+    }
+    if trigger == snapshot_trigger::SESSION_END
+        && let Some(text) = &st.answer
+        && !st.exposure.private
+    {
+        lines.push(text.clone());
+    }
+    let store = deps.journal.store();
+    let share_plan = st.policy.permits_plan_sync() && deps.policy.permits_plan_sync();
+    if share_plan
+        && let Some(plan) = &st.counters.open_plan
+        && let Ok(Some(row)) = store.latest_event(st.run, EventKind::PlanUpdated).await
+        && row.actor == Actor::Model
+        && row.seq <= st.last_seq
+        && let Some(labels) = plan.pending_labels(&row.payload)
+    {
+        lines.push(format!(
+            "Open steps {}",
+            labels.join(" · ").chars().take(480).collect::<String>()
+        ));
+    }
+    if share_plan && !st.last_next_step.is_empty() {
+        lines.push(format!(
+            "Next {}",
+            st.last_next_step.chars().take(300).collect::<String>()
+        ));
+    }
+    if !work.history.is_empty() {
+        lines.push(work.history[work.history.len().saturating_sub(6)..].join(" · "));
+    }
+    if st.counters.operator_unresolved {
+        lines.push("Unconfirmed operation. Reconcile job receipts before any further changes. Do not retry.".into());
+    }
+    let status = store
+        .latest_event(st.run, EventKind::RunStatus)
+        .await
+        .ok()
+        .flatten();
+    let field = |k: &str| {
+        status
+            .as_ref()
+            .and_then(|e| e.payload[k].as_str())
+            .unwrap_or_default()
+    };
+    let previous = work
+        .previous
+        .map(|r| format!(" previous s:za-{}-{r}", st.setup.project_id))
+        .unwrap_or_default();
+    lines.push(format!(
+        "Work {}{previous} · {} {} · turn {}",
+        work.root,
+        field("to"),
+        field("reason"),
+        st.turn
+    ));
+    if !st.memory.task_revs.is_empty() {
+        lines.push(format!(
+            "Tasks {}",
+            st.memory
+                .task_revs
+                .keys()
+                .take(5)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    if let Some(card) = work.task_context.as_deref() {
+        lines.push(format!("Selected memory task {card}"));
+    }
+    lines.push(format!(
+        "Goal {}",
+        work.goal.chars().take(500).collect::<String>()
+    ));
+    Some(lines.join("\n"))
+}
+
 pub(crate) async fn send(deps: &LoopDeps, st: &mut LoopState, trigger: &'static str) {
-    if !active(st) || !deps.memory.can_write() {
+    if !active(st) || !deps.memory.can_write() || st.exposure.private {
         return;
     }
     let candidate = candidate(deps, st, trigger).await;
@@ -332,12 +572,16 @@ pub(crate) async fn send(deps: &LoopDeps, st: &mut LoopState, trigger: &'static 
             prompts.push(String::from_utf8_lossy(&bytes).into_owned());
         }
     }
-    let m = &mut st.memory;
-    let summary = if end {
-        st.answer.clone().or_else(|| m.compact_summary.clone())
+    let summary = if st.memory.work.is_some() {
+        handoff(deps, st, trigger).await
+    } else if end {
+        st.answer
+            .clone()
+            .or_else(|| st.memory.compact_summary.clone())
     } else {
-        m.compact_summary.clone()
+        st.memory.compact_summary.clone()
     };
+    let m = &mut st.memory;
     let note = SessionNote {
         trigger,
         status,

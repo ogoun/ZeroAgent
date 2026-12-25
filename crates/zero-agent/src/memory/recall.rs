@@ -233,6 +233,9 @@ pub async fn run_recall(
             if sent > 0 {
                 eprintln!("bfg: отправлено записей из очереди памяти {sent}");
             }
+            let _ =
+                tokio::time::timeout(std::time::Duration::from_secs(3), port.drain_turns(&scope))
+                    .await;
             super::setup::catch_up(store, &port, run, &scope).await?;
             if snapshot.is_none()
                 && let Some((id, memory)) = store.pending_files(run, scope.clone()).await?

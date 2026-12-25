@@ -790,15 +790,17 @@ pub(crate) fn turn_finished_key(p: &Value) -> (u64, u64) {
 /// последнего события ключа (без `overflow` и `degenerate`, R1-B2 D69); пауза — причина последнего перехода в `paused` (`blocked_on_budget` — так и
 /// пишется); мутирующие вызовы — намерения классов `Idempotent` и `NonIdempotent`, кроме
 /// вызовов модели (ход, сводка компакции) и хука памяти, с квитанцией-успехом без `is_error`.
-/// Имена и аргументы экранируются [`escape_untrusted`]. У Оператора даже проверка
-/// статуса регистрируется как NonIdempotent. Намерения считаем отдельно, без
-/// повторного включения приватных аргументов в текст управляющего сообщения.
+/// Имена и аргументы экранируются [`escape_untrusted`]. У Оператора и оболочки
+/// даже проверка статуса может регистрироваться как NonIdempotent. Намерения
+/// считаем отдельно. Сокращение команд до 120 символов может раскрыть часть
+/// секрета или вернуть уже скрытый аргумент в запрос при возобновлении.
 pub async fn state_block(store: &ProjectStore, run: RunId) -> Result<String, StoreError> {
     // Ключ хода → исход последнего события ключа конечный.
     let mut turns: BTreeMap<(u64, u64), bool> = BTreeMap::new();
     let mut last_pause = String::from("none");
     let mut changes = Vec::new();
     let mut operator_intents = 0_u64;
+    let mut shell_intents = 0_u64;
     let mut cursor = Seq(0);
     let through = store.last_event_seq(run).await?;
     while cursor < through {
@@ -833,6 +835,9 @@ pub async fn state_block(store: &ProjectStore, run: RunId) -> Result<String, Sto
                 EventKind::EffectIntent if e.payload["name"] == "operator_task" => {
                     operator_intents += 1;
                 }
+                EventKind::EffectIntent if e.payload["name"] == "bash" => {
+                    shell_intents += 1;
+                }
                 EventKind::EffectIntent => {
                     if let Some(c) = change_of(store, run, &e.payload).await? {
                         changes.push(c);
@@ -857,7 +862,7 @@ pub async fn state_block(store: &ProjectStore, run: RunId) -> Result<String, Sto
         })
         .collect();
     let steps = turns.values().filter(|&&done| done).count();
-    let summary = if operator_intents == 0 {
+    let mut summary = if operator_intents == 0 {
         format!("changes made: {}", list(&changes))
     } else {
         format!(
@@ -865,6 +870,11 @@ pub async fn state_block(store: &ProjectStore, run: RunId) -> Result<String, Sto
             list(&changes),
         )
     };
+    if shell_intents > 0 {
+        summary.push_str(&format!(
+            "\nbash intents: {shell_intents}. Commands may be read-only or incomplete. Check prior receipts. Never repeat an action to reconstruct hidden details. Verify unknown outcomes with read-only checks.",
+        ));
+    }
     let restored = if store.fork_source(run).await?.is_some() {
         "Continued from a cancelled task. Counts below cover only the new run. Prior tool results remain in the conversation. Check current state and job receipts before any changes. Do not repeat completed actions or retry jobs with unknown outcomes.\n"
     } else {

@@ -78,7 +78,7 @@ pub(crate) const LOCAL: &str = "http://127.0.0.1:8080";
 fn trust_prompt() -> &'static str {
     copy("Trust this folder?", "Доверять этой папке?")
 }
-const HELP: &str = "\
+pub(crate) const HELP: &str = "\
 Введите задачу и нажмите Enter. Следующая задача использует ту же папку и настройки.
   /mode     Выбрать режим работы, например /mode auto или /mode ask
   /mode save  Запомнить режим для этой папки
@@ -764,6 +764,8 @@ pub(crate) struct Dialog {
     pub(crate) history: crate::dialogue::History,
     question: Option<Question>,
     paused: Option<RunId>,
+    pub(crate) selected_status: Option<(RunId, za_protocol::Seq)>,
+    fresh: bool,
     limit: Option<BudgetKind>,
     saved_mode: Option<u64>,
     mode: RunMode,
@@ -1068,7 +1070,11 @@ fn resume(run: RunId, explicit: bool) -> RunAction {
 
 /// Без аргументов. По умолчанию ни доверия, ни передачи подсказок.
 pub async fn start(home: &Path) -> Result<ExitCode, RunError> {
-    let mut project = run::canonical_project(Path::new("."))?;
+    let mut project = if let Some(path) = crate::ui::dialog::restart_project() {
+        run::canonical_project(&path)?
+    } else {
+        run::canonical_project(Path::new("."))?
+    };
     // The browser's Panel already owns the listener. The embedded chat
     // must not bind a second port or outlive the UI's Stop action.
     let _operators =
@@ -1260,6 +1266,18 @@ fn memory_choice() -> io::Result<Option<MemoryMode>> {
     }
 }
 
+// Handed to a verified successor through a private pipe, never the project
+// or the browser. Reopen configuration, trust and credentials independently.
+#[derive(serde::Deserialize)]
+struct Continuation {
+    general: bool,
+    chat: crate::models::Chat,
+    history: crate::dialogue::History,
+    paused: Option<RunId>,
+    fresh: bool,
+    limit: Option<BudgetKind>,
+}
+
 async fn in_project(
     home: &Path,
     project: std::path::PathBuf,
@@ -1353,6 +1371,15 @@ async fn in_project(
         let view = serde_json::json!({"general":general,"project":plain(&project.to_string_lossy()),"mode":mode,"model":model,"memory":memory,"memory_en":crate::ui::labels::english(memory),"bind":bind,"picker":picker,"entry":entry,"entry_en":entry_en,"linked":connected});
         crate::ui::dialog::output("state", format_args!("{view}"));
     };
+    if let Some(saved) = crate::ui::dialog::restore_conversation() {
+        let saved: Continuation = serde_json::from_slice(&saved).map_err(io::Error::other)?;
+        general = saved.general;
+        chat = saved.chat;
+        dialog.history = saved.history;
+        dialog.paused = saved.paused;
+        dialog.fresh = saved.fresh;
+        dialog.limit = saved.limit;
+    }
     'session: loop {
         if disconnected {
             without_memory = true;
@@ -1395,6 +1422,13 @@ async fn in_project(
             } else {
                 "сервер не подключён"
             };
+            crate::ui::dialog::save_conversation(|| {
+                serde_json::to_vec(&serde_json::json!({
+                    "general":general,"chat":chat,"history":dialog.history,
+                    "paused":dialog.paused,"fresh":dialog.fresh,"limit":dialog.limit
+                }))
+                .ok()
+            });
             publish(
                 general,
                 dialog.mode,
@@ -1574,6 +1608,7 @@ async fn in_project(
         } else {
             None
         };
+        dialog.selected_status = None;
         let mut action = match text.as_str() {
             "" => continue,
             "/exit" | "/quit" => break,
@@ -1608,8 +1643,8 @@ async fn in_project(
                         dialog.helper = helper;
                         if let Some(id) = id {
                             notice!(
-                                "Local helper {} enabled for this project.",
-                                "Локальный помощник {} включён для проекта.",
+                                "Local helper {} enabled for this project. The main model delegates analysis. Cloud privacy checks run separately in bfg.",
+                                "Локальный помощник {} включён для проекта. Основная модель может поручать ему анализ. Передачу данных в облако отдельно проверяет bfg.",
                                 id
                             );
                         } else {
@@ -2530,6 +2565,9 @@ async fn in_project(
             }
             "/new" => {
                 dialog.history.clear();
+                dialog.paused = None;
+                dialog.limit = None;
+                dialog.fresh = true;
                 notice!(
                     "New conversation. Folder and settings retained.",
                     "Новый разговор. Папка и настройки сохранены."
@@ -2763,15 +2801,22 @@ async fn in_project(
                 continue;
             }
             "/resume" => {
-                let request =
-                    match sessions::pick_pause(home, &project, &cfg, model.as_deref()).await {
-                        Ok(Some(request)) => request,
-                        Ok(None) => continue,
-                        Err(e) => {
-                            notice!("Cannot resume. {e}", "Не удалось продолжить. {e}");
-                            continue;
-                        }
-                    };
+                let request = match sessions::pick_pause(
+                    home,
+                    &project,
+                    &cfg,
+                    model.as_deref(),
+                    None,
+                )
+                .await
+                {
+                    Ok(sessions::Pick::Ready(request, _)) => request,
+                    Ok(_) => continue,
+                    Err(e) => {
+                        notice!("Cannot resume. {e}", "Не удалось продолжить. {e}");
+                        continue;
+                    }
+                };
                 let run = request.run;
                 if dialog.paused == Some(run)
                     && let Some(kind) = dialog.limit
@@ -2979,6 +3024,58 @@ async fn in_project(
                 );
             }
         }
+        if dialog.fresh
+            && memory_mode == MemoryMode::Full
+            && matches!(&action,RunAction::New(n)
+            if n.attachment.is_none() && n.work.is_none() && n.review.is_none() && za_agent::resume_intent(&n.task))
+        {
+            notice!(
+                "This is a new conversation. Describe the new task, or choose an earlier one with /resume or /history.",
+                "Это новый диалог. Опишите новую задачу или выберите прежнюю через /resume или /history."
+            );
+            continue;
+        }
+        if memory_mode == MemoryMode::Full
+            && !disconnected
+            && !dialog.fresh
+            && (dialog.paused.is_some() || !dialog.history.transferable())
+            && let RunAction::New(n) = &action
+            && n.attachment.is_none()
+            && n.work.is_none()
+            && n.review.is_none()
+            && za_agent::resume_intent(&n.task)
+        {
+            let intent = sessions::Continue {
+                current: dialog.paused,
+                mode: dialog.mode,
+            };
+            match sessions::pick_pause(home, &project, &cfg, model.as_deref(), Some(intent)).await {
+                Ok(sessions::Pick::Ready(request, at)) => {
+                    if dialog.paused == Some(request.run)
+                        && let Some(kind) = dialog.limit
+                    {
+                        let Some(b) = budget(kind)? else { continue };
+                        limits = b;
+                    }
+                    dialog.selected_status = at.map(|seq| (request.run, seq));
+                    dialog.history.resume(request.run);
+                    action = RunAction::Resume(request);
+                }
+                Ok(sessions::Pick::Cancelled) => continue,
+                Ok(sessions::Pick::Empty) if dialog.paused.is_some() => {
+                    notice!(
+                        "The paused conversation has changed. Check /resume.",
+                        "Состояние приостановленной задачи изменилось. Проверьте /resume."
+                    );
+                    continue;
+                }
+                Ok(sessions::Pick::Empty) => {}
+                Err(e) => {
+                    notice!("Cannot resume. {e}", "Не удалось продолжить. {e}");
+                    continue;
+                }
+            }
+        }
         let (use_memory, same_model) = match &action {
             RunAction::New(_) => (memory_mode, true),
             RunAction::Resume(r) => {
@@ -3020,6 +3117,7 @@ async fn in_project(
         }
         // Разрешения хранятся только в пределах этого цикла. Ручная пауза,
         // переключение проекта, завершение или перезапуск очищают набор.
+        dialog.fresh = false;
         let mut file_rules = std::collections::HashMap::new();
         loop {
             let args = RunArgs {

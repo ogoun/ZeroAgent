@@ -1,6 +1,6 @@
 //! Never link an operator exchange into the project's /history. In particular,
 //! a reply based on an untrusted report cannot become a local shell prompt.
-use super::{Context, History, MAX_TURNS, clip, pack, visible};
+use super::{Context, History, clip, pack, visible};
 use crate::{
     interactive::{copy, notice},
     operator::direct::{self, Route},
@@ -11,15 +11,19 @@ use za_agent::PriorDialogue;
 use za_protocol::RunId;
 use za_secrets::SecretMasker;
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Thread {
     route: Route,
     scope: String,
     binding: Binding,
     turns: Vec<(String, String)>,
+    parents: Vec<RunId>,
+    root: Option<RunId>,
     gap: bool,
     pending: Option<(RunId, String)>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) enum Binding {
     Direct(String),
     Group(Roster),
@@ -124,7 +128,7 @@ impl History {
         // only conversation turns across aliases, never an old approval.
         let alias_turns = alias_candidate
             .filter(|t| t.scope == previous_scope && binding.continues(&t.binding))
-            .map(|t| (t.turns, t.gap));
+            .map(|t| (t.turns, t.parents, t.gap, t.root));
         let explicit = matches!(
             direct::route(task),
             Some(Route::One(_) | Route::Project | Route::Lookup)
@@ -149,8 +153,8 @@ impl History {
             context = Some(change.announce(matches!(route, Route::Lookup), cx.masker));
         }
         let mut user = visible(task, cx.masker);
-        let (turns, gap) = previous
-            .map(|t| (t.turns, t.gap))
+        let (turns, parents, gap, root) = previous
+            .map(|t| (t.turns, t.parents, t.gap, t.root))
             .or(alias_turns)
             .unwrap_or_default();
         let gap = gap || user.len() > 8192;
@@ -161,6 +165,8 @@ impl History {
             scope,
             binding,
             turns,
+            parents,
+            root,
             gap,
             pending: Some((run, user)),
         });
@@ -176,6 +182,7 @@ impl History {
         route: &Route,
         binding: Binding,
         task: &str,
+        root: Option<RunId>,
     ) {
         let scope = cx.scope(matches!(route, Route::Project));
         if let Some(thread) = self.operator.as_mut()
@@ -199,6 +206,8 @@ impl History {
             scope,
             binding,
             turns: Vec::new(),
+            parents: Vec::new(),
+            root,
             pending: Some((run, user)),
         });
     }
@@ -218,11 +227,13 @@ impl History {
         t.gap |= answer.len() > 8192;
         clip(&mut answer, 8192);
         if !user.trim().is_empty() && !answer.trim().is_empty() {
-            if t.turns.len() == MAX_TURNS {
+            if t.turns.len() == super::MAX_INPUTS {
                 t.turns.remove(1);
+                t.parents.remove(1);
                 t.gap = true;
             }
             t.turns.push((user, answer));
+            t.parents.push(run);
         }
         Some(&t.route)
     }
@@ -235,8 +246,12 @@ impl Thread {
 
     fn prior(&self, budget: usize) -> PriorDialogue {
         let mut turns = self.turns.clone();
-        pack(&mut turns, budget, self.gap);
+        let mut parents = self.parents.clone();
+        let folded = super::fold_inputs(&mut turns, &mut parents);
+        pack(&mut turns, budget, self.gap || folded);
         PriorDialogue {
+            parents,
+            branch: self.root,
             turns,
             ..Default::default()
         }
@@ -261,6 +276,8 @@ mod tests {
             scope: String::new(),
             binding: Binding::Direct("lab".into()),
             turns: vec![],
+            parents: vec![],
+            root: None,
             pending: Some((run, task.to_owned())),
         });
         assert!(
@@ -276,8 +293,12 @@ mod tests {
             history.operator_answer(id, &"данные".repeat(900), &mask);
         }
         let t = history.operator.as_ref().unwrap();
-        assert_eq!(t.turns.len(), MAX_TURNS);
+        assert_eq!(t.turns.len(), 9);
         let prior = t.prior(1024);
+        assert_eq!(prior.parents.len(), super::super::MAX_TURNS);
+        assert_eq!(prior.parents[0], run);
+        assert!(prior.turns[1].0.starts_with("проверка 1"));
+        assert!(prior.turns[1].0.ends_with("проверка 6"));
         assert_eq!(prior.turns[0].0, task);
         assert!(!prior.turns[0].1.contains(&value));
         assert_eq!(prior.turns.last().unwrap().0, "проверка 8");

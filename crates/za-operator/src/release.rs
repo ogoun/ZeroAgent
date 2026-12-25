@@ -138,6 +138,98 @@ impl Verified {
     }
 }
 
+/// The two independently signed programs in the UI update. The stream
+/// supplies no paths. Sizes are authenticated before allocating either binary.
+pub struct Distribution {
+    native: (Header, Verified),
+    other: (Target, Header, Verified),
+}
+
+impl Distribution {
+    pub fn from_reader(mut stream: impl std::io::Read, version: Version) -> Result<Self> {
+        fn header(r: &mut impl std::io::Read) -> Result<String> {
+            let mut size = [0; 2];
+            r.read_exact(&mut size).map_err(|_| Error::Untrusted)?;
+            let n = usize::from(u16::from_be_bytes(size));
+            if !(1..=6144).contains(&n) {
+                return Err(Error::Untrusted);
+            }
+            let mut buf = vec![0; n];
+            r.read_exact(&mut buf).map_err(|_| Error::Untrusted)?;
+            String::from_utf8(buf).map_err(|_| Error::Untrusted)
+        }
+        let mut magic = [0; 4];
+        stream
+            .read_exact(&mut magic)
+            .map_err(|_| Error::Untrusted)?;
+        if magic != *b"BFG1" || version <= current() {
+            return Err(Error::Untrusted);
+        }
+        let mut read_one = |target| -> Result<(Header, Verified)> {
+            let h = Header {
+                manifest: header(&mut stream)?,
+                signature: header(&mut stream)?,
+            };
+            let info = h.check(target, version)?;
+            let mut bytes = vec![0; info.bytes];
+            stream
+                .read_exact(&mut bytes)
+                .map_err(|_| Error::Untrusted)?;
+            Ok((h, Verified::new(info, bytes, version)?))
+        };
+        let linux = read_one(Target::Linux)?;
+        let windows = read_one(Target::Windows)?;
+        if !matches!(stream.read(&mut [0]), Ok(0)) {
+            return Err(Error::Untrusted);
+        }
+        let (native, (t, (h, v))) = match Target::local().ok_or(Error::Storage)? {
+            Target::Linux => (linux, (Target::Windows, windows)),
+            Target::Windows => (windows, (Target::Linux, linux)),
+        };
+        Ok(Self {
+            native,
+            other: (t, h, v),
+        })
+    }
+
+    pub fn program(&self) -> &Verified {
+        &self.native.1
+    }
+
+    /// The caller creates a private, empty directory next to the executable.
+    pub fn write_to(&self, dir: &Path) -> std::io::Result<()> {
+        fn save(
+            path: &Path,
+            target: Target,
+            h: &Header,
+            program: &Verified,
+        ) -> std::io::Result<()> {
+            use std::{fs, io::Write};
+            for (name, bytes) in [
+                ("release.json", h.manifest.as_bytes()),
+                ("release.json.sig", h.signature.as_bytes()),
+                (target.name(), program.bytes()),
+            ] {
+                let mut file = fs::File::create_new(path.join(name))?;
+                file.write_all(bytes)?;
+                file.sync_all()?;
+            }
+            Ok(())
+        }
+        let (t, h, v) = &self.other;
+        let paired = dir.join("operator-updates").join(t.platform());
+        std::fs::create_dir(dir.join("operator-updates"))?;
+        std::fs::create_dir(&paired)?;
+        save(&paired, *t, h, v)?;
+        save(
+            dir,
+            Target::local().expect("checked on construction"),
+            &self.native.0,
+            &self.native.1,
+        )
+    }
+}
+
 fn read(path: &Path, limit: usize) -> Result<Vec<u8>> {
     use std::{fs, io::Read};
     let meta = fs::symlink_metadata(path).map_err(|_| Error::Storage)?;

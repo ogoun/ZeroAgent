@@ -114,6 +114,20 @@ class ReleaseTest(unittest.TestCase):
         paired = self.base / "paired"
         platforms = {target: self.out, other: peer}
         bundle.pair(platforms["linux-x86_64"], platforms["windows-x86_64"], VERSION, self.trust, paired)
+        import gzip
+        feed = self.base / "feed.gz"
+        bundle.feed(paired / "linux-x86_64", VERSION, self.trust, feed)
+        with gzip.open(feed, "rb") as stream:
+            self.assertEqual(stream.read(4), b"BFG1")
+            for platform, program in (("linux-x86_64", "bfg"), ("windows-x86_64", "bfg.exe")):
+                for header in (bundle.MANIFEST, bundle.SIGNATURE):
+                    size = int.from_bytes(stream.read(2), "big")
+                    self.assertEqual(stream.read(size), (platforms[platform] / header).read_bytes())
+                payload = (platforms[platform] / program).read_bytes()
+                self.assertEqual(stream.read(len(payload)), payload)
+            self.assertEqual(stream.read(), b"")
+        with self.assertRaises(ValueError):
+            bundle.feed(platforms["linux-x86_64"], VERSION, self.trust, self.base / "bad.gz")
         bundle.verify(paired / target, VERSION, self.trust, self.dest)
         bundle.verify(self.dest, VERSION, self.trust)
         sub = self.dest / bundle.UPDATES / other

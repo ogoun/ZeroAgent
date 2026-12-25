@@ -308,8 +308,13 @@ pub(crate) async fn project_list(
     home: &Path,
     project: &Path,
     history: Option<&str>,
+    reader: Option<&ProjectStore>,
 ) -> Result<Value> {
-    let identity = binding(home, project).await?;
+    let current = async || -> Result<(String, String)> {
+        let (b, set) = sync::writable_with_reader(home, project, reader).await?;
+        Ok((b.solution.ok_or(ACCESS)?, set.hash()))
+    };
+    let identity = current().await?;
     let client = client_for(home, &identity.0, false).await?;
     let tools = catalog(&client).await?;
     let data = if let Some(pin) = history {
@@ -319,7 +324,7 @@ pub(crate) async fn project_list(
         let rows: Vec<_> = tools.iter().take(100).map(Tool::card).collect();
         json!({"rows":rows,"more":tools.len()>100})
     };
-    if binding(home, project).await? != identity {
+    if current().await? != identity {
         return Err(CHANGED);
     }
     Ok(data)

@@ -78,7 +78,7 @@ window.agenda=async(id,request,command,act)=>{
           el(info,'br');
           info.append('Лимит за сутки · запусков '+r.runs+' · токенов '+r.tokens+(r.web?' · доступ к вебу':''));
         }
-        if(r.ready){
+        if(r.ready&&act){
           const run=el(box,'button','Запустить задание #'+r.id);
           run.onclick=async()=>{
             run.disabled=true;

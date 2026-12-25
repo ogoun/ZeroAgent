@@ -26,7 +26,7 @@ function render(message,target){
     const nodes=document.getElementById('operators-panel');
     const sync=()=>{
       button.disabled=nodes.disabled;
-      button.title=nodes.disabled?'Откройте проект и дождитесь завершения задачи':'Открыть узлы';
+      button.title=nodes.disabled?'Откройте проект':'Открыть узлы';
     };
     observer?.disconnect();
     observer=new MutationObserver(sync);
@@ -82,6 +82,6 @@ window.operatorReboot=(card,{name,binding,reboot:r,details:{inventory}},el,butto
   el(box,'p',r.status==='required'?'Система запрашивает перезагрузку.':r.status==='unknown'?'Не удалось проверить, нужна ли ещё перезагрузка.':'При установке требовалась перезагрузка');
   if(['debian','ubuntu','windows'].includes(inventory.platform)&&inventory.console==='confirm')
     el(box,'p','Когда система перестанет требовать перезагрузку, предупреждение исчезнет автоматически.');
-  button(box,'Скрыть уведомление',()=>call({action:'dismiss_reboot',name,binding,update:r.id}));
+  if(button)button(box,'Скрыть уведомление',()=>call({action:'dismiss_reboot',name,binding,update:r.id}));
   if(focus)box.scrollIntoView({block:'center'});
 };

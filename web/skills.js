@@ -22,6 +22,7 @@ window.skills=async(id,request,field,act)=>{
   const foot=el(d,'footer');
   const more=el(foot,'button','Ещё');
   const install=el(foot,'button','Установить навык');
+  install.hidden=!act;
   more.hidden=true;
   let revision=0,page=0,pending=Promise.resolve(),timer;
   const pick=name=>{
@@ -51,9 +52,9 @@ window.skills=async(id,request,field,act)=>{
         page=index;
         const first=list.childElementCount;
         for(const [name,source,note,selectable,files,changed,update] of data.items){
-          const row=el(list,selectable?'button':'article');
+          const row=el(list,selectable&&act?'button':'article');
           el(row,'b',name);el(row,'span',source);el(row,'small',note);
-          if(selectable)row.onclick=()=>pick(name);
+          if(selectable&&act)row.onclick=()=>pick(name);
           if(files){
             const diff=el(row,'details');
             el(diff,'summary','Сравнить файлы');
@@ -72,14 +73,14 @@ window.skills=async(id,request,field,act)=>{
                 }catch{out.textContent='Сравнение недоступно. Проверьте доверие и содержимое файла.'}
               };
             });
-            if(update){
+            if(act&&update){
               const b=el(row,'button','Обновить '+name);
               b.onclick=()=>manage(b,' update '+name);
             }
           }
         }
         more.hidden=!data.more;
-        status.textContent=list.childElementCount?'Выберите навык для черновика. Отправка вручную.':'Ничего не найдено';
+        status.textContent=list.childElementCount?act?'Выберите навык для черновика. Отправка вручную.':'':'Ничего не найдено';
         if(index)list.children[first]?.scrollIntoView({block:'start'});
         else list.scrollTop=0;
       }catch{if(current())status.textContent='Не удалось обновить список. Откройте окно заново.'}

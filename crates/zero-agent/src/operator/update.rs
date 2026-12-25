@@ -82,7 +82,7 @@ impl Drop for Candidate {
     }
 }
 
-pub(super) fn check_location(exe: &Path) -> Result<()> {
+pub(crate) fn check_location(exe: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(exe).map_err(|_| Error::Storage)?;
     if !supported(exe) || !metadata.is_file() || !exe.is_absolute() {
         return Err(Error::Storage);
@@ -106,7 +106,7 @@ pub(super) fn check_location(exe: &Path) -> Result<()> {
     Ok(())
 }
 
-async fn probe(path: &Path, version: [u32; 3]) -> Result<()> {
+pub(crate) async fn probe(path: &Path, version: [u32; 3]) -> Result<()> {
     let mut spec = CommandSpec::new(
         path,
         path.parent().ok_or(Error::Storage)?,
@@ -168,7 +168,7 @@ pub(super) async fn prepare(home: &Path) -> Result<Option<Candidate>> {
     Ok(Some(candidate))
 }
 
-fn switch(exe: &Path, staged: &Path, backup: &Path) -> Result<()> {
+pub(crate) fn switch(exe: &Path, staged: &Path, backup: &Path) -> Result<()> {
     if backup.try_exists().map_err(|_| Error::Storage)? {
         return Err(Error::Changed);
     }

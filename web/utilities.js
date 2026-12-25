@@ -93,7 +93,7 @@ window.utilities=async(id,request,field,act,loadModule)=>{
     if(!d.open)return;
     if(data.error){status.textContent=data.error;search.hidden=true;return}
     let edit;
-    if(data.publish){
+    if(act&&data.publish){
       create=add(d,'button','Создать утилиту');
       create.onclick=()=>edit();
       edit=async row=>{
@@ -139,8 +139,8 @@ window.utilities=async(id,request,field,act,loadModule)=>{
         add(item,'strong',row.name+'@'+row.version);
         add(item,'small','Проверено '+row.verified);
         add(item,'p',row.description.replace(row.name+'@'+row.version+' · ',''));
-        if(data.run)add(item,'button','Ввести строки').onclick=()=>choose(row);
-        if(data.publish&&row.steps)add(item,'button','Новая версия').onclick=()=>edit(row);
+        if(act&&data.run)add(item,'button','Ввести строки').onclick=()=>choose(row);
+        if(act&&data.publish&&row.steps)add(item,'button','Новая версия').onclick=()=>edit(row);
         if(row.has_previous)add(item,'button','История версий').onclick=()=>history(row);
       }
       status.textContent=list.childElementCount?

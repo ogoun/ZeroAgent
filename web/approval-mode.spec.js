@@ -44,6 +44,13 @@ for(const remember of [false,true])test('Auto from a pending local approval cove
     await expect(card).toContainText('из-за режима задачи');
     await page.reload();
     await expect(card).toContainText('из-за режима задачи');
+    const menu=page.getByLabel('Меню',{exact:true});
+    if(await menu.isVisible())await menu.click();
+    await page.locator('aside').getByRole('button',{name:'Настройки',exact:true}).click();
+    await expect(page.locator('dialog[open]')).toContainText('доступны для просмотра');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(card).toContainText('из-за режима задачи');
     await card.getByText('Без подтверждений…').click();
     const action=card.getByRole('button',{name:remember?'Авто для этой папки':'Авто до конца задачи'});
     const note=card.getByLabel('Причина отказа');

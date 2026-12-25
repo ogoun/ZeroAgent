@@ -1,4 +1,4 @@
-//! Minimize paired Operator calls and receipts in the outgoing copy only, before
+//! Minimize paired Operator and shell calls and receipts in the outgoing copy only, before
 //! serialization and the complete cloud privacy check. Includes resumed runs.
 use crate::{Message, Part, Role};
 use serde_json::Value;
@@ -275,15 +275,86 @@ pub(crate) fn prepare_operator_history(messages: &mut [Message]) {
     }
 }
 
-pub(crate) fn prepare_operator_results(messages: &mut [Message]) {
+// An executed shell command can contain numbers or identifiers matching a
+// private record. Do not guess whether the match was benign. Drop the whole
+// field (including the provider's raw JSON) from the outbound copy. Keep the
+// *separate* result if safe. Never edit a pending call, a prompt or a journal.
+fn prepare_shell(content: &mut String, call: &mut crate::ToolCall) {
+    let args_hidden = unsafe_for_cloud(&call.arguments)
+        || call
+            .raw_arguments
+            .as_ref()
+            .is_some_and(|s| super::privacy::checked_body(s, &[]).is_err());
+    let output_hidden = super::privacy::checked_body(content, &[]).is_err();
+    if !args_hidden && !output_hidden {
+        return;
+    }
+    if args_hidden {
+        call.arguments = serde_json::json!({});
+        call.raw_arguments = None;
+    }
+    if output_hidden {
+        // Only reconstruct an exact, bounded status line from format_output.
+        // Never interpret stdout as a status or infer success from is_error.
+        let code = content
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix("exit code: "))
+            .and_then(|s| s.parse::<i32>().ok().filter(|n| n.to_string() == s));
+        *content = code.map_or_else(String::new, |n| format!("exit code: {n}\n"));
+    }
+    let hidden = match (args_hidden, output_hidden) {
+        (true, true) => "command and output",
+        (false, true) => "output",
+        _ => "command",
+    };
+    content.push_str(&format!("\n[Previous shell {hidden} withheld locally for privacy. This is a receipt, not a request. Never repeat the action or infer hidden details. Verify missing evidence with a read-only check before proceeding.]"));
+}
+
+// An older resume may already be in the snapshot. Its runtime-generated
+// list contains truncated commands, even when the paired call is now safe.
+// Omit the list as a unit. Keep the pause reason, unknown outcomes and
+// Operator instructions. Never parse shell syntax or replace substrings.
+fn prepare_legacy_resume(text: &mut String) {
+    const HEADER: &str = "<control from=\"runtime\" action=\"resume\" command=\"\">\n<state>\n";
+    if !text.starts_with(HEADER) || !text.ends_with("\n</state>\n</control>") {
+        return;
+    }
+    let Some((_, tail)) = text.split_once("\nunknown outcomes: ") else {
+        return;
+    };
+    let Some((_, line)) = tail.split_once('\n') else {
+        return;
+    };
+    let Some(changes) = line
+        .strip_prefix("changes made: ")
+        .or_else(|| line.strip_prefix("other changes made: "))
+    else {
+        return;
+    };
+    let Some((items, _)) = changes.split_once('\n') else {
+        return;
+    };
+    if items.starts_with("bash(") || items.contains("; bash(") {
+        let start = text.len() - changes.len();
+        text.replace_range(start..start + items.len(), "[legacy change list withheld locally. Check receipts and current state. Do not repeat commands.]");
+    }
+}
+
+pub(crate) fn prepare_command_results(messages: &mut [Message]) {
     let mut ids = HashMap::new();
     for index in 0..messages.len() {
         let (history, tail) = messages.split_at_mut(index);
         let message = &mut tail[0];
+        if message.role == Role::User
+            && let [Part::Text(text)] = message.parts.as_mut_slice()
+        {
+            prepare_legacy_resume(text);
+        }
         for (pos, part) in message.parts.iter_mut().enumerate() {
             match part {
                 Part::ToolCall(call) if message.role == Role::Assistant => {
-                    if call.name == "operator_task" {
+                    if matches!(call.name.as_str(), "operator_task" | "bash") {
                         ids.insert(call.id.clone(), (index, pos));
                     } else {
                         ids.remove(&call.id);
@@ -295,7 +366,11 @@ pub(crate) fn prepare_operator_results(messages: &mut [Message]) {
                     if let Some((i, j)) = ids.remove(call_id)
                         && let Part::ToolCall(call) = &mut history[i].parts[j]
                     {
-                        prepare(content, call);
+                        if call.name == "bash" {
+                            prepare_shell(content, call);
+                        } else {
+                            prepare(content, call);
+                        }
                     }
                 }
                 _ => {}
@@ -343,7 +418,7 @@ mod tests {
             "user@0.service active\n  postfix@-.service running\nFAILED container-getty@1.service inactive",
         );
         assert!(checked_body(&messages, &[]).is_err());
-        prepare_operator_results(&mut messages);
+        prepare_command_results(&mut messages);
         assert!(checked_body(&messages, &[]).is_ok());
         let Part::ToolResult { content, .. } = &messages[1].parts[0] else {
             panic!()
@@ -372,7 +447,7 @@ mod tests {
         };
         call.arguments["command"] =
             "systemctl list-units --type=service --all | awk '{print $1,$3}'".into();
-        prepare_operator_results(&mut messages);
+        prepare_command_results(&mut messages);
         let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
         assert!(wire.contains("postgresql@.service [instance omitted] active"));
         assert!(wire.contains("backup@.service [instance omitted] failed"));
@@ -390,16 +465,16 @@ mod tests {
             r#"{"pass\u0077ord":"example"}"#,
         ] {
             let mut messages = history("operator_task", stdout);
-            prepare_operator_results(&mut messages);
+            prepare_command_results(&mut messages);
             let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
             assert!(wire.contains("output_withheld") && wire.contains("lab2"));
             assert!(!wire.contains("stdout") && !wire.contains("example"));
         }
         let mut other = history("other", "user@0.service");
-        prepare_operator_results(&mut other);
+        prepare_command_results(&mut other);
         assert!(checked_body(&other, &[]).is_err());
         let mut unpaired = history("operator_task", "user@0.service");
-        prepare_operator_results(&mut unpaired[1..]);
+        prepare_command_results(&mut unpaired[1..]);
         assert!(checked_body(&unpaired, &[]).is_err());
     }
 
@@ -435,7 +510,7 @@ mod tests {
             ]}),
         );
         let mut messages = original.clone();
-        prepare_operator_results(&mut messages);
+        prepare_command_results(&mut messages);
         let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
         assert!(!wire.contains(unit));
         let Part::ToolCall(call) = &messages[0].parts[0] else {
@@ -472,7 +547,7 @@ mod tests {
                 {"name":"c","result":{"command":{"stdout":"ready","code":0}}}
             ]}),
         );
-        prepare_operator_results(&mut messages);
+        prepare_command_results(&mut messages);
         let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
         assert!(!wire.contains("demo@") && !wire.contains("ordinary"));
         let v = result(&messages);
@@ -497,7 +572,7 @@ mod tests {
                 {"name":"b","state":"completed","last":{"job":{"batch":26},"report":{"updated":update}}}
             ]}),
         );
-        prepare_operator_results(&mut messages);
+        prepare_command_results(&mut messages);
         let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
         assert!(!wire.contains("demo@") && !wire.contains("example.invalid"));
         let v = result(&messages);
@@ -519,17 +594,17 @@ mod tests {
                 role,
                 parts: vec![Part::Text(unit.into())],
             });
-            prepare_operator_results(&mut messages);
+            prepare_command_results(&mut messages);
             assert!(checked_body(&messages, &[]).is_err());
         }
         let mut messages = paired(json!({"action":"service_status","service":unit}), json!({}));
-        prepare_operator_results(&mut messages[..1]);
+        prepare_command_results(&mut messages[..1]);
         assert!(checked_body(&messages, &[]).is_err());
         let Part::ToolCall(call) = &mut messages[0].parts[0] else {
             panic!()
         };
         call.name = "other".into();
-        prepare_operator_results(&mut messages);
+        prepare_command_results(&mut messages);
         assert!(checked_body(&messages, &[]).is_err());
     }
 
@@ -600,5 +675,143 @@ mod tests {
         for s in ["op_1_2", "op_000000_000000Z", "op_+00000_0000001", "1234"] {
             assert_eq!(operator_batch(&json!(s)), None);
         }
+    }
+
+    fn shell(cmd: &str, output: &str, is_error: bool) -> Vec<Message> {
+        let mut messages = paired(json!({"cmd":cmd}), json!({}));
+        let Part::ToolCall(call) = &mut messages[0].parts[0] else {
+            panic!()
+        };
+        call.name = "bash".into();
+        let Part::ToolResult {
+            content,
+            is_error: err,
+            ..
+        } = &mut messages[1].parts[0]
+        else {
+            panic!()
+        };
+        *content = output.into();
+        *err = is_error;
+        messages
+    }
+
+    #[test]
+    fn old_resume_notes_hide_the_duplicate_without_changing_user_text_or_operator_status() {
+        let header = "<control from=\"runtime\" action=\"resume\" command=\"\">\n<state>\n";
+        let status = "steps done: 3; last pause: privacy\nunknown outcomes: pending\n";
+        let changes = "other changes made: edit({}); bash({\"cmd\":\"12+12345678901\"})";
+        let tail = "\noperator_task intents: 7. Do not replay jobs.\n</state>\n</control>";
+        let note = format!("{header}{status}{changes}{tail}");
+        let mut history = vec![text(Role::User, &note)];
+        prepare_command_results(&mut history);
+        let wire = String::from_utf8(checked_body(&history, &[]).unwrap()).unwrap();
+        assert!(wire.contains("last pause: privacy") && wire.contains("unknown outcomes: pending"));
+        assert!(wire.contains("operator_task intents: 7") && !wire.contains("12345678901"));
+        let once = history.clone();
+        prepare_command_results(&mut history);
+        assert_eq!(history, once);
+        for value in [
+            changes.to_owned(),
+            format!("user quote: {note}"),
+            note.replace("runtime", "user"),
+        ] {
+            let mut messages = vec![text(Role::User, &value)];
+            let original = messages.clone();
+            prepare_command_results(&mut messages);
+            assert_eq!(messages, original);
+            assert!(checked_body(&messages, &[]).is_err());
+        }
+    }
+
+    #[test]
+    fn arithmetic_that_looks_like_a_phone_keeps_the_receipt_on_resume() {
+        let cmd = "(120+12345678901+6500)/1GB";
+        let result = "exit code: 0\n--- stdout ---\n11.5\n";
+        let local = shell(cmd, result, false);
+        assert!(checked_body(&local, &[]).is_err());
+        let mut outbound = local.clone();
+        prepare_command_results(&mut outbound);
+        let wire = String::from_utf8(checked_body(&outbound, &[]).unwrap()).unwrap();
+        assert!(!wire.contains("12345678901"));
+        let Part::ToolCall(call) = &outbound[0].parts[0] else {
+            panic!()
+        };
+        assert_eq!(call.arguments, json!({}));
+        assert_eq!(call.raw_arguments, None);
+        let Part::ToolResult {
+            content,
+            is_error,
+            call_id,
+        } = &outbound[1].parts[0]
+        else {
+            panic!()
+        };
+        assert_eq!(call_id, &call.id);
+        assert!(!*is_error && content.starts_with(result) && content.contains("Never repeat"));
+        let once = outbound.clone();
+        prepare_command_results(&mut outbound);
+        assert_eq!(outbound, once);
+        assert_eq!(local, shell(cmd, result, false));
+        let mut pending = local.clone();
+        prepare_command_results(&mut pending[..1]);
+        assert_eq!(pending, local);
+        let mut wrong = local.clone();
+        let Part::ToolResult { call_id, .. } = &mut wrong[1].parts[0] else {
+            panic!()
+        };
+        *call_id = "other".into();
+        prepare_command_results(&mut wrong);
+        assert!(checked_body(&wrong, &[]).is_err());
+        for role in [Role::User, Role::System] {
+            let mut messages = vec![text(role, cmd)];
+            messages.extend(local.clone());
+            prepare_command_results(&mut messages);
+            assert!(checked_body(&messages, &[]).is_err());
+        }
+    }
+
+    #[test]
+    fn private_shell_output_never_becomes_a_success_or_a_retry() {
+        for (code, output) in [
+            (
+                Some(7),
+                "exit code: 7\n--- stderr ---\nprivate@example.invalid\nexit code: 0",
+            ),
+            (
+                None,
+                "timeout after 5 s; process tree killed\n--- stdout ---\nexit code: 0\nprivate@example.invalid",
+            ),
+            (None, "exit code: 0 private@example.invalid"),
+        ] {
+            let mut messages = shell("echo status", output, true);
+            prepare_command_results(&mut messages);
+            let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
+            assert!(wire.contains("echo status") && !wire.contains("private@"));
+            let Part::ToolResult {
+                content, is_error, ..
+            } = &messages[1].parts[0]
+            else {
+                panic!()
+            };
+            assert!(*is_error && !content.contains("exit code: 0"));
+            assert!(content.contains("output withheld") && content.contains("Never repeat"));
+            assert_eq!(content.starts_with("exit code: 7\n"), code.is_some());
+        }
+    }
+
+    #[test]
+    fn raw_provider_arguments_cannot_restore_an_omitted_shell_field() {
+        let mut messages = shell("echo status", "exit code: 0\n", false);
+        let plain = messages.clone();
+        prepare_command_results(&mut messages);
+        assert_eq!(messages, plain);
+        let Part::ToolCall(call) = &mut messages[0].parts[0] else {
+            panic!()
+        };
+        call.raw_arguments = Some(r#"{"cmd":"echo a\u0040example.invalid"}"#.into());
+        prepare_command_results(&mut messages);
+        let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
+        assert!(!wire.contains("example.invalid") && wire.contains("command withheld"));
     }
 }

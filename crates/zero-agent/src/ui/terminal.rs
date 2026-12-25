@@ -1,7 +1,7 @@
 //! Same-origin socket, one use only. The session proof stays in the paired tab.
 use super::{
-    Code, Duration, HeaderMap, Instant, IntoResponse, Response, Shared, State, check, header, same,
-    single, token,
+    Code, Credential, Duration, HeaderMap, Instant, IntoResponse, Response, Shared, State, header,
+    same, single, token,
 };
 use crate::relay::browser::{Action, Query};
 use axum::extract::{
@@ -11,6 +11,9 @@ use axum::extract::{
 use serde::Deserialize;
 use tokio::time::timeout;
 
+pub(super) fn idle() -> bool {
+    SOCKETS.available_permits() == 2
+}
 static SOCKETS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 #[derive(Deserialize)]
@@ -26,6 +29,7 @@ pub(super) struct Ticket {
     id: String,
     secret: String,
     created: Instant,
+    device: tokio::sync::watch::Receiver<()>,
 }
 
 pub(super) async fn issue(
@@ -33,7 +37,13 @@ pub(super) async fn issue(
     headers: HeaderMap,
     input: String,
 ) -> Result<Response, Code> {
-    check(&app, &headers)?;
+    let device = app
+        .auth
+        .lock()
+        .map_err(|_| Code::INTERNAL_SERVER_ERROR)?
+        .authorize(&headers, Credential::Tab)?
+        .viewers
+        .subscribe();
     let target: Target = serde_json::from_str(&input).map_err(|_| Code::BAD_REQUEST)?;
     if ![&target.session, &target.peer, &target.project]
         .into_iter()
@@ -51,6 +61,7 @@ pub(super) async fn issue(
         id,
         secret,
         created: Instant::now(),
+        device,
     });
     Ok(([(header::CONTENT_TYPE, "application/json")], data).into_response())
 }
@@ -64,21 +75,24 @@ pub(super) async fn open(
     if single(&headers, "origin") != Some(app.origin.as_str()) {
         return Err(Code::FORBIDDEN);
     }
-    {
-        let auth = app.auth.lock().map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
-        if auth.launch.is_some()
-            || !single(&headers, "cookie")
-                .is_some_and(|s| s.split(';').any(|kv| same(kv.trim(), &auth.cookie)))
-        {
-            return Err(Code::UNAUTHORIZED);
-        }
-    }
+    let viewer = app
+        .auth
+        .lock()
+        .map_err(|_| Code::INTERNAL_SERVER_ERROR)?
+        .by_cookie(&headers)
+        .ok_or(Code::UNAUTHORIZED)?
+        .viewers
+        .subscribe();
     let permit = SOCKETS.try_acquire().map_err(|_| Code::TOO_MANY_REQUESTS)?;
-    let ticket = app
+    let mut ticket = app
         .terminal
         .lock()
         .map_err(|_| Code::INTERNAL_SERVER_ERROR)?
-        .take_if(|t| t.created.elapsed() < Duration::from_secs(15) && same(&t.id, &id))
+        .take_if(|t| {
+            t.created.elapsed() < Duration::from_secs(15)
+                && same(&t.id, &id)
+                && viewer.same_channel(&t.device)
+        })
         .ok_or(Code::UNAUTHORIZED)?;
     Ok(ws
         .max_message_size(1024)
@@ -91,7 +105,11 @@ pub(super) async fn open(
                 return;
             };
             if same(&ticket.secret, &secret) {
-                serve(&app, &mut socket, ticket.target).await;
+                tokio::select! {
+                    biased;
+                    _ = ticket.device.changed() => (),
+                    _ = serve(&app, &mut socket, ticket.target) => (),
+                }
             }
         }))
 }

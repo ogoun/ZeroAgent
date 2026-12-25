@@ -100,6 +100,11 @@ pub(crate) fn forbids_tools(task: &str) -> bool {
     )
 }
 
+/// Only an unqualified request can resume execution without another choice.
+pub fn resume_intent(task: &str) -> bool {
+    continuation(task) && !answer_only_request(task)
+}
+
 pub(crate) fn continuation(task: &str) -> bool {
     // Полное совпадение. Не выбрасываем названия задач, условия и запреты.
     if answer_only_request(task) {
@@ -151,7 +156,7 @@ pub(crate) fn continuation(task: &str) -> bool {
     }
 }
 
-fn candidate(line: &str) -> Option<&str> {
+pub(crate) fn candidate(line: &str) -> Option<&str> {
     let s = line.trim().strip_prefix("ZeroAIMemory: [")?;
     let (status, rest) = s.split_once("] ")?;
     if !matches!(
@@ -328,6 +333,9 @@ pub(crate) async fn choose(st: &mut LoopState) -> Result<Option<Interrupt>, Loop
     let mut conv = crate::conversation::Conversation::from_messages(messages)?;
     st.refs = conv.persist(st.ctx.store()).await?.refs;
     st.conv = conv;
+    if let Some(work) = st.memory.work.as_mut() {
+        work.task_context = Some(line.to_owned());
+    }
     st.task = instruction;
     // Уточнение произошло до первого хода. Здесь нечего восстанавливать
     // из истории модели. Пустой блок resume заслонил бы выбранный шаг.

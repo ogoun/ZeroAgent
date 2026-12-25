@@ -7,7 +7,7 @@ mod operator;
 #[cfg(feature = "gateway")]
 pub use operator::operator_batch;
 #[cfg(feature = "gateway")]
-pub(crate) use operator::{prepare_operator_history, prepare_operator_results};
+pub(crate) use operator::{prepare_command_results, prepare_operator_history};
 mod privacy;
 mod secret;
 mod sse;

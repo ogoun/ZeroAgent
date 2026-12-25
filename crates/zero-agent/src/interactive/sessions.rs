@@ -323,26 +323,52 @@ async fn recover_copy(home: &Path, project: &Path, id: RunId, seq: Seq) -> Resul
         .ok_or_else(changed)
 }
 
+pub(super) enum Pick {
+    Empty,
+    Cancelled,
+    Ready(super::ResumeArgs, Option<Seq>),
+}
+
+pub(super) struct Continue {
+    pub current: Option<RunId>,
+    pub mode: za_protocol::RunMode,
+}
+
+fn linked(snap: &Value) -> bool {
+    snap["trusted"] == true
+        && snap["exposure"]["private"] != true
+        && snap["memory"]["recall_scope"].as_str().is_some_and(|s| {
+            s.strip_prefix("full:")
+                .is_some_and(|h| h.len() == 64 && h.bytes().all(|c| c.is_ascii_hexdigit()))
+        })
+}
+
 pub(super) async fn pick_pause(
     home: &Path,
     project: &Path,
     cfg: &super::AgentConfig,
     selected: Option<&str>,
-) -> Result<Option<super::ResumeArgs>, RunError> {
+    intent: Option<Continue>,
+) -> Result<Pick, RunError> {
     if !run::journal_dir(home, project)?
         .join(run::JOURNAL_FILE)
         .is_file()
     {
+        if intent.is_some() {
+            return Ok(Pick::Empty);
+        }
         notice!(
             "No saved tasks in this folder.",
             "В этой папке пока нет сохранённых задач."
         );
-        return Ok(None);
+        return Ok(Pick::Empty);
     }
     let store = run::inspect_resume(home, project, None).await?;
     let mask = za_memory::process_mask(memory_token_from_env().as_ref()).current();
     let mut rows = Vec::new();
     let mut ids = Vec::new();
+    let mut anchors = Vec::new();
+    let mut direct = false;
     let pending = store.pending_stops().await?;
     // inspect_resume holds the exclusive project journal lock. A running
     // snapshot here has no active writer, even after an abrupt shutdown.
@@ -352,7 +378,7 @@ pub(super) async fn pick_pause(
         .into_iter()
         .map(|(id, a)| (id, Some(a), None))
         .chain(resumable.into_iter().map(|id| (id, None, None)))
-        .take(10)
+        .take(if intent.is_some() { usize::MAX } else { 10 })
         .chain(cancelled.into_iter().map(|(id, seq)| (id, None, Some(seq))))
     {
         if ids.iter().any(|&(seen, _)| seen == id) {
@@ -363,6 +389,34 @@ pub(super) async fn pick_pause(
             continue;
         }
         let snap = snapshot.as_ref().map_or(&Value::Null, |(_, s)| s);
+        if let Some(ref auto) = intent {
+            if action.is_some()
+                || fork.is_some()
+                || auto.current.is_some_and(|r| r != id)
+                || !linked(snap)
+                || store.pending_stop(id).await?.is_some()
+            {
+                continue;
+            }
+            // A scheduled job or non-interactive launch may also have a full
+            // memory session. Never silently take it over from chat.
+            let origin = &snap["memory"]["work"]["interactive"];
+            let legacy_unknown = origin.is_null()
+                && store
+                    .audit_by(audit_action::TERMINAL_CONTEXT, &id.to_string())
+                    .await?
+                    .is_empty();
+            // Older operator runs had no terminal-context audit. Require an
+            // explicit selection when their original owner cannot be proven.
+            if origin == false || (legacy_unknown && snap["operator_scope"].is_null()) {
+                continue;
+            }
+            direct = !legacy_unknown
+                && snap["setup"]["endpoint"].as_str() == selected
+                && selected.is_some()
+                && snap["setup"]["run_mode"] == json!(auto.mode)
+                && snap["counters"]["operator_unresolved"] != true;
+        }
         if fork.is_some() && !recoverable(snap) {
             continue;
         }
@@ -372,6 +426,10 @@ pub(super) async fn pick_pause(
             EventKind::RunStatus
         };
         let status = store.latest_event(id, kind).await?;
+        anchors.push(status.as_ref().map(|e| e.seq));
+        if status.is_none() {
+            direct = false
+        }
         let label = if fork.is_some() {
             copy(
                 "Cancelled · continue in a copy",
@@ -382,12 +440,30 @@ pub(super) async fn pick_pause(
         };
         let mut row = Preview::new(
             id,
-            snap["task"].as_str().unwrap_or_default(),
+            snap["memory"]["work"]["task_context"]
+                .as_str()
+                .or_else(|| snap["memory"]["work"]["goal"].as_str())
+                .or_else(|| snap["task"].as_str())
+                .unwrap_or_default(),
             status.map(|e| e.ts),
             label,
             &mask,
         );
         row.identify(store.fork_source(id).await?);
+        if snap["counters"]["operator_unresolved"] == true {
+            row.task.push_str(copy(
+                "\nOperator outcome unknown. Verify receipts before changes.",
+                "\nРезультат Оператора неизвестен. Сначала сверьте квитанции.",
+            ));
+        }
+        if let Some(latest) = snap["memory"]["work"]["history"]
+            .as_array()
+            .and_then(|v| v.last())
+            .and_then(Value::as_str)
+        {
+            row.task
+                .push_str(&format!("\n{}", visible(&mask, latest, 256)));
+        }
         if let Some(step) = snap["step"].as_u64() {
             let saved = snap["setup"]["endpoint"].as_str().unwrap_or_default();
             row.progress(
@@ -450,13 +526,21 @@ pub(super) async fn pick_pause(
     }
     drop(store);
     if rows.is_empty() {
+        if intent.is_some() {
+            return Ok(Pick::Empty);
+        }
         notice!(
             "No paused or recoverable tasks in this folder. For completed conversations use /history.",
             "В этой папке нет задач на паузе или доступных для восстановления. Завершённые диалоги доступны через /history."
         );
     }
-    let Some((i, switch)) = choose(&rows, false)? else {
-        return Ok(None);
+    let (i, switch) = if direct && rows.len() == 1 {
+        eprintln!("{} · {}", rows[0].title, rows[0].status);
+        (0, false)
+    } else if let Some(choice) = choose(&rows, false)? {
+        choice
+    } else {
+        return Ok(Pick::Cancelled);
     };
     let (id, fork) = ids[i];
     let model = selected.filter(|_| switch).map(str::to_owned);
@@ -472,7 +556,7 @@ pub(super) async fn pick_pause(
             "Переключиться на {name} и передать этому подключению историю задачи с результатами инструментов?"
         ))? != Some(true)
         {
-            return Ok(None);
+            return Ok(Pick::Cancelled);
         }
     }
     let run = if let Some(seq) = fork {
@@ -487,17 +571,36 @@ pub(super) async fn pick_pause(
     } {
         eprintln!("{action}");
     }
-    Ok(Some(super::ResumeArgs {
-        run,
-        explicit: true,
-        model,
-        input: None,
-    }))
+    Ok(Pick::Ready(
+        super::ResumeArgs {
+            run,
+            explicit: true,
+            model,
+            input: None,
+        },
+        intent.and(anchors[i]),
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resume_requires_full_trusted_and_non_private() {
+        let mut s = serde_json::json!({"trusted":true,"memory":{"recall_scope":format!("full:{}","2".repeat(64))}});
+        assert!(super::linked(&s));
+        s["trusted"] = false.into();
+        assert!(!super::linked(&s));
+        s["trusted"] = true.into();
+        s["exposure"] = serde_json::json!({"private":true});
+        assert!(!super::linked(&s));
+        s["exposure"] = serde_json::Value::Null;
+        for prefix in ["full:offline:", "read:", ""] {
+            s["memory"]["recall_scope"] = format!("{prefix}{}", "3".repeat(64)).into();
+            assert!(!super::linked(&s));
+        }
+    }
 
     #[test]
     fn mask_before_clipping_and_never_emit_terminal_controls() {

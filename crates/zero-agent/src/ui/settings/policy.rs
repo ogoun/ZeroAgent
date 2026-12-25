@@ -92,8 +92,12 @@ fn describe(global: &PolicyConfig, local: Option<&PolicyConfig>) -> Option<Value
     }))
 }
 
-pub(super) async fn read(home: &Path, project: &Path) -> Option<Value> {
-    let set = trusted_files(home, project).await.ok()?;
+pub(super) async fn read(
+    home: &Path,
+    project: &Path,
+    active: Option<&za_store::ProjectStore>,
+) -> Option<Value> {
+    let set = trusted_files(home, project, active).await.ok()?;
     let home = home.to_owned();
     let path = project.to_owned();
     tokio::task::spawn_blocking(move || {

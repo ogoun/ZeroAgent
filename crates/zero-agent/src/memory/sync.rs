@@ -1,6 +1,6 @@
 //! Карта, сверка ссылок и отчёты только с согласия пользователя. Модель не
 //! выбирает программу, аргументы, каталог, сервер или учетные данные.
-use super::{JournalAccess, ProjectAccess, checked_binding, project_access, setup};
+use super::{JournalAccess, ProjectAccess, checked_binding_with_reader, project_access, setup};
 use crate::{
     home,
     run::{RunError, canonical_project},
@@ -140,7 +140,16 @@ pub(super) async fn writable(
     home: &Path,
     project: &Path,
 ) -> Result<(za_memory::RunBinding, crate::trust::TrustSet), RunError> {
-    let (b, set) = checked_binding(home, project, JournalAccess::ReadOnly, None).await?;
+    writable_with_reader(home, project, None).await
+}
+
+pub(super) async fn writable_with_reader(
+    home: &Path,
+    project: &Path,
+    reader: Option<&ProjectStore>,
+) -> Result<(za_memory::RunBinding, crate::trust::TrustSet), RunError> {
+    let (b, set) =
+        checked_binding_with_reader(home, project, JournalAccess::ReadOnly, None, reader).await?;
     let set = set.ok_or(RunError::Recall(TRUST))?;
     if !b.trusted
         || !b.binding.writable

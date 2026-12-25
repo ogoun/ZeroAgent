@@ -3,6 +3,7 @@
 .agent-tree textarea{border:1px solid var(--line);background:var(--paper)}
 .agent-tree .controls{display:flex;flex-wrap:wrap;gap:6px;padding:4px 0}
 .agent-tree summary{cursor:pointer;padding:7px 0}
-.agent-tree time{float:right;color:var(--muted)}
+.agent-tree time{display:inline-block;margin-inline-start:.85em;color:var(--muted)}
+.agent-tree .local-helper{padding-top:6px;border-bottom:1px solid var(--line)}
 .agent-tree .meter{color:var(--muted)}
 .agent-tree p{color:var(--muted);margin:2px 0 6px}

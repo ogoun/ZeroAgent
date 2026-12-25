@@ -31,11 +31,13 @@ window.memory=async (id,request,view,act,loadModule)=>{
     const list=add(d,'section');
     function render(data){
       first.disabled=false;
-      retry.disabled=!data.pending;
+      retry.disabled=!act||!data.pending;
       more.hidden=!data.next;
       more.disabled=false;
       more.onclick=()=>read(data.next);
       note.textContent=data.error||('Ожидают отправки '+data.pending+' · Ошибки '+data.failed+
+        (data.overdue?' · ждут 30 дней и дольше '+data.overdue:'')+
+        (data.high_volume?' · в очереди не менее 10 000 записей':'')+
         (data.failed?'. Повтор касается только ожидающих записей.':''));
       list.replaceChildren();
       for(const [key,date,failed,n,reason] of data.rows||[]){

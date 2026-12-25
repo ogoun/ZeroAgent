@@ -17,6 +17,9 @@ for(const name of ['app.js','app.css','index.html']) {
 }
 console.log('ZeroAgent UI', lang,size, 'bytes, gzip',compressed);
 if(size>96*1024 || compressed>32*1024) throw Error('UI exceeds 96 KiB raw or 32 KiB compressed');
+for(const [file,kib] of [['Tree.js',9],['devices.js',5],['reference.js',2],['sessionLink.js',2],['viewMode.js',3]]) {
+  if(read(file).length>kib*1024)throw Error(file+' exceeds its lazy budget');
+}
 if(read('access.js').length>2048) throw Error('Sign-in exceeds its lazy budget');
 const timeline=Buffer.concat(['timeline.js','timeline.css'].map(name=>read(name)));
 if(read('models.js').length>4*1024) throw Error('Model picker exceeds its lazy budget');

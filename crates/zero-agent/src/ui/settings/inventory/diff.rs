@@ -64,13 +64,14 @@ pub(in crate::ui::settings) async fn diff(
     project: &Path,
     token: Option<za_memory::Token>,
     (name, index): (String, u16),
+    active: Option<&za_store::ProjectStore>,
 ) -> Option<Value> {
     let pack = managed::package(&name)?;
     let (file, bundled) = pack.files.into_iter().nth(usize::from(index))?;
     if bundled.len() > MAX {
         return None;
     }
-    let trust = trusted_files(home, project).await.ok()??;
+    let trust = trusted_files(home, project, active).await.ok()??;
     let snapshot = trust.clone();
     let (cfg, _, _) = base(home)?;
     let (root, profile) = (project.to_owned(), home.to_owned());
@@ -119,7 +120,7 @@ pub(in crate::ui::settings) async fn diff(
     })
     .await
     .ok()??;
-    (trusted_files(home, project).await.ok()?? == trust).then(|| json!({"lines":text}))
+    (trusted_files(home, project, active).await.ok()?? == trust).then(|| json!({"lines":text}))
 }
 
 #[cfg(test)]

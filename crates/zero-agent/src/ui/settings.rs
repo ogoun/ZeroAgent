@@ -236,6 +236,10 @@ impl Preferences {
 #[serde(untagged, deny_unknown_fields)]
 enum Request {
     Show(u64),
+    Reference {
+        id: u64,
+        reference: String,
+    },
     Policy {
         id: u64,
         policy: bool,
@@ -374,7 +378,7 @@ pub(super) fn base(home: &Path) -> Option<(AgentConfig, String, bool)> {
     Some((cfg, src, env.is_some()))
 }
 
-fn response(value: Value) -> Response {
+pub(super) fn response(value: Value) -> Response {
     (
         [(header::CONTENT_TYPE, "application/json")],
         value.to_string(),
@@ -444,6 +448,18 @@ pub(super) async fn show(
     let progress = matches!(request, Request::Progress { .. });
     let (id, save) = match request {
         Request::Show(id) => (id, None),
+        Request::Reference { id, reference } => {
+            app.session.visible_project(id).ok_or(Code::CONFLICT)?;
+            return Ok(response(match reference.as_str() {
+                "/help" => {
+                    json!({"help": if english {include_str!("../interactive/help.en.txt")} else {crate::interactive::HELP}})
+                }
+                "/schedule status" => {
+                    json!({"scheduler": app.session.scheduler.as_ref().map(|d| d.status())})
+                }
+                _ => return Err(Code::BAD_REQUEST),
+            }));
+        }
         Request::Resources { id, resources } => {
             if !resources {
                 return Err(Code::BAD_REQUEST);
@@ -459,7 +475,7 @@ pub(super) async fn show(
             // Timing is optional. A busy or absent journal must not prevent
             // opening the picker. Only enrich aliases the UI already knows.
             if rows["general"] == false
-                && let Some((home, project)) = s.current_project(id)
+                && let Some((home, project)) = s.visible_project(id)
                 && let Ok(guard) = s.reading_journal.clone().try_lock_owned()
                 && let Ok(Some(stats)) = tokio::task::spawn_blocking(move || {
                     let _guard = guard;
@@ -495,12 +511,13 @@ pub(super) async fn show(
                 return Err(Code::BAD_REQUEST);
             }
             let s = &app.session;
-            let (home, project) = s.current_project(id).ok_or(Code::CONFLICT)?;
+            let (home, project) = s.visible_project(id).ok_or(Code::CONFLICT)?;
             let _guard = s
                 .reading_journal
                 .clone()
                 .try_lock_owned()
                 .map_err(|_| Code::TOO_MANY_REQUESTS)?;
+            let run = run.or_else(|| s.viewed_run(id));
             let task = tokio::task::spawn_blocking(move || {
                 let dir = match crate::run::existing_journal(&home, &project) {
                     Ok(dir) => dir,
@@ -515,9 +532,13 @@ pub(super) async fn show(
             .map_err(|_| Code::SERVICE_UNAVAILABLE)??;
             let data = match task {
                 Some((dir, root)) => {
-                    let store = crate::journal::open_read_only_async(&dir)
-                        .await
-                        .map_err(|_| Code::SERVICE_UNAVAILABLE)?;
+                    let store = match s.view_store(id) {
+                        Some(store) if store.journal_directory() == dir => store,
+                        Some(_) => return Err(Code::CONFLICT),
+                        None => crate::journal::open_read_only_async(&dir)
+                            .await
+                            .map_err(|_| Code::SERVICE_UNAVAILABLE)?,
+                    };
                     if evidence {
                         let report = crate::inspect::evidence(&store, root)
                             .await
@@ -533,7 +554,7 @@ pub(super) async fn show(
                 }
                 None => Value::Null,
             };
-            s.current_project(id).ok_or(Code::CONFLICT)?;
+            s.visible_project(id).ok_or(Code::CONFLICT)?;
             return Ok(response(data));
         }
         Request::Task { id, details, run }
@@ -546,7 +567,8 @@ pub(super) async fn show(
                 return Err(Code::BAD_REQUEST);
             }
             let s = &app.session;
-            let (home, project) = s.current_project(id).ok_or(Code::CONFLICT)?;
+            let run = run.or_else(|| s.viewed_run(id));
+            let (home, project) = s.visible_project(id).ok_or(Code::CONFLICT)?;
             let guard = s
                 .reading_journal
                 .clone()
@@ -572,7 +594,7 @@ pub(super) async fn show(
             })
             .await
             .map_err(|_| Code::SERVICE_UNAVAILABLE)??;
-            s.current_project(id).ok_or(Code::CONFLICT)?;
+            s.visible_project(id).ok_or(Code::CONFLICT)?;
             return Ok(response(data));
         }
         Request::Schedule {
@@ -584,7 +606,7 @@ pub(super) async fn show(
                 return Err(Code::BAD_REQUEST);
             }
             let s = &app.session;
-            let (home, project) = s.current_project(id).ok_or(Code::CONFLICT)?;
+            let (home, project) = s.visible_project(id).ok_or(Code::CONFLICT)?;
             let guard = s
                 .reading_journal
                 .clone()
@@ -603,7 +625,7 @@ pub(super) async fn show(
             .await
             .map_err(|_| Code::SERVICE_UNAVAILABLE)?
             .map_err(|_| Code::SERVICE_UNAVAILABLE)?;
-            s.current_project(id).ok_or(Code::CONFLICT)?;
+            s.visible_project(id).ok_or(Code::CONFLICT)?;
             return Ok(response(value));
         }
         Request::Projects { id, projects } => {
@@ -644,7 +666,7 @@ pub(super) async fn show(
                 })
                 .transpose()?;
             let s = &app.session;
-            let (home, project) = s.current_project(id).ok_or(Code::CONFLICT)?;
+            let (home, project) = s.visible_project(id).ok_or(Code::CONFLICT)?;
             let guard = s
                 .reading_journal
                 .clone()
@@ -663,7 +685,7 @@ pub(super) async fn show(
             })
             .await
             .map_err(|_| Code::SERVICE_UNAVAILABLE)??;
-            s.current_project(id).ok_or(Code::CONFLICT)?;
+            s.visible_project(id).ok_or(Code::CONFLICT)?;
             return Ok(response(value));
         }
         Request::Policy { id, policy } => {
@@ -671,26 +693,34 @@ pub(super) async fn show(
                 return Err(Code::BAD_REQUEST);
             }
             let s = &app.session;
-            let (home, project) = s.current_project(id).ok_or(Code::CONFLICT)?;
+            let (home, project) = s.visible_project(id).ok_or(Code::CONFLICT)?;
             let _guard = s
                 .reading_journal
                 .try_lock()
                 .map_err(|_| Code::TOO_MANY_REQUESTS)?;
-            let value = policy::read(&home, &project).await.ok_or(Code::CONFLICT)?;
-            s.current_project(id).ok_or(Code::CONFLICT)?;
+            let value = policy::read(&home, &project, s.view_store(id).as_ref())
+                .await
+                .ok_or(Code::CONFLICT)?;
+            s.visible_project(id).ok_or(Code::CONFLICT)?;
             return Ok(response(value));
         }
         Request::PackDiff { id, pack_diff } => {
             let s = &app.session;
-            let (home, project) = s.current_project(id).ok_or(Code::CONFLICT)?;
+            let (home, project) = s.visible_project(id).ok_or(Code::CONFLICT)?;
             let _guard = s
                 .reading_journal
                 .try_lock()
                 .map_err(|_| Code::TOO_MANY_REQUESTS)?;
-            let value = inventory::diff(&home, &project, s.memory.token(), pack_diff)
-                .await
-                .ok_or(Code::CONFLICT)?;
-            s.current_project(id).ok_or(Code::CONFLICT)?;
+            let value = inventory::diff(
+                &home,
+                &project,
+                s.memory.token(),
+                pack_diff,
+                s.view_store(id).as_ref(),
+            )
+            .await
+            .ok_or(Code::CONFLICT)?;
+            s.visible_project(id).ok_or(Code::CONFLICT)?;
             return Ok(response(value));
         }
         Request::Inventory { id, page, filter } => {
@@ -698,7 +728,7 @@ pub(super) async fn show(
                 return Err(Code::BAD_REQUEST);
             }
             let s = &app.session;
-            let (home, project) = s.current_project(id).ok_or(Code::CONFLICT)?;
+            let (home, project) = s.visible_project(id).ok_or(Code::CONFLICT)?;
             let _guard = s
                 .reading_journal
                 .try_lock()
@@ -708,10 +738,18 @@ pub(super) async fn show(
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .clone();
-            let value = inventory::read(&home, &project, &prefs, s.memory.token(), page, &filter)
-                .await
-                .ok_or(Code::CONFLICT)?;
-            s.current_project(id).ok_or(Code::CONFLICT)?;
+            let value = inventory::read(
+                &home,
+                &project,
+                &prefs,
+                s.memory.token(),
+                page,
+                &filter,
+                s.view_store(id).as_ref(),
+            )
+            .await
+            .ok_or(Code::CONFLICT)?;
+            s.visible_project(id).ok_or(Code::CONFLICT)?;
             return Ok(response(value));
         }
         Request::Probe { id, port, gpu } => {
@@ -758,7 +796,12 @@ pub(super) async fn show(
         } => (id, Some((values, remember))),
     };
     let s = &app.session;
-    let (home, project) = s.current_project(id).ok_or(Code::CONFLICT)?;
+    let (home, project) = if save.is_some() {
+        s.current_project(id)
+    } else {
+        s.visible_project(id)
+    }
+    .ok_or(Code::CONFLICT)?;
     let _guard = s
         .reading_journal
         .try_lock()
@@ -800,20 +843,21 @@ pub(super) async fn show(
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
-    let data = snapshot(&home,&project,&s.memory,s.current_memory_mode(),&prefs,english)
+    let data = snapshot(&home,&project,&s.memory,s.current_memory_mode(),&prefs,english,s.view_store(id).as_ref())
         .await
         .unwrap_or_else(|| {
             json!({"error":"Не удалось прочитать настройки. Проверьте конфигурацию и журнал проекта."})
         });
-    s.current_project(id).ok_or(Code::CONFLICT)?;
+    s.visible_project(id).ok_or(Code::CONFLICT)?;
     Ok(preferences(data))
 }
 
 pub(super) async fn trusted_files(
     home: &Path,
     project: &Path,
+    active: Option<&za_store::ProjectStore>,
 ) -> Result<Option<crate::trust::TrustSet>, ()> {
-    Ok(trusted_snapshot(home, project, None)
+    Ok(trusted_snapshot(home, project, active)
         .await?
         .map(|(_, trust)| trust))
 }
@@ -853,8 +897,9 @@ async fn project_config(
     home: &Path,
     project: &Path,
     memory: &super::memory::Profile,
+    active: Option<&za_store::ProjectStore>,
 ) -> Option<(ProjectConfig, Binding)> {
-    let Some(set) = trusted_files(home, project).await.ok()? else {
+    let Some(set) = trusted_files(home, project, active).await.ok()? else {
         return Some((ProjectConfig::default(), Binding::Untrusted));
     };
     let cfg = if let Some(src) = crate::trust::read_trusted(project, &set, PROJECT_CONFIG).ok()? {
@@ -892,6 +937,7 @@ async fn snapshot(
     mode: crate::memory::MemoryMode,
     profile_settings: &Profile,
     english: bool,
+    active: Option<&za_store::ProjectStore>,
 ) -> Option<Value> {
     let prefs = &profile_settings.values;
     let remembered = profile_settings.saved.is_some();
@@ -914,7 +960,7 @@ async fn snapshot(
         (name, field)
     };
     let (profile, enabled, token) = memory.origin();
-    let (local, binding) = project_config(home, project, memory).await?;
+    let (local, binding) = project_config(home, project, memory, active).await?;
     let trusted = !matches!(binding, Binding::Untrusted);
     let file = match &binding {
         Binding::Untrusted => "Нужно доверие".to_owned(),

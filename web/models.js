@@ -1,13 +1,10 @@
+import {el} from './viewMode.js';
 // Profile metadata is session-bound. Selection goes through the normal prompt ID.
 window.models=async(id,request,send,act,loadModule)=>{
   const load=opts=>request({id,...opts},undefined,'settings');
   const data=await load({connections:true});
   if(document.querySelector('dialog[open]'))return;
-  function el(parent,tag,text='',cls=''){
-    const node=document.createElement(tag);
-    node.textContent=text;node.className=cls;parent.append(node);
-    return node;
-  }
+
   const d=el(document.body,'dialog','','palette prefs');
   d.onclose=()=>d.remove();
   d.setAttribute('aria-label','Выбор модели');
@@ -37,6 +34,11 @@ window.models=async(id,request,send,act,loadModule)=>{
     const t=row.timing;
     if(t)el(box,'p','Последняя задача · замеров '+t.calls+' · '+t.speed.toLocaleString('ru',{maximumFractionDigits:1})+
       ' ток/с · до первого токена '+t.first+' мс в среднем');
+    if(!act){
+      if(row.active)el(box,'strong','Выбрано');
+      if(data.helper===row.id)el(box,'strong','Локальный помощник');
+      continue;
+    }
     const nav=el(box,'nav','','prefs-actions');
     const select=el(nav,'button',row.active?'Выбрано':'Выбрать',row.active?'':'primary');
     select.disabled=row.active;
@@ -89,7 +91,7 @@ window.models=async(id,request,send,act,loadModule)=>{
       };
     }
   }
-  if(!data.general){
+  if(act&&!data.general){
     const connect=el(d,'button','Подключить llama.cpp','primary');
     connect.onclick=async()=>{
       connect.disabled=true;

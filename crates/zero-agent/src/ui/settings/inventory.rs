@@ -105,10 +105,11 @@ pub(super) async fn read(
     token: Option<za_memory::Token>,
     page: u16,
     filter: &str,
+    active: Option<&za_store::ProjectStore>,
 ) -> Option<Value> {
     let (mut cfg, _, _) = base(home)?;
     prefs.apply(&mut cfg).ok()?;
-    let set = trusted_files(home, project).await.ok()?;
+    let set = trusted_files(home, project, active).await.ok()?;
     let mut items = vec![];
     let mask = za_memory::process_mask(token.as_ref()).current();
     let safe = |name: &str| {
@@ -181,7 +182,7 @@ pub(super) async fn read(
     } else {
         items.push(json!(["Навыки", "Выключены", "Настройки → Изменить"]));
     }
-    if trusted_files(home, project).await.ok()? != set {
+    if trusted_files(home, project, active).await.ok()? != set {
         return None;
     }
     // Match only visible text. Filtering instructions or paths here would

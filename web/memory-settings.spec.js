@@ -233,6 +233,17 @@ test('node chat uses selected memory, writes in this solution and keeps local to
         await ask(mode==='full'?'Проверь консоль на узле lab':'Проверь список всех узлов проекта');
         if(mode==='full'){
           await expect.poll(()=>reqs.length,{timeout:15000}).toBe(1);
+          const input=page.getByLabel('Задача',{exact:true});
+          await input.fill('Черновик во время задачи');
+          const tab=page.waitForEvent('popup');
+          await button('Сеанс в ZeroAIMemory').click();
+          const session=await tab;
+          await expect(session).toHaveURL(srv.address+'/#/sessions/'+state.session.id);
+          expect(await session.evaluate(()=>window.opener===null)).toBe(true);
+          await session.close();
+          await expect(input).toHaveValue('Черновик во время задачи');
+          await input.clear();
+          await expect(page.locator('.badge')).toHaveText('В работе');
           await button('Пауза').click();
           await ready();
           await ask('/resume');
@@ -607,7 +618,11 @@ test('address edited in the UI, protected token, restart, no command or echo',as
     await expect(page.locator('.feed')).toContainText('Привязка сохранена');
     await expect(question).toContainText('Разрешить поиск и чтение');
     await expect(shortcut).toContainText('подтвердите доступ');
-    await expect(shortcut).toBeDisabled();
+    await expect(shortcut).toBeEnabled();
+    await shortcut.click();
+    await expect(page.locator('dialog.project-memory')).toContainText('доступны для просмотра');
+    await page.keyboard.press('Escape');
+    await expect(question).toContainText('Разрешить поиск и чтение');
     await expect(question).toContainText('[y/N]');
     await page.getByText('Нет (N)',{exact:true}).click();
     await expect(page.locator('.feed')).toContainText('Доступ проекта к памяти не предоставлен');

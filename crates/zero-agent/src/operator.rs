@@ -13,7 +13,7 @@ mod recipes;
 mod registry;
 mod runner;
 mod service;
-mod update;
+pub(crate) mod update;
 use crate::ui::profile::{CONTROLLER, NODE, ProfileFile};
 use registry::Registry;
 use serde::{Serialize, de::DeserializeOwned};

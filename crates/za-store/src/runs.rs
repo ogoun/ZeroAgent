@@ -155,14 +155,16 @@ impl ProjectStore {
         self.read(move |c| {
             let mut query = c.prepare(
                 "SELECT id FROM runs WHERE parent_id IS NULL AND role = ?1 \
-                 AND status IN (?2, ?3, ?4) ORDER BY updated_at DESC, id DESC LIMIT 10",
+                 AND status IN (?2, ?3, ?4) ORDER BY updated_at DESC, id DESC LIMIT ?5",
             )?;
             let ids = query.query_map(
                 params![
                     name_of(RunRole::Top)?,
                     name_of(first)?,
                     name_of(second)?,
-                    third.map(name_of).transpose()?
+                    third.map(name_of).transpose()?,
+                    // A hidden paused task would make automatic selection ambiguous.
+                    if third.is_some() { -1 } else { 10 }
                 ],
                 |row| row.get::<_, Vec<u8>>(0),
             )?;

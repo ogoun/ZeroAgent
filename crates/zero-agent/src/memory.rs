@@ -252,6 +252,16 @@ async fn checked_binding(
     access: JournalAccess,
     run: Option<RunId>,
 ) -> Result<(ProjectBinding, Option<TrustSet>), RunError> {
+    checked_binding_with_reader(home, project, access, run, None).await
+}
+
+async fn checked_binding_with_reader(
+    home: &Path,
+    project: &Path,
+    access: JournalAccess,
+    run: Option<RunId>,
+    reader: Option<&za_store::ProjectStore>,
+) -> Result<(ProjectBinding, Option<TrustSet>), RunError> {
     let project_id = crate::home::project_id(project).map_err(|source| RunError::Io {
         what: "каталог проекта",
         path: project.to_path_buf(),
@@ -263,9 +273,11 @@ async fn checked_binding(
         source,
     })?;
     let set = if dir.join(JOURNAL_FILE).is_file() {
-        let store = match access {
-            JournalAccess::ReadWrite => open_retrying_async(&dir).await?,
-            JournalAccess::ReadOnly => open_read_only_async(&dir).await?,
+        let store = match (access, reader) {
+            (JournalAccess::ReadWrite, None) => open_retrying_async(&dir).await?,
+            (JournalAccess::ReadOnly, None) => open_read_only_async(&dir).await?,
+            (JournalAccess::ReadOnly, Some(db)) if db.journal_directory() == dir => db.clone(),
+            (_, Some(_)) => return Err(RunError::Recall("Изменился журнал проекта.")),
         };
         if let Some(run) = run
             && store.get_run(run).await?.is_none()

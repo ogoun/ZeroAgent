@@ -28,7 +28,7 @@ window.taskDetails=async(id,request,view,act,loadModule)=>{
   const body=el(d,'section');
   body.setAttribute('aria-live','polite');
   const headings=['Расход','Время','Память','Сеть'];
-  let data, index=view==='/network'?3:view==='/stats'?1:0;
+  let data, index=view==='/network'?3:view==='/stats'?1:view==='/cost memory'?2:0;
   headings.forEach((name,i)=>el(nav,'button',name).onclick=()=>{index=i;show()});
   const fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:6});
   function line(label,detail){

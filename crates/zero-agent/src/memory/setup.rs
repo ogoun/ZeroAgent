@@ -25,17 +25,43 @@ pub(super) async fn catch_up(
         return Ok(());
     };
     if saved["trusted"] != true
+        || saved["exposure"]["private"] == true
         || saved["memory"]["recall_scope"] != scope
         || !port.previous_session(id).await
     {
         return Ok(());
     }
     let m = &saved["memory"];
+    let mut summary = m["compact_summary"].as_str().map(str::to_owned);
+    if let Some(work) = m["work"].as_object() {
+        let mut lines = summary.into_iter().collect::<Vec<_>>();
+        if let Some(history) = work.get("history").and_then(|v| v.as_array()) {
+            for row in history
+                .iter()
+                .rev()
+                .take(6)
+                .rev()
+                .filter_map(|v| v.as_str())
+            {
+                lines.push(row.to_owned());
+            }
+        }
+        if let Some(card) = work.get("task_context").and_then(|v| v.as_str()) {
+            lines.push(format!("Selected memory task {card}"));
+        }
+        if let Some(goal) = work.get("goal").and_then(|v| v.as_str()) {
+            lines.push(format!("Goal {goal}"));
+        }
+        if !ended || saved["counters"]["operator_unresolved"] == true {
+            lines.push("Interrupted or unconfirmed. Verify live state and job receipts. Do not retry changes.".into());
+        }
+        summary = Some(lines.join("\n"));
+    }
     let note = SessionNote {
         trigger: snapshot_trigger::CATCH_UP,
         status: if ended { "complete" } else { "partial" },
         taken_at: Some(taken_at),
-        summary: m["compact_summary"].as_str().map(str::to_owned),
+        summary,
         prompts: saved["task"]
             .as_str()
             .map(str::to_owned)

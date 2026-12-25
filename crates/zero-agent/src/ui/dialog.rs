@@ -35,6 +35,8 @@ struct Log {
     home: Option<PathBuf>,
     project: Option<PathBuf>,
     catalog_root: Option<PathBuf>,
+    conversation: Option<Vec<u8>>,
+    restored: Option<(PathBuf, Vec<u8>)>,
     memory_mode: crate::memory::MemoryMode,
     edit_mode: Option<za_protocol::RunMode>,
     archive: Option<Archive>,
@@ -44,22 +46,35 @@ struct Log {
     resource_gateway: Option<(za_llm::Gateway, std::time::Instant)>,
     models: BTreeMap<String, String>,
     connections: serde_json::Value,
+    helper: Option<(String, bool)>,
     inputs: Option<channel::Sender<Input>>,
     stops: Option<channel::Sender<Stop>>,
     closed: bool,
 }
 
 impl Log {
+    // A view follows the local run, or the current prompt while it waits for input.
+    // Only the ready prompt grants edit access.
+    fn can_view(&self, id: u64) -> bool {
+        if self.closed {
+            return false;
+        }
+        match &self.active {
+            Some((seq, _)) => self.project.is_some() && *seq == id,
+            None => self
+                .current_prompt(id)
+                .is_some_and(|kind| kind == "ready" || self.project.is_some()),
+        }
+    }
+
+    fn current_prompt(&self, id: u64) -> Option<&str> {
+        let (prompt, _) = self.waiting.as_ref()?;
+        let event = self.events.back()?;
+        (!self.closed && *prompt == id && event.id == id).then_some(event.kind.as_str())
+    }
+
     fn ready_for(&self, id: u64) -> bool {
-        !self.closed
-            && self
-                .waiting
-                .as_ref()
-                .is_some_and(|(prompt, _)| *prompt == id)
-            && self
-                .events
-                .back()
-                .is_some_and(|e| e.id == id && e.kind == "ready")
+        self.current_prompt(id) == Some("ready")
     }
 
     fn push(&mut self, kind: &'static str, text: String) -> u64 {
@@ -123,6 +138,14 @@ impl Log {
             text: text.into(),
         }])
     }
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Restart {
+    project: PathBuf,
+    conversation: String,
+    events: Vec<Item>,
+    ru: bool,
 }
 
 #[derive(Clone)]
@@ -424,9 +447,33 @@ impl Session {
         Some((log.home.clone()?, log.project.clone()?))
     }
 
+    pub(super) fn visible_project(&self, id: u64) -> Option<(PathBuf, PathBuf)> {
+        let log = self.lock();
+        if !log.can_view(id) {
+            return None;
+        }
+        Some((log.home.clone()?, log.project.clone()?))
+    }
+
+    // The active run owns journal.lock. Reuse its store only for read-only panels
+    // of this exact project and run, including while an approval is pending.
+    pub(super) fn view_store(&self, id: u64) -> Option<za_store::ProjectStore> {
+        let log = self.lock();
+        let (seq, ctl) = log.active.as_ref()?;
+        (*seq == id && log.can_view(id) && log.project.is_some()).then(|| ctl.store().clone())
+    }
+
+    pub(super) fn viewed_run(&self, id: u64) -> Option<za_protocol::RunId> {
+        let log = self.lock();
+        log.active
+            .as_ref()
+            .filter(|(seq, _)| *seq == id)
+            .map(|(_, ctl)| ctl.run_id())
+    }
+
     pub(super) fn catalog(&self, id: u64) -> Option<(PathBuf, PathBuf, bool)> {
         let log = self.lock();
-        if !log.ready_for(id) {
+        if !log.can_view(id) {
             return None;
         }
         Some((
@@ -438,7 +485,7 @@ impl Session {
 
     pub(super) fn resource_source(&self, id: u64) -> Option<super::resources::Source> {
         let log = self.lock();
-        if log.ready_for(id) {
+        if log.active.is_none() && log.can_view(id) {
             return Some(super::resources::Source::Idle(
                 za_res::MonitorConfig::from_resources(
                     &log.resource_config,
@@ -448,11 +495,7 @@ impl Session {
                 ),
             ));
         }
-        if log.closed
-            || log.waiting.is_some()
-            || log.project.is_none()
-            || log.active.as_ref()?.0 != id
-        {
+        if log.closed || log.project.is_none() || log.active.as_ref()?.0 != id {
             return None;
         }
         let (gateway, start) = log.resource_gateway.as_ref()?;
@@ -464,7 +507,7 @@ impl Session {
 
     pub(super) fn model_choices(&self, id: u64) -> Option<serde_json::Value> {
         let log = self.lock();
-        if !log.ready_for(id) {
+        if !log.can_view(id) {
             return None;
         }
         Some(log.connections.clone())
@@ -487,8 +530,7 @@ impl Session {
         })
     }
 
-    /// Only the read-only workspace may use a running event. Never authorize
-    /// settings or trust changes from it, or cover a pending user decision.
+    /// Keep the file browser out of pending user decisions.
     pub(super) fn workspace_project(&self, id: u64) -> Option<(PathBuf, PathBuf)> {
         if let Some(pair) = self.current_project(id) {
             return Some(pair);
@@ -512,7 +554,7 @@ impl Session {
     }
 
     pub(super) async fn timeline(&self, id: u64) -> Result<Vec<u8>, super::Code> {
-        let current = || self.current_project(id);
+        let current = || self.visible_project(id);
         let (home, project) = current().ok_or(super::Code::CONFLICT)?;
         let guard = self
             .reading_journal
@@ -544,7 +586,7 @@ impl Session {
         Ok(bytes)
     }
 
-    pub(super) async fn tree(&self, id: u64) -> Result<za_store::progress::LiveTree, super::Code> {
+    pub(super) async fn tree(&self, id: u64) -> Result<LiveView, super::Code> {
         let _reader = self
             .reading_tree
             .try_lock()
@@ -557,9 +599,24 @@ impl Session {
             log.active
                 .as_ref()
                 .filter(|(seq, _)| *seq == id)
-                .map(|(_, ctl)| (ctl.clone(), log.models.clone()))
+                .map(|(_, ctl)| (ctl.clone(), log.models.clone(), log.helper.clone()))
         };
-        let (ctl, labels) = active().ok_or(super::Code::CONFLICT)?;
+        let (ctl, labels, selected) = active().ok_or(super::Code::CONFLICT)?;
+        let helper = if let Some((profile, enabled)) = selected {
+            let run = ctl.run_id();
+            let usage = ctl
+                .store()
+                .endpoint_usage(run, za_agent::reviewer_ids(run), profile.clone())
+                .await
+                .ok();
+            Some(
+                serde_json::json!({"profile":profile,"model":labels.get(&profile),"enabled":enabled,
+                "usage":usage.map(|(calls,input,output,missing)|serde_json::json!({
+                "calls":calls,"input":input,"output":output,"missing":missing}))}),
+            )
+        } else {
+            None
+        };
         let mut tree = ctl
             .store()
             .live_tree_named(ctl.run_id(), labels)
@@ -571,7 +628,7 @@ impl Session {
         for row in &mut tree.agents {
             row.can_correct = ctl.can_correct(row.id);
         }
-        Ok(tree)
+        Ok(LiveView { tree, helper })
     }
 
     pub(super) async fn control(
@@ -620,6 +677,52 @@ impl Session {
         rx.await.unwrap_or(false)
     }
 
+    pub(super) fn restart(&self, id: u64) -> Option<Restart> {
+        let mut log = self.lock();
+        if !log.ready_for(id) || log.active.is_some() {
+            return None;
+        }
+        let mut events = Vec::new();
+        // Archived pages remain encrypted on disk. Send their plain events
+        // directly through the same anonymous pipe as the hot tail.
+        let start = log.events.front()?.id;
+        let mut next = 1;
+        while next < start {
+            let page = log.archive.as_mut()?.read(next).ok()?;
+            if page.is_empty() {
+                return None;
+            }
+            for event in page {
+                if event.id != next || next >= start {
+                    return None;
+                }
+                next += 1;
+                events.push(event);
+            }
+        }
+        events.extend(log.events.iter().take(log.events.len() - 1).cloned());
+        Some(Restart {
+            project: log.catalog_root.clone()?,
+            conversation: String::from_utf8(log.conversation.clone()?).ok()?,
+            events,
+            ru: self.is_russian(),
+        })
+    }
+    pub(super) fn install(&self, saved: Restart) {
+        self.russian
+            .store(saved.ru, std::sync::atomic::Ordering::Relaxed);
+        let mut log = self.lock();
+        for row in saved.events {
+            log.id += 1;
+            log.bytes += row.text.len();
+            log.events.push_back(row);
+        }
+        log.restored = Some((saved.project, saved.conversation.into_bytes()));
+    }
+    pub(super) fn idle(&self) -> bool {
+        let log = self.lock();
+        log.ready_for(log.id) && log.active.is_none()
+    }
     pub fn stop(&self) {
         if let Some(service) = &self.scheduler {
             service.stop();
@@ -630,10 +733,6 @@ impl Session {
         }
         log.closed = true;
         log.waiting.take();
-    }
-
-    pub(super) fn has_viewer(&self) -> bool {
-        self.changed.receiver_count() > 0
     }
 
     pub fn stream(
@@ -792,6 +891,43 @@ pub(crate) fn form(prompt: &str) -> Option<Option<String>> {
     CURRENT
         .try_with(|s| s.form(prompt).recv().ok().map(|r| r.text))
         .ok()
+}
+
+#[test]
+fn handoff_needs_the_current_ready_prompt_and_preserves_a_paused_conversation() {
+    let s = Session::new(std::env::temp_dir());
+    let _rx = s.confirm("approve");
+    assert!(s.restart(1).is_none());
+    {
+        let mut log = s.lock();
+        log.catalog_root = Some("test".into());
+        log.conversation = Some(b"{}".to_vec());
+    }
+    assert!(s.restart(1).is_none());
+    let _rx = s.ready("go");
+    assert!(s.restart(1).is_none());
+    let snapshot = s.restart(2).unwrap();
+    let next = Session::new(std::env::temp_dir());
+    next.install(snapshot);
+    assert_eq!(next.lock().events.len(), 1);
+    assert!(!next.idle());
+    assert_eq!(next.lock().restored.as_ref().unwrap().1, b"{}");
+}
+
+pub(crate) fn restart_project() -> Option<PathBuf> {
+    CURRENT
+        .try_with(|s| s.lock().restored.as_ref().map(|(p, _)| p.clone()))
+        .ok()
+        .flatten()
+}
+pub(crate) fn restore_conversation() -> Option<Vec<u8>> {
+    CURRENT
+        .try_with(|s| s.lock().restored.take().map(|(_, data)| data))
+        .ok()
+        .flatten()
+}
+pub(crate) fn save_conversation(make: impl FnOnce() -> Option<Vec<u8>>) {
+    let _ = CURRENT.try_with(|s| s.lock().conversation = make());
 }
 
 pub(crate) fn user_line(prompt: &str) -> Option<Option<UserLine>> {
@@ -1037,11 +1173,20 @@ fn model_label(name: &str, masker: &za_secrets::SecretMasker) -> Option<String> 
     (valid && masker.mask_counted(name).1 == 0).then(|| name.to_owned())
 }
 
+#[derive(Debug, Serialize)]
+pub(crate) struct LiveView {
+    #[serde(flatten)]
+    tree: za_store::progress::LiveTree,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    helper: Option<serde_json::Value>,
+}
+
 pub(crate) fn active(
     ctl: &RunControl,
     steer: bool,
     gateway: &za_llm::Gateway,
     masker: &za_secrets::SecretMasker,
+    helper: Option<&crate::split::Choice>,
 ) -> Option<Active> {
     CURRENT
         .try_with(|s| {
@@ -1068,6 +1213,15 @@ pub(crate) fn active(
             let id = log.push("running", local_run);
             log.active = Some((id, ctl.clone()));
             log.resource_gateway = steer.then(|| (gateway.clone(), std::time::Instant::now()));
+            log.helper = if steer {
+                helper
+                    .map(|h| h.id.0.as_str())
+                    .or_else(|| log.connections["helper"].as_str())
+                    .and_then(|name| model_label(name, masker))
+                    .map(|name| (name, helper.is_some()))
+            } else {
+                None
+            };
             log.models = models;
             s.changed.send_replace(id);
             let (tx, rx) = channel::channel(8);
@@ -1089,6 +1243,7 @@ impl Drop for Active {
             log.active.take();
             log.resource_gateway.take();
             log.models.clear();
+            log.helper = None;
             log.stops.take();
             log.inputs.take();
             let id = log.push("ended", String::new());
@@ -1152,6 +1307,10 @@ mod tests {
                         za_protocol::RunMode::Ask,
                     );
                     assert_eq!(session.workspace_project(cursor).unwrap().1, home);
+                    assert_eq!(session.visible_project(cursor).unwrap().1, home);
+                    assert!(session.visible_project(cursor - 1).is_none());
+                    assert!(session.with_ready(cursor, |_| ((), false)).is_err());
+                    assert!(!session.can_edit(cursor));
                     assert!(session.current_project(cursor).is_none());
                     assert!(session.workspace_project(cursor - 1).is_none());
                     journal_project(
@@ -1160,7 +1319,7 @@ mod tests {
                         za_protocol::RunMode::Ask,
                     );
                     assert!(session.workspace_project(cursor).is_none());
-                    let tree = session.tree(cursor).await.unwrap();
+                    let tree = session.tree(cursor).await.unwrap().tree;
                     assert_eq!(tree.root, id);
                     assert_eq!(tree.agents[0].status, RunStatus::Running);
                     Ok(LoopOutcome::Cancelled)
@@ -1173,6 +1332,7 @@ mod tests {
                         work,
                         &ctl,
                         crate::run::Printer::default(),
+                        None,
                         None,
                     ),
                 )
@@ -1271,6 +1431,9 @@ mod tests {
         assert_eq!(line.recv().unwrap().text, "task");
         let _confirm = session.confirm("OK? [y/N] ");
         assert!(session.reserve_edit(3).is_none());
+        assert!(session.lock().can_view(3));
+        assert!(session.current_project(3).is_none());
+        assert!(!session.lock().can_view(1));
     }
 
     #[test]

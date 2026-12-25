@@ -90,6 +90,14 @@ bfg ui
 
 Leave this terminal open. Follow the link it prints and enter the one-time code. For a terminal session, run `bfg` instead of `bfg ui`. Review the project instructions before trusting the folder. Try asking “Read the README and tell me how to run the tests.”
 
+### Update from the browser
+
+Starting with **0.0.3**, run `bfg ui` and sign in from the computer that started it. When a newer stable release is available, select **↑ Update to** next to **Ready to work**. You can keep working during the download. If a task or approval is pending, the update waits. Select the waiting button to cancel the restart. Send or remove attachments and close remote terminals first.
+
+ZeroAgent verifies both signed Operator packages, keeps the previous executable in `versions/<version>/previous` beside `bfg`, and restarts on the same address. Your project, conversation and text drafts return in the tab. Paused jobs stay paused. If the new UI fails to start, ZeroAgent tries the previous executable. The separate relay updates independently.
+
+The owner’s browser checks GitHub when opened and hourly while visible. The check sends no project, prompts or model credentials. Set `ZA_NO_UPDATE_CHECK=1` before launch to disable it. For 0.0.2 or earlier, install a fresh release once using the commands above. Keep the existing profile. [Update and recovery details](docs/en/release.md).
+
 ### Install the Operator
 
 **Install via SSH in the current build.** Open **Settings → Nodes → Install via SSH**. On small screens with an existing node, select **Add node** first. Enter the node IP (default port 22), username and password or an Ed25519 OpenSSH key. You can edit the suggested alias. The first step retrieves the host key without sending credentials. Compare it with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on Debian or `ssh-keygen -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"` in PowerShell on the node. Choose **Trust and install** within five minutes. The agent remembers the host key for that IP and port and blocks changed keys. It does not store passwords or private keys.
@@ -389,7 +397,14 @@ For the first sign-in, open the terminal link and enter the eight-digit code wit
 
 Open **☰** for project tools. Tap the project name to browse files. Use the arrow to send. On touch devices Enter adds a line, and Ctrl+Enter or ⌘+Enter sends the message. When the agent asks for confirmation, review the action and use the buttons. Typing a reason for declining disables approval.
 
-`bfg ui` listens on the host's loopback interface. To connect from a phone through an existing SSH connection, start `bfg ui --port 8765` on the host. In the phone's SSH client, forward local `127.0.0.1:8765` to `127.0.0.1:8765` on the host. Keep the port and address unchanged. Open the complete one-time link from the terminal in the phone browser and enter the eight-digit code within five minutes. Keep the tunnel open while you work.
+You can use the computer and one phone together, even during a task. The phone can send messages and approve actions. The QR code signs you in. For network access, the phone needs an SSH connection to the computer running `bfg ui`, which listens on loopback only.
+
+1. On the computer, open **☰ → Connect phone**. Check the address shown in the dialog. For a fixed port you can start a new session with `bfg ui --port 8765`.
+2. Connect to that computer in an SSH client on the phone. Add **local port forwarding**. For example, forward `127.0.0.1:8765` on your phone to `127.0.0.1:8765` on the computer. Use the actual UI port on both ends. Keep the tunnel open.
+3. On the computer, select **Create QR code**. Scan it on the phone and enter the eight digits shown on the computer within five minutes. If the camera cannot open the link, expand the link below the code and open it in your phone browser.
+4. To revoke access, choose **Connect phone → Disconnect phone** on the computer. The task continues.
+
+While a task runs, you can review **Settings**, **Operator** and project memory. **ZeroAIMemory session** opens a verified session in a new tab when a link is available. Under **Resources**, **Connect to nodes · Operator** lists managed hosts. **Models on other agents** lists shared models. **Agents** shows whether the local helper is participating and how many requests and tokens it used. Its usage is already included in the run totals.
 
 ## Connect a model
 
@@ -464,6 +479,10 @@ If a task stops with steps still open, check `/evidence` for the plan, the model
 ### Share work with a local model
 
 Start llama.cpp on this computer and connect a local profile such as `local` above. Use `http://127.0.0.1:PORT` or its `/v1` path without an API key or proxy. In a trusted project, select a cloud model such as `astra`. Open **Model selection → Share work** and click **Use as helper** on the local profile. The equivalent chat command is `/split use local`. Sharing starts off and the choice is saved per project. To turn it off, click **Disable helper** or enter `/split off`.
+
+Work sharing and cloud privacy checks run independently. Zero helper calls means the main model delegated no analysis. `bfg` checks data formats locally. For example, a plus sign and a long byte count in a calculation can look like a phone number. When a completed `bash` command matches a pattern, the cloud copy omits the arguments. If the output matches, the entire output stays local. The exit code is retained when available. The original remains in the local journal. These rules also apply when you continue with `/resume`.
+
+If an older version paused a task during such a calculation, open the same project and select the task with `/resume`. The resume summary now counts shell requests. The count alone cannot tell you which commands succeeded. For remote jobs, check **Operator → Tasks**.
 
 | What you want | How it works |
 |---|---|
@@ -567,6 +586,18 @@ enabled = true
 Inspect recorded activity with `bfg memory activity --project . --json`. Review failed writes with `bfg memory outbox --project . list` before retrying them with `bfg memory outbox --project . retry`. Full mode can send prompts, file paths, hashes, summaries, tool information and session snapshots to the memory server. The model may see retrieved material. Choose the least access that covers the task.
 
 Open **Memory history** or run `/memory activity` to check a tool failure. The reason next to **Declined** can indicate invalid arguments, a missing attachment search, a connection issue or an access problem. Missing and inaccessible references share a single message. Later successful retries have their own rows. In JSON, the optional `refusal` field contains a code. Older events may have no code.
+
+### Continue work across restarts
+
+In a trusted project with **Full memory** enabled (`/memory full`), type **Continue** in a new chat. A single compatible local pause reopens the original run. If several runs match, choose by goal, date and ID. In the terminal, enter `?1` to see the first candidate in detail. A model or mode change, or an unconfirmed Operator action, requires a choice. Use `/resume` for manual selection and `/history` for completed conversations. Use `/new` before an unrelated request.
+
+Open the project in ZeroAIMemory and choose **Work in progress**. Expand a conversation to see its snapshots and, when available, the recorded messages and actions. Open the session in a new tab for details. An open session can also indicate a disconnected client. Checking the journal cannot launch a command.
+
+With session logging and step storage enabled, bfg sends masked messages, plan updates and action summaries. A local queue retries unacknowledged steps within the same connection scope. Private material and raw tool output are excluded from the step transcript. In read-only mode bfg can retrieve older entries without publishing new steps. Ask for details from a past session, or give the agent a reference such as `s:recent` for the index, `s:<session-id>` for a snapshot or `s:<session-id>@0` for the first page of steps. A response can contain a cursor for the next page.
+
+The active request keeps the original goal and recent replies. In Full mode bfg checks up to 32 earlier exchanges for user corrections. The active dialogue history has a separate limit of 8 KiB or less on small models. If a conversation exceeds it, ask for the relevant steps by session reference.
+
+The original local journal is required to resume the exact execution. On another computer, use the shared history to reconstruct progress and verify pending operations with **Operator → Tasks**. A snapshot alone cannot establish that an operation finished. Earlier approvals do not transfer to new actions.
 
 ## Permissions
 

@@ -11,6 +11,12 @@ use za_secrets::SecretMasker;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 const MAX_FIELDS: usize = 100_000;
 
+// Only fixed categories may leave the scanner. No match text, JSON keys,
+// endpoint labels or provider error strings are included in diagnostics.
+fn detected(category: &'static str) -> ModelError {
+    ModelError::new(ErrorClass::PrivacyBlocked, format!("privacy/{category}"))
+}
+
 fn blocked() -> ModelError {
     ModelError::new(
         ErrorClass::PrivacyBlocked,
@@ -71,14 +77,25 @@ struct Check<'a> {
 
 impl Check<'_> {
     fn text(&self, s: &str) -> Result<(), ModelError> {
-        if self.rules.is_match(s)
-            || self
-                .redact
-                .iter()
-                .any(|key| !key.expose().is_empty() && key.expose() == s)
+        if self.rules.is_match(s) {
+            let category = match self.rules.matches(s).into_iter().next() {
+                Some(0) => "email",
+                Some(1 | 2) => "phone",
+                Some(3 | 4) => "identifier",
+                Some(5) => "personal",
+                Some(6 | 7) => "credential",
+                Some(8) => "attachment",
+                _ => return Err(blocked()),
+            };
+            return Err(detected(category));
+        }
+        if self
+            .redact
+            .iter()
+            .any(|key| !key.expose().is_empty() && key.expose() == s)
             || self.secrets.mask_counted(s).1 > 0
         {
-            return Err(blocked());
+            return Err(detected("credential"));
         }
         Ok(())
     }
@@ -108,7 +125,7 @@ impl Check<'_> {
                             | "document"
                     )
                 ) {
-                    return Err(blocked());
+                    return Err(detected("attachment"));
                 }
                 for (key, v) in fields {
                     self.text(key)?;
@@ -202,6 +219,24 @@ mod tests {
             assert_eq!(err.class, ErrorClass::PrivacyBlocked);
             assert!(!err.class.retryable() && !err.class.counts_for_breaker());
             assert!(!err.message.contains(&marker) && !err.message.contains(&mail));
+        }
+    }
+
+    #[test]
+    fn fixed_diagnostics_are_independent_of_the_matching_value() {
+        for (v, code) in [
+            (json!("user@example.invalid"), "email"),
+            (json!("телефон +7 (000) 000-00-00"), "phone"),
+            (json!("(120+12345678901+6500)/1GB"), "phone"),
+            (json!("0000 0000 0000 0000"), "identifier"),
+            (json!({"full_name":"Example"}), "personal"),
+            (json!({"password":"example"}), "credential"),
+            (json!({"type":"input_image"}), "attachment"),
+        ] {
+            assert_eq!(
+                checked_body(&v, &[]).unwrap_err().message,
+                format!("privacy/{code}")
+            );
         }
     }
 

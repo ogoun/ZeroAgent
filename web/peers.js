@@ -214,7 +214,7 @@ window.peers=async (_,read)=>{
     choices(nodes,response.names,'Выберите узел');
     const fresh=response.names.filter(n=>!known.includes(n));
     status.textContent=fresh.length?'Подключены · '+fresh.join(', '):
-      response.names.length?'Выберите узел.':'Других узлов нет.';
+      response.names.length?'Выберите узел.':'Других агентов с моделями нет. Управляемые серверы находятся в разделе «Оператор».';
   }
   async function events(){
     const result=await query({type:'events',project:projects.value,after});

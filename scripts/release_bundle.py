@@ -317,10 +317,29 @@ def update(package, version, trusted, current, profile, projects):
         return dict(doc, backups=[name for _, name in snapshots], schemas=numbers)
 
 
+def feed(package, version, trusted, dest):
+    """Fixed order, no paths from the wire. The agent checks both signatures again."""
+    import gzip
+    linux, doc, windows = authenticated(package, version, trusted, target="linux-x86_64")
+    if not windows:
+        raise ValueError("the update feed needs both signed platforms")
+    with dest.open("xb") as out, gzip.GzipFile(filename="", mode="wb", fileobj=out,
+                                               compresslevel=5, mtime=0) as stream:
+        stream.write(b"BFG1")
+        for files, executable in ((linux, "bfg"), (windows, "bfg.exe")):
+            for name in (MANIFEST, SIGNATURE):
+                data = files[name]
+                if not 0 < len(data) <= 6144:
+                    raise ValueError("invalid feed header")
+                stream.write(len(data).to_bytes(2, "big") + data)
+            stream.write(files[executable])
+    return doc
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    for name in ("prepare", "fetch", "verify", "stage", "update", "pair"):
+    for name in ("prepare", "fetch", "verify", "stage", "update", "pair", "feed"):
         sub = commands.add_parser(name)
         sub.add_argument("source", type=str if name == "fetch" else Path)
         sub.add_argument("--version", required=True)
@@ -328,7 +347,7 @@ def main():
             sub.add_argument("--trusted-signers", type=Path, required=True)
         if name == "pair":
             sub.add_argument("--windows", type=Path, required=True)
-        if name in {"prepare", "stage", "fetch", "pair"}:
+        if name in {"prepare", "stage", "fetch", "pair", "feed"}:
             sub.add_argument("--into", type=Path, required=True)
         if name == "update":
             sub.add_argument("--current", type=Path, required=True)
@@ -339,6 +358,8 @@ def main():
         if args.action == "prepare":
             doc = prepare(args.source, args.into, args.version)
             print("Unsigned bundle. Sign release.json independently before distribution.", file=sys.stderr)
+        elif args.action == "feed":
+            doc = feed(args.source, args.version, args.trusted_signers, args.into)
         elif args.action == "pair":
             doc = pair(args.source, args.windows, args.version, args.trusted_signers, args.into)
         elif args.action == "fetch":

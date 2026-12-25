@@ -1,3 +1,4 @@
+import {nodeAddress} from './viewMode.js';
 // Selection spans pages, but never survives a change of enrollment or policy.
 window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,query})=>{
   const {selected,view}=state;
@@ -120,14 +121,14 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
   };
   const groupList=()=>{
     const box=subpage('Группы');
-    el(box,'p','Для новой группы отметьте узлы в списке и нажмите «Создать группу».');
+    if(!data.read_only)el(box,'p','Для новой группы отметьте узлы в списке и нажмите «Создать группу».');
     for(const g of groupNames){
       const row=controls(box),info=groups[g];
       row.classList.add('directory-group');
       el(row,'strong',g+' · '+info.count);
       el(row,'span',info.auto?automatic:confirm);
       button(row,'Показать узлы',()=>{state.view={group:g};refresh(0,'')});
-      button(row,'Настройки группы',()=>edit('update',[],g));
+      if(!data.read_only)button(row,'Настройки группы',()=>edit('update',[],g));
     }
   };
   const bar=controls(body);
@@ -165,12 +166,13 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
   nav.classList.add('node-count');
   el(nav,'strong','Узлы · '+(total>limit?(offset+1)+'–'+(offset+nodes.length)+' / ':'')+total).setAttribute('role','status');
   if(all&&online!=null)el(nav,'small','На связи'+' '+online+' / '+all);
-  if(view.group&&Object.hasOwn(groups,view.group))button(nav,'Настройки группы',()=>edit('update',[],view.group));
+  if(!data.read_only&&view.group&&Object.hasOwn(groups,view.group))button(nav,'Настройки группы',()=>edit('update',[],view.group));
   if(offset)button(nav,'Назад',()=>refresh(offset-limit));
   if(offset+nodes.length<total)button(nav,'Далее',()=>refresh(offset+limit));
   const batch=controls(body);
   batch.classList.add('directory-select');
   const draw=()=>{
+    if(data.read_only){batch.remove();return}
     batch.replaceChildren();
     for(const [name,input] of checkboxes)input.checked=selected.has(name);
     if(matches.some(n=>!selected.has(n)))button(batch,'Выбрать все'+' · '+matches.length,()=>{for(const n of matches)selected.add(n);draw()});
@@ -185,22 +187,22 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
   draw();
   const manage=(node,line,main)=>{
     const {name,automatic:auto}=node;
-    const address=el(main,'div',node.address?'IP · ':'IP появится при следующем подключении','node-ip');
-    if(node.address)el(address,'span',node.address);
-    address.title='IP последнего подключения Оператора. За NAT может отображаться адрес шлюза.';
+    nodeAddress(main,node);
     const {group,node_auto,protected:guarded}=node.details.management||{};
     const {console,maintenance}=node.details.inventory||{};
-    const input=el(line,'input','','directory-check');
-    line.firstChild.replaceWith(input);
-    input.type='checkbox';input.checked=selected.has(name);
-    input.setAttribute('aria-label','Выбрать узел'+' '+name);
-    input.onchange=()=>{if(input.checked)selected.add(name);else selected.delete(name);draw()};
-    checkboxes.set(name,input);
+    if(!data.read_only){
+      const input=el(line,'input','','directory-check');
+      line.firstChild.replaceWith(input);
+      input.type='checkbox';input.checked=selected.has(name);
+      input.setAttribute('aria-label','Выбрать узел'+' '+name);
+      input.onchange=()=>{if(input.checked)selected.add(name);else selected.delete(name);draw()};
+      checkboxes.set(name,input);
+    }
     const text=auto?automatic:confirm;
-    const mode=button(main,text,()=>edit('override',[name],group,node_auto,true));
+    const mode=data.read_only?el(main,'span',text):button(main,text,()=>edit('override',[name],group,node_auto,true));
     mode.className='directory-mode'+(auto?' auto':'');
     if(node.recovery_unverified)el(main,'strong','срочно проверьте восстановление сервиса','directory-warning');
-    const guard=button(main,guarded?'Защита включена':'Защита обслуживания',()=>protection([name],!guarded,!!maintenance));
+    const guard=data.read_only?el(main,'span',guarded?'Защита включена':'Защита выключена'):button(main,guarded?'Защита включена':'Защита обслуживания',()=>protection([name],!guarded,!!maintenance));
     guard.className='directory-mode';
     if(!maintenance&&console==='confirm')el(main,'small','Для отката обновите Оператор на узле.');
     if(group)el(main,'small',' · '+group);

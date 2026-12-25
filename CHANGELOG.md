@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-25
+
+- Signed browser updates on Windows and Linux x86-64, private session handoff, startup check and rollback.
+- Project journal and recovery via ZeroAIMemory, independent conversations, preserved corrections and a smaller active context on long tasks.
+- Access to settings, memory, node information and device pairing during tasks. Clearer activity and assistant usage.
+
 ## [0.0.1] - 2026-12-21
 
 The first packaged release includes `bfg`, the built-in Operator, and `zero-agent-relay` for Windows and Linux x86-64. [Connect a Debian node](docs/en/debian-operator.md) or [verify a package](docs/en/release.md).

@@ -53,6 +53,7 @@ pub(crate) struct Status {
 pub(crate) struct Service {
     state: watch::Sender<Status>,
     stop: watch::Sender<bool>,
+    polling: std::sync::Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Service {
@@ -92,6 +93,7 @@ impl Service {
             })
             .0,
             stop: watch::channel(false).0,
+            polling: Default::default(),
         })
     }
 
@@ -157,6 +159,10 @@ impl Service {
         }
     }
 
+    pub(crate) fn reserve_idle(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+        self.polling.clone().try_lock_owned().ok()
+    }
+
     pub(crate) fn stop(&self) {
         self.stop.send_replace(true);
     }
@@ -178,6 +184,7 @@ impl Service {
         loop {
             let projects = self.status().projects;
             for (index, project) in projects.iter().enumerate() {
+                let _guard = self.polling.lock().await;
                 if stopping() {
                     return;
                 }

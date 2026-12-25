@@ -22,6 +22,13 @@ fn fingerprint(text: &str) -> String {
 }
 
 impl FileHints {
+    pub(crate) fn remap(&mut self, positions: &[Option<usize>]) {
+        self.blocks = std::mem::take(&mut self.blocks)
+            .into_iter()
+            .filter_map(|(i, b)| Some((positions.get(i).copied().flatten()?, b)))
+            .collect();
+    }
+
     pub(crate) fn invalidate(&mut self, id: &str) {
         self.stale.insert(id.to_owned());
     }

@@ -149,7 +149,7 @@ test('390 px: project menu, palette and command acknowledgements', async ({page}
       await page.locator('nav button[title="'+command+'"]').click();
       await expect(page.locator('aside')).toBeHidden();
       const tab={'/stats':'Время','/cost':'Расход','/network':'Сеть'}[command];
-      const name={'/files':'Проект','/checkpoints':'Проект','/memory activity':'История памяти',
+      const name={'/files':'Проект','/checkpoints':'Проект','/memory activity':'История памяти','/memory outbox':'Очередь памяти',
         '/projects':'Проекты','/inspect':'Состав контекста','/evidence':'План и проверки','/progress':'Ход работы',
         '/resources':'Ресурсы','/skills':'Навыки и MCP','/schedule':'Расписание','/schedule history':'Расписание'}[command];
       if(tab||name){
@@ -173,7 +173,8 @@ test('390 px: project menu, palette and command acknowledgements', async ({page}
     }
     await page.reload();
     await ready();
-    await expect(page.locator('.accepted').last()).toHaveText('/memory outbox');
+    // Both memory dialogs are read-only and leave the last command untouched.
+    await expect(page.locator('.accepted').last()).toHaveText('/memory status');
     await fits();
     expect(generations).toBe(0);
     expect(errors).toEqual([]);

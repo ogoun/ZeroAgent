@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
-import {spawnSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {withLocalModel} from './test-model.js';
 
 test('cloud checks keep Operator receipts, withhold risky arguments and never retry a job',async({page},info)=>{
@@ -39,10 +40,18 @@ test('cloud checks keep Operator receipts, withhold risky arguments and never re
     if(n===5)return send(address,tool);
     return tool;
   },async({cwd,ready})=>{
-    const command=(args,input)=>spawnSync(process.env.BFG_TEST_BIN||'bfg',['operator',...args],{
-      input,cwd,timeout:18000,windowsHide:true,env:{...process.env,ZA_HOME:info.outputPath('worker')}
-    }).status;
-    const tick=()=>expect(command(['run','--once'])).toBe(0);
+    // The model fixture shares this event loop. A synchronous worker can
+    // prevent the model from answering /props during a slow startup.
+    const command=async(args,input)=>{
+      const child=spawn(process.env.BFG_TEST_BIN||'bfg',['operator',...args],{
+        cwd,timeout:18000,windowsHide:true,stdio:['pipe','ignore','ignore'],
+        env:{...process.env,ZA_HOME:info.outputPath('worker')}
+      });
+      const closed=once(child,'close');
+      child.stdin.end(input);
+      expect((await closed)[0]).toBe(0);
+    };
+    const tick=()=>command(['run','--once']);
     const open=async()=>{
       const opening=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
       await btn('Оператор').click();
@@ -60,16 +69,16 @@ test('cloud checks keep Operator receipts, withhold risky arguments and never re
     const api=await open();
     const addr=(await page.getByText(/Приём включён/).textContent()).split(' · ')[1];
     const {invitation}=await api({action:'invite',name:'lab'});
-    expect(command(['join','--agent',addr],invitation)).toBe(0);
-    tick();
+    await command(['join','--agent',addr],invitation);
+    await tick();
     const lab=(await api({action:'list'})).nodes.find(n=>n.name==='lab');
     await page.keyboard.press('Escape');
     const ask=async text=>{
       await page.getByLabel('Задача',{exact:true}).fill(text);
       await btn('Отправить').click();
     };
-    const until=async n=>expect.poll(()=>{
-      if(requests.length<n)tick();
+    const until=async n=>expect.poll(async()=>{
+      if(requests.length===n-1)await tick();
       return requests.length;
     },{timeout:15000,intervals:[500,850]}).toBe(n);
     await ask('Проверь службу и выполни тест на узле lab');
@@ -105,6 +114,7 @@ test('cloud checks keep Operator receipts, withhold risky arguments and never re
     await ask('Проверь инвентарь узла lab');
     await expect(page.locator('.feed')).toContainText('Пауза (privacy)');
     await expect(page.locator('.feed')).toContainText('Оператор → Задания');
+    await expect(page.locator('.feed')).toContainText('адрес электронной почты');
     expect(requests).toHaveLength(5);
   },{script:true,trusted:null,operatorListen:'127.0.0.1:0',cloudFilter:true});
 });

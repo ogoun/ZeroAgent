@@ -1,6 +1,6 @@
 window.operatorServiceState=s=>({running:'Запущена',stopped:'Остановлена',paused:'Приостановлена',missing:'Отсутствует',failed:'Ошибка',transitioning:'Меняет состояние'})[s];
 window.operatorErrors={denied:'Нет разрешения на узле',failed:'Ошибка выполнения',unsupported:'Система не поддерживается',interrupted:'Выполнение прервано. Проверьте узел перед повтором',expired:'Срок истёк. Результат неизвестен'};
-window.operatorTasks=(ui,name,binding,{schedules,active,history,added,removed,details,reboot})=>{
+window.operatorTasks=(ui,name,binding,{read_only,schedules,active,history,added,removed,details,reboot})=>{
   const {body,alert,controls,button,call,confirmation,el,ask}=ui;
   body.replaceChildren();
   alert.textContent='';
@@ -12,18 +12,18 @@ window.operatorTasks=(ui,name,binding,{schedules,active,history,added,removed,de
   const bar=controls(body);
   button(bar,'← Узлы',()=>call());
   el(bar,'strong',name);
-  button(bar,'В чат',()=>ask(name),true);
+  if(!read_only)button(bar,'В чат',()=>ask(name),true);
   button(bar,'Обновить',()=>call({action:'tasks',name,binding}));
   if(active)el(body,'p','Выдано задание №'+active.id+' · '+labelOf(active.kind)+'. Отмена расписания остановит только будущие запуски.');
   for(const {kind,frequency:period,due} of schedules){
     const row=controls(body);
     el(row,'span',labelOf(kind)+' · '+frequency[period]+' · '+date(due));
-    button(row,period==='once'?'Отменить задание':'Отменить расписание',()=>confirmation(row,labelOf(kind)+'?',{action:'cancel',name,binding,kind}));
+    if(!read_only)button(row,period==='once'?'Отменить задание':'Отменить расписание',()=>confirmation(row,labelOf(kind)+'?',{action:'cancel',name,binding,kind}));
   }
   if(!active&&!schedules.length&&!history.length)el(body,'p','Заданий пока нет. Опишите задачу в чате.');
   const free=k=>details.inventory[k]&&active?.kind!==k&&!schedules.some(s=>s.kind===k);
   // Direct controls are optional. Never create a job from a previous result.
-  if(Object.keys(title).some(free) || (details.inventory.packages && details.inventory.security_updates)){
+  if(!read_only&&(Object.keys(title).some(free) || (details.inventory.packages && details.inventory.security_updates))){
     const more=el(body,'details','','node-actions');
     el(more,'summary','Действия без модели');
     for(const kind of Object.keys(title).filter(free)){

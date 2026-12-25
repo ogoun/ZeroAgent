@@ -138,6 +138,26 @@ pub struct ZamMemory {
     state: Mutex<State>,
 }
 
+mod journal;
+
+fn without_other_sessions(text: &str) -> Option<String> {
+    let mut drop = false;
+    let mut changed = false;
+    let mut out = String::new();
+    for line in text.split_inclusive('\n') {
+        if let Some(title) = line.trim_start().strip_prefix("### ") {
+            drop = title.starts_with("Прошлая работа")
+                || title.starts_with("Previous work")
+                || title.starts_with("Past work");
+            changed |= drop;
+        }
+        if !drop {
+            out.push_str(line);
+        }
+    }
+    changed.then_some(out)
+}
+
 impl ZamMemory {
     /// Явный режим CLI. До первой подсказки сверяем доступ и метаданные.
     /// POST меняет существующую сессию, поэтому при resume допустимо только чтение.
@@ -779,6 +799,17 @@ impl ZamMemory {
             .await;
             return Recall::Unavailable.into();
         };
+        // Project recall may include the current work of another conversation.
+        // Its journal remains available on demand. Only explicit resumption
+        // should prime a request with the cross-session history section.
+        if history
+            && !ask.resume
+            && self.access().is_some()
+            && let Some(text) = without_other_sessions(&answer.text)
+        {
+            answer.text = text;
+            answer.tokens = None;
+        }
         let mode = fit_mode(&features, &answer, ideas);
         self.state().review = mode == IdeasMode::Review;
         let mut fitted = {
@@ -995,6 +1026,10 @@ impl MemoryPort for ZamMemory {
 
     fn can_write(&self) -> bool {
         self.access().is_some_and(|(_, rw)| rw)
+    }
+
+    fn journal_turn(&self, turn: za_core::memory::JournalTurn) -> BoxFuture<'_, ()> {
+        Box::pin(self.queue_turn(turn))
     }
 
     fn session_note(

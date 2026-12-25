@@ -15,8 +15,12 @@ const MAP: &str = "Не удалось получить карту кода. П�
 const EMPTY: &str =
     "В памяти ещё нет карты кода. Для её создания выберите «Обновить карту» с полным доступом.";
 
-async fn binding(profile: &Profile, project: &Path) -> Result<(uuid::Uuid, String), &'static str> {
-    let set = trusted_files(&profile.home, project)
+async fn binding(
+    profile: &Profile,
+    project: &Path,
+    active: Option<&za_store::ProjectStore>,
+) -> Result<(uuid::Uuid, String), &'static str> {
+    let set = trusted_files(&profile.home, project, active)
         .await
         .ok()
         .flatten()
@@ -99,8 +103,9 @@ pub(super) async fn read(
     profile: &Profile,
     project: &Path,
     area: Option<&str>,
+    active: Option<&za_store::ProjectStore>,
 ) -> Result<Value, &'static str> {
-    let initial = binding(profile, project).await?;
+    let initial = binding(profile, project, active).await?;
     let solution = initial.0.to_string();
     let cfg = profile
         .state()
@@ -148,7 +153,7 @@ pub(super) async fn read(
         .get_json(&path, &cx, STATUS_LIMIT)
         .await
         .map_err(|_| MAP)?;
-    if binding(profile, project).await? != initial {
+    if binding(profile, project, active).await? != initial {
         return Err(TRUST);
     }
     let mut view = outline(&map, &mask)?;

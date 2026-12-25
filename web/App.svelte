@@ -1,6 +1,7 @@
 <script>
   import { tick } from 'svelte';
-  import Tree from './Tree.svelte';
+  let treeModule;
+  const treeView=()=>treeModule??=import('./Tree.svelte');
   import { confirmCorrection, finishRequests, stopEvent } from './receipts.js';
   import { act, activeTree, hasLink, pair, paired, listen } from './session.js';
 
@@ -60,7 +61,8 @@
   let taskReady = $derived(!busy && ready && !reading);
   let allowed = $derived(taskReady && !file);
   let local = $state(false);
-  let browserId = $derived(online && !general && !reading && (ready?question.id:!question && local && active));
+  let viewId = $derived(online && !general && (local && active || (ready || project) && question?.id));
+  let browserId = $derived(viewId && !reading && (!question || ready) && viewId);
   const workspace = cmd => /^\/(files|checkpoints|checks|migrations)$/.test(cmd);
   let folder = $derived(project.split(/[/\\]/).pop() || project);
   let status = $derived(connection === 'exit' ? 'Завершено' : !online ? 'Восстановление связи' :
@@ -75,7 +77,13 @@
     ['ZeroAIMemory', [['◉','Состояние','/memory status'],['⌁','Подключить','/memory setup'],['◇','Решение проекта','/memory bind'],['↓','Только чтение','/memory read'],['⇅','Полный доступ','/memory full'],['◴','Расход памяти','/cost memory'],['◷','История памяти','/memory activity'],['↗','Сеанс в ZeroAIMemory','/memory session'],['≡','Очередь памяти','/memory outbox'],['↑','Отправить очередь','/memory retry'],['○','Выключить','/memory off']]]
   ]);
   const modes = [['ask','Спрашивать'],['read-only','Только читать'],['plan','Планировать'],['accept-edits','Разрешать правки'],['auto','Авто · без подтверждений'],['auto save','Запомнить авто для папки…']];
-  const available = command => !general || command.startsWith('/project') || ['/back','/resources','/new','/model','/help'].includes(command);
+  // Views never reply to a waiting prompt. Only commands without a view require a free composer.
+  const snapshot = /^\/(projects?|skills|utilities|stats|network|cost( memory)?|inspect|evidence|progress|model|resources|journal|help|schedule( calendar| history| preview| status)?|memory (project|session|status|activity|outbox|queue))$/;
+  function available(cmd){
+    if(workspace(cmd))return !!browserId && !busy;
+    if(general)return allowed && (cmd.startsWith('/project') || ['/back','/resources','/new','/model','/help'].includes(cmd));
+    return allowed || !!viewId && snapshot.test(cmd);
+  }
   const find=s=>document.querySelector(s);
   function sheet(name){
     const href='/'+name+'.css';
@@ -92,8 +100,7 @@
   function renderItem(node,{text,origin,kind}){
     if(origin)node.openSource=target=>{
       if(origin!==project || general)error='Откройте исходный проект.';
-      else if(target.run&&!ready)error='Дождитесь конца задачи.';
-      else if(browserId)panel(target.history?'memory':target.run?'taskDetails':'workspace',target);
+      else if(target.run?viewId:browserId)panel(target.history?'memory':target.run?'taskDetails':'workspace',target);
     };
     if(kind==='delta')(renderer??=loadModule('markdown')).then(init=>init(node,activeTree,text,loadModule),()=>{
       renderer=null;
@@ -102,7 +109,7 @@
     else loadModule('feedCard').then(render=>render(node,{kind,text}),()=>node.textContent='Не удалось открыть сведения');
   }
   async function panel(name,view){
-    const id=question?.id||active, root=project;
+    const id=viewId||question?.id||active, root=project;
     sheet('palette');
     if(name==='models'||name==='settings')sheet('settings');
     menu=false;
@@ -111,12 +118,14 @@
       if(name==='workspace'){
         if(browserId && root===project)open(()=>browserId,activeTree,view,ready && act,loadModule,
           allowed && (data=>{if(allowed && question.id===id){if(typeof data==='string')draft+=draft?'\n'+data:data;else file=[data];field?.focus()}}),()=>[active,feed,root]);
-      }else if((question?.id||active)===id)await open(id,activeTree,view,act,loadModule);
-    }catch{error='Не удалось открыть окно.';}
+      }else if(name==='devices'||(viewId||question?.id||active)===id)
+        await open(id,activeTree,view,allowed?act:null,loadModule);
+      else if(name==='sessionLink')view?.close();
+    }catch{if(name==='sessionLink')view?.close();error='Не удалось открыть окно.';}
   }
 
   function showCommands() {
-    if (allowed) panel('commands', {groups,available,general,send});
+    if (allowed||viewId) panel('commands', {groups,available,general,send:navigate});
   }
   function save() {
     if (!canSave) return;
@@ -147,7 +156,7 @@
       }
     }
     else if ((e.ctrlKey || e.metaKey) && !e.altKey) {
-      if (e.code==='KeyK' && allowed) {e.preventDefault();showCommands();}
+      if (e.code==='KeyK' && (allowed||viewId)) {e.preventDefault();showCommands();}
       if (e.shiftKey && e.code==='KeyF' && browserId) {e.preventDefault();send('/files');}
       if (e.code==='KeyS' && e.target===field) {e.preventDefault();save();}
     }
@@ -159,7 +168,7 @@
   ];
 
   $effect(()=>{
-    if (!allowed) find('.commands,.utilities')?.close();
+    if (!allowed && !viewId) find('.commands,.utilities')?.close();
     if (!online || general || (question && !ready)) find('.explorer,.agenda')?.close();
     const waiting=question && !ready;
     document.title=waiting?'● Нужен ответ · ZeroAgent':'ZeroAgent';
@@ -174,7 +183,15 @@
 
   function begin() {
     connection='connecting';
-    listen(receive, v=>connection=v,()=>loadModule('operatorAlerts').then(show=>show(activeTree)).catch(()=>{}),loadModule);
+    let loaded;
+    listen(receive, v=>{
+      connection=v;
+      if(v==='online'&&!loaded)loaded=loadModule('upgrade').then(start=>start(
+        activeTree,()=>taskReady&&question.id,()=>reading||file,
+        ()=>({draft,drafts}),saved=>{draft=saved.draft;drafts=saved.drafts},
+        text=>error=text,lock=>sending=lock
+      )).catch(()=>{});
+    },()=>loadModule('operatorAlerts').then(show=>show(activeTree)).catch(()=>{}),loadModule);
   }
   if (paired) begin();
   async function login(e) {
@@ -279,24 +296,41 @@
     });
     return {update:()=>view?.draw(),destroy:()=>view?.close()};
   }
-  const projectMemory=()=>panel('projectMemory',{session,field,feed});
+  const projectMemory=()=>panel('projectMemory',{session,field,feed,navigate});
+  function navigate(cmd){
+    if(!available(cmd))return;
+    if(cmd==='/memory session'){
+      // Open on the user gesture, before any asynchronous validation.
+      menu=false;
+      const tab=window.open('about:blank','_blank');
+      if(tab)tab.opener=null;
+      return panel('sessionLink',tab);
+    }
+    if(!allowed){
+      if(cmd==='/memory status')return projectMemory();
+      if(cmd==='/journal')return panel('timeline');
+      if(cmd==='/help'||cmd==='/schedule status')return panel('reference',cmd);
+    }
+    if(cmd==='/memory outbox')cmd='/memory queue';
+    return send(cmd);
+  }
   async function send(text,kind='reply',clear=false,attachment) {
     if (busy) return;
     if(!clear){
-      if(text==='/resources'&&(ready||browserId))return panel('resources');
-      if(ready){
+      if(text==='/resources'&&(ready||viewId))return panel('resources',viewId?()=>panel('settings',null):null);
+      if(ready||viewId){
         if(text==='/memory project')return projectMemory();
         if(/^\/(projects?|skills|utilities)$/.test(text))return panel(text==='/project'?'projects':text.slice(1),field);
         if(/^\/schedule( calendar| history| preview)?$/.test(text))return panel('agenda',text);
-        if(/^\/(stats|network|cost|inspect|evidence|progress)$/.test(text))return panel('taskDetails',text);
+        if(/^\/(stats|network|cost|inspect|evidence|progress)$/.test(text)||!allowed&&text==='/cost memory')return panel('taskDetails',text);
       }
     }
     if(kind==='reply'){
-      const cmd=text.trim(), option=ready && /^\/memory (setup|bind|queue|activity)$/.exec(cmd);
-      if(option || ready&&cmd==='/model' || browserId&&workspace(cmd)){
+      const cmd=text.trim(), option=(ready||!clear&&viewId) && /^\/memory (setup|bind|queue|activity)$/.exec(cmd);
+      if(option || (ready||!clear&&viewId)&&cmd==='/model' || browserId&&workspace(cmd)){
         if(clear)draft='';
         if(option)return panel('memory',option[1]);
-        return cmd==='/model'?panel('models',send):panel('workspace',cmd.slice(1));
+        return cmd==='/model'?panel('models',navigate):panel('workspace',cmd.slice(1));
       }
     }
     const id=kind==='reply'||kind==='dismiss' ? question?.id : active;
@@ -344,7 +378,7 @@
         <p>Проект уже открыт. Закройте другую вкладку и повторите вход.</p>
         <button class="primary" onclick={begin}>Вернуться в проект</button>
       {:else if hasLink && connection!=='denied'}
-        <p>Введите 8 цифр из окна <code>bfg ui</code> или <code>bfg daemon</code>.</p>
+        <p>Введите 8 цифр с компьютера.</p>
         <form onsubmit={login}>
           <label for="pin">Одноразовый код</label>
           <input id="pin" inputmode="numeric" maxlength="8" autocomplete="one-time-code" bind:value={code} placeholder="00000000" required/>
@@ -362,26 +396,28 @@
     {@render brand()}
     <nav>
       <button disabled={!allowed} onclick={()=>send(general?'/back':'/chat')}><span aria-hidden="true">◎</span>{general?'К проекту':'Общий разговор'}</button>
-      <button disabled={!allowed || general} onclick={()=>panel('timeline')}><span aria-hidden="true">≡</span>Лента событий</button>
-      <button disabled={!allowed || general} onclick={()=>panel('settings',send)}><span aria-hidden="true">⚙</span>Настройки</button>
-      <button id="operators-panel" disabled={!allowed || general} onclick={()=>panel('settings',null)}><span aria-hidden="true">▣</span>Оператор</button>
+      <button disabled={!viewId} onclick={()=>panel('timeline')}><span aria-hidden="true">≡</span>Лента событий</button>
+      <button disabled={!viewId} onclick={()=>panel('settings',navigate)}><span aria-hidden="true">⚙</span>Настройки</button>
+      <button disabled={!online} onclick={()=>panel('devices')}><span aria-hidden="true">▯</span>Подключить телефон</button>
+      <button id="operators-panel" disabled={!viewId} onclick={()=>panel('settings',null)}><span aria-hidden="true">▣</span>Оператор</button>
       {#each groups as [group,items]}
         <h3>{group}</h3>
         {#each items as [icon,label,command]}
-          <button disabled={workspace(command)||command==='/resources'&&!ready ? !browserId || busy : !allowed || !available(command)} title={command} onclick={()=>send(command)}><span aria-hidden="true">{icon}</span>{label}</button>
+          <button disabled={!available(command)} title={command} onclick={()=>navigate(command)}><span aria-hidden="true">{icon}</span>{label}</button>
         {/each}
       {/each}
     </nav>
     <zero-appearance></zero-appearance>
-    <button class="help" disabled={!allowed} onclick={()=>send('/help')}>?　Все команды</button>
+    <button class="help" disabled={!available('/help')} onclick={()=>navigate('/help')}>?　Все команды</button>
   </aside>
   {#if menu}<button class="veil" aria-label="Закрыть меню" onclick={()=>menu=false}></button>{/if}
   <main class="workspace">
     <header>
       <button class="toggle" aria-label="Меню" onclick={()=>menu=!menu}>☰</button>
-      <button onclick={()=>panel('peers')}>Узлы</button>
+      <button disabled={!general&&!viewId} onclick={()=>general?panel('peers'):panel('settings',null)}>Узлы</button>
       <button class="path" title={general?'Проекты':project+' · Файлы (Ctrl+Shift+F)'} disabled={general?!allowed:!browserId||busy} onclick={()=>send(general?'/projects':'/files')}><span>{general?'Проекты':'Проект'}</span><strong>{general?'Общий разговор':folder || '…'}</strong></button>
-      <button class="shortcut" aria-label="Палитра команд" title="Палитра команд (Ctrl+K)" disabled={!allowed} onclick={showCommands}>⌕ <kbd>Ctrl K</kbd></button>
+      <button class="shortcut" aria-label="Палитра команд" title="Палитра команд (Ctrl+K)" disabled={!viewId&&!allowed} onclick={showCommands}>⌕ <kbd>Ctrl K</kbd></button>
+      <button class="upgrade" hidden></button>
       <div class="badge" class:offline={!online} class:waiting={question && !ready}><i></i>{status}</div>
     </header>
     <section class="stream" bind:this={stream} aria-label="Диалог"
@@ -449,7 +485,7 @@
                     {/each}
                   </ol>
                   <small>SHA-256 {item.plan.hash}</small>
-                  <button disabled={!allowed} onclick={()=>panel('evidence',item.plan.run)}>Проверки запуска</button>
+                  <button disabled={!viewId} onclick={()=>panel('evidence',item.plan.run)}>Проверки запуска</button>
                 </details>
               {:else}
                 <div>{item.text}</div>
@@ -467,7 +503,9 @@
       {#if error}<p role="alert">{error}</p>{/if}
       {#if active}
         {#if showTree && online}
-          {#key active}<Tree id={active} disabled={busy || !!stopping}/>{/key}
+          {#await treeView() then module}
+            {#key active}<module.default id={active} disabled={busy || !!stopping}/>{/key}
+          {:catch}<p>Не удалось открыть сведения</p>{/await}
         {/if}
         <div class="controls"><span role="status">{sending==='cancel'?'Отправка отмены…':sending==='pause'?'Отправка паузы…':stopping==='cancel'?'Отмена запрошена':stopping==='pause'?'Пауза запрошена':'Выполняется задача'}</span>
           <button disabled={!online} aria-expanded={showTree && online} onclick={()=>showTree=!showTree}>Агенты</button>
@@ -533,7 +571,7 @@
             <select aria-label="Режим работы" disabled={!allowed} value={session.mode} onchange={e=>{const target=e.currentTarget, value=target.value;target.value=session.mode;send('/mode '+value);}}>
               {#each modes as [key,label]}<option value={key}>{label}</option>{/each}
             </select>{/if}
-            <button class="model" type="button" title="Выбрать модель" disabled={!allowed} onclick={()=>send('/model')}>{session.model || 'Модель'}</button>
+            <button class="model" type="button" title="Выбрать модель" disabled={!available('/model')} onclick={()=>navigate('/model')}>{session.model || 'Модель'}</button>
               <button class="attach upload" type="button" aria-label="Прикрепить файл" disabled={!taskReady || file?.length===4}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M20 11 11 20a6 6 0 0 1-8-9l9-9a4 4 0 0 1 6 6L9 17a2 2 0 0 1-3-3l8-8"/></svg>
               </button>
@@ -546,7 +584,7 @@
           </div>
         </form>
       {/if}
-      <div class="info"><button disabled={!allowed} onclick={()=>panel(general?'knowledge':'memory',general?field:session.bind?'bind':'setup')}>{general?'Общие знания':'Память · '+(active && offline?offline:(import.meta.env.MODE==='ru'?session.memory:session.memory_en) || '…')}</button><span>{drafts.length>=20?'Лимит 20 черновиков':saved.length?'Черновики до перезагрузки вкладки':'ZeroAgent · локальный сеанс'}</span></div>
+      <div class="info"><button disabled={!allowed&&!viewId} onclick={()=>!allowed?projectMemory():panel(general?'knowledge':'memory',general?field:session.bind?'bind':'setup')}>{general?'Общие знания':'Память · '+(active && offline?offline:(import.meta.env.MODE==='ru'?session.memory:session.memory_en) || '…')}</button><span>{drafts.length>=20?'Лимит 20 черновиков':saved.length?'Черновики до перезагрузки вкладки':'ZeroAgent · локальный сеанс'}</span></div>
     </footer>
   </main>
 </div>

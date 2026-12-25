@@ -3,7 +3,7 @@ import enDraft from '../crates/za-agent/src/transfer.en.txt?raw';
 
 // The server assignment stays read-only. Only a fixed task for bfg's native
 // tools can be placed in the composer. It never contains a URL, token or server text.
-window.projectMemory=async(id,request,{session,field,feed},act,load)=>{
+window.projectMemory=async(id,request,{session,field,feed,navigate},act,load)=>{
   // The new ready event can arrive before the save request closes the previous dialog.
   const previous=document.querySelector('dialog.zam[open]');
   if(session.picker&&previous)
@@ -13,7 +13,7 @@ window.projectMemory=async(id,request,{session,field,feed},act,load)=>{
   session.picker='';
   const get=action=>request({id,action},undefined,'memory');
   const state=await get('project');
-  if(document.querySelector('dialog[open]')||!field?.isConnected)return;
+  if(document.querySelector('dialog[open]')||act&&!field?.isConnected)return;
   for(const name of ['memory','projectMemory'])if(!document.getElementById(name+'-style')){
     const css=document.createElement('link');
     css.id=name+'-style';css.rel='stylesheet';css.href='/'+name+'.css';document.head.append(css);
@@ -38,6 +38,14 @@ window.projectMemory=async(id,request,{session,field,feed},act,load)=>{
   err.setAttribute('role','alert');
   const area=el(box,'section');
   const footer=el(box,'footer');
+  if(!act){
+    el(area,'p',state.url||'');
+    if(state.binding)el(area,'p',state.binding[0]);
+    el(area,'p','Во время задачи настройки доступны для просмотра.');
+    for(const [text,cmd] of [['История памяти','activity'],['Очередь памяти','queue'],['Сеанс в ZeroAIMemory','session']])
+      el(footer,'button',text).onclick=()=>{box.close();navigate('/memory '+cmd)};
+    box.showModal();return;
+  }
   const activity={busy:false};
   async function send(command){
     if(activity.busy)return;

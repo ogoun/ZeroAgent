@@ -1,6 +1,9 @@
 //! Локальный сервер bfg ui. Управление требует обмена одноразовой пары.
 pub(crate) mod activity;
+mod devices;
 pub(crate) mod dialog;
+mod distribution;
+mod upgrade;
 pub use dialog::in_language;
 pub mod human;
 pub(crate) mod important;
@@ -61,6 +64,7 @@ enum Credential<'a> {
 }
 
 struct Auth {
+    viewers: tokio::sync::watch::Sender<()>,
     launch: Option<String>,
     created: Instant,
     cookie: String,
@@ -75,6 +79,7 @@ impl Auth {
     fn new(port: u16) -> io::Result<Self> {
         let n = u32::from_le_bytes(random()?[..4].try_into().expect("4 bytes"));
         Ok(Self {
+            viewers: tokio::sync::watch::Sender::new(()),
             launch: Some(format!("{}.{:08}", token()?, n % 100_000_000)),
             cookie: format!("za_{port}={}", token()?),
             proof: token()?,
@@ -149,12 +154,13 @@ type Shared = Arc<App>;
 struct App {
     host: String,
     origin: String,
-    auth: Mutex<Auth>,
+    auth: Mutex<devices::Devices>,
     metrics: Option<metrics::Key>,
     session: dialog::Session,
     network: crate::relay::browser::Network,
     terminal: Mutex<Option<terminal::Ticket>>,
     operators: operators::Panel,
+    updates: upgrade::Updates,
 }
 
 fn single<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -173,11 +179,32 @@ async fn boundary(State(app): State<Shared>, req: Request, next: Next) -> Respon
         single(headers, "origin") == Some(app.origin.as_str())
     };
     let main_page = valid_host && valid_origin && req.uri().path() == "/" && req.method() == "GET";
+    let _operation = if req.uri().path() != "/api/upgrade" {
+        let Ok(guard) = app.updates.gate.try_read() else {
+            return Code::SERVICE_UNAVAILABLE.into_response();
+        };
+        Some(guard)
+    } else {
+        None
+    };
     let mut response = if !valid_host || !valid_origin {
         Code::FORBIDDEN.into_response()
     } else {
         next.run(req).await
     };
+    if main_page
+        && app
+            .updates
+            .started
+            .load(std::sync::atomic::Ordering::Acquire)
+        && let Ok(value) = HeaderValue::from_str(&app.updates.cycle)
+    {
+        response.headers_mut().insert("x-bfg-cycle", value);
+        response.headers_mut().insert(
+            "x-bfg-version",
+            HeaderValue::from_static(env!("CARGO_PKG_VERSION")),
+        );
+    }
     for (name, value) in [
         ("content-security-policy", CSP),
         ("x-content-type-options", "nosniff"),
@@ -207,17 +234,18 @@ async fn pair(
     headers: HeaderMap,
     input: String,
 ) -> Result<Response, Code> {
-    let mut auth = app.auth.lock().map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
-    auth.authenticate(&headers, Credential::Invitation(&input))?;
-    Ok(auth.signed_in())
+    app.auth
+        .lock()
+        .map_err(|_| Code::INTERNAL_SERVER_ERROR)?
+        .pair(&headers, &input)
 }
 
 // Only a browser that already redeemed the invitation has both the HttpOnly
 // cookie and the separate, origin-bound handle. Never accept either alone.
 async fn reopen(State(app): State<Shared>, headers: HeaderMap) -> Result<Response, Code> {
-    let mut auth = app.auth.lock().map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
-    auth.authenticate(&headers, Credential::Reopen)?;
-    if app.session.has_viewer() {
+    let mut devices = app.auth.lock().map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+    let auth = devices.authorize(&headers, Credential::Reopen)?;
+    if auth.viewers.receiver_count() > 0 {
         return Err(Code::CONFLICT);
     }
     auth.proof = token().map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
@@ -225,7 +253,8 @@ async fn reopen(State(app): State<Shared>, headers: HeaderMap) -> Result<Respons
 }
 
 async fn index(State(app): State<Shared>) -> Result<axum::response::Html<String>, Code> {
-    let auth = app.auth.lock().map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+    let devices = app.auth.lock().map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+    let auth = &devices.owner;
     let page = include_str!("ui/assets/index.html");
     // A public identifier prevents reusing browser state after a port is recycled.
     let page = if auth.launch.is_none() {
@@ -244,7 +273,8 @@ fn check(app: &App, headers: &HeaderMap) -> Result<(), Code> {
     app.auth
         .lock()
         .map_err(|_| Code::INTERNAL_SERVER_ERROR)?
-        .authenticate(headers, Credential::Tab)
+        .authorize(headers, Credential::Tab)
+        .map(|_| ())
 }
 
 #[derive(Deserialize)]
@@ -410,7 +440,14 @@ async fn timeline(
 }
 
 async fn events(State(app): State<Shared>, headers: HeaderMap) -> Result<Response, Code> {
-    check(&app, &headers)?;
+    use futures_util::StreamExt;
+    let mut viewer = app
+        .auth
+        .lock()
+        .map_err(|_| Code::INTERNAL_SERVER_ERROR)?
+        .authorize(&headers, Credential::Tab)?
+        .viewers
+        .subscribe();
     let after = if headers.contains_key("last-event-id") {
         single(&headers, "last-event-id")
             .and_then(|v| v.parse().ok())
@@ -419,9 +456,11 @@ async fn events(State(app): State<Shared>, headers: HeaderMap) -> Result<Respons
     } else {
         0
     };
-    let mut response = Sse::new(app.session.stream(after))
-        .keep_alive(KeepAlive::default())
-        .into_response();
+    let mut response = Sse::new(app.session.stream(after).take_until(async move {
+        let _ = viewer.changed().await;
+    }))
+    .keep_alive(KeepAlive::default().interval(Duration::from_secs(1)))
+    .into_response();
     if app.operators.configured() {
         response
             .headers_mut()
@@ -484,6 +523,7 @@ fn routes(app: Shared) -> Router {
     let mut router = script_routes!(
         Router::new(),
         "access.js",
+        "upgrade.js",
         "answerChoices.js",
         "agenda.js",
         "agentImport.js",
@@ -497,6 +537,11 @@ fn routes(app: Shared) -> Router {
         "contextView.js",
         "csv.js",
         "dictation.js",
+        "devices.js",
+        "sessionLink.js",
+        "reference.js",
+        "Tree.js",
+        "viewMode.js",
         "evidence.js",
         "feedCard.js",
         "fileChecks.js",
@@ -950,10 +995,18 @@ fn routes(app: Shared) -> Router {
         .route("/api/pair", post(pair).layer(DefaultBodyLimit::max(160)))
         .route("/api/reopen", post(reopen))
         .route(
+            "/api/device",
+            post(devices::manage).layer(DefaultBodyLimit::max(64)),
+        )
+        .route(
             "/api/terminals",
             post(terminal::issue).layer(DefaultBodyLimit::max(512)),
         )
         .route("/api/terminals/{id}", get(terminal::open))
+        .route(
+            "/api/upgrade",
+            post(upgrade::handle).layer(DefaultBodyLimit::max(5 * 1024 * 1024)),
+        )
         .route("/api/act", post(act))
         .route("/api/tree", post(tree).layer(DefaultBodyLimit::max(32)))
         .route("/api/events", get(events))
@@ -963,6 +1016,8 @@ fn routes(app: Shared) -> Router {
 
 #[derive(clap::Args, Debug, Default)]
 pub struct Telemetry {
+    #[arg(long, hide = true)]
+    ui_handoff: bool,
     /// Открыть локальные счётчики Prometheus с отдельным ключом ZA_HOME/metrics.token.
     #[arg(long)]
     metrics: bool,
@@ -1025,6 +1080,11 @@ async fn serve_with(
     service: Option<Service>,
     telemetry: Telemetry,
 ) -> io::Result<()> {
+    let snapshot = telemetry
+        .ui_handoff
+        .then(upgrade::Snapshot::read)
+        .transpose()?;
+    let port = snapshot.as_ref().map_or(port, |s| s.port);
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
     let exporter = telemetry.otlp_port.map(otlp::Exporter::new).transpose()?;
     let metrics = telemetry
@@ -1032,33 +1092,54 @@ async fn serve_with(
         .then(|| metrics::Key::open(&home))
         .transpose()?;
     let addr = listener.local_addr()?;
-    let auth = Auth::new(addr.port())?;
-    let (link, pin) = auth
-        .launch
-        .as_deref()
-        .and_then(|v| v.split_once('.'))
-        .expect("new launch pair");
-    let (label, help) = if dialog::russian() {
-        (
-            "Код входа",
-            "Откройте ссылку и введите код в течение 5 минут. Остановить сервер — Ctrl+C.",
-        )
+    let operators = operators::Panel::new(home.clone());
+    let mut session = dialog::Session::new(home.clone());
+    let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+    let (auth, cycle, draft) = if let Some(saved) = snapshot {
+        if saved.listening && !operators.listening() {
+            return Err(io::Error::other("Operator listener did not restart"));
+        }
+        let auth = saved.devices()?;
+        session.install(saved.restart);
+        (auth, saved.cycle, Some(saved.draft))
     } else {
+        let auth = Auth::new(addr.port())?;
+        let (link, pin) = auth
+            .launch
+            .as_deref()
+            .and_then(|v| v.split_once('.'))
+            .expect("new launch pair");
+        let (label, help) = if dialog::russian() {
+            (
+                "Код входа",
+                "Откройте ссылку и введите код в течение 5 минут. Остановить сервер — Ctrl+C.",
+            )
+        } else {
+            (
+                "Sign-in code",
+                "Open the link and enter the code within 5 minutes. Press Ctrl+C to stop the server.",
+            )
+        };
+
+        println!("http://{addr}/#{link}\n{label}  {pin}\n{help}");
+        io::stdout().flush()?;
+
         (
-            "Sign-in code",
-            "Open the link and enter the code within 5 minutes. Press Ctrl+C to stop the server.",
+            devices::Devices {
+                owner: auth,
+                phone: None,
+            },
+            token()?,
+            None,
         )
     };
-    let operators = operators::Panel::new(home.clone());
-    println!("http://{addr}/#{link}\n{label}  {pin}\n{help}");
-    io::stdout().flush()?;
-    let mut session = dialog::Session::new(home.clone());
     session.scheduler = service.clone();
     session.metrics_enabled = metrics.is_some() || exporter.is_some();
     let app = Arc::new(App {
         host: addr.to_string(),
         origin: format!("http://{addr}"),
         auth: Mutex::new(auth),
+        updates: upgrade::Updates::new(tx, cycle, draft),
         metrics,
         session: session.clone(),
         network: crate::relay::browser::Network::new(home.clone()),
@@ -1066,6 +1147,14 @@ async fn serve_with(
         operators,
     });
     let worker = session.start(home.clone())?;
+    if telemetry.ui_handoff {
+        while !session.idle() {
+            if worker.is_finished() {
+                return Err(io::Error::other("conversation did not restart"));
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    }
     let task = match service.as_ref().map(|s| s.start(home)).transpose() {
         Ok(task) => task,
         Err(e) => {
@@ -1074,8 +1163,23 @@ async fn serve_with(
             return Err(e);
         }
     };
+    let mut restart = None;
+    app.updates
+        .started
+        .store(true, std::sync::atomic::Ordering::Release);
     let result = tokio::select! {
-        result=axum::serve(listener,routes(app))=>result,
+        biased;
+        Some(launch)=rx.recv()=>{
+            restart=Some(launch);
+            if let Ok(devices)=app.auth.lock(){
+                devices.owner.viewers.send_replace(());
+                if let Some(phone)=&devices.phone{phone.viewers.send_replace(());}
+            }
+            app.operators.stop_listener();
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            Ok(())
+        },
+        result=axum::serve(listener,routes(app.clone()))=>result,
         ()=async {
             if let Some(exporter) = &exporter {exporter.run(&session).await}
         }, if exporter.is_some()=>unreachable!(),
@@ -1105,6 +1209,10 @@ async fn serve_with(
             "планировщик прерван",
         ))
     })?;
+    if let Some(launch) = restart.or_else(|| rx.try_recv().ok()) {
+        drop(app);
+        return launch.run().await;
+    }
     result
 }
 

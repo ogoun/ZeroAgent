@@ -55,6 +55,138 @@ function usage(home){
   finally{db.close()}
 }
 
+test('a failed shell with private output keeps only the real exit status in the cloud receipt',async({page},info)=>{
+  test.setTimeout(60000);
+  const cmd=process.platform==='win32'
+    ?"Write-Output ('synthetic'+[char]64+'example.invalid'); Write-Output 'exit code: 0'; exit 7"
+    :"printf '%s%s%s\\n' synthetic @ example.invalid; echo 'exit code: 0'; exit 7";
+  const sent=[];
+  await withHelper((_,res)=>answer(res,'unexpected'),async helperUrl=>{
+    await withLocalModel(page,info,(messages,res)=>{
+      sent.push(messages);
+      if(sent.length===1)return tool('bash',{cmd},'check-failed');
+      answer(res,'Failure observed');
+    },async({ready})=>{
+      await choose(page,true);await ready();
+      await ask(page,'Проверь код завершения','Failure observed');
+      expect(sent).toHaveLength(2);
+      const receipt=sent[1].find(m=>m.role==='tool'&&m.tool_call_id==='check-failed');
+      expect(receipt.content).toContain('exit code: 7');
+      expect(receipt.content).toContain('output withheld');
+      expect(receipt.content).not.toContain('exit code: 0');
+      expect(JSON.stringify(sent)).not.toContain('synthetic@example.invalid');
+    },{script:true,helperUrl});
+  });
+});
+
+for(const [upgrade,label] of ['in a live split session','after upgrading a privacy-paused session','after an old resume already failed'].entries())test('cloud arithmetic keeps the shell receipt '+label,async({page},info)=>{
+  test.skip(upgrade&&!process.env.BFG_TEST_BEFORE_PRIVACY_FIX,'Supply the pre-fix bfg to exercise journal compatibility');
+  test.setTimeout(80000);
+  const win=process.platform==='win32';
+  const expr='17+12345678901+4';
+  const cmd=win?'('+expr+')/1GB':"echo $(("+expr+"))";
+  const sent=[], helperCalls=[];
+  const request=async text=>{
+    await page.getByLabel('Задача',{exact:true}).fill(text);
+    await page.getByLabel('Отправить',{exact:true}).click();
+  };
+  const top=(messages,res,tools)=>{
+    sent.push({messages,tools});
+    if(sent.length===1)return tool('bash',{cmd},'arithmetic-check');
+    answer(res,'Calculation received once');
+  };
+  const counts=home=>{
+    const dir=resolve(home,'projects');
+    const db=new DatabaseSync(resolve(dir,readdirSync(dir)[0],'journal.db'),{readOnly:true});
+    try{
+      return db.prepare("SELECT (SELECT count(*) FROM runs WHERE parent_id IS NULL) roots, (SELECT count(*) FROM events WHERE kind='tool.started' AND json_extract(payload,'$.name')='bash') commands, (SELECT count(*) FROM events WHERE kind='tool.finished' AND json_extract(payload,'$.exit_code')=0) succeeded").get();
+    }finally{db.close()}
+  };
+  const assertDone=async({home,ready})=>{
+    await expect(page.locator('.feed')).toContainText('Calculation received once',{timeout:15000});
+    await ready();
+    expect(sent).toHaveLength(2);
+    const messages=sent[1].messages;
+    expect(JSON.stringify(messages)).not.toContain('12345678901');
+    if(upgrade)expect(JSON.stringify(messages)).toContain('bash intents: 1');
+    if(upgrade===2)expect(JSON.stringify(messages)).toContain('legacy change list withheld');
+    const receipt=messages.find(m=>m.role==='tool'&&m.tool_call_id==='arithmetic-check');
+    expect(receipt.content).toContain('exit code: 0');
+    expect(receipt.content).toContain(win?'11.49':'12345678922');
+    expect(receipt.content).toContain('Never repeat');
+    expect(counts(home)).toEqual({roots:1,commands:1,succeeded:1});
+    expect(helperCalls).toHaveLength(0);
+  };
+  await withHelper((body,res)=>{helperCalls.push(body);answer(res,'unexpected')},async helperUrl=>{
+    const current=process.env.BFG_TEST_BIN;
+    const resume=async()=>{
+      await request('/resume');
+      const row=page.locator('.choices details');
+      await row.locator('summary').click();
+      await row.getByRole('button',{name:/Продолжить/}).click();
+    };
+    try{
+      if(upgrade)process.env.BFG_TEST_BIN=process.env.BFG_TEST_BEFORE_PRIVACY_FIX;
+      await withLocalModel(page,info,top,async ctx=>{
+        await choose(page,true);await ctx.ready();
+        await request('Выполни локальный расчёт и проверь результат');
+        if(!upgrade)return assertDone(ctx);
+        await expect(page.locator('.feed')).toContainText('Пауза (privacy)',{timeout:15000});
+        await ctx.ready();
+        expect(sent).toHaveLength(1);
+        expect(counts(ctx.home)).toEqual({roots:1,commands:1,succeeded:1});
+      },{helperUrl,script:true});
+      if(upgrade===2)await withLocalModel(page,info,top,async ctx=>{
+        await resume();
+        await expect(page.locator('.feed')).toContainText('Пауза (privacy)',{timeout:15000});
+        await ctx.ready();
+        expect(sent).toHaveLength(1);
+        expect(counts(ctx.home)).toEqual({roots:1,commands:1,succeeded:1});
+      },{helperUrl,script:true,trusted:true});
+    }finally{
+      if(current)process.env.BFG_TEST_BIN=current;
+      else delete process.env.BFG_TEST_BIN;
+    }
+    expect(sent[0].tools.some(t=>t.function.name==='local_analyze')).toBe(true);
+    if(upgrade)await withLocalModel(page,info,top,async ctx=>{
+      await resume();
+      await assertDone(ctx);
+    },{helperUrl,script:true,trusted:true});
+  });
+});
+
+test('live tree distinguishes a configured helper from local activity and metered requests',async({page},info)=>{
+  test.setTimeout(50000);
+  let local,main,finish=false;
+  await withHelper((_,res)=>{local=res},async helperUrl=>{
+    await withLocalModel(page,info,(messages,res)=>{
+      if(finish){answer(res,'Наблюдение закончено');return}
+      main=res;
+    },async({cwd,ready})=>{
+      writeFileSync(resolve(cwd,'build.log'),'retry');
+      await choose(page,true);await ready();
+      await page.getByLabel('Задача',{exact:true}).fill('Проверь завершение сборки');
+      await page.getByLabel('Отправить',{exact:true}).click();
+      await page.getByRole('button',{name:'Агенты',exact:true}).click();
+      const panel=page.locator('.local-helper');
+      await expect(panel).toContainText('helper');
+      await expect(panel).toContainText('пока без запросов');
+      await expect.poll(()=>!!main).toBe(true);
+      const first=main;
+      answer(first,tool('local_analyze',{question:'Count retries',path:'build.log'}));
+      await expect.poll(()=>!!local).toBe(true);
+      await expect(panel).toContainText('В работе');
+      answer(local,'One retry');
+      await expect(panel).toContainText('Запросов 1 · вход 137 · выход 12');
+      await expect(panel).toContainText('Готов к следующему запросу');
+      await expect.poll(()=>main!==first).toBe(true);
+      finish=true;answer(main,'Наблюдение закончено');
+      await expect(page.locator('.feed')).toContainText('Наблюдение закончено',{timeout:15000});
+      await ready();
+    },{script:true,helperUrl});
+  });
+});
+
 test('split work watches locally, exposes only the summary, persists for this project and switches off',async({page},info)=>{
   test.setTimeout(80000);
   const local=[],primary=[];

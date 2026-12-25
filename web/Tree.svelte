@@ -61,6 +61,18 @@
   {#if error}<p class="waiting">{error}</p>
   {:else if !tree}<p>Получаем состояние агентов…</p>{/if}
   {#if tree}
+    {#if tree.helper}
+      {@const h=tree.helper}
+      {@const busyLocal=h.enabled && tree.agents.some(a=>a.tool==='local_analyze'||(a.role==='worker'&&a.model&&a.model===h.model&&a.status==='running'))}
+      <section class="local-helper" aria-label="Локальный помощник">
+        <strong>Локальный помощник</strong> · {h.profile}{h.model&&h.model!==h.profile?' · '+h.model:''}
+        · {h.enabled?(busyLocal?'В работе':!h.usage?'Состояние неизвестно':h.usage.calls?'Готов к следующему запросу':'Готов · пока без запросов'):'Не участвует в этой задаче'}
+        {#if h.usage}
+          <p>Запросов {h.usage.calls} · вход {h.usage.input} · выход {h.usage.output}{h.usage.missing?' · без замера '+h.usage.missing:''}</p>
+          {#if h.usage.calls}<p>Расход помощника уже включён в показатели запусков.</p>{/if}
+        {:else}<p>Расход токенов ещё не измерен</p>{/if}
+      </section>
+    {/if}
     {#each tree.agents as row, index (row.id)}
       <details class:child={row.parent!=null}>
         <summary>

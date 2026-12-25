@@ -121,24 +121,61 @@ pub const EXIT_ERROR: u8 = 1;
 pub const EXIT_NEEDS_DECISION: u8 = 3;
 /// Код выхода: прочая пауза или `blocked_on_budget`.
 pub const EXIT_PAUSED: u8 = 4;
-pub(crate) const PRIVACY_HINT: &str = "Локальная проверка остановила отправку запроса в облако. Проверяется весь запрос к модели, включая результаты инструментов и вывод команд Оператора. Выберите локальную модель или начните новую задачу без персональных данных, секретов и вложений.";
-const OPERATOR_PRIVACY_HINT: &str = "Локальная проверка остановила следующий запрос к облачной модели. Уже выданные задания Оператора могут продолжать работу. Пауза не отменяет изменения. Перед продолжением проверьте каждый узел в разделе «Оператор → Задания». Не запускайте обновление повторно, пока не выясните результат. Для работы с закрытыми данными выберите локальную модель.";
+// Use only the most recent receipt. Older builds did not record a
+// category, and a previous invocation of Operator does not identify a source.
+fn privacy_category(receipt: &serde_json::Value, russian: bool) -> Option<&'static str> {
+    let raw = receipt
+        .pointer("/result/message")?
+        .as_str()?
+        .strip_prefix("model_error:")?;
+    let failure: serde_json::Value = serde_json::from_str(raw).ok()?;
+    if failure["error"]["class"] != "privacy_blocked" {
+        return None;
+    }
+    let (ru, en) = match failure["error"]["message"].as_str()? {
+        "privacy/phone" => ("номер телефона", "a phone number"),
+        "privacy/email" => ("адрес электронной почты", "an email address"),
+        "privacy/identifier" => ("номер документа или карты", "a personal ID or card number"),
+        "privacy/personal" => ("персональные данные", "personal data"),
+        "privacy/credential" => ("секрет или данные авторизации", "a secret or credential"),
+        "privacy/attachment" => ("вложение", "an attachment"),
+        _ => return None,
+    };
+    Some(if russian { ru } else { en })
+}
 
-pub(crate) async fn privacy_hint(store: &ProjectStore, run: RunId, russian: bool) -> &'static str {
+pub(crate) async fn privacy_hint(store: &ProjectStore, run: RunId, russian: bool) -> String {
     let operator = store
         .has_tool_start(run, crate::operator::tool::NAME)
         .await
         .unwrap_or(true);
-    match (operator, russian) {
-        (true, true) => OPERATOR_PRIVACY_HINT,
+    let receipt = store
+        .latest_event(run, EventKind::EffectReceipt)
+        .await
+        .ok()
+        .flatten();
+    let category = receipt
+        .as_ref()
+        .and_then(|e| privacy_category(&e.payload, russian));
+    let reason = match (russian,category) {
+        (true,Some(kind)) => format!("Локальная проверка bfg остановила отправку в облако. В запросе или его истории найдено совпадение по формату ({kind}). Возможна ошибка распознавания."),
+        (false,Some(kind)) => format!("A local bfg check stopped the cloud request. The request or its history matched a pattern for {kind}. This may be a false positive."),
+        (true,None) => "Локальная проверка bfg остановила отправку в облако. Проверяется весь запрос, включая историю и результаты инструментов.".to_owned(),
+        (false,None) => "A local bfg check stopped the cloud request. It covers the whole request, including history and tool results.".to_owned(),
+    };
+    let next = match (operator, russian) {
+        (true, true) => {
+            "Проверьте результаты в «Оператор → Задания». Пауза не отменяет выданные задания. Не повторяйте изменения с неизвестным результатом. Для работы с закрытыми данными выберите локальную модель и введите /resume."
+        }
         (true, false) => {
-            "A local privacy check stopped the next cloud request. Operator jobs already issued may still be running. Pausing does not roll back changes. Check each node in Operator → Tasks before continuing. Do not retry an update until you know its outcome. Use a local model for sensitive data."
+            "Check results in Operator → Tasks. Pausing does not cancel issued jobs. Do not repeat changes with unknown outcomes. For sensitive data, choose a local model and enter /resume."
         }
-        (false, true) => PRIVACY_HINT,
-        (false, false) => {
-            "A local privacy check stopped this cloud request. The check covers the entire request, including tool results and Operator command output. Choose a local model or start a new task without personal data, secrets or attachments."
+        (false, true) => {
+            "Для работы с закрытыми данными выберите локальную модель и введите /resume."
         }
-    }
+        (false, false) => "For sensitive data, choose a local model and enter /resume.",
+    };
+    format!("{reason} {next}")
 }
 /// Код выхода: `blocked`.
 pub const EXIT_BLOCKED: u8 = 5;
@@ -1348,6 +1385,26 @@ pub async fn cmd_run(home: &Path, args: RunArgs) -> Result<ExitCode, RunError> {
     run_once(home, args, None).await
 }
 
+async fn check_selection(
+    store: &ProjectStore,
+    dialog: Option<&Dialog>,
+    run: RunId,
+) -> Result<(), RunError> {
+    if let Some((id, seq)) = dialog.and_then(|d| d.selected_status)
+        && (id != run
+            || store.pending_stop(run).await?.is_some()
+            || store
+                .latest_event(run, za_protocol::EventKind::RunStatus)
+                .await?
+                .is_none_or(|e| e.seq != seq))
+    {
+        return Err(RunError::Dialogue(
+            "состояние задачи уже изменилось. Проверьте текущий результат перед продолжением",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) async fn run_once(
     home: &Path,
     args: RunArgs,
@@ -1411,6 +1468,7 @@ pub(crate) async fn run_checked(
                     "продолжайте основную задачу, а не отдельную проверку",
                 ));
             }
+            check_selection(&store, dialog.as_deref(), r.run).await?;
             let snapshot = store.latest_snapshot(r.run).await?;
             if store.pending_stop(run).await?.is_some() {
                 let snap = snapshot.as_ref().map_or(&Value::Null, |(_, v)| v);
@@ -2193,7 +2251,7 @@ async fn launch(
                     wiring.tracker.clone(),
                 )
             });
-            let dialogue = if let Some(d) = dialog.as_deref_mut() {
+            let mut dialogue = if let Some(d) = dialog.as_deref_mut() {
                 let ep = cfg
                     .models
                     .as_ref()
@@ -2229,6 +2287,11 @@ async fn launch(
             } else {
                 Default::default()
             };
+            dialogue.interactive = expected_trust.is_none()
+                && peer.is_none()
+                && dialog
+                    .as_deref()
+                    .is_some_and(|d| !d.targeted && d.editor.is_none());
             let spec = RunSpec {
                 from_peer: peer.is_some(),
                 attachment: n.attachment,
@@ -2328,6 +2391,7 @@ async fn launch(
                 &ctl,
                 Printer::new(args.crash, masker.clone(), args.final_only),
                 dialog.as_deref(),
+                helper.as_ref(),
             );
             let outcome = if route.is_none()
                 && args.memory_mode == MemoryMode::Full
@@ -2383,6 +2447,10 @@ async fn launch(
         RunAction::Resume(r) => {
             // Журнал снова — после ожидания Vault (D160).
             let store = open_existing(home, &project).await?;
+            check_selection(&store, dialog.as_deref(), r.run).await?;
+            if let Some(d) = dialog.as_deref_mut() {
+                d.selected_status = None;
+            }
             // D91: якорь аудита прошлого запуска — до любых новых записей.
             let snap = store
                 .latest_snapshot(r.run)
@@ -2671,6 +2739,7 @@ async fn launch(
                 &ctl,
                 Printer::new(args.crash, masker.clone(), args.final_only),
                 dialog.as_deref(),
+                helper.as_ref(),
             )
             .await;
             // Only reconnect the completed answer to this chat. A new copy
@@ -2702,12 +2771,18 @@ async fn launch(
                     masker: &masker,
                     window: za_agent::DEFAULT_N_CTX,
                 };
+                let current = snap["task"].as_str().unwrap_or_default();
+                let original = snap["memory"]["work"]["goal"].as_str().filter(|goal| {
+                    !goal.is_empty() && *goal != current && snap["exposure"]["private"] != true
+                });
+                let user = original.map(|goal| format!("{goal}\n[Follow-up] {current}"));
                 d.history.resumed_operator(
                     r.run,
                     cx,
                     route,
                     binding,
-                    snap["task"].as_str().unwrap_or_default(),
+                    user.as_deref().unwrap_or(current),
+                    serde_json::from_value(snap["memory"]["work"]["root"].clone()).ok(),
                 );
             }
             if let Some(r) = recall {
@@ -3123,6 +3198,7 @@ pub(crate) async fn drive(
     ctl: &za_agent::RunControl,
     mut printer: Printer,
     dialog: Option<&Dialog>,
+    helper: Option<&crate::split::Choice>,
 ) -> Result<LoopOutcome, LoopError> {
     // Подписка до первого опроса цикла: future ленив, ни одно событие не теряется.
     let store = ctl.store();
@@ -3133,7 +3209,13 @@ pub(crate) async fn drive(
     // У возобновляемого запуска запись уже есть до чтения плана.
     let ui = crate::ui::dialog::connected();
     let activate = |masker: &SecretMasker| {
-        crate::ui::dialog::active(ctl, dialog.is_some_and(|d| !d.targeted), gateway, masker)
+        crate::ui::dialog::active(
+            ctl,
+            dialog.is_some_and(|d| !d.targeted),
+            gateway,
+            masker,
+            helper,
+        )
     };
     let mut active = if ui && store.get_run(ctl.run_id()).await?.is_some() {
         activate(&printer.masker)

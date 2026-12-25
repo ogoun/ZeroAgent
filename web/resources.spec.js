@@ -105,7 +105,7 @@ test('only explicit peer checks suggest available slots, with scope, expiry and 
     }
     await open();
     expect(methods).toEqual([]);
-    await dialog.getByRole('button',{name:'Подключиться к узлам'}).click();
+    await dialog.getByRole('button',{name:'Модели других агентов'}).click();
     for(const name of names)await check(name,name==='silver');
     await page.keyboard.press('Escape');
     await expect.poll(()=>methods.at(-1)).toBe('disconnect');
@@ -124,7 +124,7 @@ test('only explicit peer checks suggest available slots, with scope, expiry and 
     await open();
     await expect(dialog).not.toContainText('model-silver');
     expect(methods).toEqual(before);
-    await dialog.getByRole('button',{name:'Подключиться к узлам'}).click();
+    await dialog.getByRole('button',{name:'Модели других агентов'}).click();
     await check('silver');
     deny=true;
     await nodes.getByRole('button',{name:'Проверить модель узла'}).click();

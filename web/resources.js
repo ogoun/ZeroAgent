@@ -1,4 +1,4 @@
-window.resources=async(id,request,_,act,loadModule)=>{
+window.resources=async(id,request,operators,act,loadModule)=>{
   if(document.querySelector('dialog[open]'))return;
   function el(root,tag,text=''){
     const node=document.createElement(tag);node.textContent=text;root.append(node);return node;
@@ -21,7 +21,8 @@ window.resources=async(id,request,_,act,loadModule)=>{
   status.setAttribute('role','status');
   const body=el(d,'section');
   body.tabIndex=0;
-  const connect=el(d,'button','Подключиться к узлам');
+  if(operators)el(d,'button','Подключиться к узлам · Оператор').onclick=()=>{d.close();operators()};
+  const connect=el(d,'button','Модели других агентов');
   connect.onclick=async()=>{
     connect.disabled=true;
     try{

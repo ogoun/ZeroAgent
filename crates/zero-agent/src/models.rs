@@ -440,7 +440,7 @@ pub async fn cmd_ask(home: &Path, args: AskArgs) -> Result<ExitCode, CommandErro
 
 /// Общий разговор не открывает каталог проекта, его журнал и инструменты.
 /// В памяти вкладки остаются только текстовые пары текущего подключения.
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Chat(std::collections::VecDeque<(String, String)>);
 
 impl Chat {

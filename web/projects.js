@@ -24,12 +24,14 @@ window.projects=async(id,request,field,act)=>{
   el(top,'h2','Проекты');
   button(top,'×',()=>d.close(),'Закрыть проекты');
   const help=el(d,'p','«Спросить» добавит адрес в черновик. Ответ по @номеру — только чтение файлов, без памяти проекта.');
+  help.hidden=!act;
   el(d,'small',window.peers?.last||'Узлы не проверялись в этой вкладке');
   const counts=el(d,'p');
   const list=el(d,'section');
   list.setAttribute('aria-live','polite');
   const paging=el(d,'div');
   const actions=el(d,'div');
+  actions.hidden=!act;
   const summary=button(actions,'Сводка в вопрос',()=>{});
   summary.hidden=true;
   let busy=false;
@@ -80,6 +82,7 @@ window.projects=async(id,request,field,act)=>{
           const t=el(info,'time','#'+job+' · '+status+' · '+date.split('[')[0].replace('T',' '));
           t.dateTime=date.split('[')[0];
         }
+        if(!act)continue;
         const tools=el(a,'div');
         const here=current&&!data.general;
         if(here&&need)button(tools,'Продолжить',()=>send('/resume'),'Продолжить '+key);
@@ -88,7 +91,7 @@ window.projects=async(id,request,field,act)=>{
         lines.push([info.querySelector('small').textContent,row.label,info.querySelector('time')?.textContent].filter(Boolean).join(' · '));
       }
       summary.hidden=!data.general||!lines.length;
-      summary.disabled=/^\s*[@/]/.test(field.value);
+      summary.disabled=!act||/^\s*[@/]/.test(field.value);
       summary.title='Добавить названия и состояние проектов с этой страницы без путей';
       summary.onclick=()=>{
         if(busy||!field.isConnected||field.disabled)return;
