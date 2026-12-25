@@ -110,6 +110,12 @@ pub(super) async fn handle(
     let label = dist::label(v);
     match op {
         Action::Prepare { version } if version == label => {
+            // Probe before downloading. Do not hold the file open while
+            // fetching the package or waiting for the current task.
+            #[cfg(windows)]
+            if let Err(e) = install.replacement_access() {
+                return Ok(response(&offer, Some(e)));
+            }
             if offer.ready.is_none() {
                 match install.prepare(v).await {
                     Ok(candidate) => offer.ready = Some(candidate),
@@ -159,6 +165,13 @@ pub(super) async fn handle(
                 }
             };
             let permit = updates.next.try_reserve().map_err(|_| Code::CONFLICT)?;
+            // A different program may have opened bfg since preparation.
+            // Keep the verified candidate available for the owner's retry.
+            #[cfg(windows)]
+            let _access = match install.replacement_access() {
+                Ok(file) => file,
+                Err(e) => return Ok(response(&offer, Some(e))),
+            };
             let candidate = offer.ready.take().ok_or(Code::CONFLICT)?;
             // Once activation starts there are no await points. A tab closing
             // cannot strand an installed executable without the restart signal.

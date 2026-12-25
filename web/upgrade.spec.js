@@ -24,11 +24,14 @@ test('only the owner can request a release, a bad download preserves the task an
     const denied=await page.evaluate(async()=> (await fetch('/api/upgrade',{method:'POST',body:'{"action":"check"}'})).status);
     expect(denied).toBe(401);
     const actions=[];
+    let fault='invalid';
     await page.route('**/api/upgrade',async route=>{
       const {action}=route.request().postDataJSON();
       actions.push(action);
       if(action==='restore')return route.continue();
-      await route.fulfill({json:action==='check'?{version:'1.2.3'}:{error:'invalid'}});
+      if(action==='check')return route.fulfill({json:{version:'1.2.3'}});
+      if(action==='prepare'&&fault==='late')return route.fulfill({json:{ready:true}});
+      await route.fulfill({json:{ready:fault!=='invalid',error:fault==='invalid'?fault:'locked'}});
     });
     await page.getByLabel('One-time code').fill(code);
     await page.getByText('Connect →').click();
@@ -46,6 +49,22 @@ test('only the owner can request a release, a bad download preserves the task an
     await expect(field).toHaveValue('my unsent text');
     expect(actions).toContain('prepare');
     expect(actions).not.toContain('restart');
+    fault='locked';
+    await control.click();
+    const warning=page.locator('.updateError');
+    await expect(warning).toContainText('bfg.exe');
+    await expect(warning).toContainText('resmon');
+    expect(actions).not.toContain('restart');
+    expect(await warning.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
+    await warning.getByRole('button').click();
+    await expect(warning).toHaveCount(0);
+    fault='late';
+    await control.click();
+    await expect(warning).toContainText('bfg.exe');
+    expect(actions.filter(a=>a==='restart')).toHaveLength(1);
+    await expect(control).toBeEnabled();
+    await expect(field).toBeEditable();
+    await expect(field).toHaveValue('my unsent text');
     await expect(page.locator('.badge')).toHaveText('Ready to work');
   }finally{proc.kill();await done}
 });

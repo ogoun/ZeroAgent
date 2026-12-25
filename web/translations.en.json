@@ -1633,6 +1633,8 @@
   "Обновить до": "Update to",
   "Загрузка обновления…": "Downloading update…",
   "После задачи · отменить": "After task · cancel",
+  "Установка…": "Installing…",
+  "Файл bfg.exe занят другой программой. В Мониторе ресурсов Windows (resmon) откройте «ЦП → Связанные дескрипторы» и найдите bfg.exe. Закройте программу, которая держит файл, и повторите обновление.": "Another application is using bfg.exe. In Windows Resource Monitor (resmon), open CPU → Associated Handles and search for bfg.exe. Close the application holding the file and retry the update.",
   "Перезапуск…": "Restarting…",
   "Загрузка не удалась. Проверьте подключение к GitHub.": "Download failed. Check your connection to GitHub.",
   "Не удалось подтвердить подпись, версию или целостность пакета.": "Could not verify the package signature, version or integrity.",

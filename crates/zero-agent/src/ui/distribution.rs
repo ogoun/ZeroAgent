@@ -74,6 +74,22 @@ impl Install {
             exe,
         })
     }
+    // A rename needs DELETE access. Opening the existing file with this
+    // right does not delete it. While the handle is held, Windows also
+    // refuses new opens that would deny us delete sharing during the switch.
+    #[cfg(windows)]
+    pub fn replacement_access(&self) -> Result<fs::File> {
+        use std::os::windows::fs::OpenOptionsExt;
+        const DELETE: u32 = 0x0001_0000;
+        fs::OpenOptions::new()
+            .access_mode(DELETE)
+            .open(&self.exe)
+            .map_err(|e| match e.raw_os_error() {
+                Some(32 | 33) => "locked", // sharing or lock violation
+                _ => "storage",
+            })
+    }
+
     pub async fn prepare(&self, v: Version) -> Result<Candidate> {
         let bytes = za_web::release_bytes(Some(v)).await?;
         self.stage(v, bytes).await
@@ -254,6 +270,35 @@ impl Switch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn windows_sharing_violation_can_be_retried_without_changing_the_exe() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("busy-{}", za_protocol::RunId::new()));
+        fs::create_dir(&dir).unwrap();
+        let exe = dir.join("bfg.exe");
+        fs::write(&exe, b"prior").unwrap();
+        let install = Install {
+            hash: fingerprint(&exe).unwrap(),
+            exe: exe.clone(),
+        };
+        let open_reader = || fs::OpenOptions::new().read(true).share_mode(3).open(&exe);
+        let other = open_reader().unwrap();
+        assert_eq!(install.replacement_access().unwrap_err(), "locked");
+        assert_eq!(fs::read(&exe).unwrap(), b"prior");
+        drop(other);
+        let access = install.replacement_access().unwrap();
+        assert_eq!(open_reader().unwrap_err().raw_os_error(), Some(32));
+        let next = dir.join("next");
+        let backup = dir.join("backup");
+        fs::write(&next, b"next").unwrap();
+        update::switch(&exe, &next, &backup).unwrap();
+        drop(access);
+        assert_eq!(fs::read(&exe).unwrap(), b"next");
+        assert_eq!(fs::read(&backup).unwrap(), b"prior");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn only_a_new_stable_paired_build() {
         for t in [

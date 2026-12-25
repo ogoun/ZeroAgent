@@ -6,6 +6,7 @@
   import { act, activeTree, hasLink, pair, paired, listen } from './session.js';
 
   let code = $state(''), connection = $state(paired ? 'connecting' : 'login');
+  let updateError = $state('');
   let error = $state(''), sending = $state(false), draft = $state(''), reply = $state('');
   let project = $state(''), session = $state.raw({});
   let general = $state(false), offline = $state(false);
@@ -189,7 +190,7 @@
       if(v==='online'&&!loaded)loaded=loadModule('upgrade').then(start=>start(
         activeTree,()=>taskReady&&question.id,()=>reading||file,
         ()=>({draft,drafts}),saved=>{draft=saved.draft;drafts=saved.drafts},
-        text=>error=text,lock=>sending=lock
+        text=>updateError=text,lock=>sending=lock
       )).catch(()=>{});
     },()=>loadModule('operatorAlerts').then(show=>show(activeTree)).catch(()=>{}),loadModule);
   }
@@ -412,6 +413,7 @@
   </aside>
   {#if menu}<button class="veil" aria-label="Закрыть меню" onclick={()=>menu=false}></button>{/if}
   <main class="workspace">
+    <div>
     <header>
       <button class="toggle" aria-label="Меню" onclick={()=>menu=!menu}>☰</button>
       <button disabled={!general&&!viewId} onclick={()=>general?panel('peers'):panel('settings',null)}>Узлы</button>
@@ -420,6 +422,10 @@
       <button class="upgrade" hidden></button>
       <div class="badge" class:offline={!online} class:waiting={question && !ready}><i></i>{status}</div>
     </header>
+    {#if updateError}
+      <div class="updateError" role="alert">{updateError}<button aria-label="Закрыть" onclick={()=>updateError=''}>×</button></div>
+    {/if}
+    </div>
     <section class="stream" bind:this={stream} aria-label="Диалог"
         onscroll={scrolled}>
       {#if feed.length===0 && ready}

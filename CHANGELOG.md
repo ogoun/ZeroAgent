@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-26
+
+- Windows checks for another application holding bfg.exe before downloading and again before installation. If the file becomes busy after download, the verified package stays ready for retry.
+- The owner sees update errors below the update button and the restart indicator only after the switch succeeds.
+
 ## [0.0.4] - 2026-12-25
 
 - Continue checks task revisions in ZeroAIMemory before listing pauses. A newer active step can start a clean run without replaying older commands or approvals.

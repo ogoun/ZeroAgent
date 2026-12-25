@@ -75,6 +75,8 @@ Distribute each folder under `target/paired` in full. An idle Operator accepts o
 
 ## Browser updates from 0.0.3
 
+Starting with 0.0.5 on Windows, bfg checks for a file lock before downloading and again before replacing `bfg.exe`. If the file is in use, press Win+R, run `resmon`, and search for `bfg.exe` under **CPU → Associated Handles**. Save your work in the other application and close it normally. Click the update button again. If the lock appeared after download, the running agent keeps the verified package ready for retry. Versions 0.0.3 and 0.0.4 could show a generic disk space and permissions warning for this problem.
+
 The installation directory must be writable by its owner. On Linux use an owner-controlled directory such as `~/.local/bin`. The update requires both signed x86-64 programs and space for an extra local copy. Preserve the `versions` subdirectory for Operator updates. If startup and automatic rollback both fail, stop the UI, inspect the files and restore the previous executable from `versions/<version>/previous`. Keep your profile and project journals. Check the task history before continuing an interrupted operation.
 
 The update file contains both signed manifests, signatures and executables in a fixed order. It carries no paths or commands. The browser cannot supply a repository or a signing key.

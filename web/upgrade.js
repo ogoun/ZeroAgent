@@ -7,6 +7,7 @@ window.upgrade=async (post,ready,attached,save,restore,error,lock)=>{
   const messages={
     network:'Загрузка не удалась. Проверьте подключение к GitHub.',
     invalid:'Не удалось подтвердить подпись, версию или целостность пакета.',
+    locked:'Файл bfg.exe занят другой программой. В Мониторе ресурсов Windows (resmon) откройте «ЦП → Связанные дескрипторы» и найдите bfg.exe. Закройте программу, которая держит файл, и повторите обновление.',
     storage:'Проверьте свободное место и права на папку bfg.',
     changed:'Файлы установки изменились. Перезапустите bfg.',
     terminal:'Закройте терминал узла и повторите обновление.'
@@ -46,7 +47,7 @@ window.upgrade=async (post,ready,attached,save,restore,error,lock)=>{
       if(attached())throw Error(attachments);
       show('Загрузка обновления…');
       const staged=await api('prepare',{version});
-      if(!staged.ready)throw Error(messages[staged.error]);
+      if(staged.error||!staged.ready)throw Error(messages[staged.error]);
       if(!ready()){
         waiting=true;
         show('После задачи · отменить',false);
@@ -58,11 +59,12 @@ window.upgrade=async (post,ready,attached,save,restore,error,lock)=>{
       const id=ready();
       if(!id)throw Error();
       const draft=JSON.stringify(save());
-      show('Перезапуск…');
+      show('Установка…');
       locked=true;
       lock(true);
       const result=await api('restart',{version,id,draft});
       if(!result.cycle)throw Error(messages[result.error]);
+      show('Перезапуск…');
       for(let n=0;n<280;n++){
         await sleep(500);
         try{

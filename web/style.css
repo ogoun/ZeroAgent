@@ -35,6 +35,7 @@ header{height:72px;padding:0 30px;border-bottom:1px solid var(--line)}
 .path strong,.tools button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .toggle,.veil{display:none}
 .badge{font-size:13px;color:var(--accent);margin-left:auto;white-space:nowrap}
+.updateError{display:flex;align-items:center;justify-content:space-between;background:var(--side);border-bottom:1px solid;padding:6px 12px;font-size:14px;max-height:30dvh;overflow:auto}
 .upgrade:not([hidden]){margin-left:auto;background:var(--tint);color:var(--accent);font-size:13px;font-weight:600;white-space:nowrap;flex-shrink:0}
 .upgrade:not([hidden])+.badge{margin-left:0}
 @media(max-width:820px){.workspace header .upgrade{max-width:29%;font-size:12px;line-height:1.15;white-space:normal;overflow-wrap:anywhere}.upgrade span{display:none}}
