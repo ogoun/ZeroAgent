@@ -2347,7 +2347,11 @@ async fn launch(
                 audited,
             )
             .await?;
-            let (ctl, rx) = control_channel(store.clone(), run);
+            let (ctl, mut rx) = control_channel(store.clone(), run);
+            if let Some(RunCrash::AfterDelta(turn)) = args.crash {
+                rx.signals()
+                    .on_delta_committed(turn, || std::process::abort());
+            }
             if route.is_some() {
                 direct::restrict(&mut deps, memory_cap);
             } else if let Some(cap) = memory_cap {
@@ -2389,7 +2393,7 @@ async fn launch(
                 &bus,
                 fut,
                 &ctl,
-                Printer::new(args.crash, masker.clone(), args.final_only),
+                Printer::new(masker.clone(), args.final_only),
                 dialog.as_deref(),
                 helper.as_ref(),
             );
@@ -2707,7 +2711,11 @@ async fn launch(
             .await?;
             // Новый канал управления на каждый resume: `start_run` и `resume_run` забирают
             // `ControlRx`, а Ctrl+C управляет этим `RunControl` (Carry M2 задачи 12).
-            let (ctl, rx) = control_channel(store.clone(), r.run);
+            let (ctl, mut rx) = control_channel(store.clone(), r.run);
+            if let Some(RunCrash::AfterDelta(turn)) = args.crash {
+                rx.signals()
+                    .on_delta_committed(turn, || std::process::abort());
+            }
             let resumed_endpoint = endpoint.as_ref().or(saved_endpoint.as_ref()).cloned();
             change.endpoint = endpoint;
             change.budget = budget;
@@ -2737,7 +2745,7 @@ async fn launch(
                 &bus,
                 fut,
                 &ctl,
-                Printer::new(args.crash, masker.clone(), args.final_only),
+                Printer::new(masker.clone(), args.final_only),
                 dialog.as_deref(),
                 helper.as_ref(),
             )
@@ -2971,7 +2979,6 @@ pub(crate) struct Printer {
     /// Идёт запрос компакции (`model.request` с `kind: "compact"`, D46): его дельты —
     /// сводка для истории, а не ответ, и не печатаются.
     compacting: bool,
-    crash: Option<RunCrash>,
     /// Строка Rule of Two (D106): одна на run, по первому вызову с внешней связью при всех
     /// трёх свойствах.
     rule_of_two: RuleOfTwoNotice,
@@ -3000,12 +3007,11 @@ impl Printer {
             || self.memory_review
     }
 
-    fn new(crash: Option<RunCrash>, masker: SecretMasker, final_only: bool) -> Self {
+    fn new(masker: SecretMasker, final_only: bool) -> Self {
         Self {
             final_only,
             masker,
             at_line_start: true,
-            crash,
             ..Self::default()
         }
     }
@@ -3061,12 +3067,6 @@ impl Printer {
                     p.get("kind").and_then(Value::as_str) == Some(za_agent::COMPACT_KIND);
             }
             EventKind::ModelDelta => {
-                if let Some(RunCrash::AfterDelta(n)) = self.crash
-                    && p.get("turn").and_then(Value::as_u64) == Some(u64::from(n))
-                {
-                    // D33: эквивалент `kill -9` посреди хода, событие уже в журнале.
-                    std::process::abort();
-                }
                 if self.compacting || self.hold_answer() {
                     return;
                 }

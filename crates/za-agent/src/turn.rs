@@ -169,9 +169,17 @@ pub struct Signals {
     /// Сигнал ввода, пришедший во время компакции (R1-B2, Ruling I-2): компакция его не
     /// ждёт, но он не теряется — следующий `recv` отдаёт его сразу, граница снимает.
     deferred_input: bool,
+    after_delta: Option<(u32, fn())>,
 }
 
 impl Signals {
+    /// Test hook. The journal has committed the delta but the model turn
+    /// cannot yet finish, even if a subscriber has fallen behind.
+    #[doc(hidden)]
+    pub fn on_delta_committed(&mut self, turn: u32, callback: fn()) {
+        self.after_delta = Some((turn, callback));
+    }
+
     pub(crate) fn register_worker(&self, id: RunId, child: &Signals) {
         if let Ok(mut workers) = self.workers.lock() {
             workers.retain(|_, entry| entry.flags.strong_count() > 0);
@@ -315,6 +323,7 @@ pub fn signal_channel() -> (SignalTx, Signals) {
             seen: ControlFlags::default(),
             flags_tx,
             deferred_input: false,
+            after_delta: None,
         },
     )
 }
@@ -666,6 +675,10 @@ pub(crate) async fn model_call(
         ),
     };
     let live = LiveTurn {
+        after_delta: sig
+            .after_delta
+            .filter(|(n, _)| *n == turn && !compact)
+            .map(|(_, f)| f),
         j,
         run: ctx.run_id(),
         turn,
@@ -801,6 +814,7 @@ struct Beat {
 /// Живой ход: события журнала и стрим.
 #[derive(Clone, Copy)]
 struct LiveTurn<'a> {
+    after_delta: Option<fn()>,
     j: &'a Journal,
     run: RunId,
     turn: u32,
@@ -844,6 +858,7 @@ impl LiveTurn<'_> {
     }
 
     async fn append(&self, actor: Actor, kind: EventKind, payload: Value) -> Result<(), Live> {
+        let delta = kind == EventKind::ModelDelta;
         self.j
             .append(NewEvent {
                 run_id: self.run,
@@ -854,6 +869,9 @@ impl LiveTurn<'_> {
                 tainted: false,
             })
             .await?;
+        if delta && let Some(callback) = self.after_delta {
+            callback();
+        }
         Ok(())
     }
 

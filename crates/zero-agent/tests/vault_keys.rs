@@ -877,7 +877,13 @@ fn resume_reveals_snapshot_endpoint_key() {
     );
     assert_ne!(o.code(), Some(0), "{o:?}");
     let run = run_id(&o);
-    let before = c.e.events(run).len();
+    let interrupted = c.e.events(run);
+    assert_eq!(
+        interrupted.last().map(|(kind, _)| kind),
+        Some(&EventKind::ModelDelta),
+        "crash must precede the end of the turn"
+    );
+    let before = interrupted.len();
     let id = run.to_string();
     let o = c.e.run_with(&c.run_args(&["--resume", &id]), &vars);
     assert_eq!(o.code(), Some(0), "{o:?}");
