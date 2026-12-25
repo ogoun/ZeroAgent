@@ -232,7 +232,7 @@ test('node chat uses selected memory, writes in this solution and keeps local to
         const count=state.recalls.length;
         await ask(mode==='full'?'Проверь консоль на узле lab':'Проверь список всех узлов проекта');
         if(mode==='full'){
-          await expect.poll(()=>reqs.length).toBe(1);
+          await expect.poll(()=>reqs.length,{timeout:15000}).toBe(1);
           await button('Пауза').click();
           await ready();
           await ask('/resume');

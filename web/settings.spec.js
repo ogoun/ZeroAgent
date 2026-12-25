@@ -112,6 +112,11 @@ test('model settings add only a keyless local llama.cpp and select connections b
     expect(calls).toHaveLength(1);
     await open();
     await dlg.getByRole('button',{name:'local (локальное)',exact:true}).click();
+    const carry=page.locator('.answer');
+    await expect(carry).toContainText('Разрешения не переносятся');
+    await carry.getByRole('button',{name:'Нет (N)',exact:true}).click();
+    await ready();
+    expect(calls).toHaveLength(1);
     await expect(model).toHaveText('local');
     await open();
     await dlg.getByRole('button',{name:alias+' (локальное)',exact:true}).click();
