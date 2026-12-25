@@ -54,3 +54,34 @@ fn packaged_releases() {
         assert!(!v.matches(&path.join("release.json")));
     }
 }
+
+#[test]
+#[ignore = "requires a paired signed bundle in ZA_TEST_PAIRED_RELEASE"]
+fn standalone_and_portable_controllers_serve_both_platforms() {
+    let bundle = std::path::PathBuf::from(std::env::var_os("ZA_TEST_PAIRED_RELEASE").unwrap());
+    let install = bundle.parent().unwrap().parent().unwrap();
+    assert_eq!(
+        bundle,
+        install.join("versions").join(env!("CARGO_PKG_VERSION"))
+    );
+    let local = Target::local().unwrap();
+    for target in [Target::Windows, Target::Linux] {
+        for dir in [&bundle, install] {
+            let (_, verified) = find_at(
+                &install.join("old-profile"),
+                &dir.join(local.name()),
+                target,
+            )
+            .unwrap();
+            let path = if target == local {
+                bundle.join(local.name())
+            } else {
+                bundle
+                    .join("operator-updates")
+                    .join(target.platform())
+                    .join(target.name())
+            };
+            assert!(verified.matches(&path));
+        }
+    }
+}

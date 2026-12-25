@@ -82,7 +82,12 @@ impl CodexRefresh for Renewal {
     }
 }
 
-const INIT: &[u8] = b"{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"zeroagent\",\"title\":\"ZeroAgent\",\"version\":\"0.0.1\"}}}\n";
+const INIT: &[u8] = concat!(
+    r#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"zeroagent","title":"ZeroAgent","version":""#,
+    env!("CARGO_PKG_VERSION"),
+    "\"}}}\n"
+)
+.as_bytes();
 const REFRESH: &[u8] = b"{\"method\":\"initialized\",\"params\":{}}\n{\"id\":2,\"method\":\"account/read\",\"params\":{\"refreshToken\":true}}\n";
 
 fn handler() -> (LineHandler, tokio::sync::oneshot::Receiver<()>) {

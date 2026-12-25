@@ -19,6 +19,8 @@ MANIFEST = "release.json"
 SIGNATURE = MANIFEST + ".sig"
 MAX_BINARY = 256 * 1024 * 1024
 NAMES = tuple(name + (".exe" if os.name == "nt" else "") for name in ("bfg", "zero-agent-relay"))
+UPDATES = "operator-updates"
+COMPANION = {"windows-x86_64": "linux-x86_64", "linux-x86_64": "windows-x86_64"}
 
 
 def openssh():
@@ -60,15 +62,22 @@ def encode(doc):
     return (json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode("ascii")
 
 
-def collect(source, version, *, build=False):
-    if not re.fullmatch(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}", version):
-        raise ValueError("expected a numeric release version, for example 0.1.0")
+def checked_directory(source):
     meta = source.lstat()
     if (not stat.S_ISDIR(meta.st_mode)
             or getattr(meta, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
         raise ValueError("expected a local build directory")
-    files = {name: read(source / name, MAX_BINARY, build=build) for name in NAMES}
-    doc = {"format": "zeroagent-release-v1", "version": version, "platform": platform_id(),
+
+
+def collect(source, version, *, build=False, target=None):
+    if not re.fullmatch(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}", version):
+        raise ValueError("expected a numeric release version, for example 0.1.0")
+    checked_directory(source)
+    target = target or platform_id()
+    suffix = ".exe" if target.startswith("windows-") else ""
+    names = ("bfg" + suffix, "zero-agent-relay" + suffix)
+    files = {name: read(source / name, MAX_BINARY, build=build) for name in names}
+    doc = {"format": "zeroagent-release-v1", "version": version, "platform": target,
            "files": {name: {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
                      for name, data in files.items()}}
     return files, doc
@@ -96,33 +105,69 @@ def prepare(source, dest, version):
     return doc
 
 
-def authenticated(package, version, trusted):
+def authenticated(package, version, trusted, *, target=None, paired=True):
     if not trusted.is_absolute() or trusted.resolve(strict=True).is_relative_to(package.resolve(strict=True)):
         raise ValueError("use an independent absolute allowed-signers path")
     regular(trusted, 64 * 1024)
-    files, doc = collect(package, version)
-    if set(p.name for p in package.iterdir()) != {*NAMES, MANIFEST, SIGNATURE}:
+    files, doc = collect(package, version, target=target)
+    expected = {*files, MANIFEST, SIGNATURE}
+    entries = set(p.name for p in package.iterdir())
+    other = COMPANION.get(doc["platform"])
+    has_updates = paired and other and entries == expected | {UPDATES}
+    if not has_updates and entries != expected:
         raise ValueError("unexpected distribution contents")
     # Match the entire canonical record. The input never chooses a path, version or program.
     payload = encode(doc)
     if read(package / MANIFEST, 8192) != payload:
         raise ValueError("manifest, version, platform or binary mismatch")
     signature = package / SIGNATURE
-    regular(signature, 16384)
+    signed = read(signature, 16384)
+    if not re.fullmatch(rb"-----BEGIN SSH SIGNATURE-----\r?\n(?:[A-Za-z0-9+/=]+\r?\n)+"
+                        rb"-----END SSH SIGNATURE-----(?:\r?\n)?", signed):
+        raise ValueError("unexpected signature format")
     result = subprocess.run([openssh(), "-Y", "verify", "-f", trusted, "-I", "zeroagent",
                              "-n", "zeroagent-release", "-s", signature.absolute()],
                             input=payload, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             cwd=openssh().parent, timeout=15)
-    if result.returncode:
+    if result.returncode or read(signature, 16384) != signed:
         raise ValueError("release signature rejected")
-    return files, doc
+    files.update({MANIFEST: payload, SIGNATURE: signed})
+    companion = None
+    if has_updates:
+        root = package / UPDATES
+        checked_directory(root)
+        if {p.name for p in root.iterdir()} != {other}:
+            raise ValueError("unexpected Operator platform")
+        companion, _, _ = authenticated(root / other, version, trusted, target=other, paired=False)
+    return files, doc, companion
+
+
+def distribute(dest, files, doc, companion):
+    create(dest, files)
+    if companion is not None:
+        root = dest / UPDATES
+        root.mkdir(mode=0o700)
+        create(root / COMPANION[doc["platform"]], companion)
+
+
+def pair(source, companion, version, trusted, dest):
+    """Package two independently signed x86-64 releases without re-signing."""
+    for path in (source, companion):
+        if trusted.resolve(strict=True).is_relative_to(path.resolve(strict=True)):
+            raise ValueError("use an independent signer list")
+    linux, lin, _ = authenticated(source, version, trusted, target="linux-x86_64", paired=False)
+    windows, win, _ = authenticated(companion, version, trusted, target="windows-x86_64", paired=False)
+    dest.mkdir(mode=0o700)
+    distribute(dest / lin["platform"], linux, lin, windows)
+    distribute(dest / win["platform"], windows, win, linux)
+    return [lin, win]
 
 
 def verify(package, version, trusted, dest=None):
-    files, doc = authenticated(package, version, trusted)
+    files, doc, companion = authenticated(package, version, trusted)
     if dest is not None:
         # Stage the exact verified bytes. Never reopen executables from the download.
-        create(dest, files)
+        distribute(dest, files, doc, companion)
     return doc
 
 
@@ -158,8 +203,8 @@ def fetch(url, version, trusted, dest):
                             raise ValueError("incomplete download")
             finally:
                 conn.close()
-        files, doc = authenticated(folder, version, trusted)
-        create(dest, {**files, MANIFEST: encode(doc), SIGNATURE: read(folder / SIGNATURE, 16384)})
+        files, doc, _ = authenticated(folder, version, trusted)
+        create(dest, files)
         return doc
 
 
@@ -236,7 +281,7 @@ def swap(exe, expected, data, mode):
 
 def update(package, version, trusted, current, profile, projects):
     """Only update a trusted standalone bfg. Leave relay processes and project data alone."""
-    files, doc = authenticated(package, version, trusted)
+    files, doc, companion = authenticated(package, version, trusted)
     if not current.is_absolute() or current.name != NAMES[0] or current.parent.resolve() == package.resolve():
         raise ValueError("specify an existing trusted installation, separate from the download")
     if not projects or any(not p.is_absolute() or not p.is_dir() for p in (profile, *projects)):
@@ -253,7 +298,7 @@ def update(package, version, trusted, current, profile, projects):
             raise ValueError("version already staged, inspect it before continuing")
         snapshots = [snapshot(current, profile, project) for project in projects]
         versions.mkdir(mode=0o700, exist_ok=True)
-        create(target, files)
+        distribute(target, files, doc, companion)
         create(target / "previous", {current.name: prior})
         candidate = files[current.name]
         numbers = [v for v, _ in snapshots]
@@ -275,13 +320,15 @@ def update(package, version, trusted, current, profile, projects):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    for name in ("prepare", "fetch", "verify", "stage", "update"):
+    for name in ("prepare", "fetch", "verify", "stage", "update", "pair"):
         sub = commands.add_parser(name)
         sub.add_argument("source", type=str if name == "fetch" else Path)
         sub.add_argument("--version", required=True)
         if name != "prepare":
             sub.add_argument("--trusted-signers", type=Path, required=True)
-        if name in {"prepare", "stage", "fetch"}:
+        if name == "pair":
+            sub.add_argument("--windows", type=Path, required=True)
+        if name in {"prepare", "stage", "fetch", "pair"}:
             sub.add_argument("--into", type=Path, required=True)
         if name == "update":
             sub.add_argument("--current", type=Path, required=True)
@@ -292,6 +339,8 @@ def main():
         if args.action == "prepare":
             doc = prepare(args.source, args.into, args.version)
             print("Unsigned bundle. Sign release.json independently before distribution.", file=sys.stderr)
+        elif args.action == "pair":
+            doc = pair(args.source, args.windows, args.version, args.trusted_signers, args.into)
         elif args.action == "fetch":
             doc = fetch(args.source, args.version, args.trusted_signers, args.into)
         elif args.action == "update":

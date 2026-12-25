@@ -17,7 +17,7 @@ from unittest.mock import patch
 import release_bundle as bundle
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.0.1"
+VERSION = "0.0.2"
 
 
 @contextmanager
@@ -75,7 +75,9 @@ class ReleaseTest(unittest.TestCase):
             self.assertEqual(manifest["files"][name]["sha256"], hashlib.sha256(data).hexdigest())
             if os.name != "nt":
                 self.assertTrue(os.access(self.dest / name, os.X_OK))
-        self.assertEqual(set(p.name for p in self.dest.iterdir()), set(self.names))
+        self.assertEqual(set(p.name for p in self.dest.iterdir()),
+                         {*self.names, bundle.MANIFEST, bundle.SIGNATURE})
+        bundle.verify(self.dest, VERSION, self.trust)
         (self.dest / self.names[0]).write_bytes(b"keep")
         with self.assertRaises((ValueError, OSError)):
             bundle.verify(self.out, VERSION, self.trust, self.dest)
@@ -86,13 +88,48 @@ class ReleaseTest(unittest.TestCase):
         sign(self.key, self.out)
         _, other = identity(self.base, "other")
         self.rejected(other)
-        self.rejected(version="0.0.2")
+        self.rejected(version="0.0.1")
         sig = self.out / "release.json.sig"
         sig.write_bytes(b"invalid")
         self.rejected()
         sig.unlink()
         sign(self.key, self.out, "other-purpose")
         self.rejected()
+
+    def test_paired_release_preserves_signed_updates_and_rejects_mixed_packages(self):
+        target = bundle.platform_id()
+        if target not in bundle.COMPANION:
+            self.skipTest("paired packages target x86-64")
+        other = bundle.COMPANION[target]
+        peer = self.base / "peer"
+        peer.mkdir()
+        exe = ".exe" if other.startswith("windows") else ""
+        for name in ("bfg", "zero-agent-relay"):
+            (peer / (name + exe)).write_bytes(name.encode())
+        _, doc = bundle.collect(peer, VERSION, target=other)
+        (peer / bundle.MANIFEST).write_bytes(bundle.encode(doc))
+        sign(self.key, peer)
+        sign(self.key, self.out)
+        paired = self.base / "paired"
+        platforms = {target: self.out, other: peer}
+        bundle.pair(platforms["linux-x86_64"], platforms["windows-x86_64"], VERSION, self.trust, paired)
+        bundle.verify(paired / target, VERSION, self.trust, self.dest)
+        bundle.verify(self.dest, VERSION, self.trust)
+        sub = self.dest / bundle.UPDATES / other
+        self.assertEqual((sub / bundle.SIGNATURE).read_bytes(), (peer / bundle.SIGNATURE).read_bytes())
+        for name in [bundle.SIGNATURE, "bfg" + exe, bundle.MANIFEST]:
+            path = sub / name
+            data = path.read_bytes()
+            path.write_bytes(data + b"x")
+            with self.assertRaises(ValueError):
+                bundle.verify(self.dest, VERSION, self.trust)
+            path.write_bytes(data)
+        (sub / bundle.SIGNATURE).unlink()
+        doc["version"] = "0.0.1"
+        (sub / bundle.MANIFEST).write_bytes(bundle.encode(doc))
+        sign(self.key, sub)
+        with self.assertRaises(ValueError):
+            bundle.verify(self.dest, VERSION, self.trust)
 
     def test_build_hard_links_are_copied_but_replaced_download_is_not_staged(self):
         os.link(self.src / self.names[0], self.base / "cargo-alias")

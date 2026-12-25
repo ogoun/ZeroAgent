@@ -166,30 +166,52 @@ fn package(dir: &Path, target: Target) -> Result<(Header, Verified)> {
     Ok((header, program))
 }
 
-fn find(home: &Path, target: Target) -> Result<(Header, Verified)> {
+fn find_at(home: &Path, exe: &Path, target: Target) -> Result<(Header, Verified)> {
     let staged = home.join("operator-updates").join(target.platform());
-    if staged.try_exists().map_err(|_| Error::Storage)? {
-        return package(&staged, target);
-    }
-    let exe = std::env::current_exe().map_err(|_| Error::Storage)?;
     let dir = exe.parent().ok_or(Error::Storage)?;
-    if Target::local() == Some(target) && exe.file_name().is_some_and(|s| s == target.name()) {
-        package(dir, target)
-    } else {
-        package(
-            &dir.join("operator-updates").join(target.platform()),
-            target,
-        )
+    // A standalone upgrade keeps its signed distribution under versions/.
+    // A stale manual override must not shadow a valid current distribution.
+    // Every candidate independently requires the pinned signature, exact
+    // version, target and executable digest. Never mix files across roots.
+    let installed = dir.join("versions").join(env!("CARGO_PKG_VERSION"));
+    let location = |base: &Path| {
+        if Target::local() == Some(target) {
+            base.to_owned()
+        } else {
+            base.join("operator-updates").join(target.platform())
+        }
+    };
+    let mut error = Error::Storage;
+    for candidate in [staged, location(&installed), location(dir)] {
+        if candidate
+            .join("release.json")
+            .try_exists()
+            .map_err(|_| Error::Storage)?
+        {
+            match package(&candidate, target) {
+                Ok(verified) => return Ok(verified),
+                Err(e) => error = e,
+            }
+        }
     }
+    Err(error)
 }
 
 pub(crate) async fn serve(channel: &mut Channel, home: &Path, target: Target) -> Result<()> {
     static CAPACITY: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
-    let _slot = CAPACITY.try_acquire().map_err(|_| Error::Job)?;
-    let home = home.to_owned();
-    let (header, package) = tokio::task::spawn_blocking(move || find(&home, target))
+    // Let a burst of reconnecting nodes share two transfers without making
+    // the third worker fail immediately. Keep time for its 8s header deadline.
+    let _slot = tokio::time::timeout(Duration::from_secs(4), CAPACITY.acquire())
         .await
-        .map_err(|_| Error::Storage)??;
+        .map_err(|_| Error::Timeout)?
+        .map_err(|_| Error::Job)?;
+    let home = home.to_owned();
+    let (header, package) = tokio::task::spawn_blocking(move || {
+        let exe = std::env::current_exe().map_err(|_| Error::Storage)?;
+        find_at(&home, &exe, target)
+    })
+    .await
+    .map_err(|_| Error::Storage)??;
     tokio::time::timeout(Duration::from_secs(180), async {
         channel.send(&header).await?;
         channel.send_program(package.bytes()).await
