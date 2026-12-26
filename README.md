@@ -14,9 +14,9 @@ To work with code you need the agent and a model. Add the Operator for a remote 
 
 ### Install the agent
 
-Copy the entire block for your OS. It downloads [ZeroAgent 0.0.6](https://github.com/ogoun/ZeroAgent/releases/tag/v0.0.6), checks SHA-256, adds `bfg` to your user `PATH` and prints `bfg 0.0.6`. These commands are for a fresh installation under a regular user account. If you already have another version, check `Get-Command bfg` or `command -v bfg` first.
+Copy the entire block for your OS. It downloads [ZeroAgent 0.0.7](https://github.com/ogoun/ZeroAgent/releases/tag/v0.0.7), checks SHA-256, adds `bfg` to your user `PATH` and prints `bfg 0.0.7`. These commands are for a fresh installation under a regular user account. If you already have another version, check `Get-Command bfg` or `command -v bfg` first.
 
-For an additional [signature check](https://github.com/ogoun/ZeroAgent/blob/v0.0.6/docs/en/release.md), omit `bfg --version` from the block and run it after verification.
+For an additional [signature check](https://github.com/ogoun/ZeroAgent/blob/v0.0.7/docs/en/release.md), omit `bfg --version` from the block and run it after verification.
 
 <details>
 <summary><strong>Windows x64 · PowerShell 5.1 or later</strong></summary>
@@ -26,15 +26,15 @@ You need `curl.exe`. The command works immediately in this window. Restart the t
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $pkg = 'ZeroAgent-0.0.6-windows-x86_64'
-  $url = 'https://github.com/ogoun/ZeroAgent/releases/download/v0.0.6'
+  $pkg = 'ZeroAgent-0.0.7-windows-x86_64'
+  $url = 'https://github.com/ogoun/ZeroAgent/releases/download/v0.0.7'
   $root = Join-Path $env:LOCALAPPDATA 'Programs'
   $bin = Join-Path $root $pkg
   $zip = Join-Path $env:TEMP "$pkg.zip"
   if (Test-Path -LiteralPath $bin) { throw 'Already installed' }
   curl.exe -fL --retry 2 "$url/$pkg.zip" -o $zip
   if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
-  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'ade1042400861a4cdecc83d8b48fe5eeea39ec70ae855ef168716f855647f013') { throw 'SHA256' }
+  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '8386a64a7a2d855004d465938c93b2b2bafc92efbef2e403a3575fa85365898f') { throw 'SHA256' }
   Expand-Archive -LiteralPath $zip -DestinationPath $root
   $old = [Environment]::GetEnvironmentVariable('Path', 'User')
   if ($bin -notin ($old -split ';')) {
@@ -56,17 +56,17 @@ You need `curl`, `tar`, `gzip` and `coreutils`. On minimal Debian or Ubuntu, run
 export PATH="$HOME/.local/bin:$PATH"
 (
   set -eu
-  pkg=ZeroAgent-0.0.6-linux-x86_64
-  url=https://github.com/ogoun/ZeroAgent/releases/download/v0.0.6
+  pkg=ZeroAgent-0.0.7-linux-x86_64
+  url=https://github.com/ogoun/ZeroAgent/releases/download/v0.0.7
   mkdir -p "$HOME/.local/opt"
   cd "$HOME/.local/opt"
-  dist="$HOME/.local/bin/versions/0.0.6"
+  dist="$HOME/.local/bin/versions/0.0.7"
   if [ -e "$HOME/.local/bin/bfg" ] || [ -L "$HOME/.local/bin/bfg" ] || [ -e "$dist" ]; then
     echo 'Already installed' >&2
     exit 1
   fi
   curl -fL --retry 2 "$url/$pkg.tar.gz" -o "$pkg.tar.gz"
-  echo "a06f8b04b4837daec566c33b8a51b0c79d70ff30d2cb9ba8f1dfe55a3214b8a5  $pkg.tar.gz" | sha256sum -c -
+  echo "5ab15ea4291536d92b73e43adade06d9977f718055f2a3d3fdcd23dc23f0f40f  $pkg.tar.gz" | sha256sum -c -
   mkdir -p "$HOME/.local/bin/versions"
   mkdir -m 755 "$dist"
   tar -xzf "$pkg.tar.gz" --strip-components=1 -C "$dist"
@@ -80,7 +80,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 </details>
 
-Keep the installation folder on Windows and `~/.local/bin/versions/0.0.6` on Linux. They contain signed Operator updates for both operating systems.
+Keep the installation folder on Windows and `~/.local/bin/versions/0.0.7` on Linux. They contain signed Operator updates for both operating systems.
 
 **First run.** Open a terminal in your project folder. By default the agent uses a running llama.cpp server at `http://127.0.0.1:8080`. Chat requires a model that supports tool calls. You can set up nodes and memory before starting a model.
 
@@ -101,7 +101,7 @@ The owner’s browser checks GitHub when opened and hourly while visible. The ch
 <details>
 <summary><strong>Upgrade from 0.0.1 or 0.0.2</strong></summary>
 
-Let work finish, close the running agent instances and keep the profile. On Windows run the installation block above. It prepends the new folder to your user PATH. Verify the path with `Get-Command bfg`. For an existing Linux installation in `~/.local/bin`, use this block in place of the first installation. It saves the previous binary in `versions/0.0.6/previous`.
+Let work finish, close the running agent instances and keep the profile. On Windows run the installation block above. It prepends the new folder to your user PATH. Verify the path with `Get-Command bfg`. For an existing Linux installation in `~/.local/bin`, use this block in place of the first installation. It saves the previous binary in `versions/0.0.7/previous`.
 
 ```bash
 (
@@ -112,14 +112,14 @@ Let work finish, close the running agent instances and keep the profile. On Wind
     "bfg 0.0.1"|"bfg 0.0.2") ;;
     *) echo 'Check the installed version' >&2; exit 1 ;;
   esac
-  pkg=ZeroAgent-0.0.6-linux-x86_64.tar.gz
-  dist="$bin/versions/0.0.6"
+  pkg=ZeroAgent-0.0.7-linux-x86_64.tar.gz
+  dist="$bin/versions/0.0.7"
   mkdir -p "$bin/versions"
   mkdir -m 755 "$dist"
-  curl -fL --retry 2 "https://github.com/ogoun/ZeroAgent/releases/download/v0.0.6/$pkg" -o "$dist/$pkg"
-  echo "a06f8b04b4837daec566c33b8a51b0c79d70ff30d2cb9ba8f1dfe55a3214b8a5  $dist/$pkg" | sha256sum -c -
+  curl -fL --retry 2 "https://github.com/ogoun/ZeroAgent/releases/download/v0.0.7/$pkg" -o "$dist/$pkg"
+  echo "5ab15ea4291536d92b73e43adade06d9977f718055f2a3d3fdcd23dc23f0f40f  $dist/$pkg" | sha256sum -c -
   tar -xzf "$dist/$pkg" --strip-components=1 -C "$dist"
-  test "$("$dist/bfg" --version)" = "bfg 0.0.6"
+  test "$("$dist/bfg" --version)" = "bfg 0.0.7"
   install -Dm755 "$bin/bfg" "$dist/previous/bfg"
   install -m755 "$dist/bfg" "$dist/next"
   mv -T "$dist/next" "$bin/bfg"
@@ -448,11 +448,26 @@ Start a message in `bfg` or `bfg ui` with `/goal`. Describe the outcome and how 
 /goal Continue
 ```
 
-The second example uses the usual resume and ZeroAIMemory task selection when available. Choose the intended task if prompted. To switch an ordinary run to this mode while it is active, send `/goal Continue` as a plan correction.
+The `/goal Continue` example uses the usual resume and ZeroAIMemory task selection when available. Choose the intended task if prompted. To switch an ordinary run to this mode while it is active, send `/goal Continue` as a plan correction.
 
 During a run, bfg asks the model to continue past interim reports, finish its plan and check the proposed result. A project can use a local plan without a memory server. If success requires a specific local command, use `/goal cargo test :: Fix the failing tests`. Use `/goal -- TEXT` for a description containing a literal `::`.
 
 Permissions, questions, pauses and budgets still apply. A blocker or repeated attempts to finish without progress stop the run. Check `/evidence` for the plan. For an outstanding Operator command check **Operator → Tasks** before trying it again. A successful command alone cannot confirm service health. Keep bfg running. Use `/resume` after a pause.
+
+#### Check the result of an unattended task
+
+Use copies of your files or an isolated group of nodes for a first run. Start a new task with **Don't ask**, then send one of the following messages. Adapt the sample names and paths to your project.
+
+| Role | Example message | What to verify |
+| --- | --- | --- |
+| Analyst | `/goal Sum the amount column in ../rows.csv, write sum.json and reconcile the row count.` | For amounts 138, 109, 81 the total is 328. All three rows are accounted for. |
+| Developer | `/goal Fix addition in ../math.cjs. Run node check.cjs before reporting success.` | The test checks that 5 + 2 returns 7 and exits successfully. |
+| Designer | `/goal Change the fill of ../button.svg to #2688bc. Keep its size and rounded corners. Render it to check the result.` | Verify dimensions, center color and transparency at the corners. |
+| DevOps | `/goal Run echo GROUP_OK once on each Staging node. Work independently. List successes, skips, errors and unknown results separately.` | Disconnect one test node first. Check each node in **Operator → Tasks**. Reconnecting the skipped node must not start a command. |
+| Administrator | `/goal Set workers to 4 in ../workers.json. Validate the JSON and check that all other values are unchanged.` | Compare the parsed objects. Only the requested field should differ. |
+| Video editor | `/goal Use FFmpeg to export the first second of ../clip.mp4 as preview.mp4. Check both files with ffprobe.` | For a two-second source, the preview is one second and the source stays two seconds. |
+
+For a large group, compare the number of unique node results with the intended group size. Check unknown outcomes before retrying. If service availability depends on the order of changes, work in stages with a health check and a recovery plan for each stage.
 
 ### Chat on a phone
 

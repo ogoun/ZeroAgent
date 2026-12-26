@@ -16,9 +16,9 @@ ZeroAgent — агент для работы с проектом в термин
 
 ### Установка агента
 
-Выберите свою ОС и скопируйте блок целиком. Команды скачивают [ZeroAgent 0.0.6](https://github.com/ogoun/ZeroAgent/releases/tag/v0.0.6), сверяют SHA-256, добавляют `bfg` в пользовательский `PATH` и выводят `bfg 0.0.6`. Это первая установка под обычным пользователем. Если уже есть другая версия, сначала проверьте `Get-Command bfg` или `command -v bfg`.
+Выберите свою ОС и скопируйте блок целиком. Команды скачивают [ZeroAgent 0.0.7](https://github.com/ogoun/ZeroAgent/releases/tag/v0.0.7), сверяют SHA-256, добавляют `bfg` в пользовательский `PATH` и выводят `bfg 0.0.7`. Это первая установка под обычным пользователем. Если уже есть другая версия, сначала проверьте `Get-Command bfg` или `command -v bfg`.
 
-Для дополнительной [проверки подписи](https://github.com/ogoun/ZeroAgent/blob/v0.0.6/docs/release.md) уберите строку `bfg --version` из блока и выполните её после проверки.
+Для дополнительной [проверки подписи](https://github.com/ogoun/ZeroAgent/blob/v0.0.7/docs/release.md) уберите строку `bfg --version` из блока и выполните её после проверки.
 
 <details>
 <summary><strong>Windows x64 · PowerShell 5.1 или новее</strong></summary>
@@ -28,15 +28,15 @@ ZeroAgent — агент для работы с проектом в термин
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $pkg = 'ZeroAgent-0.0.6-windows-x86_64'
-  $url = 'https://github.com/ogoun/ZeroAgent/releases/download/v0.0.6'
+  $pkg = 'ZeroAgent-0.0.7-windows-x86_64'
+  $url = 'https://github.com/ogoun/ZeroAgent/releases/download/v0.0.7'
   $root = Join-Path $env:LOCALAPPDATA 'Programs'
   $bin = Join-Path $root $pkg
   $zip = Join-Path $env:TEMP "$pkg.zip"
   if (Test-Path -LiteralPath $bin) { throw 'Already installed' }
   curl.exe -fL --retry 2 "$url/$pkg.zip" -o $zip
   if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
-  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'ade1042400861a4cdecc83d8b48fe5eeea39ec70ae855ef168716f855647f013') { throw 'SHA256' }
+  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '8386a64a7a2d855004d465938c93b2b2bafc92efbef2e403a3575fa85365898f') { throw 'SHA256' }
   Expand-Archive -LiteralPath $zip -DestinationPath $root
   $old = [Environment]::GetEnvironmentVariable('Path', 'User')
   if ($bin -notin ($old -split ';')) {
@@ -58,17 +58,17 @@ ZeroAgent — агент для работы с проектом в термин
 export PATH="$HOME/.local/bin:$PATH"
 (
   set -eu
-  pkg=ZeroAgent-0.0.6-linux-x86_64
-  url=https://github.com/ogoun/ZeroAgent/releases/download/v0.0.6
+  pkg=ZeroAgent-0.0.7-linux-x86_64
+  url=https://github.com/ogoun/ZeroAgent/releases/download/v0.0.7
   mkdir -p "$HOME/.local/opt"
   cd "$HOME/.local/opt"
-  dist="$HOME/.local/bin/versions/0.0.6"
+  dist="$HOME/.local/bin/versions/0.0.7"
   if [ -e "$HOME/.local/bin/bfg" ] || [ -L "$HOME/.local/bin/bfg" ] || [ -e "$dist" ]; then
     echo 'Already installed' >&2
     exit 1
   fi
   curl -fL --retry 2 "$url/$pkg.tar.gz" -o "$pkg.tar.gz"
-  echo "a06f8b04b4837daec566c33b8a51b0c79d70ff30d2cb9ba8f1dfe55a3214b8a5  $pkg.tar.gz" | sha256sum -c -
+  echo "5ab15ea4291536d92b73e43adade06d9977f718055f2a3d3fdcd23dc23f0f40f  $pkg.tar.gz" | sha256sum -c -
   mkdir -p "$HOME/.local/bin/versions"
   mkdir -m 755 "$dist"
   tar -xzf "$pkg.tar.gz" --strip-components=1 -C "$dist"
@@ -82,7 +82,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 </details>
 
-Сохраните папку установки в Windows и `~/.local/bin/versions/0.0.6` в Linux. Там находятся подписанные пакеты Оператора для обеих ОС.
+Сохраните папку установки в Windows и `~/.local/bin/versions/0.0.7` в Linux. Там находятся подписанные пакеты Оператора для обеих ОС.
 
 **Первый запуск.** Откройте терминал в папке проекта. Если локальный сервер llama.cpp уже работает на `http://127.0.0.1:8080`, агент использует его по умолчанию. Для диалога нужна модель с поддержкой вызова инструментов. Для настройки узлов и памяти модель можно пока не запускать.
 
@@ -103,7 +103,7 @@ ZeroAgent проверит подписи обоих пакетов Операт
 <details>
 <summary><strong>Как перейти с 0.0.1 или 0.0.2</strong></summary>
 
-Дождитесь окончания работы и закройте экземпляры агента. Сохраните профиль. В Windows выполните блок установки выше. Он добавит новую папку в начало пользовательского PATH. Проверьте путь через `Get-Command bfg`. Если в Linux вы устанавливали агент в `~/.local/bin`, используйте этот блок вместо первой установки. Он сохранит прежний файл в `versions/0.0.6/previous`.
+Дождитесь окончания работы и закройте экземпляры агента. Сохраните профиль. В Windows выполните блок установки выше. Он добавит новую папку в начало пользовательского PATH. Проверьте путь через `Get-Command bfg`. Если в Linux вы устанавливали агент в `~/.local/bin`, используйте этот блок вместо первой установки. Он сохранит прежний файл в `versions/0.0.7/previous`.
 
 ```bash
 (
@@ -114,14 +114,14 @@ ZeroAgent проверит подписи обоих пакетов Операт
     "bfg 0.0.1"|"bfg 0.0.2") ;;
     *) echo 'Check the installed version' >&2; exit 1 ;;
   esac
-  pkg=ZeroAgent-0.0.6-linux-x86_64.tar.gz
-  dist="$bin/versions/0.0.6"
+  pkg=ZeroAgent-0.0.7-linux-x86_64.tar.gz
+  dist="$bin/versions/0.0.7"
   mkdir -p "$bin/versions"
   mkdir -m 755 "$dist"
-  curl -fL --retry 2 "https://github.com/ogoun/ZeroAgent/releases/download/v0.0.6/$pkg" -o "$dist/$pkg"
-  echo "a06f8b04b4837daec566c33b8a51b0c79d70ff30d2cb9ba8f1dfe55a3214b8a5  $dist/$pkg" | sha256sum -c -
+  curl -fL --retry 2 "https://github.com/ogoun/ZeroAgent/releases/download/v0.0.7/$pkg" -o "$dist/$pkg"
+  echo "5ab15ea4291536d92b73e43adade06d9977f718055f2a3d3fdcd23dc23f0f40f  $dist/$pkg" | sha256sum -c -
   tar -xzf "$dist/$pkg" --strip-components=1 -C "$dist"
-  test "$("$dist/bfg" --version)" = "bfg 0.0.6"
+  test "$("$dist/bfg" --version)" = "bfg 0.0.7"
   install -Dm755 "$bin/bfg" "$dist/previous/bfg"
   install -m755 "$dist/bfg" "$dist/next"
   mv -T "$dist/next" "$bin/bfg"
@@ -1839,13 +1839,28 @@ bfg cost --project DIR --run RUN --memory --json
 /goal Продолжай
 ```
 
-Во втором случае действует обычный порядок продолжения приостановленной задачи и выбора задачи из ZeroAIMemory. Если подходят несколько задач, выберите нужную. Подключать память для ведения локального плана необязательно.
+Для `/goal Продолжай` действует обычный порядок продолжения приостановленной задачи и выбора задачи из ZeroAIMemory. Если подходят несколько задач, выберите нужную. Подключать память для ведения локального плана необязательно.
 
 Чтобы включить режим во время обычной задачи в веб-интерфейсе, введите `/goal Продолжай`, отметьте **Поправка к плану** и нажмите **Поправить сейчас**.
 
 В этом режиме bfg возвращает модель к открытым шагам после промежуточного отчёта. Перед завершением модель ещё раз сверяет ответ с целью и результатами действий. Если успех зависит от конкретной команды, используйте вариант с обязательной проверкой ниже. Для буквального `::` в тексте задачи пишите `/goal -- ТЕКСТ`.
 
 Права, подтверждения и лимиты сохраняются. Выполнение может остановиться из-за вопроса, препятствия или повторных попыток завершить работу без продвижения. Проверьте план в `/evidence`. Если результат команды на узле неизвестен, откройте **Оператор → Задания** до повторного запуска. Код выхода 0 сам по себе не подтверждает работоспособность сервиса. Оставьте процесс bfg запущенным. После паузы используйте `/resume`.
+
+#### Как проверить результат самостоятельной работы
+
+Для первого прогона возьмите копии файлов или отдельную тестовую группу узлов. Выберите **Не спрашивать** перед новой задачей и отправьте одно из сообщений ниже. Подставьте названия и пути своего проекта.
+
+| Роль | Пример сообщения | Что проверить |
+| --- | --- | --- |
+| Аналитик | `/goal Сложи значения столбца amount из ../rows.csv, запиши итог в sum.json и сверь число строк.` | Для сумм 138, 109 и 81 итог равен 328. Учтены все три строки. |
+| Разработчик | `/goal Исправь сложение в ../math.cjs. Перед отчётом запусти node check.cjs.` | Тест проверяет, что 5 + 2 даёт 7, и завершается успешно. |
+| Дизайнер | `/goal Измени заливку ../button.svg на #2688bc. Сохрани размер и скругления. Проверь результат после отрисовки.` | Сверьте размеры, цвет в центре и прозрачность в углах. |
+| DevOps | `/goal Выполни echo GROUP_OK по одному разу на узлах группы Staging. Работай с узлами независимо. Отдельно перечисли успехи, пропуски, ошибки и неизвестные результаты.` | Заранее отключите один тестовый узел. Сверьте историю каждого узла в **Оператор → Задания**. После подключения пропущенного узла команда сама запускаться не должна. |
+| Администратор | `/goal Установи workers равным 4 в ../workers.json. Проверь корректность JSON и сохранность остальных полей.` | Сравните значения после разбора обоих файлов. Измениться должно только указанное поле. |
+| Видеомонтажёр | `/goal С помощью FFmpeg сохрани первую секунду ../clip.mp4 в preview.mp4. Проверь оба файла через ffprobe.` | У двухсекундного исходника сохранилась длительность, а у результата она равна одной секунде. |
+
+Для большой группы сверьте число уникальных узлов в отчёте с размером группы. Выясните исход каждой неподтверждённой операции до повтора. Если доступность сервиса зависит от порядка изменений, работайте поэтапно с проверкой работоспособности и планом восстановления на каждом этапе.
 
 ### Запуск одной строкой
 
