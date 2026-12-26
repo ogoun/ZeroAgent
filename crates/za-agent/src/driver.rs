@@ -592,8 +592,15 @@ async fn step_zero(
         spec.task = task;
         cleaned.push((input_source::TASK, removed));
     }
+    let mut continuous = false;
     if spec.goal.is_some() {
         spec.task = crate::quality::Goal::prompt(&spec.task);
+    } else if spec.role == RunRole::Top
+        && spec.run_mode != RunMode::Plan
+        && let Some(task) = crate::quality::continuous_task(&spec.task)
+    {
+        spec.task = task.to_owned();
+        continuous = true;
     }
     // Текст `AGENTS.md` (или `CLAUDE.md`) — до `fit_agents_md` и замороженного префикса.
     // Чистит драйвер, а не бинарник: событие пишется в журнал уже созданного run.
@@ -969,6 +976,12 @@ async fn step_zero(
         }
         None => spec.task.clone(),
     };
+    if continuous && !memory.answer_only {
+        task_text = format!(
+            "{}\n\n{task_text}",
+            crate::quality::continuation::INSTRUCTION
+        );
+    }
     if spec.operator_scope.is_some()
         && let Some(context) = spec.dialogue.operator_context
     {
@@ -1099,6 +1112,8 @@ async fn step_zero(
     if spec.from_peer {
         taint.insert(taint_origin::PEER.to_owned());
     }
+    let mut continuation = crate::quality::continuation::State::default();
+    continuation.input(continuous && !memory.answer_only);
     let st = LoopState {
         images,
         run,
@@ -1111,6 +1126,7 @@ async fn step_zero(
         setup,
         budget: spec.budget,
         counters: Counters {
+            continuation,
             goal: spec.goal,
             ..Default::default()
         },
@@ -1985,6 +2001,7 @@ async fn push_inbox(
     file_assignments: bool,
 ) -> Result<(), LoopError> {
     let mut received = false;
+    let mut goal_input = false;
     for i in inputs {
         match i {
             Inbox::Input { seq, text } => {
@@ -1994,6 +2011,7 @@ async fn push_inbox(
                 }
                 // D102: невидимые символы — до истории и до разбора `/имя`.
                 let text = clean_inbox(deps, st, *seq, text).await?;
+                goal_input |= crate::quality::continuous_task(&text).is_some();
                 if text.is_empty() {
                     tracing::warn!(
                         seq,
@@ -2057,6 +2075,7 @@ async fn push_inbox(
             Inbox::Correct { seq, note, command } => {
                 // D102: поправка — тоже ввод пользователя.
                 let note = clean_inbox(deps, st, *seq, note).await?;
+                goal_input |= crate::quality::continuous_task(&note).is_some();
                 if let Some(plan) = &mut st.counters.open_plan {
                     plan.correct(&note);
                 }
@@ -2079,6 +2098,13 @@ async fn push_inbox(
                 )
                 .await?;
             }
+        }
+    }
+    if received && st.setup.role == RunRole::Top && st.counters.goal.is_none() {
+        goal_input &= st.setup.run_mode != RunMode::Plan && !answer_only(st);
+        st.counters.continuation.input(goal_input);
+        if goal_input {
+            push_nudges(st, &[crate::quality::continuation::INSTRUCTION.to_owned()])?;
         }
     }
     // Все принятые сообщения одной границы требуют одной версии всего
@@ -2526,6 +2552,12 @@ async fn boundary_tail(
         EventKind::TurnStarted,
         if let Some(goal) = &st.counters.goal {
             json!({ "turn": st.turn, "step": step, "goal": true, "plan": goal.record() })
+        } else if st.counters.continuation.continuous {
+            let mut payload = json!({ "turn": st.turn, "step": step, "continuous": true });
+            if let Some(plan) = &st.counters.open_plan {
+                payload["open_plan"] = plan.summary().into();
+            }
+            payload
         } else if let Some(plan) = &st.counters.open_plan {
             json!({ "turn": st.turn, "step": step, "open_plan": plan.summary() })
         } else if answer_only(st) {
@@ -4123,6 +4155,16 @@ async fn tools_node(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopE
             Some(&out),
         ))
         .await;
+        if st.setup.role == RunRole::Top && st.setup.run_mode != RunMode::Plan {
+            let action = rev.calls.iter().any(|c| {
+                !matches!(c.call.name.as_str(), "plan_update" | "report_progress" | FINISH_TOOL)
+                    && out.executed.contains(&c.call.id)
+                    && out.results.iter().any(|r| matches!(r, Part::ToolResult { call_id, is_error: false, .. } if call_id == &c.call.id))
+            });
+            st.counters
+                .continuation
+                .observe(&out.operator_pages, &out.proofs, action);
+        }
         if let Some(goal) = &mut st.counters.goal {
             goal.observe(std::mem::take(&mut out.proofs));
         } else if st.setup.role == RunRole::Top && st.setup.run_mode != RunMode::Plan {
@@ -4938,6 +4980,40 @@ async fn goal_gate(
     report: Option<&str>,
 ) -> Result<Option<Transition>, LoopError> {
     use crate::quality::Verdict;
+    if st.setup.role == RunRole::Top && !st.counters.continuation.empty() {
+        if st.sig.stop_children() {
+            return Ok(Some(Transition::Goto(BOUNDARY)));
+        }
+        let can_act = !answer_only(st)
+            && !st.memory.work_version_conflict
+            && st.setup.run_mode != RunMode::Plan
+            && !st.tools.is_empty();
+        let ru = st
+            .task
+            .chars()
+            .chain(report.unwrap_or_default().chars())
+            .any(|c| ('\u{0400}'..='\u{04ff}').contains(&c));
+        match st.counters.continuation.finish(
+            st.counters.open_plan.as_deref(),
+            st.tools.iter().any(|t| t.name == "plan_update"),
+            ru,
+            can_act,
+        ) {
+            Verdict::Accepted => {}
+            Verdict::Retry(message) => {
+                push_nudges(st, &[message])?;
+                recover_plan(deps, st).await?;
+                return Ok(Some(Transition::Goto(BOUNDARY)));
+            }
+            Verdict::Blocked(message) => {
+                st.answer = Some(match report.filter(|s| !s.trim().is_empty()) {
+                    Some(text) => format!("**{message}**\n\n{text}"),
+                    None => message,
+                });
+                return finish_with(st, RunStatus::Blocked).map(Some);
+            }
+        }
+    }
     let verdict = if let Some(goal) = &mut st.counters.goal {
         if goal.has_protection()
             && let Err(reason) = goal

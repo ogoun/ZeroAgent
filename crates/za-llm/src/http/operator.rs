@@ -4,11 +4,7 @@ use crate::{Message, Part, Role};
 use serde_json::Value;
 use std::collections::HashMap;
 
-// Batch numbers are minted by the controller (52 bits). Keep all bits, but
-// distinguish them from phone and card numbers. No changes inside free text.
-fn label(id: u64) -> String {
-    format!("op_{:06x}_{:07x}", id >> 28, id & 0x0fff_ffff)
-}
+use za_protocol::tool::operator_label as label;
 
 /// Accept local integer receipts and the exact handle shown to a cloud model.
 pub fn operator_batch(value: &Value) -> Option<u64> {

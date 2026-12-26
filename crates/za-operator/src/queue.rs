@@ -276,6 +276,12 @@ impl Queue {
         (self.active?.batch == Some(*batch) && cmd.id() == id).then_some(cmd)
     }
 
+    pub fn pending_command(&self, batch: u64, owner: &str) -> bool {
+        self.command
+            .as_ref()
+            .is_some_and(|(b, o, _)| *b == batch && o == owner)
+    }
+
     pub fn reply(&self, batch: u64, owner: &str) -> Option<&crate::ConsoleResult> {
         let (b, o, r) = self.reply.as_ref()?;
         (*b == batch && o == owner).then_some(r)
@@ -578,7 +584,11 @@ mod console_tests {
             text: "echo sample".into(),
         };
         q.console(cmd.clone(), 10, 1, "scope", "run").unwrap();
+        assert!(q.pending_command(1, "run"));
+        assert!(!q.pending_command(2, "run"));
+        assert!(!q.pending_command(1, "other"));
         let job = q.poll(10).unwrap().unwrap();
+        assert!(q.pending_command(1, "run"));
         assert_eq!(
             q.batch(Kind::Listeners, Frequency::Once, 11, 1, "scope"),
             Err(Error::Duplicate)
@@ -594,6 +604,7 @@ mod console_tests {
         assert!(q.finish(job.id, report.clone(), 11).is_err());
         q.command = body;
         q.finish(job.id, report.clone(), 12).unwrap();
+        assert!(!q.pending_command(1, "run"));
         q.finish(job.id, report, 13).unwrap();
         let mut q: Queue = serde_json::from_slice(&serde_json::to_vec(&q).unwrap()).unwrap();
         assert_eq!(q.console(cmd, 14, 1, "scope", "run"), Err(Error::Duplicate));

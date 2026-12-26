@@ -74,6 +74,12 @@ pub enum OperatorNotice {
     Failed,
 }
 
+/// Preserve all 52 bits of a batch handle without putting long strings of
+/// decimal digits into user messages, runtime reminders or cloud requests.
+pub fn operator_label(id: u64) -> String {
+    format!("op_{:06x}_{:07x}", id >> 28, id & 0x0fff_ffff)
+}
+
 /// Controller contact times only, read within the current authorization.
 /// A recent poll is not evidence that any particular job completed.
 #[derive(Debug, Clone, PartialEq, Eq)]

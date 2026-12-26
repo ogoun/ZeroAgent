@@ -368,6 +368,13 @@ impl Controller {
         self.queue(name)?
             .console(cmd, now, batch, grant.unwrap_or_default(), owner)
     }
+    /// A resumed run may wait for its own pending job without submitting it again.
+    pub fn pending_command(&self, name: &str, batch: u64, owner: &str) -> bool {
+        self.nodes
+            .get(name)
+            .is_some_and(|node| node.queue.pending_command(batch, owner))
+    }
+
     pub fn command_result(
         &self,
         name: &str,

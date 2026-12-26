@@ -125,6 +125,9 @@ jobs:
         run: cargo clippy -p zero-agent --all-targets --features test-hooks --locked -- -D warnings
       - if: ${{ !cancelled() }}
         run: cargo test -p zero-agent --features test-hooks --locked --no-fail-fast
+      - name: Delayed Operator receipt across pause and resume
+        if: runner.os == 'Linux'
+        run: cargo test --locked -p zero-agent --lib --features test-hooks delayed_console_receipt_is_observed_without_resubmitting -- --ignored
       # Чистые части `za-llm` без функций — так его подключает `za-core`.
       - if: ${{ !cancelled() }}
         run: cargo test -p za-llm --no-default-features --locked --no-fail-fast
@@ -171,6 +174,7 @@ jobs:
           npm ci --ignore-scripts
           ./node_modules/.bin/playwright install --with-deps chromium --only-shell
           BFG_TEST_BIN="$GITHUB_WORKSPACE/target/debug/bfg" npm test -- composerHistory.spec.js memory-settings.spec.js settings.spec.js table-replies.spec.js operators.spec.js upgrade.spec.js
+          BFG_TEST_BIN="$GITHUB_WORKSPACE/target/debug/bfg" npm test -- goal.spec.js node-chat.spec.js -g 'continuous goal|ordinary plan|route by tag'
       # Ядро отдельно: при --workspace функции объединяются, и za-core видел бы za-llm
       # с gateway/http (ARC-011).
       - if: ${{ !cancelled() }}

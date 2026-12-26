@@ -430,6 +430,21 @@ In the empty message box, press **↑** to recall the last message you sent. Pre
 
 Consecutive identical messages appear once. You can edit the recalled text before sending. Arrow keys move the caret in a new or edited draft. Each project and general chat has its own history for the current UI session, including after a page reload. Only the text comes back. Attach files again if needed.
 
+### Keep working toward a goal
+
+Start a message in `bfg` or `bfg ui` with `/goal`. Describe the outcome and how to verify it. Use one of these examples per message.
+
+```text
+/goal Check the operating system on the node tagged photos and verify the inventory. Make no changes.
+/goal Continue
+```
+
+The second example uses the usual resume and ZeroAIMemory task selection when available. Choose the intended task if prompted. To switch an ordinary run to this mode while it is active, send `/goal Continue` as a plan correction.
+
+During a run, bfg asks the model to continue past interim reports, finish its plan and check the proposed result. A project can use a local plan without a memory server. If success requires a specific local command, use `/goal cargo test :: Fix the failing tests`. Use `/goal -- TEXT` for a description containing a literal `::`.
+
+Permissions, questions, pauses and budgets still apply. A blocker or repeated attempts to finish without progress stop the run. Check `/evidence` for the plan. For an outstanding Operator command check **Operator → Tasks** before trying it again. A successful command alone cannot confirm service health. Keep bfg running. Use `/resume` after a pause.
+
 ### Chat on a phone
 
 Open **☰** for project tools. Tap the project name to browse files. Use the arrow to send. On touch devices Enter adds a line, and Ctrl+Enter or ⌘+Enter sends the message. When the agent asks for confirmation, review the action and use the buttons. Typing a reason for declining disables approval.

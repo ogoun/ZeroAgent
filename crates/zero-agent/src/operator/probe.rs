@@ -139,8 +139,48 @@ pub(super) fn describe_contact(row: &mut Value, at: u64, seen: u64) {
     row["contact_age_s"] = at.saturating_sub(seen).into();
 }
 
-pub(super) const TOOL_TIMEOUT: Duration =
-    super::listener::RECONNECT.saturating_add(Duration::from_secs(45));
+// A console job has a one-hour lease from pickup, including local recovery.
+// The startup reconnect and pickup windows precede that lease.
+const PICKUP: Duration = Duration::from_secs(FRESH_SECS);
+const LEASE: Duration = Duration::from_secs(3600);
+pub(super) const TOOL_TIMEOUT: Duration = super::listener::RECONNECT
+    .saturating_add(PICKUP)
+    .saturating_add(LEASE)
+    .saturating_add(Duration::from_secs(10));
+
+#[derive(Default)]
+pub(super) struct CommandWait {
+    pub deadline: Option<Instant>,
+    pub foreground: Option<std::sync::Weak<()>>,
+}
+
+impl CommandWait {
+    fn interrupted(&self) -> bool {
+        self.foreground
+            .as_ref()
+            .is_some_and(|f| f.strong_count() == 0)
+            || self.deadline.is_some_and(|d| Instant::now() >= d)
+    }
+
+    fn keep_waiting(
+        &self,
+        elapsed: Duration,
+        unrelated_report: bool,
+        active_until: Option<u64>,
+    ) -> Result<bool> {
+        if self.interrupted() {
+            return Ok(false);
+        }
+        // A status query may be about an unrelated or scheduled job.
+        if unrelated_report {
+            return Ok(elapsed < Duration::from_secs(12));
+        }
+        match active_until {
+            Some(end) => Ok(elapsed < PICKUP + LEASE && now()? < end),
+            None => Ok(elapsed < PICKUP),
+        }
+    }
+}
 
 // Bound one reply, not the fleet. Only wait for the page that will run.
 fn page_size(kind: Kind) -> usize {
@@ -442,7 +482,7 @@ fn explain(mut reply: Value) -> Value {
     reply
 }
 
-/// A report with the same receipt is safe to repeat. It never schedules a job.
+#[cfg(test)]
 pub(super) fn command(
     db: &Registry,
     args: &Args,
@@ -451,7 +491,27 @@ pub(super) fn command(
     owner: &str,
     effect_key: &str,
 ) -> Result<Value> {
-    let start = Instant::now();
+    await_command(
+        db,
+        args,
+        nodes,
+        scope,
+        owner,
+        effect_key,
+        CommandWait::default(),
+    )
+}
+
+/// Dispatch once, then observe the same batch. A report never schedules a job.
+pub(super) fn await_command(
+    db: &Registry,
+    args: &Args,
+    nodes: &Members,
+    scope: Option<(&str, &str)>,
+    owner: &str,
+    effect_key: &str,
+    wait: CommandWait,
+) -> Result<Value> {
     let selected = args.selected(nodes)?;
     let batch = if let Some(batch) = args.batch {
         if let Some((project, trust)) = scope {
@@ -485,6 +545,9 @@ pub(super) fn command(
         let batch = command_batch(effect_key);
         let mut blocker = None;
         let mut enqueue = |hub: &mut Controller| {
+            if wait.interrupted() {
+                return Err(Error::Job);
+            }
             let mut changed = Vec::new();
             let at = now()?;
             for &(name, m) in &selected {
@@ -531,6 +594,7 @@ pub(super) fn command(
         result?;
         batch
     };
+    let start = Instant::now();
     let total = selected.len();
     let mut rows = Vec::new();
     let mut size = 0;
@@ -553,17 +617,23 @@ pub(super) fn command(
                 }
                 break;
             }
-            if !overview.schedules.iter().any(|s| s.batch == Some(batch))
-                && !overview.active.is_some_and(|j| j.batch == Some(batch))
-            {
+            let active = overview.active.filter(|j| j.batch == Some(batch));
+            if !overview.schedules.iter().any(|s| s.batch == Some(batch)) && active.is_none() {
                 row["result"] = json!("unknown");
                 break;
             }
-            if start.elapsed() >= Duration::from_secs(if args.batch.is_some() { 12 } else { 32 }) {
+            let elapsed = start.elapsed();
+            let unrelated_report = args.batch.is_some() && !hub.pending_command(name, batch, owner);
+            if !wait.keep_waiting(elapsed, unrelated_report, active.map(|j| j.deadline))? {
                 row["result"] = json!("pending");
                 break;
             }
-            std::thread::sleep(Duration::from_millis(350));
+            drop(hub);
+            std::thread::sleep(if elapsed < Duration::from_secs(5) {
+                Duration::from_millis(350)
+            } else {
+                Duration::from_secs(1)
+            });
         }
         size += row.to_string().len() + 1;
         if size > 12288 && !rows.is_empty() {
@@ -577,6 +647,31 @@ pub(super) fn command(
         &selected,
         args.offset,
     )
+}
+
+#[test]
+fn receipt_wait_honors_the_worker_lease_and_foreground_lifetime() {
+    let owner = std::sync::Arc::new(());
+    let mut wait = CommandWait {
+        deadline: None,
+        foreground: Some(std::sync::Arc::downgrade(&owner)),
+    };
+    let late = Duration::from_secs(120);
+    let active = Some(now().unwrap() + 900);
+    assert!(wait.keep_waiting(late, false, active).unwrap());
+    assert!(!wait.keep_waiting(late, true, active).unwrap());
+    assert!(!wait.keep_waiting(late, false, None).unwrap());
+    assert!(
+        !wait
+            .keep_waiting(late, false, Some(now().unwrap()))
+            .unwrap()
+    );
+    assert!(!wait.keep_waiting(PICKUP + LEASE, false, active).unwrap());
+    wait.deadline = Some(Instant::now());
+    assert!(!wait.keep_waiting(late, false, active).unwrap());
+    wait.deadline = None;
+    drop(owner);
+    assert!(!wait.keep_waiting(late, false, active).unwrap());
 }
 
 #[test]

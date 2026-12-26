@@ -339,6 +339,12 @@ pub struct Snapshot {
 /// Счётчики цикла, переживающие resume.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Counters {
+    /// Goal and outstanding Operator receipts survive a pause or compaction.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::quality::continuation::State::empty"
+    )]
+    pub continuation: crate::quality::continuation::State,
     /// Явная цель пользователя, проверка и ограничитель повторов при продолжении.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal: Option<Box<crate::quality::Goal>>,

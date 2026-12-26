@@ -102,6 +102,7 @@ pub(crate) fn forbids_tools(task: &str) -> bool {
 
 /// Only an unqualified request can resume execution without another choice.
 pub fn resume_intent(task: &str) -> bool {
+    let task = crate::quality::continuous_task(task).unwrap_or(task);
     continuation(task) && !answer_only_request(task)
 }
 

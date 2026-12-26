@@ -146,6 +146,7 @@ pub struct ToolsOutcome {
     pub(crate) operator_unresolved: bool,
     /// Only receipt metadata. Never collect the node, command or output for a snapshot.
     pub(crate) operator_actions: Vec<(String, bool, bool)>,
+    pub(crate) operator_pages: Vec<crate::quality::continuation::Page>,
     pub(crate) interrupted_command: Option<EffectKey>,
     pub(crate) read_stamps: Vec<(String, String)>,
     /// Расхождения с индексом. Не являются правками агента.
@@ -375,6 +376,8 @@ struct Receipt {
     /// when replaying the receipt. operator_notice itself is UI-only.
     #[serde(default, skip_serializing_if = "is_false")]
     operator_unresolved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    operator_page: Option<crate::quality::continuation::Page>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     artifacts: Option<Vec<crate::quality::artifacts::Artifact>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1969,6 +1972,7 @@ fn tool_action(
         indexed,
         artifact_names: crate::quality::artifacts::requested(env.artifact_check.as_ref(), call),
         facts: za_core::RunFacts {
+            foreground: None,
             images: env.images.clone().filter(|_| call.name == "read"),
             untrusted: st.exposure.untrusted || Exposure::untrusted_from(&st.taint),
             origins: st.taint.iter().cloned().collect(),
@@ -2133,6 +2137,9 @@ fn finish_part(
                         r.out.is_error || r.out.command_ok == Some(false),
                         r.operator_unresolved,
                     ));
+                    if let Some(page) = r.operator_page {
+                        out.operator_pages.push(page);
+                    }
                 }
                 if call.name == "read"
                     && !r.out.is_error
@@ -2243,12 +2250,23 @@ fn stop(out: &mut ToolsOutcome, s: Signal) {
 }
 
 /// Один вызов под сигналами: Input/Pause — дождаться, Cancel — бросить (`None`).
-async fn run_one(jb: Job, sig: &mut Signals, out: &mut ToolsOutcome) -> Option<Executed> {
+async fn run_one(mut jb: Job, sig: &mut Signals, out: &mut ToolsOutcome) -> Option<Executed> {
+    // A remote worker owns its job after dispatch. Pause and correction can
+    // still release the local receipt wait and journal its batch as pending.
+    let mut foreground = None;
+    if jb.tool == "operator_task"
+        && let Action::Tool(t) = &mut jb.action
+    {
+        let guard = Arc::new(());
+        t.facts.foreground = Some(Arc::downgrade(&guard));
+        foreground = Some(guard);
+    }
     let mut fut = pin!(execute(jb));
     loop {
         tokio::select! {
             ex = &mut fut => return Some(ex),
             s = sig.recv() => {
+                drop(foreground.take());
                 stop(out, s);
                 if out.cancelled {
                     tracing::info!("отмена: идущий вызов инструмента брошен");
@@ -2848,6 +2866,7 @@ impl Live {
         cx.deadline = Some(call_deadline(std::time::Instant::now(), timeout));
         let basis = decision["read_basis"].as_str().map(str::to_owned);
         let stamp = facts.read_stamp.clone();
+        let console = self.name == "operator_task" && args["action"] == "command";
         let invoke = match migration {
             Some(action) => (action.execute)(cx),
             None => tool.call_in_run(args, cx, basis, facts),
@@ -2866,6 +2885,11 @@ impl Live {
                 }
                 ToolOutput::error(timeout_text(timeout))
             }
+        };
+        let operator_page = if self.name == "operator_task" {
+            crate::quality::continuation::Page::capture(&out, console)
+        } else {
+            None
         };
         let project_check = if let Some((check, start)) = check_before
             && !out.is_error
@@ -2998,6 +3022,7 @@ impl Live {
                             .any(|issue| issue.code == za_core::OperatorNotice::Offline)
                     })),
             operator_unresolved: self.name == "operator_task" && out.operator_notice.is_some(),
+            operator_page,
             out,
             artifacts,
             project_check,

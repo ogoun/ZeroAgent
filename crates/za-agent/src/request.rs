@@ -56,6 +56,7 @@ pub fn operator_tools<'a>(names: impl IntoIterator<Item = &'a str>, memory: bool
     for name in names {
         match name {
             "operator_task" if !operator => operator = true,
+            "plan_update" | "report_progress" => {}
             "memory"
             | "memory_search"
             | "memory_read"
@@ -65,8 +66,6 @@ pub fn operator_tools<'a>(names: impl IntoIterator<Item = &'a str>, memory: bool
             | "memory_write"
             | "memory_update_entry"
             | "memory_cache_put"
-            | "plan_update"
-            | "report_progress"
                 if memory => {}
             _ => return false,
         }

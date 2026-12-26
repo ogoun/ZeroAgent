@@ -126,7 +126,7 @@ const fixture=async()=>{
   return {token,hits,solution,state,address:'http://127.0.0.1:'+server.address().port,stop:()=>{server.closeAllConnections();server.close()}};
 };
 
-test('fresh continue reads the verified long step with the assigned Operator available',async({page},info)=>{
+for(const goal of [false,true])test((goal?'continuous goal ':'')+'fresh continue reads the verified long step with the assigned Operator available',async({page},info)=>{
   test.setTimeout(50000);
   const srv=await fixture(), name='lab', seen=[];
   srv.state.features=['m6','snapshot','recall_timeout'];
@@ -136,8 +136,15 @@ test('fresh continue reads the verified long step with the assigned Operator ava
   try{
     await withLocalModel(page,info,(messages,res,tools)=>{
       seen.push({messages:JSON.stringify(messages),tools:tools.map(t=>t.function.name)});
+      if(goal){
+        const n=seen.length;
+        const call=(name,args)=>({index:0,id:'g'+n,type:'function',function:{name,arguments:JSON.stringify(args)}});
+        if(n===1||n===4)return call('plan_update',{items:[{step:'Verify',status:n===1?'in_progress':'completed'}]});
+        if(n===3)return call('operator_task',{node:name,action:'inventory'});
+      }
+      const content=goal&&seen.length<6?'Промежуточный ответ':'Контекст получен';
       res.writeHead(200,{'Content-Type':'text/event-stream'});
-      for(const [delta,finish_reason] of [[{role:'assistant',content:'Контекст получен'},null],[{},'stop']])
+      for(const [delta,finish_reason] of [[{role:'assistant',content},null],[{},'stop']])
         res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
       res.end('data: [DONE]\n\n');
     },async({cwd,ready})=>{
@@ -162,12 +169,19 @@ test('fresh continue reads the verified long step with the assigned Operator ava
       await input.press('Enter');
       await button('Да (y)').click();
       await ready();
-      await input.fill('продолжай');
+      await input.fill(goal?'/goal Продолжай':'продолжай');
       await input.press('Enter');
       await expect(page.locator('.feed')).toContainText('Контекст получен',{timeout:12000});
       expect(seen[0].messages).toContain('tail-proof');
       expect(seen[0].tools).toContain('operator_task');
       expect(seen[0].tools).toContain('memory_search');
+      if(goal){
+        expect(seen).toHaveLength(6);
+        expect(seen[2].messages).toContain('Continue the next unfinished step');
+        expect(seen[5].messages).toContain('Check your proposed final answer');
+        expect(seen[5].messages).toContain('tail-proof');
+        await expect(page.locator('.feed')).not.toContainText('Промежуточный ответ');
+      }
     },{script:true,memory:srv,operatorListen:'127.0.0.1:0'});
   }finally{srv.stop()}
 });

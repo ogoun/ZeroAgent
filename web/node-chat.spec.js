@@ -5,11 +5,22 @@ import {withLocalModel} from './test-model.js';
 test('route by tag from an untrusted folder without SSH or local tools',async({page},info)=>{
   test.setTimeout(80000);
   const calls=[],results=[],turns=[],button=(box,name)=>box.getByRole('button',{name,exact:true});
+  let phase=0;
+  const goalTools=[],goalTurns=[];
   await withLocalModel(page,info,(messages,res,tools)=>{
-    if(messages.at(-1).role==='tool'){
-      results.push(String(messages.at(-1).content));
+    if(phase){
+      goalTools.push(tools.map(t=>t.function.name).sort());
+      goalTurns.push(JSON.stringify(messages));
+      const step=phase++;
+      const call=(name,args)=>({index:0,id:'node'+step,type:'function',function:{name,arguments:JSON.stringify(args)}});
+      if(step===1||step===4)return call('plan_update',{items:[{step:'Verify node',status:step===1?'in_progress':'completed'}]});
+      if(step===2)return call('operator_task',{node:'photos',action:'inventory'});
+    }
+    if(phase||messages.at(-1).role==='tool'){
+      const content=phase?(phase===4?'STILL OPEN':phase===6?'CANDIDATE':'NODE VERIFIED'):'Ответ принят';
+      if(!phase)results.push(String(messages.at(-1).content));
       res.writeHead(200,{'Content-Type':'text/event-stream'});
-      for(const [delta,finish_reason] of [[{role:'assistant',content:'Ответ принят'},null],[{},'stop']])
+      for(const [delta,finish_reason] of [[{role:'assistant',content},null],[{},'stop']])
         res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
       res.end('data: [DONE]\n\n');
       return;
@@ -99,6 +110,16 @@ test('route by tag from an untrusted folder without SSH or local tools',async({p
     expect(turns[2]).not.toContain(goal);
     expect(results[2]).toContain('unknown tool');
     expect(results[2]).not.toContain('unexpected-local-execution');
+    phase=1;
+    await ask('/goal Проверь ОС на узле photos');
+    await expect(page.locator('.feed')).toContainText('NODE VERIFIED',{timeout:15000});
+    await ready();
+    expect(goalTurns).toHaveLength(6);
+    for(const tools of goalTools)expect(tools).toEqual(['operator_task','plan_update','report_progress']);
+    expect(goalTurns[2]).toContain(name);
+    expect(goalTurns[3]).toContain('Continue the next unfinished step');
+    expect(goalTurns[5]).toContain('Check your proposed final answer');
+    await expect(page.locator('.feed')).not.toContainText('STILL OPEN');
   },{script:true,operatorListen:'127.0.0.1:0',trusted:null});
 });
 

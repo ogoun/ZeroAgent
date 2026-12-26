@@ -283,6 +283,94 @@ for(const scenario of ['accepted','multi_edit','unlisted','unchanged','stale','d
   });
 }
 
+for(const scenario of ['continue','blocked','stalled','milestone','pause','correction']){
+  test('continuous goal '+scenario,async({page},info)=>{
+    let turns=0;
+    const prompts=[];
+    await withLocalModel(page,info,(messages,response)=>{
+      turns++;
+      prompts.push(JSON.stringify(messages));
+      const call=(name,args)=>({index:0,id:'g'+turns,type:'function',function:{name,arguments:JSON.stringify(args)}});
+      const plan=status=>call('plan_update',{items:[{step:'Verify',status}]});
+      const reply=content=>{
+        response.writeHead(200,{'Content-Type':'text/event-stream'});
+        for(const [delta,finish_reason] of [[{role:'assistant',content},null],[{},'stop']])
+          response.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+        response.end('data: [DONE]\n\n');
+      };
+      if(scenario==='milestone'){
+        if(turns===1)return call('report_progress',{done:'Первый шаг',next:'Сверить результат'});
+        return reply(turns===2?'Этап выполнен. Общая задача не завершена.':'RESULT VERIFIED');
+      }
+      if(scenario==='stalled')return reply('I have not finished.');
+      if(turns===1)return plan('in_progress');
+      if(scenario==='correction'){
+        if(turns===2){
+          response.writeHead(200,{'Content-Type':'text/event-stream'});
+          response.write(': waiting for correction\n\n');
+          return;
+        }
+        if(turns===3)return plan('in_progress');
+        if(turns===4)return reply('Общая задача не завершена.');
+      }
+      if(scenario==='blocked'){
+        if(turns===2)return call('report_progress',{done:'Checked',next:'Wait',blocked:'Missing backup'});
+        return reply('Missing backup');
+      }
+      if(turns===2)return reply('Промежуточный отчёт. Общая задача не завершена.');
+      if(scenario==='pause' && turns===3){
+        response.writeHead(200,{'Content-Type':'text/event-stream'});
+        response.write(': waiting for pause\n\n');
+        return;
+      }
+      const n=turns-(scenario==='pause'?1:scenario==='correction'?2:0);
+      if(n===3)return call('bash',{cmd:'echo CHECKED'});
+      if(n===4)return plan('completed');
+      return reply(n===5?'PROPOSED RESULT':'RESULT VERIFIED');
+    },async({ready})=>{
+      const send=async text=>{
+        await page.getByLabel('Задача',{exact:true}).fill(text);
+        await page.getByLabel('Отправить',{exact:true}).click();
+      };
+      await send(scenario==='milestone'||scenario==='correction'?'Inspect':'/goal Проверь результат');
+      await expect.poll(()=>turns).toBeGreaterThan(1);
+      if(scenario==='correction'){
+        await page.getByLabel('Задача',{exact:true}).fill('/goal Проверь результат');
+        await page.getByRole('checkbox',{name:'Поправка к плану'}).check();
+        await page.getByRole('button',{name:'Поправить сейчас',exact:true}).click();
+        await expect.poll(()=>turns).toBeGreaterThan(2);
+      }
+      if(scenario==='pause'){
+        await expect.poll(()=>turns).toBe(3);
+        await page.getByRole('button',{name:'Пауза',exact:true}).click();
+        await ready();
+        await send('/resume');
+        await page.getByLabel(/Номер задачи/).fill('1');
+        await page.getByText('Ответить',{exact:true}).click();
+        await expect.poll(()=>turns).toBeGreaterThan(3);
+      }
+      await ready();
+      const feed=page.locator('.feed');
+      if(scenario==='blocked'){
+        expect(turns).toBe(3);
+        await expect(feed).toContainText('Missing backup');
+      }else if(scenario==='stalled'){
+        expect(turns).toBe(3);
+        await expect(feed).toContainText('Цель не подтверждена');
+      }else{
+        expect(turns).toBe(scenario==='milestone'?3:scenario==='pause'?7:scenario==='correction'?8:6);
+        expect(prompts.at(-1)).toContain('Check your proposed final answer');
+        if(scenario!=='milestone'){
+          expect(prompts[scenario==='correction'?4:2]).toContain('Continue the next unfinished step');
+          expect(prompts.at(-1)).toContain('CHECKED');
+        }
+        await expect(feed).toContainText('RESULT VERIFIED');
+        await expect(feed).not.toContainText('PROPOSED RESULT');
+      }
+    },{script:true});
+  });
+}
+
 for(const scenario of ['retry','stalled','removed','plan']){
   test('ordinary plan before the final answer: '+scenario,async({page},info)=>{
     let turns=0;

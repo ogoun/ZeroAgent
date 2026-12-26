@@ -296,6 +296,9 @@ pub fn call_deadline(start: std::time::Instant, timeout: Duration) -> std::time:
 /// Runtime-only attributes. Never populated from model arguments.
 #[derive(Debug, Clone, Default)]
 pub struct RunFacts {
+    /// Dropped when the user interrupts the foreground wait. This only
+    /// shortens observation of a dispatched job, never cancels it remotely.
+    pub foreground: Option<std::sync::Weak<()>>,
     pub images: Option<crate::vision::Inputs>,
     pub untrusted: bool,
     pub origins: Vec<String>,

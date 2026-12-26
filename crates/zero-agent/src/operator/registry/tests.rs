@@ -502,6 +502,16 @@ async fn fleet_5000() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn rolling_operator_update_keeps_access_but_capability_loss_stops_dispatch() {
+    exercise_console_receipt(false).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "holds a real loopback job past the former 32 second cutoff"]
+async fn delayed_console_receipt_is_observed_without_resubmitting() {
+    exercise_console_receipt(true).await
+}
+
+async fn exercise_console_receipt(delayed: bool) {
     use super::super::{direct, fleet, listener, probe, tool};
     use serde_json::json;
     use za_operator::{ConsoleMode, Inventory, Platform, Report};
@@ -621,19 +631,25 @@ async fn rolling_operator_update_keeps_access_but_capability_loss_stops_dispatch
     .unwrap();
     let scope = Some((id.as_str(), "trust"));
     // A second version change after dispatch must not hide a successful receipt.
-    let result = tokio::task::spawn_blocking({
+    let guard = std::sync::Arc::new(());
+    let mut result = tokio::task::spawn_blocking({
+        let foreground = std::sync::Arc::downgrade(&guard);
         let dir = dir.clone();
         let id = id.clone();
         let nodes = nodes.clone();
         let command = command.clone();
         move || {
-            probe::command(
+            probe::await_command(
                 &Registry::open(&dir, false).unwrap(),
                 &command,
                 &nodes,
                 Some((&id, "trust")),
                 "run",
                 "first-call",
+                probe::CommandWait {
+                    deadline: None,
+                    foreground: Some(foreground),
+                },
             )
         }
     });
@@ -655,6 +671,44 @@ async fn rolling_operator_update_keeps_access_but_capability_loss_stops_dispatch
         job.kind,
         Kind::Command(workers[0].take_command().unwrap().id())
     );
+    if delayed {
+        tokio::time::sleep(std::time::Duration::from_secs(34)).await;
+        assert!(
+            !result.is_finished(),
+            "returned pending while the worker still had its lease"
+        );
+        drop(guard);
+        let partial = tokio::time::timeout(std::time::Duration::from_secs(5), result)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(partial["nodes"][0]["result"], "pending");
+        let report: fleet::Args = serde_json::from_value(json!({
+            "node":"first","action":"report","batch":partial["batch"]
+        }))
+        .unwrap();
+        result = tokio::task::spawn_blocking({
+            let dir = dir.clone();
+            let id = id.clone();
+            let nodes = nodes.clone();
+            move || {
+                probe::command(
+                    &Registry::open(&dir, false).unwrap(),
+                    &report,
+                    &nodes,
+                    Some((&id, "trust")),
+                    "run",
+                    "resumed",
+                )
+            }
+        });
+        tokio::time::sleep(std::time::Duration::from_secs(14)).await;
+        assert!(
+            !result.is_finished(),
+            "resume stopped waiting for its own job"
+        );
+    }
     workers[0]
         .complete(
             job,

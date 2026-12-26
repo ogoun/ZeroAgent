@@ -135,6 +135,7 @@ pub(crate) const HELP: &str = "\
   /cost memory [ID]   Добавить оценку токенов подсказок памяти и время их получения
   /stats [ID]  Токены и время ответа модели
   /plan     Собрать и утвердить план по фазам с командой проверки
+  /goal ЗАДАЧА  Продолжать до результата, вопроса или препятствия
   /goal КОМАНДА :: ЗАДАЧА  Цель с обязательным планом и проверкой
   /goal --plan [\"Шаг\"] КОМАНДА :: ЗАДАЧА  Заранее утвердить шаги
   /evidence [ID]  План, результаты команд и изменения файлов
@@ -2933,7 +2934,8 @@ async fn in_project(
                 })
             }
         };
-        let remote = matches!(&action,RunAction::New(n) if n.work.is_none() && n.review.is_none() && !n.task.starts_with("/goal ") && dialog.history.route(&n.task).is_some());
+        let remote = matches!(&action,RunAction::New(n) if n.work.is_none() && n.review.is_none()
+            && za_agent::quality::routable_task(&n.task).and_then(|task| dialog.history.route(task)).is_some());
         if ui
             && memory_mode != MemoryMode::Off
             && preferences::restore_memory(home, &project, &cfg).await? != memory_mode
@@ -3052,7 +3054,12 @@ async fn in_project(
                 mode: dialog.mode,
             };
             match sessions::pick_pause(home, &project, &cfg, model.as_deref(), Some(intent)).await {
-                Ok(sessions::Pick::Ready(request, at)) => {
+                Ok(sessions::Pick::Ready(mut request, at)) => {
+                    if za_agent::quality::continuous_task(&n.task).is_some()
+                        && request.input.is_none()
+                    {
+                        request.input = Some(n.task.clone());
+                    }
                     if dialog.paused == Some(request.run)
                         && let Some(kind) = dialog.limit
                     {

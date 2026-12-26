@@ -1606,7 +1606,7 @@ pub(crate) async fn run_checked(
                     .is_some_and(|d| d.targeted || d.editor.is_some())
                 && n.review.is_none()
                 && n.work.is_none()
-                && !n.task.starts_with("/goal ")
+                && let Some(task) = za_agent::quality::routable_task(&n.task)
             {
                 route = if let Some((source, _)) = dialog
                     .as_deref()
@@ -1614,13 +1614,13 @@ pub(crate) async fn run_checked(
                 {
                     Some(source.clone())
                 } else if let Some(d) = dialog.as_deref_mut() {
-                    let route = d.history.route(&n.task);
+                    let route = d.history.route(task);
                     if let Some(r) = &route {
                         alias_candidate = d.history.change_destination(r);
                     }
                     route
                 } else {
-                    direct::route(&n.task)
+                    direct::route(task)
                 };
                 if matches!(route, Some(Route::Unclear | Route::Missing)) {
                     return Err(RunError::Operator(crate::interactive::copy(
@@ -1944,6 +1944,18 @@ async fn launch(
                 && n.review.is_none()
                 && za_agent::resume_intent(&n.task);
             let mut goal = za_agent::quality::Goal::parse(&n.task).map_err(RunError::Dialogue)?;
+            let continuous = za_agent::quality::continuous_task(&n.task);
+            if continuous.is_some()
+                && (expected_trust.is_some()
+                    || n.review.is_some()
+                    || n.work.is_some()
+                    || n.run_mode == RunMode::Plan)
+            {
+                return Err(RunError::Dialogue(crate::interactive::copy(
+                    "Start /goal in an ordinary conversation outside plan mode.",
+                    "Запустите /goal в обычном диалоге вне режима планирования.",
+                )));
+            }
             if cfg.context.previews_replies() {
                 register_table(&mut tools);
             }
@@ -2329,7 +2341,7 @@ async fn launch(
                         context,
                         route,
                         binding,
-                        &n.task,
+                        continuous.unwrap_or(&n.task),
                         alias_candidate,
                     )?
                 } else {
@@ -2421,6 +2433,14 @@ async fn launch(
             }
             if route.is_some() {
                 direct::restrict(&mut deps, memory_cap);
+                if deps.capabilities.is_empty()
+                    && za_agent::quality::continuous_task(&spec.task).is_some()
+                {
+                    deps.capabilities.push(za_memory::tools::local_planning(
+                        store.clone(),
+                        cell.clone(),
+                    ));
+                }
             } else if let Some(cap) = memory_cap {
                 deps.capabilities.push(cap);
             } else {
@@ -2791,6 +2811,12 @@ async fn launch(
             change.secrets_revealed = revealed;
             if route.is_some() {
                 direct::restrict(&mut deps, memory_cap);
+                if deps.capabilities.is_empty() && frozen_tools(&snap).contains("plan_update") {
+                    deps.capabilities.push(za_memory::tools::local_planning(
+                        store.clone(),
+                        cell.clone(),
+                    ));
+                }
             } else if let Some(cap) = memory_cap {
                 deps.capabilities.push(cap);
             } else {
@@ -3061,7 +3087,10 @@ impl Printer {
     // The memory reminder can discard the draft. The next turn can stream again.
     fn begin_turn(&mut self, p: &Value) {
         self.current.clear();
-        self.goal |= p["goal"] == true || p.get("open_plan").is_some() || p["answer_only"] == true;
+        self.goal |= p["goal"] == true
+            || p["continuous"] == true
+            || p.get("open_plan").is_some()
+            || p["answer_only"] == true;
         self.memory_review = p["memory_review"] == true;
     }
 

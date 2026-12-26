@@ -6,6 +6,30 @@ use za_core::ToolOutput;
 use za_llm::ToolCall;
 
 pub(crate) mod artifacts;
+pub(crate) mod continuation;
+
+/// Keep command goals and their validation (including malformed options)
+/// distinct from free-form goals. Use /goal -- TEXT for literal :: in TEXT.
+pub fn continuous_task(task: &str) -> Option<&str> {
+    let tail = task.trim_start().strip_prefix("/goal")?;
+    if !tail.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let text = tail.trim();
+    if let Some(literal) = text.strip_prefix("-- ") {
+        return (!literal.trim().is_empty()).then_some(literal.trim());
+    }
+    (!text.is_empty() && !text.starts_with("--") && !text.contains("::")).then_some(text)
+}
+
+/// Route a free-form goal using the same node selector as an ordinary task.
+pub fn routable_task(task: &str) -> Option<&str> {
+    if task.split_whitespace().next() == Some("/goal") {
+        continuous_task(task)
+    } else {
+        Some(task)
+    }
+}
 mod protected;
 
 const AUDIT_MARKER: &str = "\nCriterion reserved for the independent reviewer:\n";
@@ -61,7 +85,7 @@ struct Request<'a> {
 }
 
 fn request(task: &str) -> Result<Request<'_>, &'static str> {
-    let example = "Пример команды /goal cargo test :: Исправь ошибки тестов";
+    let example = "Укажите /goal ЗАДАЧА или /goal КОМАНДА :: ЗАДАЧА";
     let input = task
         .trim_start()
         .strip_prefix("/goal")
@@ -409,7 +433,7 @@ impl OpenPlan {
 
 impl Goal {
     pub fn parse(task: &str) -> Result<Option<Self>, &'static str> {
-        if task.split_whitespace().next() != Some("/goal") {
+        if task.split_whitespace().next() != Some("/goal") || continuous_task(task).is_some() {
             return Ok(None);
         }
         let req = request(task)?;
