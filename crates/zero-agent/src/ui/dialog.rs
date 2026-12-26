@@ -566,14 +566,23 @@ impl Session {
         self.lock().memory_mode
     }
 
+    // Closing a panel can cancel HTTP while its blocking SQLite read is still
+    // running. Let the next view wait briefly without starting concurrent reads.
+    pub(super) async fn journal_reader(
+        &self,
+    ) -> Result<tokio::sync::OwnedMutexGuard<()>, super::Code> {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            self.reading_journal.clone().lock_owned(),
+        )
+        .await
+        .map_err(|_| super::Code::TOO_MANY_REQUESTS)
+    }
+
     pub(super) async fn timeline(&self, id: u64) -> Result<Vec<u8>, super::Code> {
         let current = || self.visible_project(id);
         let (home, project) = current().ok_or(super::Code::CONFLICT)?;
-        let guard = self
-            .reading_journal
-            .clone()
-            .try_lock_owned()
-            .map_err(|_| super::Code::TOO_MANY_REQUESTS)?;
+        let guard = self.journal_reader().await?;
         let bytes = tokio::task::spawn_blocking(move || {
             // Hold the limit even if the client disconnects during the SQLite read.
             let _guard = guard;
@@ -1392,6 +1401,22 @@ mod tests {
             let _rx = session.question(label);
             assert_eq!(session.lock().pending(0).unwrap().kind, "question");
         }
+    }
+
+    #[tokio::test]
+    async fn journal_reader_waits_for_previous_dialog() {
+        let session = Session::new(PathBuf::new());
+        let first = session.reading_journal.clone().lock_owned().await;
+        let pending = session.journal_reader();
+        tokio::pin!(pending);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(10), &mut pending)
+                .await
+                .is_err()
+        );
+        drop(first);
+        let _next = pending.await.unwrap();
+        assert!(session.reading_journal.try_lock().is_err());
     }
 
     #[test]

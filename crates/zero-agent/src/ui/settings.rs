@@ -512,11 +512,7 @@ pub(super) async fn show(
             }
             let s = &app.session;
             let (home, project) = s.visible_project(id).ok_or(Code::CONFLICT)?;
-            let _guard = s
-                .reading_journal
-                .clone()
-                .try_lock_owned()
-                .map_err(|_| Code::TOO_MANY_REQUESTS)?;
+            let _guard = s.journal_reader().await?;
             let run = run.or_else(|| s.viewed_run(id));
             let task = tokio::task::spawn_blocking(move || {
                 let dir = match crate::run::existing_journal(&home, &project) {
@@ -569,11 +565,7 @@ pub(super) async fn show(
             let s = &app.session;
             let run = run.or_else(|| s.viewed_run(id));
             let (home, project) = s.visible_project(id).ok_or(Code::CONFLICT)?;
-            let guard = s
-                .reading_journal
-                .clone()
-                .try_lock_owned()
-                .map_err(|_| Code::TOO_MANY_REQUESTS)?;
+            let guard = s.journal_reader().await?;
             let data = tokio::task::spawn_blocking(move || {
                 let _guard = guard;
                 let dir = match crate::run::existing_journal(&home, &project) {
@@ -607,11 +599,7 @@ pub(super) async fn show(
             }
             let s = &app.session;
             let (home, project) = s.visible_project(id).ok_or(Code::CONFLICT)?;
-            let guard = s
-                .reading_journal
-                .clone()
-                .try_lock_owned()
-                .map_err(|_| Code::TOO_MANY_REQUESTS)?;
+            let guard = s.journal_reader().await?;
             let value = tokio::task::spawn_blocking(move || {
                 let _guard = guard;
                 super::dialog::with_language(!english, || {
@@ -631,11 +619,7 @@ pub(super) async fn show(
         Request::Projects { id, projects } => {
             let s = &app.session;
             let (home, current, general) = s.catalog(id).ok_or(Code::CONFLICT)?;
-            let guard = s
-                .reading_journal
-                .clone()
-                .try_lock_owned()
-                .map_err(|_| Code::TOO_MANY_REQUESTS)?;
+            let guard = s.journal_reader().await?;
             let value = tokio::task::spawn_blocking(move || {
                 let _guard = guard;
                 super::dialog::with_language(!english, || {
@@ -667,11 +651,7 @@ pub(super) async fn show(
                 .transpose()?;
             let s = &app.session;
             let (home, project) = s.visible_project(id).ok_or(Code::CONFLICT)?;
-            let guard = s
-                .reading_journal
-                .clone()
-                .try_lock_owned()
-                .map_err(|_| Code::TOO_MANY_REQUESTS)?;
+            let guard = s.journal_reader().await?;
             let value = tokio::task::spawn_blocking(move || {
                 let _guard = guard;
                 let dir = match crate::run::existing_journal(&home, &project) {
@@ -694,10 +674,7 @@ pub(super) async fn show(
             }
             let s = &app.session;
             let (home, project) = s.visible_project(id).ok_or(Code::CONFLICT)?;
-            let _guard = s
-                .reading_journal
-                .try_lock()
-                .map_err(|_| Code::TOO_MANY_REQUESTS)?;
+            let _guard = s.journal_reader().await?;
             let value = policy::read(&home, &project, s.view_store(id).as_ref())
                 .await
                 .ok_or(Code::CONFLICT)?;
@@ -707,10 +684,7 @@ pub(super) async fn show(
         Request::PackDiff { id, pack_diff } => {
             let s = &app.session;
             let (home, project) = s.visible_project(id).ok_or(Code::CONFLICT)?;
-            let _guard = s
-                .reading_journal
-                .try_lock()
-                .map_err(|_| Code::TOO_MANY_REQUESTS)?;
+            let _guard = s.journal_reader().await?;
             let value = inventory::diff(
                 &home,
                 &project,
@@ -729,10 +703,7 @@ pub(super) async fn show(
             }
             let s = &app.session;
             let (home, project) = s.visible_project(id).ok_or(Code::CONFLICT)?;
-            let _guard = s
-                .reading_journal
-                .try_lock()
-                .map_err(|_| Code::TOO_MANY_REQUESTS)?;
+            let _guard = s.journal_reader().await?;
             let prefs = s
                 .preferences
                 .lock()
@@ -802,10 +773,14 @@ pub(super) async fn show(
         s.visible_project(id)
     }
     .ok_or(Code::CONFLICT)?;
-    let _guard = s
-        .reading_journal
-        .try_lock()
-        .map_err(|_| Code::TOO_MANY_REQUESTS)?;
+    let _guard = if save.is_some() {
+        s.reading_journal
+            .clone()
+            .try_lock_owned()
+            .map_err(|_| Code::TOO_MANY_REQUESTS)?
+    } else {
+        s.journal_reader().await?
+    };
     if let Some((values, remember)) = save {
         let Some((mut cfg, _, _)) = base(&home) else {
             return Ok(preferences(json!({"error":"Проверьте config.toml."})));

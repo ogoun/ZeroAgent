@@ -53,7 +53,7 @@ test('view settings, project memory and the actual operator directory while a ta
     expect(node(['join','--agent',addr],data.invitation)).toBe(0);
     expect(node(['run','--once','--read-only'])).toBe(0);
     await start(page);
-    await expect.poll(()=>requests.length).toBe(1);
+    await expect.poll(()=>requests.length,{timeout:15000}).toBe(1);
     await expect(page.locator('aside [title="/new"]')).toBeDisabled();
     await expect(page.locator('aside [title="/memory session"]')).toBeEnabled();
     await menu(page,'Настройки');
@@ -66,6 +66,7 @@ test('view settings, project memory and the actual operator directory while a ta
     for(const name of ['Лента событий','Модель','Все команды','Навыки','Календарь','Планировщик','Все проекты','Очередь памяти','План и проверки','Состав контекста','Ход работы']){
       await menu(page,name);
       await expect(d).toBeVisible();
+      await expect(d).not.toContainText('Читаем журнал…');
       await expect(d).not.toContainText('Не удалось');
       await closeDialog(page);
     }
@@ -97,6 +98,7 @@ test('one-use phone link joins the active desktop, cannot invite and loses live 
   const responses=[];
   await withLocalModel(page,info,(_,res)=>{responses.push(res)},async({ready})=>{
     await start(page);
+    await expect.poll(()=>responses.length,{timeout:15000}).toBe(1);
     await menu(page,'Подключить телефон');
     const d=page.locator('dialog.device');
     await button(d,'Создать QR-код').click();

@@ -11,6 +11,7 @@
 - When the shell parser cannot establish what a command does, the unattended agent can try simpler operations without waiting for a click.
 - Independent group commands can skip busy or unreachable nodes and keep a record of each skip. Coordinated commands still require the whole group to be available for dispatch.
 - The controller checks each enrollment directly when queuing work on large groups.
+- Switching between journal views during a task now waits briefly for the previous read to finish.
 
 ## [0.0.6] - 2026-12-26
 
