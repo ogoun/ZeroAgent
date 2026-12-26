@@ -116,6 +116,7 @@ mod tests {
             id: 1,
             kind: "note".into(),
             text: text.into(),
+            recall: None,
         }];
         a.append(&items).unwrap();
         assert_eq!(a.read(1).unwrap()[0].text, text);

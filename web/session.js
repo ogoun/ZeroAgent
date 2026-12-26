@@ -21,8 +21,8 @@ function post(view,body,signal){
   const headers={'X-ZeroAgent':proof,'X-ZeroAgent-Lang':document.documentElement.lang};
   return fetch('/api/'+view,{method:'POST',headers,body:JSON.stringify(body),signal});
 }
-export async function act(id,kind,text='',attachment,worker) {
-  const result = await post('act',{id,kind,text,attachment,worker});
+export async function act(id,kind,text='',attachment,worker,composer) {
+  const result = await post('act',{id,kind,text,attachment,worker,composer});
   if (!result.ok) throw Error(result.status === 409
     ? 'Запрос уже закрыт. Проверьте текущий шаг.'
     : 'Действие не принято. Проверьте соединение и длину сообщения.');

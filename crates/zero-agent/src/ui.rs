@@ -324,6 +324,8 @@ struct Action {
     kind: String,
     #[serde(default)]
     text: String,
+    #[serde(default)]
+    composer: bool,
     attachment: Option<Upload>,
     worker: Option<dialog::WorkerTarget>,
 }
@@ -338,6 +340,7 @@ async fn act(State(app): State<Shared>, request: Request) -> Result<Code, Code> 
         id,
         kind,
         text,
+        composer,
         attachment,
         worker,
     } = serde_json::from_slice(&input).map_err(|_| Code::BAD_REQUEST)?;
@@ -370,7 +373,7 @@ async fn act(State(app): State<Shared>, request: Request) -> Result<Code, Code> 
     let ok = match kind.as_str() {
         "dismiss" if text.is_empty() && worker.is_none() => app.session.dismiss(id),
         "reply" if !text.contains('\0') && text.len() <= 32768 => {
-            app.session.accept(id, text, attachment)
+            app.session.accept(id, text, attachment, composer)
         }
         "pause" | "cancel" | "cancel_worker" | "pause_worker" | "resume_worker"
             if text.is_empty() =>

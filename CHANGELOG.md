@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- In the web chat, press ↑ in an empty message box to recall sent text, ↓ to return and Enter to send. History stays separate by project and survives page reloads during a session.
 - Operator self-updates no longer interrupt inventory, commands, result checks or follow-up messages when node identities, permissions and execution capabilities stay the same.
 
 ## [0.0.5] - 2026-12-26

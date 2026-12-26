@@ -19,6 +19,10 @@ pub(super) struct Item {
     pub(super) id: u64,
     pub(super) kind: String,
     pub(super) text: String,
+    /// UTF-16 length of the masked user text, excluding any attachment label.
+    /// Absent on older events, menu commands, confirmations and form replies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) recall: Option<usize>,
 }
 
 pub(crate) struct UserLine {
@@ -78,12 +82,17 @@ impl Log {
     }
 
     fn push(&mut self, kind: &'static str, text: String) -> u64 {
+        self.push_event(kind, text, None)
+    }
+
+    fn push_event(&mut self, kind: &'static str, text: String, recall: Option<usize>) -> u64 {
         self.id += 1;
         self.bytes += text.len();
         self.events.push_back(Item {
             id: self.id,
             kind: kind.into(),
             text,
+            recall,
         });
         while (self.bytes > MAX_BYTES || self.events.len() > MAX_EVENTS) && self.events.len() > 1 {
             let mut page = Vec::new();
@@ -136,6 +145,7 @@ impl Log {
             id: self.events.front().expect("hot tail").id - 1,
             kind: "gap".into(),
             text: text.into(),
+            recall: None,
         }])
     }
 }
@@ -346,6 +356,7 @@ impl Session {
         id: u64,
         text: String,
         attachment: Option<Box<za_agent::TextAttachment>>,
+        composer: bool,
     ) -> bool {
         let mut log = self.lock();
         if log.closed || log.waiting.as_ref().map(|w| w.0) != Some(id) {
@@ -370,6 +381,8 @@ impl Session {
         } else {
             String::new()
         };
+        let recall =
+            (ready && composer && !echo.trim().is_empty()).then(|| echo.encode_utf16().count());
         if let Some(file) = &attachment {
             let (label, unit) = if !file.images().is_empty() {
                 if self.is_russian() {
@@ -393,7 +406,7 @@ impl Session {
         {
             return false;
         }
-        let seq = log.push("accepted", echo);
+        let seq = log.push_event("accepted", echo, recall);
         self.changed.send_replace(seq);
         true
     }
@@ -1395,7 +1408,11 @@ mod tests {
             let rx = session.wait_for_line(kind, "Prompt");
             let id = session.lock().id;
             assert!(!session.dismiss(id));
-            assert!(session.accept(id, "n".to_owned(), None));
+            assert!(session.accept(id, "n".to_owned(), None, true));
+            assert_eq!(
+                session.lock().pending(id).unwrap().recall,
+                (kind == "ready").then_some(1)
+            );
             assert_eq!(rx.recv().unwrap().text, "n");
         }
         let rx = session.form("Часовой пояс [UTC] > ");
@@ -1407,10 +1424,10 @@ mod tests {
             rx.try_recv(),
             Err(mpsc::TryRecvError::Disconnected)
         ));
-        assert!(!session.accept(id, "UTC".to_owned(), None));
+        assert!(!session.accept(id, "UTC".to_owned(), None, false));
         let next = session.form("Дата");
         assert!(!session.dismiss(id));
-        assert!(session.accept(id + 2, String::new(), None));
+        assert!(session.accept(id + 2, String::new(), None, false));
         assert_eq!(next.recv().unwrap().text, "");
     }
 
@@ -1424,10 +1441,10 @@ mod tests {
         assert!(session.reserve_edit(2).is_none());
         let permit = session.reserve_edit(1).unwrap();
         assert!(session.reserve_edit(1).is_none());
-        assert!(!session.accept(1, "task".into(), None));
+        assert!(!session.accept(1, "task".into(), None, true));
         assert!(session.current_project(1).is_none());
         drop(permit);
-        assert!(session.accept(1, "task".into(), None));
+        assert!(session.accept(1, "task".into(), None, true));
         assert_eq!(line.recv().unwrap().text, "task");
         let _confirm = session.confirm("OK? [y/N] ");
         assert!(session.reserve_edit(3).is_none());
@@ -1440,13 +1457,14 @@ mod tests {
     fn replies_never_carry_over_and_disconnect_replays_only_unseen_events() {
         let s = Session::new(PathBuf::new());
         let first = s.ready("\nВы > ");
-        assert!(!s.accept(2, "y".into(), None));
-        assert!(s.accept(1, "/trust".into(), None));
+        assert!(!s.accept(2, "y".into(), None, false));
+        assert!(s.accept(1, "/trust".into(), None, false));
+        assert_eq!(s.lock().pending(1).unwrap().recall, None);
         assert_eq!(first.recv().unwrap().text, "/trust");
         let second = s.confirm("Доверять? [y/N] ");
-        assert!(!s.accept(1, "y".into(), None));
+        assert!(!s.accept(1, "y".into(), None, false));
         let file = za_agent::TextAttachment::new("info.txt".into(), "data".into()).unwrap();
-        assert!(!s.accept(3, "y".into(), Some(Box::new(file))));
+        assert!(!s.accept(3, "y".into(), Some(Box::new(file)), false));
         assert_eq!(s.lock().pending(1).unwrap().kind, "accepted");
         assert_eq!(s.lock().pending(2).unwrap().kind, "confirm");
         assert!(s.lock().pending(3).is_none());
@@ -1523,8 +1541,8 @@ mod tests {
         );
         let answer = s.confirm("Доверять? [y/N] ");
         assert!(events.next().await.unwrap().is_ok());
-        assert!(!s.accept(218, "y".into(), None));
-        assert!(s.accept(MAX_EVENTS as u64 + 2, "n".into(), None));
+        assert!(!s.accept(218, "y".into(), None, false));
+        assert!(s.accept(MAX_EVENTS as u64 + 2, "n".into(), None, false));
         assert_eq!(answer.recv().unwrap().text, "n");
         drop(events);
         drop(s);

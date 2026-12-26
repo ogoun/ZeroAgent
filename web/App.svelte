@@ -4,6 +4,8 @@
   const treeView=()=>treeModule??=import('./Tree.svelte');
   import { confirmCorrection, finishRequests, stopEvent } from './receipts.js';
   import { act, activeTree, hasLink, pair, paired, listen } from './session.js';
+  import { composerHistory } from './composerHistory.js';
+  const history=composerHistory();
 
   let code = $state(''), connection = $state(paired ? 'connecting' : 'login');
   let updateError = $state('');
@@ -216,6 +218,7 @@
       }
       general=row.general;
       project=row.project; session=row;
+      history.select(project,general);
     } else if (kind==='choices') choices=JSON.parse(text);
     else if (kind==='approval') approval=text==='edit'?'edit':true;
     else if (['ready','question','confirm','form'].includes(kind)) {
@@ -249,6 +252,7 @@
     }
     else if (kind==='queued') {
       const input=JSON.parse(text);
+      history.record(input.text);
       feed.push({id,kind:'accepted',...input,run:active,
         pending:true,state:input.command?'Поправка в очереди':'В очереди'});
     } else if (kind==='corrected') {
@@ -266,9 +270,12 @@
     }
     else {
       if (['accepted','gap','exit'].includes(kind)) {choices=null; approval=false; reason=''; reply='';}
-      if (kind==='accepted') {question=null; menu=false; error=''; impact='';file=null;}
+      if (kind==='accepted') {
+        if(item.recall)history.record(text.slice(0,item.recall));
+        question=null; menu=false; error=''; impact='';file=null;
+      }
       if (kind==='impact') impact=text;
-      if (kind==='gap' || kind==='exit') {finishRequests(feed,active); acceptsInput=false;}
+      if (kind==='gap' || kind==='exit') {history.select();finishRequests(feed,active); acceptsInput=false;}
       if (kind==='gap') {question=null;active=0;impact='';}
       if (kind==='exit') {question=null; active=0; connection='exit';drafts=[];draft='';}
       const tail=feed.at(-1);
@@ -338,7 +345,7 @@
     if (!id) return;
     error='';sending=kind;
     try {
-      await act(id,kind,text,attachment);
+      await act(id,kind,text,attachment,undefined,clear && kind==='reply' && text===draft);
       if (clear && draft===text) {draft='';correction=false;}
       focusInput=true;
     } catch(e) {error=e.message;}
@@ -358,6 +365,7 @@
     else if (question && !ready) send(reply);
   }
   function enter(e) {
+    if(e.currentTarget===field)draft=history.navigate(e)??draft;
     if (matchMedia('(pointer:coarse)').matches && !e.ctrlKey && !e.metaKey) return;
     if (e.key==='Enter' && !e.shiftKey && !e.isComposing && (taskReady || form || question?.kind==='question')) submit(e);
   }
@@ -564,7 +572,7 @@
         {/if}
         <form class="composer" use:uploads={file} onsubmit={submit}>
           <div class="attachments"></div>
-          <textarea aria-label="Задача" rows="3" bind:this={field} bind:value={draft} onkeydown={enter} placeholder={file?'Что сделать с файлом?':allowed?'Опишите задачу или введите /help':steering?'Уточните текущую задачу…':'Черновик без отправки'}></textarea>
+          <textarea aria-label="Задача" rows="3" bind:this={field} bind:value={draft} oninput={history.reset} onkeydown={enter} placeholder={file?'Что сделать с файлом?':allowed?'Опишите задачу или введите /help':steering?'Уточните текущую задачу…':'Черновик без отправки'}></textarea>
           <div class="tools" class:steering={active && steering}>
             {#if active && steering}
             <label title="Попросить агента пересмотреть весь план с учётом этого сообщения">

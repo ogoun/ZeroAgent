@@ -424,6 +424,12 @@ The browser opens in English and follows your system theme. Select **EN** or **�
 
 For the first sign-in, open the terminal link and enter the eight-digit code within five minutes. Keep both private. If you close the tab while the same server is running, open the terminal link or the address from your history in the same browser profile. Your conversation returns without another code. If a tab is still connected, close it and select **Return to project**. Keep the site's browser data. The sign-in cookie lasts seven days from sign-in or recovery. After restarting the server, use its new link and code. On shared computers, stop the server with Ctrl+C when finished.
 
+### Repeat a message
+
+In the empty message box, press **↑** to recall the last message you sent. Press **↑** again for older messages and **↓** for newer ones. Press **↓** past the latest message to clear the box. Repeating “Continue” takes just **↑** then **Enter**.
+
+Consecutive identical messages appear once. You can edit the recalled text before sending. Arrow keys move the caret in a new or edited draft. Each project and general chat has its own history for the current UI session, including after a page reload. Only the text comes back. Attach files again if needed.
+
 ### Chat on a phone
 
 Open **☰** for project tools. Tap the project name to browse files. Use the arrow to send. On touch devices Enter adds a line, and Ctrl+Enter or ⌘+Enter sends the message. When the agent asks for confirmation, review the action and use the buttons. Typing a reason for declining disables approval.

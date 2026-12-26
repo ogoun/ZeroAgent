@@ -57,6 +57,9 @@ test('a free-form answer is acknowledged once without echoing its text',async({p
     await ready();
     await expect(page.locator('.decision')).toHaveText(['Ответ записан в журнал.']);
     await expect(page.locator('.feed')).not.toContainText(value);
+    const field=page.locator('.composer textarea');
+    await field.press('ArrowUp');
+    await expect(field).toHaveValue('Уточни название');
     const folder=resolve(home,'projects');
     const db=new DatabaseSync(resolve(folder,readdirSync(folder)[0],'journal.db'),{readOnly:true});
     try {
@@ -95,6 +98,10 @@ test('queued and immediate input are applied once on the same run',async({page},
     expect(calls.length).toBe(1);
     await page.reload();
     await expect(page.locator('.accepted small')).toHaveText('В очереди');
+    await field.press('ArrowUp');
+    await expect(field).toHaveValue('Сначала проверь заголовок');
+    await field.press('ArrowUp');
+    await expect(field).toHaveValue('Начни ответ');
     await field.fill('Потом укажи автора');
     await page.getByRole('button',{name:'Уточнить сейчас'}).click();
     await expect(page.locator('.feed')).toContainText('Продолжение с уточнением');
