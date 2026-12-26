@@ -2363,6 +2363,18 @@ async fn launch(
             } else {
                 Default::default()
             };
+            // Operator turns use a separate in-memory thread. Only inherit the
+            // goal flag from the last turn of the validated route and binding.
+            if resume
+                && route.is_some()
+                && !dialogue.turns.is_empty()
+                && let Some(parent) = dialogue.parents.last()
+                && let Some((_, snapshot)) = store.latest_snapshot(*parent).await?
+            {
+                let state = &snapshot["counters"]["continuation"];
+                dialogue.continue_goal =
+                    state["continuous"] == true || state["partial_answer"] == true;
+            }
             if let Some(fresh) = dialog.as_deref_mut().and_then(|d| d.refresh.take()) {
                 if !prep.trusted
                     || !za_agent::resume_intent(&n.task)
@@ -2447,7 +2459,8 @@ async fn launch(
             if route.is_some() {
                 direct::restrict(&mut deps, memory_cap);
                 if deps.capabilities.is_empty()
-                    && za_agent::quality::continuous_task(&spec.task).is_some()
+                    && (spec.dialogue.continue_goal
+                        || za_agent::quality::continuous_task(&spec.task).is_some())
                 {
                     deps.capabilities.push(za_memory::tools::local_planning(
                         store.clone(),

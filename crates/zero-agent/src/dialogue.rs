@@ -190,13 +190,19 @@ pub(crate) async fn choices(
         return Ok(out);
     }
     let trust_seq = store.last_audit("trust.").await?.map_or(0, |row| row.seq);
-    for id in store.completed_runs().await? {
+    for id in store.dialogue_runs().await? {
         let Some(row) = context_record(store, id, trust_seq).await? else {
             continue;
         };
         let Some(snap) = snapshot(store, id).await? else {
             continue;
         };
+        if store.get_run(id).await?.is_none_or(|r| {
+            r.status != RunStatus::Done
+                && !(r.status == RunStatus::Blocked && published_partial(&snap))
+        }) {
+            continue;
+        }
         if snap.trusted != check.trusted
             || snap.setup.project_dir != project
             || Some(snap.setup.endpoint.0.as_str()) != model
@@ -216,6 +222,15 @@ pub(crate) async fn choices(
         });
     }
     Ok(out)
+}
+
+fn published_partial(snap: &Snapshot) -> bool {
+    snap.counters.continuation.partial_answer
+        || snap
+            .counters
+            .open_plan
+            .as_ref()
+            .is_some_and(|p| p.partial_answer)
 }
 
 fn lineage(row: AuditEntry, id: RunId) -> Vec<RunId> {
@@ -420,12 +435,7 @@ impl History {
                 assistant_text(store, &snap).await?
             };
             if status == RunStatus::Blocked {
-                if !snap
-                    .counters
-                    .open_plan
-                    .as_ref()
-                    .is_some_and(|p| p.partial_answer)
-                {
+                if !published_partial(&snap) {
                     return Err(CHANGED);
                 }
                 answer.insert_str(
@@ -449,8 +459,14 @@ impl History {
                 gap = true;
                 break;
             }
-            allow_refresh &= status == RunStatus::Done
-                && !snap.counters.operator_unresolved
+            if used.is_empty() {
+                prior.continue_goal =
+                    snap.counters.continuation.continuous || status == RunStatus::Blocked;
+            }
+            // A published partial answer has already passed the same identity
+            // checks. On an explicit refresh discard the entire old branch.
+            allow_refresh &= !snap.counters.operator_unresolved
+                && !snap.counters.continuation.pending_results()
                 && snap.memory.hashes.is_empty();
             for (key, rev) in snap.memory.task_revs {
                 // Traversal is newest first. An older legitimate revision
@@ -467,7 +483,7 @@ impl History {
             let (_, port) = cx.recall.ok_or(CHANGED)?;
             let current = port.current_task_versions(&prior.task_revs).await;
             if current.as_ref() != Some(&prior.task_revs) {
-                if let Some(revs) = current.filter(|now| {
+                if let Some(revs) = current.as_ref().filter(|now| {
                     full && allow_refresh
                         && prior
                             .task_revs
@@ -477,7 +493,8 @@ impl History {
                     // A plain Continue may switch to current memory. Never
                     // combine old conversation turns with the new task.
                     prior = PriorDialogue {
-                        refresh_tasks: revs,
+                        refresh_tasks: revs.clone(),
+                        continue_goal: prior.continue_goal,
                         ..Default::default()
                     };
                     used.clear();
@@ -489,10 +506,15 @@ impl History {
                             "Задача обновилась. Сверяю текущий шаг в ZeroAIMemory."
                         )
                     );
+                } else if current.is_none() {
+                    return Err(RunError::Dialogue(crate::interactive::copy(
+                        "Could not verify the task in memory. The conversation was kept. Check the connection and retry.",
+                        "Не удалось сверить задачу с памятью. Диалог сохранён. Проверьте подключение и повторите запрос.",
+                    )));
                 } else {
                     return Err(RunError::Dialogue(crate::interactive::copy(
-                        "The task has changed or is unavailable. Check the memory connection and current task.",
-                        "Задача в памяти изменилась или недоступна. Проверьте подключение и текущую задачу.",
+                        "The task revision has changed. Check the current step in memory before continuing.",
+                        "Версия задачи в памяти изменилась. Сверьте текущий шаг перед продолжением.",
                     )));
                 }
             }

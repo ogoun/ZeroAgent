@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::error::ErrorKind;
 use crate::port::ZamParts;
 use crate::transport::{Ctx, Method};
 
@@ -59,19 +60,29 @@ async fn read_batch(parts: &ZamParts, tasks: &Versions) -> Option<Versions> {
         });
     }
     let body = json!({"items":items, "format":"json", "budget_tokens":2048});
-    let (_, answer) = parts
-        .client
-        .send_json(
-            Method::POST,
-            "/api/v1/read",
-            &body,
-            &cx,
-            None,
-            None,
-            Duration::from_millis(1500),
-        )
-        .await
-        .ok()?;
+    // /read has no side effects. Retry only transient transport failures,
+    // never a rejected credential, a version mismatch or a malformed reply.
+    let read = |limit| {
+        parts
+            .client
+            .send_json(Method::POST, "/api/v1/read", &body, &cx, None, None, limit)
+    };
+    let (_, answer) = match read(Duration::from_secs(3)).await {
+        Err(e)
+            if matches!(
+                e.kind,
+                ErrorKind::Offline
+                    | ErrorKind::Timeout
+                    | ErrorKind::Interrupted
+                    | ErrorKind::Server
+                    | ErrorKind::RequestTimeout
+            ) =>
+        {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            read(Duration::from_secs(8)).await.ok()?
+        }
+        result => result.ok()?,
+    };
     parse(&answer, tasks)
 }
 

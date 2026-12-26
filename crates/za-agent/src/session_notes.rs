@@ -553,6 +553,15 @@ async fn handoff(deps: &LoopDeps, st: &LoopState, trigger: &str) -> Option<Strin
 }
 
 pub(crate) async fn send(deps: &LoopDeps, st: &mut LoopState, trigger: &'static str) {
+    send_status(deps, st, trigger, false).await;
+}
+
+pub(crate) async fn send_status(
+    deps: &LoopDeps,
+    st: &mut LoopState,
+    trigger: &'static str,
+    complete: bool,
+) {
     if !active(st) || !deps.memory.can_write() {
         return;
     }
@@ -573,7 +582,11 @@ pub(crate) async fn send(deps: &LoopDeps, st: &mut LoopState, trigger: &'static 
         st.memory.checkpoint_source = Some(seq);
     }
     let end = trigger == snapshot_trigger::SESSION_END;
-    let status = if end { "complete" } else { "partial" };
+    let status = if end && complete {
+        "complete"
+    } else {
+        "partial"
+    };
     let mut prompts = vec![st.task.clone()];
     for u in st.user_inputs.iter().rev().take(5).rev() {
         if let Ok(Some(bytes)) = deps.journal.store().get_blob(&u.text).await {

@@ -901,10 +901,10 @@ impl Dialog {
                 answer: Some(_),
                 ..
             }
-        ) && store
-            .latest_snapshot(run)
-            .await?
-            .is_some_and(|(_, s)| s["counters"]["open_plan"]["partial_answer"] == true);
+        ) && store.latest_snapshot(run).await?.is_some_and(|(_, s)| {
+            s["counters"]["open_plan"]["partial_answer"] == true
+                || s["counters"]["continuation"]["partial_answer"] == true
+        });
         if let LoopOutcome::Finished {
             status,
             answer: Some(answer),

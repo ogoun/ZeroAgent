@@ -450,6 +450,8 @@ Start a message in `bfg` or `bfg ui` with `/goal`. Describe the outcome and how 
 
 The `/goal Continue` example uses the usual resume and ZeroAIMemory task selection when available. Choose the intended task if prompted. To switch an ordinary run to this mode while it is active, send `/goal Continue` as a plan correction.
 
+An intermediate report needs no reply while the plan is moving forward. If a step is blocked, ZeroAgent checks for other authorized work before stopping. A missing Operator receipt still needs verification before a change can be repeated. After a partial goal report, **Continue** in the same conversation keeps the goal and checks the latest task revision. A new run needs its own permissions.
+
 During a run, bfg asks the model to continue past interim reports, finish its plan and check the proposed result. A project can use a local plan without a memory server. If success requires a specific local command, use `/goal cargo test :: Fix the failing tests`. Use `/goal -- TEXT` for a description containing a literal `::`.
 
 Permissions, questions, pauses and budgets still apply. A blocker or repeated attempts to finish without progress stop the run. Check `/evidence` for the plan. For an outstanding Operator command check **Operator → Tasks** before trying it again. A successful command alone cannot confirm service health. Keep bfg running. Use `/resume` after a pause.

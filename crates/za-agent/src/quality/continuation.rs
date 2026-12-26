@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) const INSTRUCTION: &str = "The user selected /goal. Keep working in this run until you verify the entire requested outcome. Record a complete plan with plan_update if available. Include verification. Treat milestone reports as progress and immediately take the next authorized action. Check prior evidence and live state before acting. Never repeat an uncertain change. Respect permissions and user corrections. If necessary use ask_user, or report_progress with blocked for a concrete blocker. Never claim background work after a final reply.";
 const REVIEW: &str = "Check your proposed final answer against the entire user goal, latest instructions, current task in memory and actual results. If work remains, continue the next authorized action now and update the plan. Do not replay completed or uncertain operations. If complete, give the verified result. If you genuinely cannot proceed, identify the blocker or ask the required question. This check grants no permissions.";
+const CHECK_BLOCKER: &str = "Check the scope of the reported blocker against the whole user goal, including the original request, constraints and next step in memory. A completed stage is not necessarily the whole goal. Keep the affected operation on hold. Do all remaining independent, authorized work now, including safe checks that can resolve the obstacle. Do not repeat uncertain actions, bypass a denial, weaken safeguards, or assume permission. Update the plan as you go. If the obstacle is actually resolved, record the evidence with report_progress without blocked. If nothing safe remains, explain the specific dependency, evidence and minimum input needed, then stop. Do not repeat this review.";
 
 /// Read only the controller's envelope before masking, truncation or spill.
 /// The script, stdout, stderr and node names never enter the saved tracker.
@@ -62,6 +63,11 @@ pub struct State {
     pending: BTreeMap<u64, Pending>,
     milestone: bool,
     blocked: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    blocker_checked: bool,
+    /// Only a published, textual goal report can anchor the next dialogue turn.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub partial_answer: bool,
     reviewed: bool,
     stalled: u8,
     completed: u32,
@@ -72,10 +78,20 @@ impl State {
         self == &Self::default()
     }
 
+    pub(crate) fn mark_report(&mut self) {
+        self.partial_answer = self.pending.is_empty() && (self.blocked || self.stalled >= 2);
+    }
+
+    pub fn pending_results(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     pub(crate) fn input(&mut self, goal: bool) {
         self.continuous |= goal;
         self.milestone = false;
         self.blocked = false;
+        self.blocker_checked = false;
+        self.partial_answer = false;
         self.reviewed = false;
         self.stalled = 0;
         for p in self.pending.values_mut() {
@@ -109,6 +125,10 @@ impl State {
         for proof in proofs {
             match proof {
                 Proof::Progress(blocked) => {
+                    if !blocked {
+                        self.blocker_checked = false;
+                        self.reviewed = false;
+                    }
                     self.blocked = *blocked;
                     self.milestone = !blocked;
                 }
@@ -120,7 +140,6 @@ impl State {
                     if (completed.count_ones() as usize) < steps.len() {
                         self.reviewed = false;
                     }
-                    self.milestone = false;
                 }
                 _ => {}
             }
@@ -153,7 +172,15 @@ impl State {
                 )
             });
         }
-        if self.continuous && (self.blocked || !can_act) {
+        // A blocker on one step is not evidence that every branch is blocked.
+        // A repeated report, a read or a plan rewrite cannot renew this check.
+        if self.blocked && can_act && !self.blocker_checked && (self.continuous || plan.is_some()) {
+            self.blocker_checked = true;
+            return Verdict::Retry(CHECK_BLOCKER.into());
+        }
+        if (self.continuous && !can_act)
+            || (self.blocked && (self.continuous || plan.is_some_and(|p| p.pending.is_empty())))
+        {
             return Verdict::Blocked(
                 if ru {
                     "Выполнение цели приостановлено из-за препятствия."
@@ -179,7 +206,10 @@ impl State {
                 "{next} Check prior results. Never repeat actions for plan bookkeeping. Respect refusals. If blocked, report_progress with blocked and explain why."
             ));
         }
-        if can_act && !self.reviewed && (self.continuous || self.milestone && plan.is_none()) {
+        if can_act
+            && !self.reviewed
+            && (self.continuous || self.milestone && plan.is_none_or(|p| p.pending.is_empty()))
+        {
             self.reviewed = true;
             self.milestone = false;
             return Verdict::Retry(REVIEW.into());

@@ -288,6 +288,8 @@ pub struct RunSpec {
 #[derive(Clone, Debug, Default)]
 pub struct PriorDialogue {
     pub interactive: bool,
+    /// Only meaningful for an explicit continuation of the newest verified turn.
+    pub continue_goal: bool,
     pub branch: Option<RunId>,
     pub parents: Vec<RunId>,
     pub turns: Vec<(String, String)>,
@@ -675,6 +677,13 @@ async fn step_zero(
     // Запрет действует и при отсутствии подходящей задачи или связи с памятью.
     memory.answer_only = visual_question
         || (spec.role == RunRole::Top && crate::select_task::forbids_tools(&spec.task));
+    continuous |= spec.dialogue.continue_goal
+        && spec.role == RunRole::Top
+        && spec.run_mode != RunMode::Plan
+        && spec.goal.is_none()
+        && matches!(spec.work_mode, None | Some(WorkMode::Operator))
+        && attachment.is_none()
+        && crate::resume_intent(&spec.task);
     let new_dialogue = spec.role == RunRole::Top
         && attachment.is_none()
         && spec.dialogue.turns.is_empty()
@@ -1538,7 +1547,17 @@ async fn apply_exit(
         }
         _ => za_protocol::snapshot_trigger::STOP,
     };
-    Box::pin(crate::session_notes::send(deps, st, trigger)).await;
+    let complete = matches!(
+        &outcome,
+        LoopOutcome::Finished {
+            status: RunStatus::Done,
+            ..
+        }
+    );
+    Box::pin(crate::session_notes::send_status(
+        deps, st, trigger, complete,
+    ))
+    .await;
     tracing::info!(run = %run, outcome = ?outcome, "цикл run остановлен");
     Ok(outcome)
 }
@@ -5026,7 +5045,15 @@ async fn goal_gate(
             }
             Verdict::Blocked(message) => {
                 st.answer = Some(match report.filter(|s| !s.trim().is_empty()) {
-                    Some(text) => format!("**{message}**\n\n{text}"),
+                    Some(text) => {
+                        // Keep this turn and its task revisions, just as for partial plans.
+                        // Never carry a refusal, a failed check or an uncertain change forward.
+                        if can_act && !st.counters.operator_unresolved && st.counters.goal.is_none()
+                        {
+                            st.counters.continuation.mark_report();
+                        }
+                        format!("**{message}**\n\n{text}")
+                    }
                     None => message,
                 });
                 return finish_with(st, RunStatus::Blocked).map(Some);

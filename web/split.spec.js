@@ -9,13 +9,13 @@ import {withLocalModel} from './test-model.js';
 function tool(name,args,id='call1'){
   return {index:0,id,type:'function',function:{name,arguments:JSON.stringify(args)}};
 }
-function answer(res,result){
+function answer(res,result,promptTokens=137){
   const isTool=typeof result!=='string';
   res.writeHead(200,{'Content-Type':'text/event-stream'});
   for(const [delta,finish_reason] of [[{role:'assistant',content:isTool?null:result},null],
     ...(isTool?[[{tool_calls:[result]},null]]:[]),[{},isTool?'tool_calls':'stop']])
     res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
-  res.write('data: '+JSON.stringify({choices:[],usage:{prompt_tokens:137,completion_tokens:12,total_tokens:149}})+'\n\n');
+  res.write('data: '+JSON.stringify({choices:[],usage:{prompt_tokens:promptTokens,completion_tokens:12,total_tokens:promptTokens+12}})+'\n\n');
   res.end('data: [DONE]\n\n');
 }
 async function withHelper(handle,run){
@@ -253,7 +253,7 @@ test('UI remembers an explicit primary per folder and does not fall back to clou
 
 test('split work keeps the accepted plan on a renamed step, corrects it, and shows the reason for incomplete work',async({page},info)=>{
   const names=['Inspect inventory','Check versions','Check routes','Verify restore','Check copies','Apply change','Verify health'];
-  let turns=0,feedback='',followup=[];
+  let turns=0,feedback='',review='',followup=[];
   const plan=(done,change=false)=>tool('plan_update',{items:names.map((step,i)=>({
     step:i===0&&change?step+' (missing receipt)':step,
     status:done.includes(i)?'completed':'pending'
@@ -267,11 +267,13 @@ test('split work keeps the accepted plan on a renamed step, corrects it, and sho
       return plan([1,2,3,4]);
     }
     if(turns===4)return tool('report_progress',{done:'Verified copies',blocked:'Missing backup target',next:'Choose storage'},'progress');
-    if(turns===6){
+    if(turns===6)review=JSON.stringify(messages);
+    if(turns===7){
       followup=messages;
       return answer(res,'Выбран отдельный диск');
     }
-    return answer(res,'Проверки выполнены. Где сохранить резервную копию?');
+    // Include the plan and tool schemas in the simulated input usage.
+    return answer(res,'Проверки выполнены. Где сохранить резервную копию?',3600);
   };
   await withHelper((_,res)=>res.end(),async helperUrl=>{
     await withLocalModel(page,info,main,async({ready,home})=>{
@@ -279,7 +281,8 @@ test('split work keeps the accepted plan on a renamed step, corrects it, and sho
       await ask(page,'Проверь готовность','Где сохранить резервную копию?');
       expect(feedback).toContain('Plan unchanged');
       expect(feedback).toContain('Inspect inventory');
-      expect(turns).toBe(5);
+      expect(review).toContain('Keep the affected operation on hold');
+      expect(turns).toBe(6);
       const feed=page.locator('.feed');
       await expect(feed).toContainText('3 из 7');
       await expect(feed).toContainText('Осталось по плану');

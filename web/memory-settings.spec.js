@@ -80,7 +80,8 @@ const fixture=async()=>{
       res.writeHead(403,{'content-type':'application/problem+json'});
       return res.end(JSON.stringify({title:'Forbidden',status:403}));
     }
-    res.writeHead(health||ok?(registration?201:200):401,{'content-type':'application/json'});
+    res.statusCode=health||ok?(registration?201:200):401;
+    res.setHeader('content-type','application/json');
     if(ok&&req.url.startsWith('/api/v1/agent-setup?')){
       const {searchParams:q}=new URL(req.url,'http://localhost');
       if(q.get('solution')!==solution.agent_solution_id||q.get('migrate')!=='true'||q.get('lang')!=='ru')return res.end('{}');
@@ -102,6 +103,32 @@ const fixture=async()=>{
         {id:6,path:'src/'+token,symbols:[]}
       ];
       return res.end(JSON.stringify({format:'json',header:token,files:files.filter(f=>f.path.startsWith(searchParams.get('area')||'')),edges:[{src:8,dst:4}]}));
+    }
+    if(ok&&state.versions&&req.method==='POST'&&req.url==='/api/v1/read'){
+      let payload='';
+      for await(const part of req)payload+=part;
+      const {items}=JSON.parse(payload);
+      state.versions.push(items[0].if_rev);
+      if(state.failRead){
+        state.failRead=false;
+        res.writeHead(503,{'content-type':'application/problem+json'});
+        return res.end('{"status":503,"title":"Temporary failure"}');
+      }
+      return res.end(JSON.stringify({items:items.map(({id,if_rev})=>({
+        kind:'task',id,rev:state.task.rev,unchanged:if_rev===state.task.rev
+      }))}));
+    }
+    if(ok&&state.versions&&req.method==='PATCH'&&req.url==='/api/v1/entries/'+state.task.id){
+      let payload='';
+      for await(const part of req)payload+=part;
+      const patch=JSON.parse(payload);
+      if(Number(req.headers['if-match']?.replaceAll('"',''))!==state.task.rev){
+        res.writeHead(409);
+        return res.end('{}');
+      }
+      state.task.rev++;
+      state.task.data.next_step=patch.next_step;
+      return res.end(JSON.stringify(state.task));
     }
     if(ok&&state.task&&req.method==='GET'&&req.url==='/api/v1/entries/'+state.task.id)
       return res.end(JSON.stringify(state.task));
@@ -140,6 +167,77 @@ const fixture=async()=>{
   await once(server,'listening');
   return {token,hits,solution,state,address:'http://127.0.0.1:'+server.address().port,stop:()=>{server.closeAllConnections();server.close()}};
 };
+
+test('continuous goal keeps its own task revision after a blocked report and retries a transient read',async({page},info)=>{
+  test.setTimeout(60000);
+  const srv=await fixture(), state=srv.state, seen=[];
+  state.features=['m6','snapshot','recall_timeout'];
+  state.versions=[];
+  state.closures=[];
+  state.task={id:'00000000000000000000000001',space_id:srv.solution.space_id,kind:'task',rev:85,
+    status:'in_progress',data:{next_step:'Check stages'}};
+  const send=async text=>{
+    const input=page.getByLabel('Задача',{exact:true});
+    await input.fill(text);
+    await input.press('Enter');
+  };
+  try{
+    await withLocalModel(page,info,(messages,res)=>{
+      const n=seen.push(JSON.stringify(messages));
+      const call=(name,args)=>({index:0,id:'p'+n,type:'function',function:{name,arguments:JSON.stringify(args)}});
+      if(n>=2&&n<=6){
+        const done=[0,1,2,3,5][n-2];
+        return call('plan_update',{items:Array.from({length:5},(_,i)=>({
+          step:'Stage '+i,status:i<done?'completed':'pending'
+        })),...n===2?{task:'k:'+state.task.id,rev:85}:{}});
+      }
+      if(n===7)return call('report_progress',{done:'Stage checks',next:'Verify dependency',blocked:'Missing dependency'});
+      if(n===10||n===13)return call('plan_update',{items:[{step:'Verify',status:'completed'}]});
+      const content=n===1?'FIRST TURN':n<=9?'DEPENDENCY MISSING':n===11||n===14?'PRELIMINARY':n===12?'FOLLOWUP VERIFIED':'FRESH VERIFIED';
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    },async({ready})=>{
+      await send('/memory full');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      const feed=page.locator('.feed');
+      await send('Inspect the assignment.');
+      await expect(feed).toContainText('FIRST TURN');
+      await ready();
+      await send('/goal делай задачу!');
+      await expect(feed).toContainText('DEPENDENCY MISSING',{timeout:15000});
+      await ready();
+      expect(seen).toHaveLength(9);
+      expect(state.task.rev).toBe(88);
+      expect(state.snapshots.at(-1).body.status).toBe('partial');
+      state.failRead=true;
+      await send('Далее');
+      await expect(feed).toContainText('FOLLOWUP VERIFIED',{timeout:15000});
+      await ready();
+      expect(state.versions.slice(-2)).toEqual([88,88]);
+      expect(seen[9]).toContain('делай задачу!');
+      expect(seen[11]).toContain('Check your proposed final answer');
+      expect(state.snapshots.at(-1).body.status).toBe('complete');
+      expect(state.closures).toHaveLength(3);
+      expect(state.task.rev).toBe(88);
+      // Another writer moves the same task forward. The explicit continuation
+      // must use the current step without splicing in the previous branch.
+      state.task.rev++;
+      state.task.data.next_step='Verify independent change';
+      await send('Далее');
+      await expect(feed).toContainText('FRESH VERIFIED',{timeout:15000});
+      await ready();
+      expect(seen[12]).toContain('Verify independent change');
+      expect(seen[12]).not.toContain('FIRST TURN');
+      expect(seen[12]).not.toContain('делай задачу!');
+      expect(seen[14]).toContain('Check your proposed final answer');
+      expect(state.task.rev).toBe(89);
+      await expect(feed).not.toContainText('история диалога:');
+    },{script:true,memory:srv});
+  }finally{srv.stop()}
+});
 
 for(const goal of [false,true])test((goal?'continuous goal ':'')+'fresh continue reads the verified long step with the assigned Operator available',async({page},info)=>{
   test.setTimeout(50000);

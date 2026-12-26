@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-27
+
+- ZeroAgent now keeps the latest ZeroAIMemory task revision after a partial goal report. A short follow-up can continue that goal without replaying a command or carrying an approval into a new run.
+- A shrinking list of unfinished steps keeps the agent working across intermediate reports. If one step is blocked, the agent checks for independent work before stopping. Unconfirmed Operator changes still require reconciliation.
+- A transient failure while reading task versions or the subscription model catalogue gets one retry. The catalogue probe allows 30 seconds for the first byte. An authorization failure does not trigger this retry.
+
 ## [0.0.7] - 2026-12-26
 
 - Closing a task after a private file read now marks the ZeroAIMemory session as ended without publishing private text, commands or paths.

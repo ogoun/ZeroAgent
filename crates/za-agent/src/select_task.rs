@@ -115,7 +115,18 @@ pub(crate) fn continuation(task: &str) -> bool {
     let text = normalized.as_str();
     if matches!(
         text,
-        "continue" | "resume" | "go on" | "continue working" | "resume work"
+        "continue"
+            | "resume"
+            | "go on"
+            | "continue working"
+            | "resume work"
+            | "proceed"
+            | "keep going"
+            | "далее"
+            | "дальше"
+            | "делай"
+            | "делай задачу"
+            | "приступай"
     ) {
         return true;
     }
@@ -431,6 +442,11 @@ mod tests {
             " Доделай  начатое! ",
             "Возобнови выполнение задачи",
             "resume work",
+            "ДЕЛАЙ!",
+            "делай задачу!",
+            "Далее",
+            "Приступай",
+            "keep going",
         ] {
             assert!(continuation(request), "{request}");
         }
@@ -442,6 +458,8 @@ mod tests {
             "Доделай начатое без правок",
             "resume work on #32",
             "Что значит продолжай?",
+            "Делай только проверку",
+            "Далее?",
         ] {
             assert!(!continuation(request), "{request}");
         }

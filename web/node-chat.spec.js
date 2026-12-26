@@ -119,6 +119,13 @@ test('route by tag from an untrusted folder without SSH or local tools',async({p
     expect(goalTurns[2]).toContain(name);
     expect(goalTurns[3]).toContain('Continue the next unfinished step');
     expect(goalTurns[5]).toContain('Check your proposed final answer');
+    phase=1;
+    await ask('Далее');
+    await expect.poll(()=>goalTurns.length,{timeout:15000}).toBe(12);
+    await ready();
+    for(const tools of goalTools.slice(6))expect(tools).toEqual(['operator_task','plan_update','report_progress']);
+    expect(goalTurns[9]).toContain('Continue the next unfinished step');
+    expect(goalTurns[11]).toContain('Check your proposed final answer');
     await expect(page.locator('.feed')).not.toContainText('STILL OPEN');
   },{script:true,operatorListen:'127.0.0.1:0',trusted:null});
 });

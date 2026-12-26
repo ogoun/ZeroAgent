@@ -386,10 +386,7 @@ impl OpenPlan {
             return Verdict::Accepted;
         }
         let open = self.pending.len() as u8;
-        if self.reported_blocker
-            || self.attempts >= 2
-            || self.previous_open.is_some_and(|last| open >= last)
-        {
+        if self.reported_blocker || self.previous_open.is_some_and(|last| open >= last) {
             return Verdict::Blocked(format!(
                 "План не завершён. Открыто шагов {} из {}. {}Подробности в /evidence.",
                 open,
@@ -404,7 +401,7 @@ impl OpenPlan {
             ));
         }
         self.previous_open = Some(open);
-        self.attempts += 1;
+        self.attempts = self.attempts.saturating_add(1);
         Verdict::Retry(format!(
             "{} Continue the open plan. Keep step names verbatim. Check prior results before acting. Never repeat an operation just to update plan status. Respect refusals. If blocked, report_progress with blocked, explain why and keep unfinished steps open. Ask for decisions via ask_user when available.",
             self.summary()
@@ -797,7 +794,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_successful_plan_counts_and_retries_are_bounded() {
+    fn only_a_successful_plan_counts_and_retries_require_progress() {
         let mut slot = None;
         let call = ToolCall {
             id: "a".into(),
@@ -817,6 +814,9 @@ mod tests {
         let steps = || vec!["a".into(), "b".into(), "c".into(), "d".into()];
         OpenPlan::observe(&mut slot, &[Proof::Plan(steps(), 0b0011)]);
         assert!(matches!(slot.as_mut().unwrap().finish(), Verdict::Retry(_)));
+        OpenPlan::observe(&mut slot, &[Proof::Plan(steps(), 0b0111)]);
+        assert!(matches!(slot.as_mut().unwrap().finish(), Verdict::Retry(_)));
+        // Progress keeps the run alive. Repeating the same status does not.
         OpenPlan::observe(&mut slot, &[Proof::Plan(steps(), 0b0111)]);
         assert!(matches!(
             slot.as_mut().unwrap().finish(),

@@ -625,6 +625,67 @@ async fn subscription_is_bound_to_the_selected_endpoint_and_private_proxy() {
     assert_eq!(srv.unauthorized(), 0);
 }
 
+#[tokio::test]
+async fn subscription_retries_a_slow_catalogue_once_but_never_retries_a_denial() {
+    use std::time::Duration;
+    let key = "bc".repeat(16);
+    let token = ["local", "test", "only"].join(".");
+    let route = Box::leak(format!("GET /k/{key}/codex/backend-api/codex/models").into_boxed_str());
+    let catalog = || {
+        Reply::Json(
+            200,
+            json!({"models":[{"slug":"gpt-6.3-astra","context_window":272000}]}),
+        )
+    };
+    let srv = FakeServer::start_with_bearer(
+        vec![(
+            route,
+            vec![
+                Reply::Delayed(Duration::from_secs(2), Box::new(catalog())),
+                catalog(),
+                Reply::Json(503, json!({})),
+                Reply::Json(503, json!({})),
+                Reply::Json(403, json!({})),
+            ],
+        )],
+        &token,
+    )
+    .await;
+    let source = Dedicated(za_llm::http::CodexSession {
+        port: srv.base_url.rsplit_once(':').unwrap().1.parse().unwrap(),
+        key: Secret::new(key),
+        access: Secret::new(token),
+        account: Secret::new("fixture".to_owned()),
+    });
+    let e = ep(subscription_endpoint());
+    assert_eq!(
+        za_llm::probe_transport(&e).timeouts().first_byte,
+        Duration::from_secs(30)
+    );
+    let short = HttpTransport::local(Timeouts {
+        first_byte: Duration::from_millis(500),
+        ..Timeouts::probe_cloud()
+    });
+    assert_eq!(
+        ready(probe_endpoint(&e, &short, &source).await)
+            .facts
+            .context_tokens,
+        272000
+    );
+    assert_eq!(srv.total_requests(), 2);
+    assert!(matches!(
+        probe_endpoint(&e, &short, &source).await,
+        EndpointState::Unreachable { .. }
+    ));
+    assert_eq!(srv.total_requests(), 4);
+    assert!(matches!(
+        probe_endpoint(&e, &short, &source).await,
+        EndpointState::Inactive { .. }
+    ));
+    assert_eq!(srv.total_requests(), 5);
+    assert_eq!(srv.unauthorized(), 0);
+}
+
 #[test]
 fn literal_api_key_in_config_is_rejected() {
     let err = serde_json::from_value::<EndpointConfig>(json!({

@@ -352,7 +352,8 @@ for(const scenario of ['continue','blocked','stalled','milestone','pause','corre
       await ready();
       const feed=page.locator('.feed');
       if(scenario==='blocked'){
-        expect(turns).toBe(3);
+        expect(turns).toBe(4);
+        expect(prompts[3]).toContain('Keep the affected operation on hold');
         await expect(feed).toContainText('Missing backup');
       }else if(scenario==='stalled'){
         expect(turns).toBe(3);
@@ -367,6 +368,46 @@ for(const scenario of ['continue','blocked','stalled','milestone','pause','corre
         await expect(feed).toContainText('RESULT VERIFIED');
         await expect(feed).not.toContainText('PROPOSED RESULT');
       }
+    },{script:true});
+  });
+}
+
+for(const scenario of ['independent work','many milestones']){
+  test('continuous goal after '+scenario,async({page},info)=>{
+    const prompts=[];
+    let turns=0;
+    const independent=scenario==='independent work';
+    await withLocalModel(page,info,(messages,response)=>{
+      const n=++turns;
+      prompts.push(JSON.stringify(messages));
+      const tool=(name,args)=>({index:0,id:'p'+n,type:'function',function:{name,arguments:JSON.stringify(args)}});
+      const plan=(done,total)=>tool('plan_update',{items:Array.from({length:total},(_,i)=>({
+        step:'Step '+i,status:i<done?'completed':'pending'
+      }))});
+      if(independent){
+        if(n===1)return plan(1,2);
+        if(n===2)return tool('report_progress',{done:'Stage A',next:'Check B separately',blocked:'Offline dependency'});
+        if(n===4)return tool('bash',{cmd:'echo INDEPENDENT_CHECK'});
+        if(n===5)return tool('report_progress',{done:'Dependency verified',next:'Finish stage B'});
+        if(n===6)return plan(2,2);
+      }else if(n%2===1&&n<=13)return plan((n-1)/2,6);
+      const content=n===(independent?8:14)?'ALL STAGES FINISHED':'PREMATURE REPORT';
+      response.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content},null],[{},'stop']])
+        response.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      response.end('data: [DONE]\n\n');
+    },async({ready})=>{
+      const input=page.getByLabel('Задача',{exact:true});
+      await input.fill(independent?'/goal Check all stages':'Check all stages');
+      await input.press('Enter');
+      await expect(page.locator('.feed')).toContainText('ALL STAGES FINISHED',{timeout:15000});
+      await ready();
+      expect(turns).toBe(independent?8:14);
+      if(independent){
+        expect(prompts[3]).toContain('Keep the affected operation on hold');
+        expect(prompts[7]).toContain('INDEPENDENT_CHECK');
+      }
+      await expect(page.locator('.feed')).not.toContainText('PREMATURE REPORT');
     },{script:true});
   });
 }

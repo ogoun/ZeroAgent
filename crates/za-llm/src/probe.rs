@@ -150,9 +150,14 @@ fn basename(path: &str) -> String {
 /// Транспорт зонда эндпоинта: `Timeouts::probe_local()` без прокси для адресов этого
 /// хоста и локальной сети, `Timeouts::probe_cloud()` с прокси окружения для облака.
 pub fn probe_transport(ep: &EndpointConfig) -> HttpTransport {
-    if ep.host_is_local() {
+    if ep.backend == BackendKind::CodexSubscription {
+        HttpTransport::local(Timeouts {
+            first_byte: Duration::from_secs(30),
+            ..Timeouts::probe_cloud()
+        })
+    } else if ep.host_is_local() {
         HttpTransport::local(Timeouts::probe_local())
-    } else if ep.zam_proxy.is_some() || ep.backend == BackendKind::CodexSubscription {
+    } else if ep.zam_proxy.is_some() {
         HttpTransport::local(Timeouts::probe_cloud())
     } else {
         HttpTransport::cloud(Timeouts::probe_cloud())
@@ -621,7 +626,27 @@ impl Probe<'_> {
     /// Каталог моделей подписки доступен через отдельный маршрут ZAM.
     async fn subscription(&self) -> Result<Found, Fail> {
         let model = self.configured_model();
-        let catalog = self.get_bearer(crate::config::CODEX_MODELS).await?;
+        // Only the read-only catalogue is retried here, via the same private
+        // route. Token refresh remains the transport's responsibility.
+        let path = crate::config::CODEX_MODELS;
+        let what = format!("GET {path}");
+        let headers = self.bearer().map_err(|e| Fail::from_error(&what, &e))?;
+        let catalog = match self.get(path, headers.clone()).await {
+            Err(e)
+                if matches!(
+                    e.class,
+                    ErrorClass::Transport
+                        | ErrorClass::Timeout
+                        | ErrorClass::Server
+                        | ErrorClass::Overloaded
+                ) =>
+            {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                self.get(path, headers).await
+            }
+            result => result,
+        }
+        .map_err(|e| Fail::from_error(&what, &e))?;
         let items = catalog
             .get("models")
             .and_then(Value::as_array)

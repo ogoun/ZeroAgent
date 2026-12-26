@@ -146,6 +146,12 @@ impl ProjectStore {
             .await
     }
 
+    /// The caller validates that a blocked run has a published partial answer.
+    pub async fn dialogue_runs(&self) -> Result<Vec<RunId>, StoreError> {
+        self.recent_top_runs(RunStatus::Done, RunStatus::Blocked, None)
+            .await
+    }
+
     async fn recent_top_runs(
         &self,
         first: RunStatus,
