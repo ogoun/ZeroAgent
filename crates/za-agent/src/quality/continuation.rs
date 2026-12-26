@@ -226,6 +226,34 @@ mod tests {
     }
 
     #[test]
+    fn five_thousand_receipts_survive_pagination_duplicate_pages_and_resume() {
+        let mut state = State::default();
+        for start in (0..5000).step_by(50) {
+            let mut out = za_core::ToolOutput::ok(json!({
+                "batch":31,"total":5000,"next_offset":start+50,
+                "nodes":(start..start+50).map(|id|json!({"name":format!("node-{id}"),"result":{"exit":{"code":0}}})).collect::<Vec<_>>(),
+            }).to_string());
+            out.command_ok = Some(true);
+            let page = Page::capture(&out, start == 0).unwrap();
+            state.observe(std::slice::from_ref(&page), &[], true);
+            if start == 2450 {
+                state = serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+                state.observe(&[page], &[], true);
+            }
+            if start < 4950 {
+                assert!(matches!(
+                    state.finish(None, false, false, true),
+                    Verdict::Retry(_)
+                ));
+            }
+        }
+        assert!(matches!(
+            state.finish(None, false, false, true),
+            Verdict::Accepted
+        ));
+    }
+
+    #[test]
     fn pending_results_survive_a_checkpoint_and_require_distinct_nodes_in_the_same_batch() {
         let mut state = State::default();
         let a = json!({"name":"alpha","result":{"command":{"code":0,"stdout":"untrusted data"}}});

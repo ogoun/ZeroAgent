@@ -432,6 +432,10 @@ Consecutive identical messages appear once. You can edit the recalled text befor
 
 ### Keep working toward a goal
 
+For unattended work, choose **Don't ask** under the message box or enter `/mode unattended` as a separate message first. This grants local command and file access, including **outside the project**, for one task in a trusted folder. While a routine permission prompt is open, use **Skip routine approvals… → Don't ask for this task**. A pause and `/resume` keep the choice. A new task or recovery copy starts without it. A statement in ordinary text cannot change permissions.
+
+For a fleet, give the project access to the intended nodes. In **Operator**, verify the group, node overrides and **No confirmation** setting before leaving. An individual confirmation rule takes priority. Test a small group first. Ask the agent to check each result, continue independent work if one node fails and list unresolved nodes. Critical actions, explicit rules, changed access, missing information and budgets can still require intervention. The agent can try direct tools when it cannot verify shell syntax. Keep bfg and its model available.
+
 Start a message in `bfg` or `bfg ui` with `/goal`. Describe the outcome and how to verify it. Use one of these examples per message.
 
 ```text

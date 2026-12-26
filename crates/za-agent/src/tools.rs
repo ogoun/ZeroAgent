@@ -903,7 +903,7 @@ async fn prepare(
                 Some(v) => run(slots, Action::Answer(answer(&v)), None),
             };
         }
-        REQUEST_GRANT_TOOL => return prepare_grant(ctx, env, call, &st.grants, slots, i, j).await,
+        REQUEST_GRANT_TOOL => return prepare_grant(ctx, env, call, st, slots, i, j).await,
         ACTIVATE_SKILL_TOOL => {
             if let Gate::Deny(reason) = gate(env.mode, tool.spec()) {
                 return Ok(Prep::Done(result(call, denied_text(reason), true)));
@@ -1141,6 +1141,25 @@ async fn prepare(
                     return Ok(Prep::Open(trust_interrupt(env, &key).await?));
                 }
                 Decision::Ask { reasons } => {
+                    // Unknown is not proof of a destructive operation, nor of
+                    // safety. Return control to the model to decompose the
+                    // command, without silently executing opaque shell code.
+                    if cx.mode == RunMode::Unattended
+                        && cx.trusted
+                        && !changed
+                        && call.name == "bash"
+                        && reasons.iter().all(|r| {
+                            matches!(
+                                *r,
+                                approval_reason::IRREVERSIBLE | approval_reason::OUTSIDE_PROJECT
+                            )
+                        })
+                        && (subjects.irreversible.is_empty()
+                            || subjects.irreversible == ["unparsed"])
+                        && policy_spec.risk < RiskClass::Irreversible
+                    {
+                        return Ok(Prep::Done(result(call, "Not executed. Shell syntax could not be verified. Continue autonomously using a native tool or simple direct commands, one per call, with explicit paths. Do not repeat this command, wrap it, or bypass a safety check.".into(), true)));
+                    }
                     let mut int = approval_interrupt(env, call, &key, &subjects, reasons, classes);
                     // This is a UI affordance, not a permission. Only offer the switch
                     // if ordinary Auto policy would allow this exact local operation.
@@ -1161,6 +1180,38 @@ async fn prepare(
                                     &planned
                                 ) == Decision::Allow
                         );
+                    }
+                    int.payload["task_eligible"] = false.into();
+                    if cx.trusted
+                        && matches!(cx.mode, RunMode::Ask | RunMode::AcceptEdits | RunMode::Auto)
+                        && matches!(
+                            policy_spec.kind,
+                            ToolKind::Read | ToolKind::Edit | ToolKind::Exec
+                        )
+                        && !changed
+                        && !rejected
+                        && !impact::required(&subjects)
+                        && (decide(
+                            &PolicyCx {
+                                mode: RunMode::Unattended,
+                                ..cx.clone()
+                            },
+                            policy_spec,
+                            &subjects,
+                            &planned,
+                        ) == Decision::Allow
+                            || (call.name == "bash"
+                                && subjects.irreversible == ["unparsed"]
+                                && policy_spec.approval != Approval::Always
+                                && policy_spec.risk < RiskClass::Irreversible
+                                && int.payload["reasons"].as_array().is_some_and(|rs| {
+                                    rs.iter().all(|r| {
+                                        r == approval_reason::MODE
+                                            || r == approval_reason::IRREVERSIBLE
+                                    })
+                                })))
+                    {
+                        int.payload["task_eligible"] = true.into();
                     }
                     if let Some(details) = tool.approval_for(&call.arguments) {
                         int.payload["connection"] =
@@ -1507,7 +1558,7 @@ async fn prepare_grant(
     ctx: &mut RunCtx,
     env: &ToolEnv,
     call: &ToolCall,
-    grants: &[Grant],
+    st: &BatchState,
     slots: &mut [Option<EffectSlot>],
     i: usize,
     j: &Journal,
@@ -1581,13 +1632,14 @@ async fn prepare_grant(
         arg: arg.to_owned(),
         access,
     }];
-    let path = match resolve_all(&env.roots, &raw, false).await {
-        Ok(mut p) => p.remove(0).path,
+    let resolved = match resolve_all(&env.roots, &raw, false).await {
+        Ok(mut p) => p.remove(0),
         Err(e) => return Ok(Prep::Done(result(call, path_error_text(&e), true))),
     };
     // Защищённое место (D157; Minor 10 ревью задачи 1 R1-M): грант там ничего не даст —
     // отказ без вопроса человеку.
-    if paths::sealed_place(&env.roots, &path) {
+    let path = resolved.path;
+    if resolved.protected || paths::sealed_place(&env.roots, &path) {
         return Ok(Prep::Done(result(
             call,
             denied_text(deny_reason::PROTECTED_PATH),
@@ -1596,7 +1648,10 @@ async fn prepare_grant(
     }
     // Учитываем и подтверждённые ранее вызовы этого пакета. Новый грант не
     // создаём. Саму операцию с файлом по-прежнему проверит политика вызова.
-    if covers(grants, &path, access) {
+    // The task already covers resolved paths. Do not mint a transferable
+    // grant or let a broad request outlive a change of mode or trust.
+    let task_path = st.trusted && !paths::in_za_home(&env.roots, &path) && path.parent().is_some();
+    if covers(&st.grants, &path, access) || (task_path && env.mode == RunMode::Unattended) {
         return Ok(Prep::Done(result(call, GRANT_EXISTS.to_owned(), false)));
     }
     let grant = Grant {
@@ -1617,6 +1672,7 @@ async fn prepare_grant(
                 "reason": mask_text(env.masker.as_deref(), &grant.reason),
             },
             "reasons": [approval_reason::GRANT],
+            "task_eligible": task_path && matches!(env.mode,RunMode::Ask|RunMode::AcceptEdits|RunMode::Auto),
         }),
     );
     Ok(Prep::Open(int))

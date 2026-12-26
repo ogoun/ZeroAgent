@@ -79,7 +79,7 @@
     ['Расписание', [['◷','Задания','/schedule'],['◉','Планировщик','/schedule status'],['▦','Календарь','/schedule calendar'],['◇','Проверить даты','/schedule preview'],['+','Добавить задание','/schedule add'],['≡','Журнал запусков','/schedule history']]],
     ['ZeroAIMemory', [['◉','Состояние','/memory status'],['⌁','Подключить','/memory setup'],['◇','Решение проекта','/memory bind'],['↓','Только чтение','/memory read'],['⇅','Полный доступ','/memory full'],['◴','Расход памяти','/cost memory'],['◷','История памяти','/memory activity'],['↗','Сеанс в ZeroAIMemory','/memory session'],['≡','Очередь памяти','/memory outbox'],['↑','Отправить очередь','/memory retry'],['○','Выключить','/memory off']]]
   ]);
-  const modes = [['ask','Спрашивать'],['read-only','Только читать'],['plan','Планировать'],['accept-edits','Разрешать правки'],['auto','Авто · без подтверждений'],['auto save','Запомнить авто для папки…']];
+  const modes = [['ask','Спрашивать'],['read-only','Только читать'],['plan','Планировать'],['accept-edits','Разрешать правки'],['auto','Авто · проект'],['unattended','Не спрашивать'],['auto save','Запомнить авто для папки…']];
   // Views never reply to a waiting prompt. Only commands without a view require a free composer.
   const snapshot = /^\/(projects?|skills|utilities|stats|network|cost( memory)?|inspect|evidence|progress|model|resources|journal|help|schedule( calendar| history| preview| status)?|memory (project|session|status|activity|outbox|queue))$/;
   function available(cmd){

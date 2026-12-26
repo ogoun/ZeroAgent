@@ -383,7 +383,7 @@ fn decide_table() {
     );
 
     // 4. Необратимое — Ask в auto и в bypass.
-    for mode in [RunMode::Auto, RunMode::Bypass] {
+    for mode in [RunMode::Auto, RunMode::Bypass, RunMode::Unattended] {
         assert_eq!(
             Cx::new(mode).decide(&bash_spec(), &bash(&r, "rm -rf x")),
             ask(&[ar::IRREVERSIBLE]),
@@ -401,6 +401,49 @@ fn decide_table() {
         ask(&[ar::OUTSIDE_PROJECT])
     );
 
+    // A single trusted task covers local access, never a remote write,
+    // a protected path, an explicit rule or an ambiguous path.
+    let task = Cx::new(RunMode::Unattended);
+    assert_eq!(task.decide(&read_spec(), &read_out()), Decision::Allow);
+    assert_eq!(task.decide(&edit_spec(), &edit_out()), Decision::Allow);
+    assert_eq!(
+        task.decide(&bash_spec(), &bash(&r, &format!("cat {}", pat("/data/x")))),
+        Decision::Allow
+    );
+    assert_eq!(
+        task.decide(&edit_spec(), &one(&r, ".git/HEAD", Access::Write)),
+        Decision::Deny(deny_reason::PROTECTED_PATH)
+    );
+    assert_eq!(
+        task.decide(
+            &spec("remote", ToolKind::Remote, RiskClass::Read),
+            &(Subjects::default(), vec![])
+        ),
+        ask(&[ar::MODE])
+    );
+    assert_eq!(
+        Cx::new(RunMode::Unattended)
+            .untrusted(false)
+            .decide(&read_spec(), &read_out()),
+        ask(&[ar::OUTSIDE_PROJECT])
+    );
+    let mut unresolved = read_out();
+    unresolved.1.clear();
+    assert_eq!(
+        task.decide(&read_spec(), &unresolved),
+        ask(&[ar::OUTSIDE_PROJECT])
+    );
+    for (action, decision) in [
+        (RuleAction::Deny, Decision::Deny(deny_reason::POLICY_RULE)),
+        (RuleAction::Ask, ask(&[ar::RULE])),
+    ] {
+        assert_eq!(
+            Cx::new(RunMode::Unattended)
+                .policy(snap(vec![tool_rule(action, "edit")]))
+                .decide(&edit_spec(), &edit_out()),
+            decision
+        );
+    }
     // 6. auto + правка снаружи.
     let auto = Cx::new(RunMode::Auto);
     assert_eq!(

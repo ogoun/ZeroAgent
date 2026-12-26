@@ -458,6 +458,7 @@ pub enum Answer {
     Auto {
         run: RunId,
         trust: String,
+        unattended: bool,
         remember: bool,
     },
     /// Явное согласие на серию правок одного файла или применение этого согласия.
@@ -2027,6 +2028,18 @@ async fn launch(
                     "настройки доверия изменились, задание остановлено",
                 ));
             }
+            if n.run_mode == RunMode::Unattended
+                && (!prep.trusted
+                    || peer.is_some()
+                    || !dialog
+                        .as_ref()
+                        .is_some_and(|d| !d.targeted && d.editor.is_none()))
+            {
+                return Err(RunError::Dialogue(crate::interactive::copy(
+                    "Don't ask requires an interactive task in a trusted folder.",
+                    "Режим «Не спрашивать» доступен для диалога в доверенной папке.",
+                )));
+            }
             if let Some(d) = dialog.as_deref_mut()
                 && !d.mode_valid(&store, prep.trusted, n.run_mode).await?
             {
@@ -2557,6 +2570,21 @@ async fn launch(
                 return Ok(ExitCode::from(EXIT_ERROR));
             }
             let (mut change, policy) = resume_changes(&prep, &cfg, &snap)?;
+            if snap["setup"]["run_mode"] == "unattended"
+                && (!prep.trusted
+                    || change.policy.is_some()
+                    || change.trusted.is_some()
+                    || store.last_audit("trust.").await?.is_some_and(|row| {
+                        snap["audit_head"]["seq"]
+                            .as_u64()
+                            .is_none_or(|seq| row.seq > seq)
+                    }))
+            {
+                return Err(RunError::Dialogue(crate::interactive::copy(
+                    "Trust or policy changed. Start a new task after reviewing access.",
+                    "Доверие или правила изменились. Проверьте доступ и начните новую задачу.",
+                )));
+            }
             // An additional question can pause the same batch before the next
             // snapshot. Keep the explicit decision across that replay, never
             // carry it to another run, a fork, or a later step.
@@ -2565,7 +2593,7 @@ async fn launch(
                 .is_some_and(|d| !d.targeted && d.editor.is_none())
                 && matches!(
                     snap["setup"]["run_mode"].as_str(),
-                    Some("ask" | "accept-edits")
+                    Some("ask" | "accept-edits" | "auto")
                 )
                 && let Some(decision) = store.last_audit(&auto_action(r.run)).await?
                 && decision.action == auto_action(r.run)
@@ -2580,7 +2608,11 @@ async fn launch(
                         .await?
                         .is_some_and(|trust| decision.payload["trust"] == trust)
                 {
-                    change.run_mode = Some(RunMode::Auto);
+                    change.run_mode = Some(if decision.payload["mode"] == "unattended" {
+                        RunMode::Unattended
+                    } else {
+                        RunMode::Auto
+                    });
                     change.auto_after_approval = true;
                 } else {
                     eprintln!(
@@ -2592,6 +2624,17 @@ async fn launch(
                         }
                     );
                 }
+            }
+            if dialog
+                .as_ref()
+                .is_some_and(|d| d.apply_unattended && !d.targeted && d.editor.is_none())
+                && prep.trusted
+                && change.policy.is_none()
+                && change.trusted.is_none()
+                && auto_scope(&store, &snap).await?.is_some()
+            {
+                change.run_mode = Some(RunMode::Unattended);
+                change.auto_after_approval = true;
             }
             let recall = crate::memory::run_recall(
                 args.memory_mode,
@@ -3960,6 +4003,36 @@ pub(crate) fn local_auto_candidate(p: &Value) -> bool {
         }
 }
 
+pub(crate) fn task_candidate(p: &Value) -> bool {
+    use za_protocol::approval_reason as reason;
+    p["name"].is_string()
+        && p["name"] != crate::operator::tool::NAME
+        && p.get("impact").is_none()
+        && p.get("connection").is_none()
+        && p["reasons"].as_array().is_some_and(|reasons| {
+            !reasons.is_empty()
+                && reasons.iter().all(|r| {
+                    r == reason::MODE
+                        || r == reason::OUTSIDE_PROJECT
+                        || r == reason::GRANT
+                        || r == reason::IRREVERSIBLE
+                })
+        })
+        && (p.get("irreversible").is_none() || p["irreversible"] == json!(["unparsed"]))
+        && match p.get("task_eligible") {
+            Some(flag) => flag == true,
+            // A pending prompt from a pre-upgrade journal still requires
+            // explicit approval of the displayed operation.
+            None => {
+                local_auto_candidate(p)
+                    || matches!(
+                        p["name"].as_str(),
+                        Some("request_grant" | "read" | "edit" | "multi_edit" | "write" | "bash")
+                    )
+            }
+        }
+}
+
 pub(crate) async fn auto_scope(
     store: &ProjectStore,
     snap: &Value,
@@ -3968,7 +4041,7 @@ pub(crate) async fn auto_scope(
         || snap["setup"]["role"] != "top"
         || !matches!(
             snap["setup"]["run_mode"].as_str(),
-            Some("ask" | "accept-edits")
+            Some("ask" | "accept-edits" | "auto")
         )
     {
         return Ok(None);
@@ -4070,6 +4143,7 @@ pub(crate) async fn answer_once(
             Answer::Auto {
                 run,
                 trust,
+                unattended,
                 remember,
             },
             k,
@@ -4079,7 +4153,13 @@ pub(crate) async fn answer_once(
             };
             if *run != row.run
                 || row.status != INTERRUPT_OPEN
-                || !row.payload.as_ref().is_some_and(local_auto_candidate)
+                || !row.payload.as_ref().is_some_and(|p| {
+                    if *unattended {
+                        !remember && task_candidate(p)
+                    } else {
+                        snap["setup"]["run_mode"] != "auto" && local_auto_candidate(p)
+                    }
+                })
                 || auto_scope(&store, snap).await?.as_ref() != Some(trust)
                 || !trust_check(&store, &project).await?.trusted
             {
@@ -4088,13 +4168,18 @@ pub(crate) async fn answer_once(
                 ));
             }
             let mut audit = decision_audit(&row, &answer, &project, None)?;
-            audit[0].payload["mode"] = json!(RunMode::Auto);
+            let mode = if *unattended {
+                RunMode::Unattended
+            } else {
+                RunMode::Auto
+            };
+            audit[0].payload["mode"] = json!(mode);
             audit[0].payload["remember"] = json!(remember);
             audit.push(AuditNew {
                 actor: AUDIT_ACTOR_USER.to_owned(),
                 action: auto_action(*run),
                 target: row.id.clone(),
-                payload: json!({"step":snap["step"],"trust":trust}),
+                payload: json!({"step":snap["step"],"trust":trust,"mode":mode}),
             });
             if *remember {
                 audit.push(AuditNew {
@@ -4104,7 +4189,7 @@ pub(crate) async fn answer_once(
                     payload: json!({"mode": RunMode::Auto}),
                 });
             }
-            let response = json!({"approved":true,"note":"","mode":RunMode::Auto});
+            let response = json!({"approved":true,"note":"","mode":mode});
             let applied = store.resolve_with_audit(interrupt, response, audit).await?;
             return Ok(answered(
                 applied,

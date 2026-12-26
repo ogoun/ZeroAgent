@@ -450,7 +450,10 @@ pub fn gate(mode: RunMode, spec: &ToolSpec) -> Gate {
         (ToolKind::Edit | ToolKind::Exec, RunMode::Ask) => Gate::Ask,
         (ToolKind::Edit, RunMode::AcceptEdits) => Gate::Allow,
         (ToolKind::Exec, RunMode::AcceptEdits) => Gate::Ask,
-        (ToolKind::Edit | ToolKind::Exec, RunMode::Auto | RunMode::Bypass) => Gate::Allow,
+        (
+            ToolKind::Edit | ToolKind::Exec,
+            RunMode::Auto | RunMode::Unattended | RunMode::Bypass,
+        ) => Gate::Allow,
     };
     match (by_mode, spec.approval) {
         (Gate::Allow, Approval::Always) => Gate::Ask,

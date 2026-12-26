@@ -942,7 +942,7 @@ async fn step_zero(
     // Local file grants are meaningless on a node, even when the list is empty.
     let grants = setup
         .show_local_grants(&frozen)
-        .then(|| grants_text(&spec.grants, &roots.project));
+        .then(|| local_permissions(&setup, &spec.grants, &roots.project));
     let mut conv = Conversation::default();
     let mut skills = Vec::new();
     let mut task_text = match task_skill {
@@ -976,6 +976,9 @@ async fn step_zero(
         }
         None => spec.task.clone(),
     };
+    if setup.run_mode == RunMode::Unattended && !memory.answer_only {
+        task_text = format!("{TASK_AUTONOMY}\n\n{task_text}");
+    }
     if continuous && !memory.answer_only {
         task_text = format!(
             "{}\n\n{task_text}",
@@ -1692,6 +1695,16 @@ async fn read_boundary(
     })
 }
 
+fn local_permissions(setup: &RunSetup, grants: &[Grant], project: &std::path::Path) -> String {
+    if setup.run_mode == RunMode::Unattended {
+        "Task-scoped local access, including resolved paths outside the project. Protected paths and explicit rules still apply.".into()
+    } else {
+        grants_text(grants, project)
+    }
+}
+
+const TASK_AUTONOMY: &str = "The owner chose unattended execution for this task only. Make routine decisions autonomously within the requested scope. Use direct tools with explicit local paths, including outside this project when needed. Do not ask for routine confirmations. Respect critical safeguards, explicit policy, separate node permissions and denials. Verify results. If one item is blocked, continue independent safe work and report unresolved items. Never retry a change with an uncertain result.";
+
 /// Узел `boundary` (D32).
 async fn boundary(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopError> {
     let deps = &sh.deps;
@@ -1701,6 +1714,9 @@ async fn boundary(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopErr
     }
     if let Some(m) = st.at_boundary.run_mode.take() {
         st.setup.run_mode = m;
+        if m == RunMode::Unattended && st.setup.role == RunRole::Top {
+            push_nudges(st, &[TASK_AUTONOMY.to_owned()])?;
+        }
     }
     // Политика, доверие и гранты resume (D92) — тоже с границы.
     let (policy, trusted) = (st.at_boundary.policy.take(), st.at_boundary.trusted.take());
@@ -3152,10 +3168,13 @@ async fn run_compaction(
     ))
     .await;
     // D78: рецитация после компакции повторяет гранты top (и выданные посреди run).
-    let recite_grants = st
-        .setup
-        .show_local_grants(&st.frozen)
-        .then(|| grants_text(&st.grants, &deps.roots_for(&st.setup.project_dir).project));
+    let recite_grants = st.setup.show_local_grants(&st.frozen).then(|| {
+        local_permissions(
+            &st.setup,
+            &st.grants,
+            &deps.roots_for(&st.setup.project_dir).project,
+        )
+    });
     let compact_goal = st
         .memory
         .work

@@ -12,15 +12,18 @@ window.answerChoices=(root,choices,send)=>{
     b.type='button';
     b.onclick=()=>send(answer);
   }
-  if(choices.auto){
+  if(choices.auto || choices.unattended){
     root.classList.add('auto');
     const row=add(root,'details');
     add(row,'summary','Без подтверждений…');
-    add(row,'p','Разрешить это действие и обычные локальные команды и правки. Для опасных действий и узлов действуют отдельные правила.');
+    add(row,'p','«Не спрашивать» разрешает это действие, локальные команды и файлы даже вне проекта. «Авто» ограничено проектом. Критичные операции, правила и права узлов проверяются отдельно.');
     const group=add(row,'div');
     group.className='buttons';
-    button(group,'Авто до конца задачи','/mode auto');
-    button(group,'Авто для этой папки','/mode auto save');
+    if(choices.unattended)button(group,'Не спрашивать до конца задачи','/mode unattended');
+    if(choices.auto){
+      button(group,'Авто до конца задачи','/mode auto');
+      button(group,'Авто для этой папки','/mode auto save');
+    }
   }else if(choices.previews){
     const pane=root.closest('.request');
     const date=new Intl.DateTimeFormat(document.documentElement.lang,{dateStyle:'medium',timeStyle:'medium'});

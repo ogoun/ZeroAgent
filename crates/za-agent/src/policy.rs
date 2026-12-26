@@ -1055,7 +1055,9 @@ pub fn decide(
     // 3. Запрет режима. `bypass` без разрешения глобальной конфигурации (снимок не
     // прошёл `check_mode`) послаблений не даёт и решается как `ask`.
     let bypass = cx.mode == RunMode::Bypass && cx.policy.allow_bypass;
-    let mode = if cx.mode == RunMode::Bypass && !bypass {
+    let mode = if (cx.mode == RunMode::Bypass && !bypass)
+        || (cx.mode == RunMode::Unattended && !cx.trusted)
+    {
         RunMode::Ask
     } else {
         cx.mode
@@ -1083,11 +1085,16 @@ pub fn decide(
     let want_rule = rules.iter().any(|r| {
         (r.rule.action == RuleAction::Ask && r.fires(&call)) || r.fires_unknown_host(&call)
     });
+    // Only an explicit task permission covers ordinary, resolved local paths.
+    // Unknown paths, shell expansions and agent state still need review.
+    let task_access = mode == RunMode::Unattended
+        && matches!(spec.kind, ToolKind::Read | ToolKind::Edit | ToolKind::Exec);
     let want_outside = call.unresolved
         || call.paths.iter().any(|p| {
             p.outside
                 && (p.pinned
-                    || !(covers(cx.grants, &p.path, p.cover)
+                    || !(task_access
+                        || covers(cx.grants, &p.path, p.cover)
                         || rules.iter().any(|r| r.allows_path(&call, p))))
         });
     let want_irreversible = !s.irreversible.is_empty()

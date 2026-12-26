@@ -642,6 +642,27 @@ fn operator_summary_collects_all_nodes_without_command_output() {
 }
 
 #[test]
+fn group_permissions_are_checked_for_all_5000_members() {
+    let mut nodes = Members::new();
+    for n in 1..=5000 {
+        let m = nodes.entry(format!("node-{n}")).or_default();
+        m.details.management.group = Some("staging".into());
+        m.details.management.group_auto = true;
+    }
+    nodes.insert("other".to_string(), Default::default());
+    let args: Args = serde_json::from_value(serde_json::json!({"node":"*","group":"staging","action":"command","command":"echo verify"})).unwrap();
+    assert_eq!(args.selected(&nodes).unwrap().len(), 5000);
+    assert!(args.preapproved(&nodes));
+    nodes
+        .get_mut("node-5000")
+        .unwrap()
+        .details
+        .management
+        .node_auto = Some(false);
+    assert!(!args.preapproved(&nodes));
+}
+
+#[test]
 fn large_grant_sets_do_not_fill_the_model_context() {
     let mut nodes = Members::new();
     nodes.insert("lab".to_string(), Default::default());

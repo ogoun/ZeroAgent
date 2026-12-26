@@ -21,7 +21,7 @@ function inspect(home) {
     const rows=db.prepare("select kind,payload from events where kind in ('tool.started','interrupt.opened') order by seq").all();
     const log=db.prepare("select action,payload from audit where action in ('approval.resolved','terminal.mode') order by seq").all();
     return {prompts:rows.filter(r=>r.kind==='interrupt.opened').length,
-      actions:rows.filter(r=>r.kind==='tool.started').map(r=>JSON.parse(r.payload).decision.action),
+      actions:rows.filter(r=>r.kind==='tool.started').map(r=>JSON.parse(r.payload).decision?.action),
       log:log.map(r=>JSON.parse(r.payload))};
   }finally{db.close()}
 }
@@ -121,11 +121,112 @@ test('a separate access decision inside the same batch keeps the task in Auto',a
     await card.getByText('Без подтверждений…').click();
     await card.getByText('Авто до конца задачи').click();
     await expect(card).toContainText('за пределами проекта',{timeout:15000});
-    await expect(card.getByText('Без подтверждений…')).toHaveCount(0);
+    await card.getByText('Без подтверждений…').click();
+    await expect(card.getByText('Не спрашивать до конца задачи')).toBeVisible();
+    await expect(card.getByText('Авто для этой папки')).toHaveCount(0);
     await card.getByText('Нет (N)').click();
     await expect(page.locator('.feed')).toContainText('Проверка завершена',{timeout:15000});
     await ready();
     expect(inspect(home).prompts).toBe(2);
     await expect(mode).toHaveValue('ask');
+  },{script:true});
+});
+
+function tool(id,name,args) {
+  return {id,type:'function',function:{name,arguments:JSON.stringify(args)}};
+}
+
+for(const entry of ['grant','outside','auto','goal']){
+  test('one task outside the project via '+entry,async({page},info)=>{
+    test.setTimeout(80000);
+    const file=info.outputPath('outside.csv');
+    const other=info.outputPath('other.txt');
+    writeFileSync(file,'name,total\nfixture,327\n');
+    writeFileSync(other,'ANOTHER_FILE_271');
+    const grant=tool('grant','request_grant',{path:file,mode:'ro',reason:'Analyze fixture'});
+    const read=tool('read1','read',{path:file});
+    const check=tool('read2','read',{path:other});
+    const first=entry==='grant'?[grant,read]:[read,grant];
+    const plan=status=>[tool(status,'plan_update',{items:[{step:'Verify',status}]})];
+    const calls=[...(entry==='auto'?[['benign']]:entry==='goal'?[plan('in_progress')]:[]),first,['after_grant',check],
+      ...(entry==='goal'?[plan('completed')]:[]),[],[]];
+    const messages=[];
+    const card=page.locator('.answer');
+    const mode=page.getByLabel('Режим работы');
+    await withLocalModel(page,info,(m,res)=>{
+      messages.push(JSON.stringify(m));
+      batch(res,calls.shift()??[]);
+    },async({ready,home})=>{
+      await mode.selectOption('ask');
+      await expect(mode).toHaveValue('ask');
+      if(entry==='goal'){
+        await mode.selectOption('unattended');
+        await expect(mode).toHaveValue('unattended');
+      }
+      await start(page,(entry==='goal'?'/goal ':'')+'Проверь оба файла и выполни команду.');
+      if(entry==='auto'){
+        await card.getByText('Без подтверждений…').click();
+        await card.getByText('Авто до конца задачи').click();
+      }
+      if(entry!=='goal'){
+        await expect(card).toContainText('за пределами проекта',{timeout:20000});
+        await page.reload();
+        await card.getByText('Без подтверждений…').click();
+        await card.getByText('Не спрашивать до конца задачи').click();
+      }
+      await expect(page.locator('.feed')).toContainText('Проверка завершена',{timeout:20000});
+      await ready();
+      if(entry==='goal'){
+        expect(messages.at(-1)).toContain('Check your proposed final answer');
+        expect(messages[0]).toContain('owner chose unattended');
+      }
+      expect(messages.join(' ')).toContain('fixture,327');
+      expect(messages.join(' ')).toContain('ANOTHER_FILE_271');
+      const data=inspect(home);
+      expect(data.prompts).toBe(entry==='auto'?2:entry==='goal'?0:1);
+      if(entry!=='goal')expect(data.log.at(-1)).toMatchObject({approved:true,mode:'unattended',remember:false});
+      await expect(mode).toHaveValue('ask');
+      calls.splice(0,calls.length,[tool('again','read',{path:other})],[]);
+      await start(page,'Открой другой файл в новой задаче.');
+      await expect(card).toContainText('за пределами проекта',{timeout:20000});
+      await card.getByText('Нет (N)').click();
+      await ready();
+    },{script:true});
+  });
+}
+
+test('task access survives pause and opaque syntax triggers replanning without approval',async({page},info)=>{
+  test.setTimeout(80000);
+  const a=info.outputPath('part-a.txt'), b=info.outputPath('part-b.txt');
+  writeFileSync(a,'INPUT_PART_A');
+  writeFileSync(b,'INPUT_PART_B');
+  const seen=[];
+  await withLocalModel(page,info,(m,res)=>{
+    seen.push(JSON.stringify(m));
+    if(seen.length===1)return batch(res,[tool('a','read',{path:a})]);
+    if(seen.length===2){
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      res.write(': pause here\n\n');
+      return;
+    }
+    if(seen.length===3)return batch(res,[tool('bad','bash',{cmd:"echo 'incomplete"})]);
+    if(seen.length===4)return batch(res,[tool('b','read',{path:b}),'resolved']);
+    batch(res,[]);
+  },async({ready,home})=>{
+    await start(page,'Сопоставь части отчёта.');
+    await page.locator('.answer').getByText('Без подтверждений…').click();
+    await page.locator('.answer').getByText('Не спрашивать до конца задачи').click();
+    await expect.poll(()=>seen.length).toBe(2);
+    await page.getByRole('button',{name:'Пауза',exact:true}).click();
+    await ready();
+    await start(page,'/resume');
+    await page.getByLabel(/Номер задачи/).fill('1');
+    await page.getByText('Ответить',{exact:true}).click();
+    await expect(page.locator('.feed')).toContainText('Проверка завершена',{timeout:20000});
+    await ready();
+    expect(seen.join(' ')).toContain('Shell syntax could not be verified');
+    expect(seen.join(' ')).toContain('INPUT_PART_B');
+    expect(inspect(home).prompts).toBe(1);
+    await expect(page.getByLabel('Режим работы')).toHaveValue('auto');
   },{script:true});
 });

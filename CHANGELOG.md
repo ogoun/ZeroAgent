@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-12-26
+
+- Choose **Don't ask for this task** in a pending approval or enter `/mode unattended` before a task such as `/goal <task>`. In a trusted project this covers routine local commands and file access, including paths outside the project. Ordinary Auto and saved folder defaults keep their existing scope.
+- The permission follows the task across a pause. A new task or a recovery copy does not inherit it. Critical operations, explicit rules, protected paths and Operator permissions still apply.
+- When the shell parser cannot establish what a command does, the unattended agent can try simpler operations without waiting for a click.
+
 ## [0.0.6] - 2026-12-26
 
 - Start a multi-step task with `/goal <task>`. The agent checks the plan and pending Operator results before finishing. It pauses for missing input, approvals or stalled progress and respects the configured limits.

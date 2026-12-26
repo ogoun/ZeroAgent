@@ -355,13 +355,14 @@ pub async fn resume_run(
     // D19: простой между процессами и время в паузе — не активное время.
     st.counters.last_boundary_ms = None;
     if change.auto_after_approval
-        && change.run_mode == Some(RunMode::Auto)
-        && matches!(st.setup.run_mode, RunMode::Ask | RunMode::AcceptEdits)
+        && let Some(target @ (RunMode::Auto | RunMode::Unattended)) = change.run_mode
+        && (matches!(st.setup.run_mode, RunMode::Ask | RunMode::AcceptEdits)
+            || (st.setup.run_mode == RunMode::Auto && target == RunMode::Unattended))
         && st.trusted
         && change.policy.is_none()
         && change.trusted.is_none()
     {
-        st.setup.run_mode = RunMode::Auto;
+        st.setup.run_mode = target;
     }
     let at = match next {
         Next::Model => {

@@ -249,6 +249,10 @@ fn show_mode(mode: RunMode) -> &'static str {
             "auto — allow routine edits and commands",
             "auto — обычные правки и команды без подтверждения",
         ),
+        RunMode::Unattended => copy(
+            "Don't ask for one task, including local paths outside the project",
+            "Не спрашивать для одной задачи, включая локальные пути за пределами проекта",
+        ),
         RunMode::Bypass => "bypass",
     }
 }
@@ -319,12 +323,13 @@ fn select_model(cfg: &AgentConfig, current: &mut Option<String>) -> io::Result<b
     }
 }
 
-const MODES: [RunMode; 5] = [
+const MODES: [RunMode; 6] = [
     RunMode::Ask,
     RunMode::ReadOnly,
     RunMode::Plan,
     RunMode::AcceptEdits,
     RunMode::Auto,
+    RunMode::Unattended,
 ];
 
 fn parse_mode(s: &str) -> Option<RunMode> {
@@ -450,6 +455,7 @@ struct Question {
     id: String,
     kind: String,
     auto_trust: Option<String>,
+    task_trust: Option<String>,
     // Only the masked text shown in the feed, never the raw interrupt payload.
     input_prompt: Option<String>,
     file_rule: Option<(String, String)>,
@@ -485,6 +491,11 @@ fn approval_hint(p: &Value, auto: bool) -> &'static str {
         copy(
             "Node action. Set the node or group approval mode under Operator. Project Auto does not change it.",
             "Действие на узле. Режим узла или группы меняется в разделе «Оператор». Авто для проекта на него не влияет.",
+        )
+    } else if p["irreversible"] == serde_json::json!(["unparsed"]) {
+        copy(
+            "The shell command could not be fully analyzed.",
+            "Команду не удалось полностью разобрать.",
         )
     } else if has(reason::IRREVERSIBLE) || p.get("impact").is_some() {
         copy(
@@ -565,7 +576,10 @@ fn action_preview(kind: &str, p: &Value, masker: &SecretMasker) {
             );
         }
         run::impact_preview(p);
-        if let Some(v) = p.get("irreversible") {
+        if let Some(v) = p
+            .get("irreversible")
+            .filter(|v| **v != serde_json::json!(["unparsed"]))
+        {
             notice!(
                 "Irreversible action  {}",
                 "Необратимое действие  {}",
@@ -625,9 +639,17 @@ impl Question {
                     );
                 }
                 let option = if self.file_rule.is_some() { "edit" } else { "" };
-                if self.auto_trust.is_some() && crate::ui::dialog::connected() {
-                    let data = serde_json::json!({"auto":true,"labels":[]});
+                if (self.auto_trust.is_some() || self.task_trust.is_some())
+                    && crate::ui::dialog::connected()
+                {
+                    let data = serde_json::json!({"auto":self.auto_trust.is_some(),"unattended":self.task_trust.is_some(),"labels":[]});
                     crate::ui::dialog::output("choices", format_args!("{data}"));
+                }
+                if self.task_trust.is_some() && !crate::ui::dialog::connected() {
+                    notice!(
+                        "To approve and allow local commands and files, including outside this project, for this task only, enter /mode unattended.",
+                        "Разрешить действие, локальные команды и файлы, в том числе вне проекта, до конца задачи — /mode unattended."
+                    );
                 }
                 if self.auto_trust.is_some() && !crate::ui::dialog::connected() {
                     notice!(
@@ -680,11 +702,19 @@ impl Question {
             match s.as_str() {
                 "/pause" => return Ok(Reply::Pause),
                 "/exit" => return Ok(Reply::Exit),
-                "/mode auto" | "/mode auto save" if kind == InterruptKind::Approval.as_str() => {
-                    if let Some(trust) = &self.auto_trust {
+                "/mode auto" | "/mode auto save" | "/mode unattended"
+                    if kind == InterruptKind::Approval.as_str() =>
+                {
+                    let unattended = s == "/mode unattended";
+                    if let Some(trust) = if unattended {
+                        &self.task_trust
+                    } else {
+                        &self.auto_trust
+                    } {
                         return Ok(Reply::Send(Answer::Auto {
                             run,
                             trust: trust.clone(),
+                            unattended,
                             remember: s.ends_with(" save"),
                         }));
                     }
@@ -770,6 +800,7 @@ pub(crate) struct Dialog {
     fresh: bool,
     limit: Option<BudgetKind>,
     saved_mode: Option<u64>,
+    pub(crate) apply_unattended: bool,
     mode: RunMode,
 }
 
@@ -781,7 +812,11 @@ async fn saved_mode(store: &ProjectStore) -> Result<Option<(RunMode, u64)>, RunE
     if row.action != audit_action::TERMINAL_MODE || row.actor != "user" {
         return Ok(None);
     }
-    let Some(mode) = row.payload["mode"].as_str().and_then(parse_mode) else {
+    let Some(mode) = row.payload["mode"]
+        .as_str()
+        .and_then(parse_mode)
+        .filter(|m| *m != RunMode::Unattended)
+    else {
         return Ok(None);
     };
     let Some(trust) = store.last_audit("trust.").await? else {
@@ -827,7 +862,12 @@ impl Dialog {
         let Some(seq) = self.saved_mode else {
             return Ok(true);
         };
-        if trusted && saved_mode(store).await? == Some((mode, seq)) {
+        let expected = if mode == RunMode::Unattended {
+            self.mode
+        } else {
+            mode
+        };
+        if trusted && saved_mode(store).await? == Some((expected, seq)) {
             return Ok(true);
         }
         self.saved_mode = None;
@@ -988,14 +1028,16 @@ impl Dialog {
                             .flatten()
                             .filter(|(_, path)| masker.mask(path) == *path && plain(path) == *path)
                             .map(|(target, path)| (target.to_owned(), path.to_owned()));
-                        let auto_trust = if row.kind == InterruptKind::Approval.as_str()
-                            && run::local_auto_candidate(&p)
+                        let scope = if row.kind == InterruptKind::Approval.as_str()
+                            && (run::local_auto_candidate(&p) || run::task_candidate(&p))
                             && let Some((_, snap)) = store.latest_snapshot(run).await?
                         {
                             run::auto_scope(store, &snap).await?
                         } else {
                             None
                         };
+                        let auto_trust = scope.clone().filter(|_| run::local_auto_candidate(&p));
+                        let task_trust = scope.filter(|_| run::task_candidate(&p));
                         if input_prompt.is_none() && row.kind == InterruptKind::Approval.as_str() {
                             input_prompt = Some(approval_hint(&p, auto_trust.is_some()).into());
                         }
@@ -1003,6 +1045,7 @@ impl Dialog {
                             id: row.id,
                             kind: row.kind,
                             auto_trust,
+                            task_trust,
                             input_prompt,
                             file_rule,
                             choices,
@@ -1298,6 +1341,7 @@ async fn in_project(
     let mut ask_access: Option<&'static str> = None;
     let mut checked = false;
     let mut dialog = Dialog::default();
+    let mut next_unattended = false;
     let mut cfg = config(home)?;
     dialog.helper = crate::split::load(home, &project, &cfg)
         .await
@@ -1433,7 +1477,11 @@ async fn in_project(
             });
             publish(
                 general,
-                dialog.mode,
+                if next_unattended {
+                    RunMode::Unattended
+                } else {
+                    dialog.mode
+                },
                 &model,
                 memory,
                 bind,
@@ -1504,6 +1552,7 @@ async fn in_project(
             continue;
         }
         if text == "/chat" || text == "/back" {
+            next_unattended = false;
             general = text == "/chat";
             if general {
                 notice!(
@@ -1724,6 +1773,13 @@ async fn in_project(
                 }
                 continue;
             }
+            "/mode save" if next_unattended => {
+                notice!(
+                    "Don't ask applies to one task only.",
+                    "«Не спрашивать» действует только для одной задачи."
+                );
+                continue;
+            }
             "/mode save" | "/mode auto save" => {
                 let selected = if text == "/mode auto save" {
                     RunMode::Auto
@@ -1761,6 +1817,7 @@ async fn in_project(
                             payload: serde_json::json!({ "mode": selected }),
                         })
                         .await?;
+                    next_unattended = false;
                     dialog.mode = selected;
                     dialog.saved_mode = Some(row.seq);
                     notice!(
@@ -1785,6 +1842,17 @@ async fn in_project(
                     );
                     continue;
                 };
+                if next == RunMode::Unattended {
+                    if trust(home, &project, true, &mut dialog.history).await? == Some(true) {
+                        next_unattended = true;
+                        notice!(
+                            "Don't ask for the next task. Local commands and file access include paths outside this project. Critical operations, explicit rules and node policies still apply.",
+                            "Не спрашивать до конца следующей задачи. Доступны команды и файлы за пределами проекта. Сохраняются проверки критичных действий, явные правила и права узлов."
+                        );
+                    }
+                    continue;
+                }
+                next_unattended = false;
                 if dialog.mode != next {
                     dialog.saved_mode = None;
                     dialog.mode = next;
@@ -1807,6 +1875,7 @@ async fn in_project(
                 continue;
             }
             "/untrust" => {
+                next_unattended = false;
                 if !run::journal_dir(home, &project)?
                     .join(run::JOURNAL_FILE)
                     .is_file()
@@ -2567,6 +2636,7 @@ async fn in_project(
                 continue;
             }
             "/new" => {
+                next_unattended = false;
                 dialog.history.clear();
                 dialog.paused = None;
                 dialog.limit = None;
@@ -3137,6 +3207,15 @@ async fn in_project(
         // Разрешения хранятся только в пределах этого цикла. Ручная пауза,
         // переключение проекта, завершение или перезапуск очищают набор.
         dialog.fresh = false;
+        // A one-shot owner choice never replaces the saved folder mode.
+        dialog.apply_unattended = std::mem::take(&mut next_unattended);
+        if dialog.apply_unattended
+            && let RunAction::New(n) = &mut action
+            && n.review.is_none()
+            && n.work.is_none()
+        {
+            n.run_mode = RunMode::Unattended;
+        }
         let mut file_rules = std::collections::HashMap::new();
         loop {
             let args = RunArgs {
@@ -3150,7 +3229,9 @@ async fn in_project(
                 checkpoint_timeout: None,
                 hooks: Default::default(),
             };
-            if let Err(e) = Box::pin(run::run_once(home, args, Some(&mut dialog))).await {
+            let outcome = Box::pin(run::run_once(home, args, Some(&mut dialog))).await;
+            dialog.apply_unattended = false;
+            if let Err(e) = outcome {
                 notice!("Error. {e}", "Ошибка. {e}");
                 break;
             }
@@ -3179,6 +3260,12 @@ async fn in_project(
                 Answer::Approve => copy(
                     "Approval recorded in the journal.",
                     "Разрешение записано в журнал.",
+                ),
+                Answer::Auto {
+                    unattended: true, ..
+                } => copy(
+                    "Approved. Don't ask for this task, including outside this project.",
+                    "Разрешено. Не спрашивать до конца задачи, в том числе вне проекта.",
                 ),
                 Answer::Auto { remember: true, .. } => copy(
                     "Approved. Auto saved for this folder.",

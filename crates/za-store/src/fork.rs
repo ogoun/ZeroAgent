@@ -105,6 +105,9 @@ impl ProjectStore {
             use RunStatus::{Queued, Running, Paused};
             events::insert(c,&dir,&status(Queued,Running,1,None))?;
             let at = events::insert(c,&dir,&status(Running,Paused,2,Some(pause_reason::COMMAND)))?;
+            if snapshot["setup"]["run_mode"] == "unattended" {
+                snapshot["setup"]["run_mode"] = json!("ask");
+            }
             snapshot["grants"] = json!([]);
             snapshot["inbox_after"] = json!(0);
             c.execute("INSERT INTO snapshots(run_id,seq,state) VALUES (?1,?2,?3)",
