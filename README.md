@@ -436,10 +436,13 @@ For unattended work, choose **Don't ask** under the message box or enter `/mode 
 
 For a fleet, give the project access to the intended nodes. In **Operator**, verify the group, node overrides and **No confirmation** setting before leaving. An individual confirmation rule takes priority. Test a small group first. Ask the agent to check each result, continue independent work if one node fails and list unresolved nodes. Critical actions, explicit rules, changed access, missing information and budgets can still require intervention. The agent can try direct tools when it cannot verify shell syntax. Keep bfg and its model available.
 
+For independent group commands, explicitly allow partial progress. The model can set `independent: true` on `operator_task`. The controller then queues work on eligible nodes and records busy or offline nodes as skipped. A skipped node stays skipped if it reconnects. Ask for a separate follow-up on those nodes. A missing receipt is an unknown outcome. Never retry a change on that basis. By default a group command is queued for the whole selection or for none of it. This guarantees atomic scheduling only. For changes that require downtime, handle one node at a time with a recovery plan.
+
 Start a message in `bfg` or `bfg ui` with `/goal`. Describe the outcome and how to verify it. Use one of these examples per message.
 
 ```text
 /goal Check the operating system on the node tagged photos and verify the inventory. Make no changes.
+/goal Check the installed version of the service on every node in group Staging. Work independently. Skip offline or busy nodes. Report every version, failure and skip. Do not change any node.
 /goal Continue
 ```
 

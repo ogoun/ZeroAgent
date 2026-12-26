@@ -294,11 +294,7 @@ pub(super) fn verify(
     expected: &Member,
     scope: Option<(&str, &str)>,
 ) -> Result<u64> {
-    let s = hub
-        .status()
-        .into_iter()
-        .find(|s| s.name == name)
-        .ok_or(Error::Changed)?;
+    let s = hub.node_status(name).ok_or(Error::Changed)?;
     if s.binding != expected.binding
         || !hub
             .details(name)
@@ -472,7 +468,7 @@ fn explain(mut reply: Value) -> Value {
         );
     } else if rows.iter().any(|r| r["result"] == "busy") {
         reply["note"] = json!(
-            "The queue already contains a conflicting check or schedule. Use report. No user approval is pending. Do not enqueue again."
+            "A job was busy at dispatch. Check entries marked not_queued separately. Use report. No user approval is pending. Do not enqueue again."
         );
     } else if rows.iter().any(|r| r["result"] == "offline") {
         reply["note"] = json!(
@@ -502,6 +498,8 @@ pub(super) fn command(
     )
 }
 
+use za_operator::CommandSkip as Skip;
+
 /// Dispatch once, then observe the same batch. A report never schedules a job.
 pub(super) fn await_command(
     db: &Registry,
@@ -513,6 +511,10 @@ pub(super) fn await_command(
     wait: CommandWait,
 ) -> Result<Value> {
     let selected = args.selected(nodes)?;
+    let mut skipped = std::collections::BTreeMap::new();
+    let access = scope
+        .map(|(project, trust)| digest(project, trust, nodes))
+        .transpose()?;
     let batch = if let Some(batch) = args.batch {
         if let Some((project, trust)) = scope {
             let hub = db.project(project)?;
@@ -520,22 +522,29 @@ pub(super) fn await_command(
                 &hub,
                 project,
                 trust,
-                &digest(project, trust, nodes)?,
+                access.as_deref().ok_or(Error::Changed)?,
                 Some(nodes),
             )?;
             // Keep the existing group report (including schedules and counts)
             // for every batch except single-use console jobs.
             let matches = |id, kind| id == Some(batch) && matches!(kind, Kind::Command(_));
-            if !selected.iter().any(|(name, _)| {
-                hub.overview(name).is_some_and(|state| {
-                    state.schedules.iter().any(|s| matches(s.batch, s.kind))
-                        || state.active.is_some_and(|j| matches(j.batch, j.kind))
-                        || state
-                            .history
-                            .iter()
-                            .any(|r| matches(r.job.batch, r.job.kind))
+            for &(name, m) in &selected {
+                if let Some(reason) = hub.command_skip(name, batch, owner, &m.grant) {
+                    skipped.insert(name.clone(), reason);
+                }
+            }
+            if skipped.is_empty()
+                && !selected.iter().any(|(name, _)| {
+                    hub.overview(name).is_some_and(|state| {
+                        state.schedules.iter().any(|s| matches(s.batch, s.kind))
+                            || state.active.is_some_and(|j| matches(j.batch, j.kind))
+                            || state
+                                .history
+                                .iter()
+                                .any(|r| matches(r.job.batch, r.job.kind))
+                    })
                 })
-            }) {
+            {
                 return args.report(&hub, &current);
             }
         }
@@ -553,24 +562,42 @@ pub(super) fn await_command(
             for &(name, m) in &selected {
                 let seen = verify(hub, name, m, scope)?;
                 if let Some(issue) = missed_contact(hub, name, at, seen) {
+                    if args.independent {
+                        let reason = if issue["result"] == "busy" {
+                            Skip::Busy
+                        } else {
+                            Skip::Offline(at.saturating_sub(seen))
+                        };
+                        skipped.insert(name.clone(), reason);
+                        continue;
+                    }
                     blocker = Some(issue);
                     return Err(Error::Offline);
                 }
                 let mut local = cmd.clone();
                 local.platform = m.details.inventory.platform;
-                hub.console(
+                let outcome = hub.console(
                     name,
                     local,
                     at,
                     batch,
                     scope.map(|_| m.grant.as_str()),
                     owner,
-                )?;
+                );
+                if args.independent && matches!(outcome, Err(Error::Busy)) {
+                    skipped.insert(name.clone(), Skip::Busy);
+                    continue;
+                }
+                outcome?;
+                changed.push(name.clone());
+            }
+            for (name, reason) in &skipped {
+                hub.skip_command(name, batch, owner, &nodes[name].grant, *reason)?;
                 changed.push(name.clone());
             }
             Ok(((), changed))
         };
-        if scope.is_none() && selected.len() != 1 {
+        if scope.is_none() && (selected.len() != 1 || args.independent) {
             return Err(Error::Job);
         }
         let result = db.dispatch(scope.map(|s| s.0), &args.node, Some(effect_key), |hub| {
@@ -579,7 +606,7 @@ pub(super) fn await_command(
                     hub,
                     project,
                     trust,
-                    &digest(project, trust, nodes)?,
+                    access.as_deref().ok_or(Error::Changed)?,
                     Some(nodes),
                 )?;
             }
@@ -603,6 +630,17 @@ pub(super) fn await_command(
         loop {
             let hub = db.node(name)?;
             verify(&hub, name, node, scope)?;
+            if let Some(reason) = skipped.get(name) {
+                row["not_queued"] = json!(true);
+                match reason {
+                    Skip::Busy => row["result"] = json!("busy"),
+                    Skip::Offline(age) => {
+                        row["result"] = json!("offline");
+                        row["contact_age_s"] = json!(age);
+                    }
+                }
+                break;
+            }
             let overview = hub.overview(name).ok_or(Error::Changed)?;
             if let Some(r) = overview
                 .history
@@ -642,11 +680,17 @@ pub(super) fn await_command(
         rows.push(row);
     }
     let offset = args.offset.saturating_add(rows.len());
-    checked_page(
-        json!({"batch":batch,"nodes":rows,"total":total,"next_offset":(offset<total).then_some(offset)}),
-        &selected,
-        args.offset,
-    )
+    let mut reply = json!({"batch":batch,"nodes":rows,"total":total,"next_offset":(offset<total).then_some(offset)});
+    if !skipped.is_empty() {
+        reply["skipped"] = json!(skipped.len());
+        if args.batch.is_none() {
+            reply["queued"] = json!(total - skipped.len());
+        }
+        reply["independent"] = json!(
+            "Entries marked not_queued received no job. List them separately. Verify all remaining pages with report. Never repeat the entire batch."
+        );
+    }
+    checked_page(reply, &selected, args.offset)
 }
 
 #[test]

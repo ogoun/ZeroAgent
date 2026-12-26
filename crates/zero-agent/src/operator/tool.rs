@@ -481,6 +481,7 @@ pub(crate) fn register(
             "group":{"type":"string","description":"Exact owner group from inventory. Match within authorized nodes."},
             "tags":{"type":"array","items":{"type":"string"},"description":"Match ALL owner tags"},
             "command":{"type":"string","description":"Exact command for action command only. Select one OS family."},
+            "independent":{"type":"boolean","description":"Group command only. For independent tasks where the user allows partial progress, set true to skip unavailable or busy nodes. Report skipped nodes separately. Omit for coordinated changes and reports."},
             "maintenance":maintenance_schema(),
             "service":{"type":"string","description":"Service name for service_status or service_paths only"},
             "recipe":{"type":"string","description":"Exact advertised local name for recipe_* only"},
@@ -651,6 +652,13 @@ fn group_permissions_are_checked_for_all_5000_members() {
     }
     nodes.insert("other".to_string(), Default::default());
     let args: Args = serde_json::from_value(serde_json::json!({"node":"*","group":"staging","action":"command","command":"echo verify"})).unwrap();
+    for invalid in [
+        serde_json::json!({"node":"node-1","action":"command","command":"echo verify","independent":true}),
+        serde_json::json!({"node":"*","action":"report","independent":true}),
+    ] {
+        let invalid: Args = serde_json::from_value(invalid).unwrap();
+        assert!(invalid.approval(&nodes).is_none());
+    }
     assert_eq!(args.selected(&nodes).unwrap().len(), 5000);
     assert!(args.preapproved(&nodes));
     nodes
@@ -660,6 +668,9 @@ fn group_permissions_are_checked_for_all_5000_members() {
         .management
         .node_auto = Some(false);
     assert!(!args.preapproved(&nodes));
+    let mut independent = args;
+    independent.independent = true;
+    assert!(!independent.preapproved(&nodes));
 }
 
 #[test]

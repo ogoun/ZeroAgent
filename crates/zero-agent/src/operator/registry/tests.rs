@@ -287,6 +287,272 @@ async fn contact_all(nodes: Vec<Operator>) -> Vec<Operator> {
     ready
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn independent_group_preserves_skips_and_never_resubmits() {
+    exercise_independent(3).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+#[ignore = "5000 TLS workers and paged console receipts, run in release mode"]
+async fn independent_5000() {
+    exercise_independent(5000).await
+}
+
+async fn exercise_independent(count: usize) {
+    use super::super::{fleet, probe};
+    use serde_json::json;
+    use za_operator::{ConsoleMode, ConsoleResult, Inventory, Management, Platform, Report};
+    let temp = Home::new();
+    let dir = &temp.0;
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = socket.local_addr().unwrap();
+    let info = Inventory {
+        platform: Platform::Debian,
+        console: Some(ConsoleMode::Confirm),
+        ..Default::default()
+    };
+    // First worker was seen by a previous controller, well outside the contact window.
+    let at = now().unwrap() - 900;
+    let mut profile = Profile::open(dir, CONTROLLER, Controller::new).unwrap();
+    let ticket = profile.data.invite("absent", at).unwrap();
+    let mut absent = Operator::from_invite(address, &ticket, at).unwrap();
+    let accept = async {
+        for _ in 0..2 {
+            let req = profile
+                .data
+                .receive(socket.accept().await.unwrap().0, at)
+                .await
+                .unwrap();
+            profile
+                .data
+                .authorize(req, at)
+                .unwrap()
+                .send()
+                .await
+                .unwrap();
+        }
+    };
+    let (_, joined) = tokio::join!(accept, absent.check_in(at, info.clone()));
+    assert!(joined.unwrap().is_none());
+    profile.save(dir).unwrap();
+    let mut db = Registry::open(dir, false).unwrap();
+    let mut workers = Vec::new();
+    let t = Instant::now();
+    for i in 1..count {
+        let at = now().unwrap();
+        let name = format!("lab-{i:05}");
+        let token = db.issue(&name, at).unwrap().0;
+        workers.push(Operator::from_invite(address, &token, at).unwrap());
+    }
+    let server = tokio::spawn({
+        let home = dir.clone();
+        async move { serve(&home, socket).await }
+    });
+    let mut active = JoinSet::new();
+    let mut ready = Vec::new();
+    for mut node in workers {
+        let info = info.clone();
+        active.spawn(async move {
+            assert!(node.check_in(now().unwrap(), info).await.unwrap().is_none());
+            node
+        });
+        if active.len() >= 64 {
+            ready.push(active.join_next().await.unwrap().unwrap());
+        }
+    }
+    while let Some(node) = active.join_next().await {
+        ready.push(node.unwrap());
+    }
+    eprintln!("{count} enrollments {:?}", t.elapsed());
+    let t = Instant::now();
+    let tx = db.db.unchecked_transaction().unwrap();
+    for row in db.list().unwrap() {
+        let name = &row.name;
+        let mut hub = db.node(name).unwrap();
+        hub.assign(name, "p", Some(("trust", name))).unwrap();
+        hub.manage(
+            name,
+            Management {
+                group: Some("lab".into()),
+                group_auto: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        if name == "lab-00001" {
+            hub.console(
+                name,
+                za_operator::Console {
+                    platform: Platform::Debian,
+                    text: "echo prior".into(),
+                    maintenance: None,
+                },
+                now().unwrap(),
+                11,
+                Some(name),
+                "previous",
+            )
+            .unwrap();
+        }
+        let record = hub.take_records().remove(name).unwrap();
+        write_row(&tx, name, &record).unwrap();
+        sync_projects(&tx, name, &record).unwrap();
+    }
+    tx.commit().unwrap();
+    if count > 1000 {
+        // Refresh contacts after setup. Never pretend that a stale poll is fresh.
+        let mut pool = JoinSet::new();
+        let mut fresh = Vec::new();
+        for mut node in ready {
+            if node.name() == "lab-00001" {
+                fresh.push(node);
+                continue;
+            }
+            let info = info.clone();
+            pool.spawn(async move {
+                assert!(node.check_in(now().unwrap(), info).await.unwrap().is_none());
+                node
+            });
+            if pool.len() >= 64 {
+                fresh.push(pool.join_next().await.unwrap().unwrap());
+            }
+        }
+        while let Some(n) = pool.join_next().await {
+            fresh.push(n.unwrap());
+        }
+        ready = fresh;
+    }
+    eprintln!("assign and refresh {:?}", t.elapsed());
+    let nodes = fleet::members(&db.project("p").unwrap(), "p", "trust");
+    let mut args: fleet::Args = serde_json::from_value(
+        json!({"node":"*","group":"lab","action":"command","command":"echo verify"}),
+    )
+    .unwrap();
+    let scope = Some(("p", "trust"));
+    assert_eq!(nodes.len(), count);
+    assert!(args.preapproved(&nodes));
+    let atomic = probe::command(&db, &args, &nodes, scope, "run", "atomic").unwrap();
+    assert_eq!(atomic["queued"], 0);
+    args.independent = true;
+    assert!(args.preapproved(&nodes));
+    let t = Instant::now();
+    let work = tokio::task::spawn_blocking({
+        let dir = dir.clone();
+        let args = args.clone();
+        let nodes = nodes.clone();
+        move || {
+            probe::command(
+                &Registry::open(&dir, false).unwrap(),
+                &args,
+                &nodes,
+                scope,
+                "run",
+                "dispatch",
+            )
+        }
+    });
+    let started = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        loop {
+            if db.node("lab-00002").unwrap().pending_command(
+                "lab-00002",
+                probe::command_batch("dispatch"),
+                "run",
+            ) {
+                break true;
+            }
+            if work.is_finished() {
+                break false;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(started, "worker did not receive a queue entry");
+    eprintln!("dispatch {:?}", t.elapsed());
+    let t = Instant::now();
+    let mut pool = JoinSet::new();
+    let mut received = 0;
+    for mut node in ready {
+        let info = info.clone();
+        pool.spawn(async move {
+            let job = node.check_in(now().unwrap(), info).await.unwrap().unwrap();
+            let prior = node.name() == "lab-00001";
+            assert_eq!(
+                node.take_command().unwrap().text,
+                if prior { "echo prior" } else { "echo verify" }
+            );
+            node.complete(
+                job,
+                Report::Command(ConsoleResult {
+                    code: 0,
+                    stdout: "fixture".into(),
+                    stderr: String::new(),
+                    truncated: false,
+                }),
+            )
+            .unwrap();
+            node.deliver().await.unwrap();
+            !prior
+        });
+        if pool.len() >= 64 {
+            received += usize::from(pool.join_next().await.unwrap().unwrap());
+        }
+    }
+    while let Some(ok) = pool.join_next().await {
+        received += usize::from(ok.unwrap());
+    }
+    assert_eq!(received, count - 2);
+    eprintln!(
+        "{received} deliveries and synthetic receipts {:?}",
+        t.elapsed()
+    );
+    let first = work.await.unwrap().unwrap();
+    assert_eq!(first["queued"], count - 2);
+    assert_eq!(first["skipped"], 2);
+    assert_eq!(first["nodes"][0]["result"], "offline");
+    assert_eq!(first["nodes"][1]["result"], "busy");
+    assert!(
+        absent
+            .check_in(now().unwrap(), info)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    drop(db);
+    let db = Registry::open(dir, false).unwrap();
+    assert_eq!(
+        probe::command(&db, &args, &nodes, scope, "run", "dispatch"),
+        Err(Error::Duplicate)
+    );
+    let t = Instant::now();
+    let mut offset = 0;
+    let mut pages = 0;
+    loop {
+        let report:fleet::Args=serde_json::from_value(json!({"node":"*","group":"lab","action":"report","batch":first["batch"],"offset":offset})).unwrap();
+        let page = probe::command(&db, &report, &nodes, scope, "run", "check").unwrap();
+        assert_eq!(page["total"], count);
+        for row in page["nodes"].as_array().unwrap() {
+            if offset < 2 {
+                assert_eq!(row["not_queued"], true);
+                assert_eq!(row, &first["nodes"][offset]);
+            } else {
+                assert_eq!(row["result"]["command"]["code"], 0);
+            }
+            offset += 1;
+        }
+        pages += 1;
+        if page["next_offset"].is_null() {
+            break;
+        }
+        assert_eq!(page["next_offset"], offset);
+    }
+    assert_eq!(offset, count);
+    eprintln!("{pages} report pages after reopening {:?}", t.elapsed());
+    server.abort();
+    let _ = server.await;
+}
+
 async fn exercise_fleet(count: usize) {
     let tmp = Home::new();
     let home = tmp.0.as_path();

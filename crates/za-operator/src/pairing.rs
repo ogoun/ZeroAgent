@@ -68,8 +68,25 @@ pub struct Record {
     projects: BTreeMap<String, Grant>,
     #[serde(default)]
     queue: Queue,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    skipped: Vec<Skipped>,
     #[serde(default)]
     details: crate::Details,
+}
+
+/// Only recorded by the controller inside the atomic dispatch transaction.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub enum CommandSkip {
+    Offline(u64),
+    Busy,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Skipped {
+    batch: u64,
+    owner: String,
+    grant: String,
+    reason: CommandSkip,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -368,6 +385,53 @@ impl Controller {
         self.queue(name)?
             .console(cmd, now, batch, grant.unwrap_or_default(), owner)
     }
+    /// Persist a non-delivery separately from worker receipts. A missing
+    /// receipt never means that execution can safely be retried.
+    pub fn skip_command(
+        &mut self,
+        name: &str,
+        batch: u64,
+        owner: &str,
+        grant: &str,
+        reason: CommandSkip,
+    ) -> Result<()> {
+        let node = self.nodes.get_mut(name).ok_or(Error::Changed)?;
+        if !node.projects.values().any(|g| g.version == grant)
+            || owner.is_empty()
+            || owner.len() > 64
+        {
+            return Err(Error::Changed);
+        }
+        // Match the history bound for console commands. An older missing
+        // entry will be reported as unknown, never as success.
+        if node.skipped.len() >= 64 {
+            node.skipped.remove(0);
+        }
+        node.skipped.push(Skipped {
+            batch,
+            owner: owner.into(),
+            grant: grant.into(),
+            reason,
+        });
+        Ok(())
+    }
+
+    pub fn command_skip(
+        &self,
+        name: &str,
+        batch: u64,
+        owner: &str,
+        grant: &str,
+    ) -> Option<CommandSkip> {
+        self.nodes
+            .get(name)?
+            .skipped
+            .iter()
+            .rev()
+            .find(|s| s.batch == batch && s.owner == owner && s.grant == grant)
+            .map(|s| s.reason)
+    }
+
     /// A resumed run may wait for its own pending job without submitting it again.
     pub fn pending_command(&self, name: &str, batch: u64, owner: &str) -> bool {
         self.nodes
@@ -487,6 +551,11 @@ impl Controller {
             .then_some(grant.version.as_str())
     }
 
+    /// Avoid building the full directory when rechecking a single enrollment.
+    pub fn node_status(&self, name: &str) -> Option<Status> {
+        self.nodes.get(name).map(|record| record.status(name))
+    }
+
     pub fn status(&self) -> Vec<Status> {
         self.nodes
             .iter()
@@ -522,6 +591,7 @@ impl Controller {
                 phase: Phase::Pending { until },
                 projects: BTreeMap::new(),
                 queue: Queue::default(),
+                skipped: Vec::new(),
                 details: Default::default(),
             },
         );
@@ -607,6 +677,7 @@ impl Controller {
                         phase: Phase::Paired { seen: None },
                         projects: BTreeMap::new(),
                         queue: Queue::default(),
+                        skipped: Vec::new(),
                         details: Default::default(),
                     },
                 );

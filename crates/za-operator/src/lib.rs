@@ -14,7 +14,7 @@ pub use queue::{
     ServiceState,
 };
 mod transport;
-pub use pairing::{Controller, Listener, Operator, Record, Request, Response, Status};
+pub use pairing::{CommandSkip, Controller, Listener, Operator, Record, Request, Response, Status};
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Error {

@@ -32,6 +32,8 @@ impl Page {
             if result["command"]["code"].is_i64()
                 || result["exit"]["code"].is_i64()
                 || matches!(result.as_str(), Some("failed" | "denied" | "unsupported"))
+                || (row["not_queued"] == true
+                    && matches!(result.as_str(), Some("offline" | "busy")))
             {
                 received.push(super::digest(row["name"].as_str()?));
             }
@@ -223,6 +225,24 @@ mod tests {
         );
         out.command_ok = Some(false);
         Page::capture(&out, submitted).unwrap()
+    }
+
+    #[test]
+    fn only_a_recorded_non_delivery_resolves_an_offline_row() {
+        let mut state = State::default();
+        let a = json!({"name":"alpha","result":"busy","not_queued":true});
+        let mut b = json!({"name":"bravo","result":"offline"});
+        state.observe(&[page(1, true, json!([a, b]))], &[], true);
+        assert!(matches!(
+            state.finish(None, false, false, true),
+            Verdict::Retry(_)
+        ));
+        b["not_queued"] = json!(true);
+        state.observe(&[page(1, false, json!([b]))], &[], true);
+        assert!(matches!(
+            state.finish(None, false, false, true),
+            Verdict::Accepted
+        ));
     }
 
     #[test]

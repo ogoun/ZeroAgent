@@ -22,6 +22,8 @@ pub(crate) struct Args {
     pub recipe: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub independent: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maintenance: Option<za_operator::Maintenance>,
     #[serde(default)]
@@ -119,7 +121,7 @@ pub(super) struct Member {
 pub(super) type Members = BTreeMap<String, Member>;
 
 pub(super) fn direct_member(hub: &Controller, name: &str) -> Option<Members> {
-    let node = hub.status().into_iter().find(|s| s.name == name)?;
+    let node = hub.node_status(name)?;
     let member = Member {
         binding: node.binding,
         grant: String::new(),
@@ -409,6 +411,8 @@ impl Args {
         let recipe = matches!(self.action, RecipeOnce | RecipeDaily | RecipeWeekly);
         if self.recipe.is_some() != recipe
             || self.command.is_some() != (self.action == Command)
+            || (self.independent
+                && (self.action != Command || self.single() || self.maintenance.is_some()))
             || self.maintenance.is_some() && (self.action != Command || !self.single())
             || self.service.is_some() != matches!(self.action, ServiceStatus | ServicePaths)
             || self.recipe.as_ref().is_some_and(|s| !za_operator::label(s))
@@ -502,6 +506,17 @@ impl Args {
                 ));
             }
             let line = cmd.text;
+            if self.independent {
+                return Some(if ru {
+                    format!(
+                        "Выполнить один раз на доступных узлах [{names}] через {shell}? Пропустить занятые и недоступные узлы. Права учётной записи Оператора. Вывод получит модель.\n{line}"
+                    )
+                } else {
+                    format!(
+                        "Run once on available nodes in [{names}] via {shell}? Skip busy and offline nodes. Uses the Operator account. Output goes to the model.\n{line}"
+                    )
+                });
+            }
             return Some(if ru {
                 format!(
                     "Выполнить один раз на узлах [{names}] через {shell}? Права учётной записи Оператора. Вывод получит модель.\n{line}"
