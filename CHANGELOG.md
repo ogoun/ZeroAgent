@@ -6,6 +6,7 @@
 
 ## [0.0.7] - 2026-12-26
 
+- Closing a task after a private file read now marks the ZeroAIMemory session as ended without publishing private text, commands or paths.
 - Full access opens the editable project memory dialog even when the ready notification precedes the command response.
 - Choose **Don't ask for this task** in a pending approval or enter `/mode unattended` before a task such as `/goal <task>`. In a trusted project this covers routine local commands and file access, including paths outside the project. Ordinary Auto and saved folder defaults keep their existing scope.
 - The permission follows the task across a pause. A new task or a recovery copy does not inherit it. Critical operations, explicit rules, protected paths and Operator permissions still apply.

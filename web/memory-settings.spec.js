@@ -48,6 +48,21 @@ const fixture=async()=>{
     const ok=!state.revoked&&req.headers.authorization==='Bearer '+token;
     hits.push({path:req.url,auth:!!req.headers.authorization,ok,machine:req.headers['x-zam-machine']});
     const registration=req.url==='/api/v1/sessions';
+    if(ok&&state.closures&&req.url.startsWith('/api/v1/sessions/')){
+      const id=req.url.split('/')[4];
+      if(req.method==='PATCH'){
+        let payload='';
+        for await(const part of req)payload+=part;
+        state.closures.push({id,body:JSON.parse(payload)});
+        const fail=state.offline;
+        res.writeHead(fail?403:200,{'content-type':fail?'application/problem+json':'application/json'});
+        return res.end(fail?'{"title":"Rejected","status":403}':'{}');
+      }
+      if(req.method==='GET'&&state.first?.id===id){
+        res.writeHead(200,{'content-type':'application/json'});
+        return res.end(JSON.stringify(state.first));
+      }
+    }
     const entry=req.method==='POST'&&req.url.endsWith('/entries');
     if(ok&&(entry||req.method==='PUT'&&req.url.endsWith('/snapshot'))){
       let payload='';
@@ -290,6 +305,51 @@ test('node chat uses selected memory, writes in this solution and keeps local to
       expect(state.snapshots.at(-1).body.data.commands).toEqual([{cmd:'operator_task command',failed:false}]);
       expect(JSON.stringify([state.snapshots,state.entries,state.recalls])).not.toContain(marker);
     },{script:true,memory:srv,operatorListen:'127.0.0.1:0'});
+  }finally{srv.stop()}
+});
+
+for(const retry of [false,true])test('external file stays private while the memory session closes, retry '+retry,async({page},info)=>{
+  test.setTimeout(65000);
+  const srv=await fixture(), state=srv.state, marker='private-'+randomUUID();
+  state.features=['m6','snapshot','recall_timeout'];
+  state.closures=[];
+  state.offline=retry;
+  const path=info.outputPath('outside.csv');
+  writeFileSync(path,marker);
+  const ask=async text=>{
+    const input=page.getByLabel('Задача',{exact:true});
+    await input.fill(text);
+    await input.press('Enter');
+  };
+  try{
+    await withLocalModel(page,info,()=>({index:0,id:'read',type:'function',
+      function:{name:'read',arguments:JSON.stringify({path})}}),async({ready})=>{
+      await ask('/memory full');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      const mode=page.getByLabel('Режим работы');
+      await mode.selectOption('unattended');
+      await expect(mode).toHaveValue('unattended');
+      await ask('Прочитай файл для отчёта.');
+      await expect(page.locator('.feed')).toContainText('Ответ принят',{timeout:15000});
+      await ready();
+      const first=state.first=state.session;
+      expect(state.closures).toEqual([{id:first.id,body:{ended:true}}]);
+      expect(state.snapshots).toHaveLength(0);
+      if(retry){
+        state.offline=false;
+        await mode.selectOption('unattended');
+        await expect(mode).toHaveValue('unattended');
+        await ask('Сравни материалы снова.');
+        await expect.poll(()=>state.closures.length,{timeout:15000}).toBe(3);
+        await ready();
+        expect(state.closures.filter(x=>x.id===first.id)).toHaveLength(2);
+        expect(state.closures.every(x=>JSON.stringify(x.body)==='{"ended":true}')).toBe(true);
+        expect(state.snapshots).toHaveLength(0);
+      }
+      expect(JSON.stringify(state)).not.toContain(marker);
+      expect(JSON.stringify(state)).not.toContain('outside.csv');
+    },{memory:srv});
   }finally{srv.stop()}
 });
 

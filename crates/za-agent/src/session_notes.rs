@@ -553,7 +553,15 @@ async fn handoff(deps: &LoopDeps, st: &LoopState, trigger: &str) -> Option<Strin
 }
 
 pub(crate) async fn send(deps: &LoopDeps, st: &mut LoopState, trigger: &'static str) {
-    if !active(st) || !deps.memory.can_write() || st.exposure.private {
+    if !active(st) || !deps.memory.can_write() {
+        return;
+    }
+    // A project session may already exist when a later tool reads private
+    // material. Close it without sending a note, file hashes or a task patch.
+    if st.exposure.private {
+        if trigger == snapshot_trigger::SESSION_END {
+            close(deps, st.run).await;
+        }
         return;
     }
     let candidate = candidate(deps, st, trigger).await;
@@ -628,10 +636,16 @@ pub(crate) async fn send(deps: &LoopDeps, st: &mut LoopState, trigger: &'static 
         // отменить более позднюю перепроверку из другой сессии.
         m.hashes.clear();
     }
-    if end && deps.memory.end_session(st.run, true).await {
+    if end {
+        close(deps, st.run).await;
+    }
+}
+
+async fn close(deps: &LoopDeps, run: za_protocol::RunId) {
+    if deps.memory.end_session(run, true).await {
         let _ = append(
             &deps.journal,
-            st.run,
+            run,
             Actor::Runtime,
             EventKind::MemorySessionEnded,
             json!({"ended":true}),

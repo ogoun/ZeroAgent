@@ -24,11 +24,30 @@ pub(super) async fn catch_up(
     let Some((_, saved)) = store.latest_snapshot(id).await? else {
         return Ok(());
     };
+    let private = saved["exposure"]["private"] == true;
     if saved["trusted"] != true
-        || saved["exposure"]["private"] == true
+        || (private && !ended)
         || saved["memory"]["recall_scope"] != scope
         || !port.previous_session(id).await
     {
+        return Ok(());
+    }
+    let event = |kind, payload| NewEvent {
+        run_id: id,
+        parent_seq: None,
+        actor: Actor::Runtime,
+        kind,
+        payload,
+        tainted: false,
+    };
+    // A previous close may have failed while offline. A private run
+    // must not enter the snapshot path even when retrying finalization.
+    if private {
+        if port.end_session(id, true).await {
+            store
+                .append(event(EventKind::MemorySessionEnded, json!({"ended":true})))
+                .await?;
+        }
         return Ok(());
     }
     let m = &saved["memory"];
@@ -74,14 +93,6 @@ pub(super) async fn catch_up(
     let status = note.status;
     let result = port.session_note(id, note).await;
     if result.sent {
-        let event = |kind, payload| NewEvent {
-            run_id: id,
-            parent_seq: None,
-            actor: Actor::Runtime,
-            kind,
-            payload,
-            tainted: false,
-        };
         store.append(event(EventKind::MemorySnapshotSent,json!({"trigger":snapshot_trigger::CATCH_UP,"sent":true,"status":status,"warnings":result.warnings}))).await?;
         if ended && port.end_session(id, true).await {
             store
