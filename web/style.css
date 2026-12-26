@@ -42,7 +42,6 @@ header{height:72px;padding:0 30px;border-bottom:1px solid var(--line)}
 .badge i{width:7px;height:7px;background:currentColor;border-radius:50%}
 .offline,.waiting,[role=alert]{color:var(--warning)!important}
 .welcome,footer,.feed{width:min(810px,calc(100% - 56px));margin:0 auto;overflow-wrap:anywhere}
-.memory_session a{display:inline-block;padding:8px 0;color:var(--accent);font-weight:600;text-underline-offset:3px}
 .welcome{padding:clamp(34px,17vh,200px) 0 40px}
 .welcome .eyebrow{color:var(--accent);font-weight:700}
 .welcome h1{font-weight:600;letter-spacing:-1.6px;line-height:1.2;font-size:clamp(30px,4vw,47px);margin:9px 0}

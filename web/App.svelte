@@ -170,7 +170,14 @@
     ['Найти в сети', '/skill research-with-citations Найди первоисточники по теме '],
   ];
 
+  // A ready event can beat the reply POST. Open the picker for that
+  // question once it can accept changes, never as a read-only task view.
+  let pendingPicker;
   $effect(()=>{
+    if(allowed && pendingPicker===question.id){
+      pendingPicker=0;
+      projectMemory();
+    }
     if (!allowed && !viewId) find('.commands,.utilities')?.close();
     if (!online || general || (question && !ready)) find('.explorer,.agenda')?.close();
     const waiting=question && !ready;
@@ -224,8 +231,10 @@
     else if (['ready','question','confirm','form'].includes(kind)) {
       item.hold=kind==='confirm' && field && (document.activeElement===field || !!draft);
       reply=''; question=item;
-      if (kind==='ready' && session.picker) tick().then(()=>question?.id===id && projectMemory());
-      else if (kind==='ready' && focusInput) tick().then(()=>field?.focus());
+      if(kind==='ready'){
+        if(session.picker)pendingPicker=id;
+        else if(focusInput)tick().then(()=>field?.focus());
+      }
     } else if (kind==='running') {active=id; local=!!text; offline=false; acceptsInput=false; correction=false;stopRequest=null;showTree=false;}
     else if (kind==='memory_l0') offline=text || 'без чтения в этой задаче';
     else if (kind==='steer') acceptsInput=true;

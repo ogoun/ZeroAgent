@@ -1,3 +1,4 @@
+.memory_session a{display:inline-block;padding:8px 0;color:var(--accent);font-weight:600;text-underline-offset:3px}
 .calendar ol{list-style:none;padding:0;margin:6px 0}
 .calendar li{padding:9px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
 .calendar b{color:var(--accent)}

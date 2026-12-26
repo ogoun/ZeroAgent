@@ -338,7 +338,20 @@ test('project memory keeps the working directory, transfer draft, rights and per
       await expect(input).toHaveValue('Не потеряй черновик');
       await input.fill('');
       await page.setViewportSize({width:360,height:740});
-      await open('Полный доступ');
+      // Let the ready event arrive while the command POST is still in flight.
+      let acknowledge;
+      const gate=new Promise(resolve=>{acknowledge=resolve});
+      await page.route('**/api/act',async route=>{
+        const response=await route.fetch();
+        await gate;
+        await route.fulfill({response});
+      },{times:1});
+      try{
+        await open('Полный доступ');
+        await expect(page.locator('.feed')).toContainText('/memory full');
+        await expect(page.locator('.badge')).toHaveText('Готов к работе');
+        await expect(modal).toHaveCount(0);
+      }finally{acknowledge()}
       await expect(modal).toHaveAccessibleName(connect);
       await expect(access).toHaveValue('full');
       const picker=modal.getByLabel('Решение проекта');

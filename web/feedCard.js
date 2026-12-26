@@ -5,12 +5,14 @@ function add(parent,tag,text){
   parent.append(node);
   return node;
 }
-function calendar(node,data){
+function loadStyles(){
   if(!document.getElementById('calendar-style')){
     const link=document.createElement('link');
     link.id='calendar-style';link.rel='stylesheet';link.href='/feedCard.css';
     document.head.append(link);
   }
+}
+function calendar(node,data){
   node.open=true;
   add(node,'summary',data.heading);
   add(node,'small',data.note);
@@ -88,6 +90,7 @@ function brief(node,{run,status,issues,rest,facts,offline}){
 }
 window.feedCard=(node,{kind,text})=>{
   node.replaceChildren();
+  if(kind!=='brief')loadStyles();
   if(kind==='memory_session'){
     try {
       const url=new URL(text);
