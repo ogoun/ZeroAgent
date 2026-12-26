@@ -1437,6 +1437,52 @@ async fn untrusted_never_reads_git_checkpoints() {
     assert_eq!(stub.calls(), 0);
 }
 
+/// A failed health probe must leave the last good checkpoint available for rollback.
+#[tokio::test]
+async fn failed_git_probe_preserves_checkpoint_history() {
+    struct ProbeFailure(za_jail::Exit);
+    impl Runner for ProbeFailure {
+        fn run(&self, spec: CommandSpec) -> BoxFuture<'static, Result<Output, RunnerError>> {
+            assert!(
+                spec.args
+                    .ends_with(&["rev-parse".into(), "--git-dir".into()])
+            );
+            let exit = self.0.clone();
+            Box::pin(async move {
+                Ok(Output {
+                    exit,
+                    stdout: String::new(),
+                    stdout_raw: Some(Vec::new()),
+                    stderr: "fatal: unable to access repository: Permission denied".into(),
+                    stdout_truncated: false,
+                    stderr_truncated: false,
+                    background_killed: false,
+                    duration: Duration::ZERO,
+                })
+            })
+        }
+    }
+
+    let c = case("failed-probe");
+    c.init();
+    c.write("a.txt", "original\n");
+    let cp = create(&c.ck(), c.req(ToolKind::Exec, true, RunId::new(), 1)).await;
+    assert_eq!(cp.kind, checkpoint_kind::GIT);
+    c.write("a.txt", "changed\n");
+    for exit in [
+        za_jail::Exit::Timeout,
+        za_jail::Exit::Signal(9),
+        za_jail::Exit::Code(128),
+    ] {
+        let failed =
+            GitCheckpointer::new(Arc::new(ProbeFailure(exit)), c.home.clone(), c.run_roots());
+        assert!(restore(&failed, &c.root(), &cp, true, true).await.is_err());
+        assert_eq!(c.read("a.txt"), b"changed\n");
+    }
+    restore(&c.ck(), &c.root(), &cp, true, true).await.unwrap();
+    assert_eq!(c.read("a.txt"), b"original\n");
+}
+
 /// Чекпоинт «до» (I1): git не успел — копии всех файлов, которые тронет восстановление;
 /// по ней состояние возвращается целиком. Без возможности сделать «до» — отказ.
 #[tokio::test]

@@ -118,6 +118,8 @@ enum GitFail {
     Io(String),
     /// Предел вызова.
     Timeout,
+    /// Git explicitly rejected the private repository during the health probe.
+    NotRepository(String),
     /// Ненулевой код или сигнал.
     Failed(String),
 }
@@ -131,13 +133,15 @@ impl GitFail {
             GitFail::Failed(e) if e.contains("dubious ownership") => {
                 checkpoint_reason::GIT_UNSAFE_DIRECTORY
             }
-            GitFail::Failed(_) => checkpoint_reason::GIT_ERROR,
+            GitFail::NotRepository(_) | GitFail::Failed(_) => checkpoint_reason::GIT_ERROR,
         }
     }
 
     fn text(&self) -> String {
         match self {
-            GitFail::Spawn(e) | GitFail::Io(e) | GitFail::Failed(e) => e.clone(),
+            GitFail::Spawn(e) | GitFail::Io(e) | GitFail::NotRepository(e) | GitFail::Failed(e) => {
+                e.clone()
+            }
             GitFail::Timeout => "превышен предел времени".into(),
         }
     }
@@ -270,14 +274,26 @@ impl Session {
             return Ok(());
         }
         let safe = self.safe().await.map_err(|e| GitFail::Io(e.to_string()))?;
-        let has_head = std::fs::symlink_metadata(safe.git_dir.join("HEAD")).is_ok();
-        let healthy = has_head
-            && self
+        // A timeout during backup must never move the very repository we
+        // need to restore. Only a missing HEAD or a confirmed invalid repo
+        // permits reinitialization. Propagate transient errors to the caller.
+        let healthy = match std::fs::symlink_metadata(safe.git_dir.join("HEAD")) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+            Err(e) => return Err(GitFail::Io(e.to_string())),
+            Ok(_) => match self
                 .exec(repo, &["rev-parse", "--git-dir"], Call::default(), &[])
                 .await
-                .is_ok();
+            {
+                Ok(_) => true,
+                Err(GitFail::NotRepository(_)) => false,
+                Err(e) => return Err(e),
+            },
+        };
         if !healthy {
-            let empty = std::fs::read_dir(&safe.git_dir).is_ok_and(|mut d| d.next().is_none());
+            let empty = std::fs::read_dir(&safe.git_dir)
+                .and_then(|mut d| d.next().transpose())
+                .map_err(|e| GitFail::Io(e.to_string()))?
+                .is_none();
             if !empty {
                 // Повреждённое хранилище (N12): в сторону, не удаляется молча.
                 let aside = safe
@@ -433,6 +449,14 @@ impl Session {
             )));
         }
         if code != 0 && !ok.contains(&code) {
+            // LC_ALL=C above. Exit 128 alone also covers access and I/O errors.
+            if code == 128
+                && args == ["rev-parse", "--git-dir"]
+                && out.stderr.starts_with("fatal: not a git repository:")
+                && !out.stderr_truncated
+            {
+                return Err(GitFail::NotRepository(out.stderr.trim().into()));
+            }
             return Err(GitFail::Failed(format!(
                 "git {} (код {code}): {}",
                 shown(),

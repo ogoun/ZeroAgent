@@ -8,6 +8,7 @@
 
 - Start a multi-step task with `/goal <task>`. The agent checks the plan and pending Operator results before finishing. It pauses for missing input, approvals or stalled progress and respects the configured limits.
 - The agent waits for active Operator commands and checks outstanding receipts by batch ID without repeating the command.
+- A timeout or interrupted Git check during backup no longer moves checkpoint history out of reach before a restore.
 - In the web chat, press ↑ in an empty message box to recall sent text, ↓ to return and Enter to send. History stays separate by project and survives page reloads during a session.
 - Operator self-updates no longer interrupt inventory, commands, result checks or follow-up messages when node identities, permissions and execution capabilities stay the same.
 
