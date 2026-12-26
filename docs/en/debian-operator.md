@@ -6,13 +6,13 @@ The Operator is built into `bfg`. This check runs without a model, memory servic
 
 For manual registration with an invitation, follow all steps below.
 
-1. On Debian download the [Linux x86-64 archive](https://github.com/ogoun/ZeroAgent/releases/download/v0.0.3/ZeroAgent-0.0.3-linux-x86_64.tar.gz). Verify its checksum and [the unpacked package signature](release.md) before running it. Run the following in the download directory. Confirm that the first command reports `x86_64`. Back up any existing `~/.local/bin/bfg` before replacing it.
+1. On Debian download the [Linux x86-64 archive](https://github.com/ogoun/ZeroAgent/releases/download/v0.0.6/ZeroAgent-0.0.6-linux-x86_64.tar.gz). Verify its checksum and [the unpacked package signature](release.md) before running it. Run the following in the download directory. Confirm that the first command reports `x86_64`. Back up any existing `~/.local/bin/bfg` before replacing it.
 
 ```bash
 uname -m
-echo "34d1ab8adba21cecb4e13886f2a8d047a96d9540f0fe7c08faee84a43ea8d8d2  ZeroAgent-0.0.3-linux-x86_64.tar.gz" | sha256sum -c - &&
-tar -xzf ZeroAgent-0.0.3-linux-x86_64.tar.gz &&
-install -Dm755 ZeroAgent-0.0.3-linux-x86_64/bfg "$HOME/.local/bin/bfg" &&
+echo "a06f8b04b4837daec566c33b8a51b0c79d70ff30d2cb9ba8f1dfe55a3214b8a5  ZeroAgent-0.0.6-linux-x86_64.tar.gz" | sha256sum -c - &&
+tar -xzf ZeroAgent-0.0.6-linux-x86_64.tar.gz &&
+install -Dm755 ZeroAgent-0.0.6-linux-x86_64/bfg "$HOME/.local/bin/bfg" &&
 "$HOME/.local/bin/bfg" --version
 ```
 
