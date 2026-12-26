@@ -70,7 +70,10 @@ for(const pause of [true,false])test('recover an interrupted command once, witho
       await expect.poll(()=>started.get().n).toBe(pause?2:1);
       if(pause)expect(calls[1].at(-1).content).toContain('"online":false');
       // Capture the same durable pause request as closing bfg mid-command.
-      await new Promise(resolve=>setTimeout(resolve,800));
+      // tool.started precedes dispatch. Crash only after the actual durable enqueue.
+      await open();
+      await expect.poll(async()=>(await tasks()).schedules?.length,{timeout:15000}).toBe(1);
+      await page.keyboard.press('Escape');
       if(pause){
         await btn('Пауза').click();
         const paused=db.prepare("SELECT count(*) n FROM events WHERE kind='control.ack'");

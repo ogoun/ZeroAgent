@@ -514,33 +514,38 @@ impl Drop for DriveScope {
     }
 }
 
-/// Перечисляет локальные тома (`FindFirstVolumeW` и `GetDriveTypeW` внутри `sysinfo`,
-/// без `unsafe` у нас). Сетевые диски и `subst` томами не являются и в список не входят.
+/// Enumerate volume mount paths first. A mapped drive or SUBST alias alone
+/// is not a volume mount. Do not query filesystem metadata on unrelated media.
 #[cfg(windows)]
 fn list_local_drives() -> Vec<u8> {
-    let disks = match sysinfo::Disks::new_with_refreshed_list_specifics(
-        sysinfo::DiskRefreshKind::nothing(),
-    ) {
-        Ok(d) => d,
+    match mountpoints::mountpaths() {
+        Ok(paths) => paths
+            .iter()
+            .filter_map(|path| local_mount_letter(path, |root| winsafe::GetDriveType(Some(root))))
+            .collect(),
         Err(e) => {
-            tracing::warn!(error = %e, "локальные тома не перечислены");
-            return Vec::new();
+            tracing::warn!(error = ?e, "локальные тома не перечислены");
+            Vec::new()
         }
-    };
-    (&disks)
-        .into_iter()
-        .filter_map(|d| {
-            let mut c = d.mount_point().components();
-            match (c.next(), c.next(), c.next()) {
-                (Some(Component::Prefix(p)), Some(Component::RootDir), None) => match p.kind() {
-                    Prefix::Disk(l) | Prefix::VerbatimDisk(l) => Some(l.to_ascii_uppercase()),
-                    _ => None,
-                },
-                _ => None,
-            }
-        })
-        .collect()
+    }
 }
+
+#[cfg(windows)]
+fn local_mount_letter(path: &Path, kind: impl FnOnce(&str) -> winsafe::co::DRIVE) -> Option<u8> {
+    use winsafe::co::DRIVE;
+    let [letter, b':', b'\\'] = path.as_os_str().as_encoded_bytes() else {
+        return None;
+    };
+    if !letter.is_ascii_alphabetic() {
+        return None;
+    }
+    matches!(kind(path.to_str()?), DRIVE::FIXED | DRIVE::REMOVABLE)
+        .then(|| letter.to_ascii_uppercase())
+}
+
+#[cfg(all(test, windows))]
+#[path = "../tests/support/local_mount.rs"]
+mod local_mount_tests;
 
 /// Диск пути — локальный том (Ruling C1): подключённый сетевой диск и `subst` — отказ
 /// по типу диска, без обращения к нему (ни `canonicalize`, ни метаданных).

@@ -12,6 +12,7 @@
 - Independent group commands can skip busy or unreachable nodes and keep a record of each skip. Coordinated commands still require the whole group to be available for dispatch.
 - The controller checks each enrollment directly when queuing work on large groups.
 - Switching between journal views during a task now waits briefly for the previous read to finish.
+- On Windows, checking a project path no longer reads filesystem details on every drive. This prevents a slow unrelated disk from delaying Operator commands and project settings.
 
 ## [0.0.6] - 2026-12-26
 
