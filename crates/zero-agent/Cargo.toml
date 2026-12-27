@@ -79,7 +79,13 @@ rusqlite = { workspace = true, features = ["serialize", "limits", "hooks"] }
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-qrcodegen = "=1.8.0"
+tokio-tungstenite.workspace = true
+tokio-rustls.workspace = true
+rustls.workspace = true
+webpki-roots.workspace = true
+hyper = { workspace = true, features = ["server","http1"] }
+hyper-util = { workspace = true, features = ["tokio","service"] }
+tower-service = "0.3.3"
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Security_Cryptography_DataProtection", "Storage_Streams"] }

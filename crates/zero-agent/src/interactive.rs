@@ -490,7 +490,7 @@ fn approval_hint(p: &Value, auto: bool) -> &'static str {
     } else if p["name"] == crate::operator::tool::NAME {
         copy(
             "Node action. Set the node or group approval mode under Operator. Project Auto does not change it.",
-            "Действие на узле. Режим узла или группы меняется в разделе «Оператор». Авто для проекта на него не влияет.",
+            "Действие на узле. Режим узла или группы меняется в разделе «Узлы». Авто для проекта на него не влияет.",
         )
     } else if p["irreversible"] == serde_json::json!(["unparsed"]) {
         copy(

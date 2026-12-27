@@ -4,7 +4,7 @@ window.templates=async (parent,id,request,el)=>{
   if(!parent.open||document.querySelector('.templates'))return;
   if(!document.getElementById('templates-css')){
     const css=el(document.head,'link');
-    css.id='templates-css';css.rel='stylesheet';css.href='/templates.css';
+    css.id='templates-css';css.rel='stylesheet';css.href='./templates.css';
   }
   const dialog=el(document.body,'dialog','','palette prefs templates');
   dialog.setAttribute('aria-label',"Task templates");
@@ -37,7 +37,7 @@ window.templates=async (parent,id,request,el)=>{
   text.placeholder="Example: Review changes in {{folder}} and suggest tests.";
   el(editor,'small',"Use {{name}} for a placeholder. Field values are never saved.");
   const bar=el(editor,'nav','','prefs-actions');
-  const save=el(bar,'button',"Save"),remove=el(bar,'button',"Delete");
+  const save=el(bar,'button',"Save"),remove=el(bar,'button',"Remove");
   const fields=el(editor,'div');
   const insert=el(editor,'button',"Insert into task",'primary');
   const status=el(dialog,'p');

@@ -16,7 +16,7 @@ window.projectMemory=async(id,request,{session,field,feed,navigate},act,load)=>{
   if(document.querySelector('dialog[open]')||act&&!field?.isConnected)return;
   for(const name of ['memory','projectMemory'])if(!document.getElementById(name+'-style')){
     const css=document.createElement('link');
-    css.id=name+'-style';css.rel='stylesheet';css.href='/'+name+'.css';document.head.append(css);
+    css.id=name+'-style';css.rel='stylesheet';css.href='./'+name+'.css';document.head.append(css);
   }
   function el(root,tag,text='',cls=''){
     const n=document.createElement(tag);n.textContent=text;n.className=cls;root.append(n);return n;

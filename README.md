@@ -185,7 +185,7 @@ bfg operator autostart status
 bfg operator updates status
 ```
 
-**On the agent machine**, run `bfg operator list`. Look for the last response time beside `node-1`. Check the version under **Operator**. If you started a standalone `operator serve`, use the same address after restarting it. Once connected, the Operator downloads signed updates while idle. For group jobs, grant a trusted project access to the nodes.
+**On the agent machine**, run `bfg operator list`. Look for the last response time beside `node-1`. Check the version under **Nodes**. If you started a standalone `operator serve`, use the same address after restarting it. Once connected, the Operator downloads signed updates while idle. For group jobs, grant a trusted project access to the nodes.
 
 To run in the foreground, omit `--autostart` on first registration and run `bfg operator run` on the node. For an existing registration, use `bfg operator autostart enable` to start at boot. To disconnect, stop the worker, run `bfg operator revoke node-1` on the agent machine and `bfg operator forget node-1` on the node.
 
@@ -209,7 +209,7 @@ For a manual distribution, put the signed release for each target in `ZA_HOME/op
 
 #### Protect service maintenance
 
-Update the controller first, then the worker. In **Operator**, choose a node or select several, open **Maintenance protection** and enable it. Finish pending jobs and cancel recurring changes first. Existing registrations keep their previous policy until you enable protection. It also applies in automatic approval mode. With protection on, only built-in observations and recovery plans are allowed. A worker without plan support stays available for observations. Check `maintenance` (worker support) and `maintenance_required` (controller policy) in inventory.
+Update the controller first, then the worker. In **Nodes**, choose a node or select several, open **Maintenance protection** and enable it. Finish pending jobs and cancel recurring changes first. Existing registrations keep their previous policy until you enable protection. It also applies in automatic approval mode. With protection on, only built-in observations and recovery plans are allowed. A worker without plan support stays available for observations. Check `maintenance` (worker support) and `maintenance_required` (controller policy) in inventory.
 
 Before downtime, test a consistent backup and its restore on an isolated copy. For one exact node, the agent submits one `operator_task` with action `command`, the change script and a `maintenance` object. Review the entire plan together.
 
@@ -442,7 +442,7 @@ A pause and `/resume` keep the choice. A new task or recovery copy starts withou
 
 After an external file read, the task continues. Subsequent step text and the final reply stay in the local journal. With full memory access, the project session gets a closing marker without the external file contents. The marker alone does not establish that an operation succeeded.
 
-For a fleet, give the project access to the intended nodes. In **Operator**, verify the group, node overrides and **No confirmation** setting before leaving. An individual confirmation rule takes priority. Test a small group first. Ask the agent to check each result, continue independent work if one node fails and list unresolved nodes. Critical actions, explicit rules, changed access, missing information and budgets can still require intervention. The agent can try direct tools when it cannot verify shell syntax. Keep bfg and its model available.
+For a fleet, give the project access to the intended nodes. In **Nodes**, verify the group, node overrides and **No confirmation** setting before leaving. An individual confirmation rule takes priority. Test a small group first. Ask the agent to check each result, continue independent work if one node fails and list unresolved nodes. Critical actions, explicit rules, changed access, missing information and budgets can still require intervention. The agent can try direct tools when it cannot verify shell syntax. Keep bfg and its model available.
 
 **Select a specific number of nodes.** For example, “Check both nodes tagged lab” targets the two accessible nodes that share this label. With one or three matches, bfg asks you to check the selection before it sends work. The group stays within project permissions. A singular request still requires a unique name or tag.
 
@@ -464,7 +464,7 @@ An intermediate report needs no reply while the plan is moving forward. If a ste
 
 During a run, bfg asks the model to continue past interim reports, finish its plan and check the proposed result. A project can use a local plan without a memory server. If success requires a specific local command, use `/goal cargo test :: Fix the failing tests`. Use `/goal -- TEXT` for a description containing a literal `::`.
 
-Permissions, questions, pauses and budgets still apply. A blocker or repeated attempts to finish without progress stop the run. Check `/evidence` for the plan. For an outstanding Operator command check **Operator → Tasks** before trying it again. A successful command alone cannot confirm service health. Keep bfg running. Use `/resume` after a pause.
+Permissions, questions, pauses and budgets still apply. A blocker or repeated attempts to finish without progress stop the run. Check `/evidence` for the plan. For an outstanding Operator command check **Nodes → Tasks** before trying it again. A successful command alone cannot confirm service health. Keep bfg running. Use `/resume` after a pause.
 
 #### Check the result of an unattended task
 
@@ -475,7 +475,7 @@ Use copies of your files or an isolated group of nodes for a first run. Start a 
 | Analyst | `/goal Sum the amount column in ../rows.csv, write sum.json and reconcile the row count.` | For amounts 138, 109, 81 the total is 328. All three rows are accounted for. |
 | Developer | `/goal Fix addition in ../math.cjs. Run node check.cjs before reporting success.` | The test checks that 5 + 2 returns 7 and exits successfully. |
 | Designer | `/goal Change the fill of ../button.svg to #2688bc. Keep its size and rounded corners. Render it to check the result.` | Verify dimensions, center color and transparency at the corners. |
-| DevOps | `/goal Run echo GROUP_OK once on each Staging node. Work independently. List successes, skips, errors and unknown results separately.` | Disconnect one test node first. Check each node in **Operator → Tasks**. Reconnecting the skipped node must not start a command. |
+| DevOps | `/goal Run echo GROUP_OK once on each Staging node. Work independently. List successes, skips, errors and unknown results separately.` | Disconnect one test node first. Check each node in **Nodes → Tasks**. Reconnecting the skipped node must not start a command. |
 | Administrator | `/goal Set workers to 4 in ../workers.json. Validate the JSON and check that all other values are unchanged.` | Compare the parsed objects. Only the requested field should differ. |
 | Video editor | `/goal Use FFmpeg to export the first second of ../clip.mp4 as preview.mp4. Check both files with ffprobe.` | For a two-second source, the preview is one second and the source stays two seconds. |
 
@@ -485,14 +485,37 @@ For a large group, compare the number of unique node results with the intended g
 
 Open **☰** for project tools. Tap the project name to browse files. Use the arrow to send. On touch devices Enter adds a line, and Ctrl+Enter or ⌘+Enter sends the message. When the agent asks for confirmation, review the action and use the buttons. Typing a reason for declining disables approval.
 
-You can use the computer and one phone together, even during a task. The phone can send messages and approve actions. The QR code signs you in. For network access, the phone needs an SSH connection to the computer running `bfg ui`, which listens on loopback only.
+#### Connect from another device with Relay
 
-1. On the computer, open **☰ → Connect phone**. Check the address shown in the dialog. For a fixed port you can start a new session with `bfg ui --port 8765`.
-2. Connect to that computer in an SSH client on the phone. Add **local port forwarding**. For example, forward `127.0.0.1:8765` on your phone to `127.0.0.1:8765` on the computer. Use the actual UI port on both ends. Keep the tunnel open.
-3. On the computer, select **Create QR code**. Scan it on the phone and enter the eight digits shown on the computer within five minutes. If the camera cannot open the link, expand the link below the code and open it in your phone browser.
-4. To revoke access, choose **Connect phone → Disconnect phone** on the computer. The task continues.
+Run `bfg ui` in your project and keep it open. On the computer, choose **Relay → Add Relay**. The agent connects out over WSS. Only publish the Relay HTTPS address. Keep the agent’s UI port private.
 
-While a task runs, you can review **Settings**, **Operator** and project memory. **ZeroAIMemory session** opens a verified session in a new tab when a link is available. Under **Resources**, **Connect to nodes · Operator** lists managed hosts. **Models on other agents** lists shared models. **Agents** shows whether the local helper is participating and how many requests and tokens it used. Its usage is already included in the run totals.
+1. Choose a trusted Relay host. It can read session traffic. Anyone visiting the address can see agent names. Use a short public alias such as `office-pc`. Enter the public URL, for example `https://relay.example.org`, without a path. Both the browser and the agent need to reach it. Use a publicly trusted certificate.
+2. To install, choose SSH, enter the server IP and port, username and password or Ed25519 key. Verify the SSH host fingerprint before confirming. The installer needs a matching x64 build and permission to configure systemd on Linux or a startup task on Windows. The browser only needs HTTPS.
+3. Choose how to publish the service. With **Port forwarding · TLS**, set `0.0.0.0:8443` and provide the paths to the certificate chain and private key on the server. Forward TCP port 443 on the router to port 8443 on that host. Restart the service after replacing its certificate.
+4. For **Traefik · HTTPS**, let Traefik handle TLS. Route the entire host including WebSockets to the private HTTP port, preserving the Host header. Restrict access to that port to the proxy. This example assumes a configured certificate and [Traefik](https://doc.traefik.io/traefik/master/expose/overview/) running on the same host with access to its loopback interface.
+
+```yaml
+http:
+  routers:
+    bfg:
+      rule: "Host(`relay.example.org`)"
+      entryPoints: [websecure]
+      service: bfg
+      tls: {}
+  services:
+    bfg:
+      loadBalancer:
+        servers:
+          - url: http://127.0.0.1:8787
+```
+
+**Sign in.** Open the public address on the other device. Pick the agent, name the device and select **Request code**. Read the eight digits in the local UI or console. In the same browser, enter them and choose **Sign in** within five minutes. Five incorrect attempts invalidate the code. The browser can send messages and approve actions. Only share a code with a device you control.
+
+**Return or revoke access.** Open the Relay address again and select a remembered agent. Each sign-in lasts up to 30 days in that browser. Restarting `bfg ui` in the same folder and profile keeps the connection settings. On the computer, **Relay → Reset session** requires a new code. You can also remove one device, reset all sessions or disconnect this agent without stopping the task. **Uninstall service** on the installing computer stops the Relay for every agent and requires SSH again.
+
+**Add a second agent.** On the first computer, select **Key for another agent**. On the second, select **Relay → Add Relay → Connect existing Relay** and enter the same URL, a different alias and the key. Keep this key private. Each agent requires its own first sign-in.
+
+While a task runs, you can review **Settings**, **Nodes** and project memory. **ZeroAIMemory session** opens a verified session in a new tab when a link is available. Under **Resources**, **Connect to nodes · Operator** lists managed hosts. **Models on other agents** lists shared models. **Agents** shows whether the local helper is participating and how many requests and tokens it used. Its usage is already included in the run totals.
 
 ## Connect a model
 
@@ -570,7 +593,7 @@ Start llama.cpp on this computer and connect a local profile such as `local` abo
 
 Work sharing and cloud privacy checks run independently. Zero helper calls means the main model delegated no analysis. `bfg` checks data formats locally. For example, a plus sign and a long byte count in a calculation can look like a phone number. When a completed `bash` command matches a pattern, the cloud copy omits the arguments. If the output matches, the entire output stays local. The exit code is retained when available. The original remains in the local journal. These rules also apply when you continue with `/resume`.
 
-If an older version paused a task during such a calculation, open the same project and select the task with `/resume`. The resume summary now counts shell requests. The count alone cannot tell you which commands succeeded. For remote jobs, check **Operator → Tasks**.
+If an older version paused a task during such a calculation, open the same project and select the task with `/resume`. The resume summary now counts shell requests. The count alone cannot tell you which commands succeeded. For remote jobs, check **Nodes → Tasks**.
 
 | What you want | How it works |
 |---|---|
@@ -681,7 +704,7 @@ Open **Memory history** or run `/memory activity` to check a tool failure. The r
 
 In a trusted project with **Full memory** enabled (`/memory full`), type **Continue** in a new chat. A single compatible local pause reopens the original run. If several runs match, choose by goal, date and ID. In the terminal, enter `?1` to see the first candidate in detail. A model or mode change, or an unconfirmed Operator action, requires a choice. Use `/resume` for manual selection and `/history` for completed conversations. Use `/new` before an unrelated request.
 
-Since 0.0.4 the running version appears below the ZeroAgent logo. **Continue** checks saved task revisions against ZeroAIMemory before offering paused runs. The date describes a local run. A later conversation may have finished while the task itself is still in progress. If every pause for the same task and destination is out of date, bfg starts from the verified current step without replaying commands or copying approvals. If an operation has an unknown outcome, check its receipt in **Operator** first. An explicit `/resume` still checks the exact saved revision.
+Since 0.0.4 the running version appears below the ZeroAgent logo. **Continue** checks saved task revisions against ZeroAIMemory before offering paused runs. The date describes a local run. A later conversation may have finished while the task itself is still in progress. If every pause for the same task and destination is out of date, bfg starts from the verified current step without replaying commands or copying approvals. If an operation has an unknown outcome, check its receipt in **Nodes** first. An explicit `/resume` still checks the exact saved revision.
 
 Open the project in ZeroAIMemory and choose **Work in progress**. Expand a conversation to see its snapshots and, when available, the recorded messages and actions. Open the session in a new tab for details. An open session can also indicate a disconnected client. Checking the journal cannot launch a command.
 
@@ -691,7 +714,7 @@ The active request keeps the original goal and recent replies. In Full mode bfg 
 
 In a trusted project with Full memory, bfg keeps recent searches and records in the active context when space permits. It pairs your replies with the questions you answered. Before asking for clarification, bfg can check the project's records once per input and give the model a chance to revise its question. Look for **History before clarification** in `/memory activity`. This check requires automatic hints and project search. If the search is unavailable or inconclusive, the agent can still ask you. A dated result only confirms what was actually tested.
 
-The original local journal is required to resume the exact execution. On another computer, use the shared history to reconstruct progress and verify pending operations with **Operator → Tasks**. A snapshot alone cannot establish that an operation finished. Earlier approvals do not transfer to new actions.
+The original local journal is required to resume the exact execution. On another computer, use the shared history to reconstruct progress and verify pending operations with **Nodes → Tasks**. A snapshot alone cannot establish that an operation finished. Earlier approvals do not transfer to new actions.
 
 ## Permissions
 
@@ -699,12 +722,12 @@ The default `ask` mode asks before edits and commands. At **`[y/N]`**, enter `y`
 
 - Use `/mode auto` to allow routine edits and commands in a trusted folder. Destructive or unrecognized commands, requests outside granted access and explicit `ask` rules still need approval. Use `/mode ask` to return.
 - **During a local approval**, open **Skip routine approvals…**. **Auto for this task** approves the displayed action and handles routine local actions through the end of the task. **Auto for this folder** also remembers the setting for future sessions in this trusted folder. In the terminal, enter `/mode auto` or `/mode auto save` respectively at the approval prompt. **Yes (y)** approves only the displayed action.
-- **Before starting a task**, choose **Remember Auto for this folder…** under the message box or enter `/mode auto save` and confirm. To restore prompts for future tasks, use `/mode ask`, then `/mode save`. Manage node and group approvals separately under **Operator**.
+- **Before starting a task**, choose **Remember Auto for this folder…** under the message box or enter `/mode auto save` and confirm. To restore prompts for future tasks, use `/mode ask`, then `/mode save`. Manage node and group approvals separately under **Nodes**.
 - Use `/rule` at an edit prompt to authorize further edits of that one previously read file in a trusted project. Check the path before confirming. The permission ends at a manual pause, the end of the task or exit.
 - Use `/pause` to leave a decision pending, then `/resume` to choose a task in the same folder. Use `/history` to reopen a compatible completed conversation and `/new` to start a separate one.
 - **Compare tasks before choosing.** Expand a row in `/resume` or `/history` to see the saved request, time, status, model, step, memory mode and run ID. Paused tasks can also show up to five open plan items. Click **Continue** or **Open conversation** on the matching row. Press **Esc** to close the list. In the terminal, type `?2` to inspect the second entry, `2` to select it or press Enter on an empty line to cancel. Previewing a task makes no model request and runs no commands. Each row shows the last eight characters of the run ID. Copies show both IDs. Expand the row for the full values.
 - **Switch models while resuming.** The first button uses the saved model, even if the chat now shows another model. A second button appears when the current model differs and switching is safe between steps. In the terminal, enter `2+` to switch the second task to the selected model. Switching to a cloud endpoint requires confirmation because it receives the saved conversation and tool results.
-- **Recover after Cancel.** Use **Pause** or **Esc** during generation to keep the same run. **Cancel** ends that run. If you cancelled while waiting for the model and the journal has a complete snapshot with no unresolved operations, open `/resume` in the same folder and choose **Continue in a copy**. This creates a separate run with the saved conversation. The original stays cancelled. Prior approvals and commands are not replayed. A job already dispatched to an Operator may still be running. Check **Operator → Tasks** before repeating a change.
+- **Recover after Cancel.** Use **Pause** or **Esc** during generation to keep the same run. **Cancel** ends that run. If you cancelled while waiting for the model and the journal has a complete snapshot with no unresolved operations, open `/resume` in the same folder and choose **Continue in a copy**. This creates a separate run with the saved conversation. The original stays cancelled. Prior approvals and commands are not replayed. A job already dispatched to an Operator may still be running. Check **Nodes → Tasks** before repeating a change.
 - Use `bfg trust --project . --revoke` to revoke project trust. Inspect the audit trail with `bfg audit --project . --verify`.
 
 The local **Pause** button and the first Ctrl+C during generation save the request in the project journal before interrupting the main task. If the process exits, run `bfg` in the same folder and use `/resume` to apply the pending pause. The default SQLite `NORMAL` setting survives a process crash. A power loss or operating system crash can discard recent journal entries. Cancellation, worker controls and remote commands still require `FULL` synchronization.
@@ -819,11 +842,11 @@ bfg schedule watch
 
 To connect a host you administer manually, check **Settings → Nodes** for the listening address and create an invitation for a named node. A single-use invitation expires in ten minutes. Transfer it securely outside the project. On the node, pipe the invitation to `bfg operator join --agent HOST:PORT`, then run `bfg operator run --once` to test connectivity. Keep `bfg operator run` running to accept work. Use the node name in tasks. Keep credentials and invitation contents out of prompts. Revoke a node with `bfg operator revoke NAME` on the agent.
 
-**Managing many nodes.** The current source version has no fixed limit on registered nodes. In **Operator**, search by name, IP address, tag or group and press Enter. Filter by connection, OS, group or mode. Sort by last contact to find stale nodes. Search ignores case and covers the entire registry. Each page shows up to 50 matches. Run `bfg operator list` for the full list. Grant each trusted project access to the nodes it needs. For a single node use its name or a unique tag.
+**Managing many nodes.** The current source version has no fixed limit on registered nodes. In **Nodes**, search by name, IP address, tag or group and press Enter. Filter by connection, OS, group or mode. Sort by last contact to find stale nodes. Search ignores case and covers the entire registry. Each page shows up to 50 matches. Run `bfg operator list` for the full list. Grant each trusted project access to the nodes it needs. For a single node use its name or a unique tag.
 
 **Address and name.** Each card shows the IP address of the last authenticated connection. After upgrading, wait for the node to connect and click **Refresh**. Behind NAT you may see the gateway address. The agent keeps this registry field out of model requests. Click **Rename**, enter a unique name using 1–48 ASCII letters, digits, hyphens or underscores and click **Save**. Names must be unique regardless of case. The new name applies in Operator and to new requests. The hostname, pairing, tags, group, permissions and schedules stay the same.
 
-**Choosing a node in chat.** In **Operator**, click **Open chat** on the node card or type “Check disk space on node lab”. The next message can refer to “this node”. If the agent recognizes a node request but needs a destination, choose a suggested node or enter a name or unique tag. The original task stays pending until you choose. Press Esc to cancel in the browser. After reinstalling a node, select its new registration. Node actions use `operator_task`. A direct node chat has no access to the local shell or project files. **No confirmation** applies to the selected node. Use `/new` to return to local work.
+**Choosing a node in chat.** In **Nodes**, click **Open chat** on the node card or type “Check disk space on node lab”. The next message can refer to “this node”. If the agent recognizes a node request but needs a destination, choose a suggested node or enter a name or unique tag. The original task stays pending until you choose. Press Esc to cancel in the browser. After reinstalling a node, select its new registration. Node actions use `operator_task`. A direct node chat has no access to the local shell or project files. **No confirmation** applies to the selected node. Use `/new` to return to local work.
 
 **Project memory in node chats.** In a linked project, choose `/memory full` before starting a task to enable reading and writing. With session journaling enabled, ZeroAIMemory saves a masked summary under **Sessions**. It can include your request, the answer and action names with their status. The action list omits command arguments and raw output. The agent can save reusable findings as separate project entries. To request one, ask it to save the conclusion in project memory. `/memory read` and `/memory hints` do not write entries. `/memory off` disables memory. `/resume` keeps the task’s original access. Use `/new` to start with a different mode. Check `/memory activity` and `/memory session` for details.
 
@@ -833,7 +856,7 @@ To connect a host you administer manually, check **Settings → Nodes** for the 
 
 ### One node from chat
 
-Open **Operator** or **Settings → Nodes** and click **Open chat** on the node. This inserts the node name at the start of your draft. Describe the task in your own words, review the message and send it. Opening chat alone runs nothing.
+Open **Nodes** or **Settings → Nodes** and click **Open chat** on the node. This inserts the node name at the start of your draft. Describe the task in your own words, review the message and send it. Opening chat alone runs nothing.
 
 You can submit a request for one node or a group as soon as `bfg ui` starts. Operators contact the agent periodically. A gap of 45 seconds does not tell you whether the server is running. For live checks and console commands, bfg shows which Operators it is waiting for. They share a single reconnection window of up to 130 seconds from listener startup or the last contact after an interruption. Cancelling during this wait queues nothing. Inventory and past results are available immediately.
 
@@ -841,9 +864,9 @@ If bfg closes before saving a pause, use `/resume` to find the interrupted task.
 
 When you resume an Operator task or ask a follow-up, bfg checks the latest contacts before the next new model decision. An earlier “offline” result describes that attempt only. Inventory and reports include `online` and `contact_age_s`. After an interruption, the question about whether an action ran concerns its outcome. It leaves permissions unchanged. For console commands queued by this version, bfg matches the interrupted call to the controller history and shows the recorded outcome when available. It never resubmits the command during this check. If the record is missing or expired, verify the result on the node before repeating a change.
 
-If some Operators still have not responded, checks return results for the reachable nodes. A group console command is queued only if all selected Operators are reachable. The activity card shows the age of the last contact at the time of the request. If a previous job is still awaiting a result, check its history in **Operator** before issuing it again.
+If some Operators still have not responded, checks return results for the reachable nodes. A group console command is queued only if all selected Operators are reachable. The activity card shows the age of the last contact at the time of the request. If a previous job is still awaiting a result, check its history in **Nodes** before issuing it again.
 
-In **Operator**, choose **Sort by → Needs attention first**. Each node shows connectivity separately from task status. An online worker may still have an unknown result. Check the task ID and history before deciding what to do. After a lost response, use the same batch ID to retrieve more results. A repeated delivery of the same recorded action cannot enqueue a second job in this registry. A fresh command has a new ID and may run again.
+In **Nodes**, choose **Sort by → Needs attention first**. Each node shows connectivity separately from task status. An online worker may still have an unknown result. Check the task ID and history before deciding what to do. After a lost response, use the same batch ID to retrieve more results. A repeated delivery of the same recorded action cannot enqueue a second job in this registry. A fresh command has a new ID and may run again.
 
 **Tasks** lists pending jobs, active schedules and recent results. A one-time request creates no schedule. For direct controls, expand **Actions without a model**. Check the interval before confirming a recurring task. The first run starts on the next contact. Cancel future runs from the task list.
 
@@ -859,9 +882,9 @@ Only the Operator tool for that node is available. Inventory, reports, service s
 
 Continue in the same chat with “Access granted” or “Check again”. The agent keeps the original goal and recent replies for this node during the session. You can switch between the name and a unique tag for the same node. The agent checks the registration and available actions each time. Moving the tag to another node does not transfer the conversation. **Grant project access** enables group tasks. For a current count from the node’s APT cache, ask for a package check. To change nodes, name the new target. For a local task choose **New chat** (`/new`).
 
-**Adding nodes during a group conversation.** Give the new nodes project access in **Operator**, then send “I added the missing nodes. Check again.” The chat shows the new count and keeps your goal and recent replies. A new task uses the current permissions. Earlier approvals never cover additional nodes. If an existing registration, grant or group assignment changes, specify the target again.
+**Adding nodes during a group conversation.** Give the new nodes project access in **Nodes**, then send “I added the missing nodes. Check again.” The chat shows the new count and keeps your goal and recent replies. A new task uses the current permissions. Earlier approvals never cover additional nodes. If an existing registration, grant or group assignment changes, specify the target again.
 
-**Resuming a group task.** Open `/resume` in the same folder. New actions and follow-up questions use the nodes currently available to the project. If you grant access to more nodes during a pause, “all nodes” includes them. Any filters you specify still apply. Adding a node does not repeat completed work. Actions already submitted or awaiting approval keep their original targets. If an original node has been replaced, lost access or changed settings, continuation stops for review. If an older task cannot verify its original group, check **Operator → Tasks** before sending a new request.
+**Resuming a group task.** Open `/resume` in the same folder. New actions and follow-up questions use the nodes currently available to the project. If you grant access to more nodes during a pause, “all nodes” includes them. Any filters you specify still apply. Adding a node does not repeat completed work. Actions already submitted or awaiting approval keep their original targets. If an original node has been replaced, lost access or changed settings, continuation stops for review. If an older task cannot verify its original group, check **Nodes → Tasks** before sending a new request.
 
 **Find a service’s data directory.** Ask “Where does Immich store its data on node photos?” When the node lists **Service directories**, the Operator checks systemd and known directory settings on Linux without an approval prompt. `immich` includes components such as `immich-web` and `immich-ml`. Use `immich-web.service` for one exact unit. The report shows existing directories with their setting names. `IMMICH_MEDIA_LOCATION` identifies media storage. `WorkingDirectory` alone does not establish where data is stored. The Operator sends no file contents or full environment. Limited permissions or an inactive service can leave the answer incomplete. This check requires a current build on both sides.
 
@@ -869,7 +892,7 @@ Continue in the same chat with “Access granted” or “Check again”. The ag
 
 ### Node and group approvals
 
-1. Open **Operator**. Click **Ask for confirmation** on a node card to change its mode. For multiple nodes, tick their checkboxes and choose **Node approval mode**. **Select all** includes all matching paired nodes across pages. Clear your selection before switching to an unrelated set.
+1. Open **Nodes**. Click **Ask for confirmation** on a node card to change its mode. For multiple nodes, tick their checkboxes and choose **Node approval mode**. **Select all** includes all matching paired nodes across pages. Clear your selection before switching to an unrelated set.
 2. To share a mode, select nodes, choose **Create group**, give it a name and save. Use **Groups → Group settings** to rename or disband a group or change its mode. A node belongs to one group and can have multiple tags. An individual mode takes precedence. Choose **Inherit** to follow the group. Ungrouped nodes then ask by default.
 3. Choose **No confirmation → Save** only for nodes where the agent may run commands, change files and set schedules with the Operator account’s permissions. This setting applies to direct requests and every project that has access. A mixed batch still prompts if any target requires confirmation. Project grants, explicit rules and worker restrictions still apply. Manual group tasks keep the review step.
 
@@ -943,7 +966,7 @@ The Operator runs commands on the node. A cloud model can receive node names, st
 
 The cloud check runs in `bfg` on your computer. The node’s **No confirmation** setting controls approval for commands. When a previous assistant answer returns in a follow-up, `bfg` can hide individual identifiers formatted as inline code or omit an unsafe answer from the copy sent to the model. The original remains visible in your chat. This step leaves your messages unchanged. A request that still contains sensitive data will pause before transmission.
 
-**If the chat pauses during maintenance**, open **Operator → Tasks** for each affected node and refresh its status before taking further action. A `privacy` pause blocks the next cloud request. Work already dispatched to the node may continue. A pause does not roll back changes. If the result is unknown, check the service and package state before retrying. Once you know the outcome, use `/resume` in the same project to continue the existing task. If the check still blocks the request, use a local model.
+**If the chat pauses during maintenance**, open **Nodes → Tasks** for each affected node and refresh its status before taking further action. A `privacy` pause blocks the next cloud request. Work already dispatched to the node may continue. A pause does not roll back changes. If the result is unknown, check the service and package state before retrying. Once you know the outcome, use `/resume` in the same project to continue the existing task. If the check still blocks the request, use a local model.
 
 Built-in APT updates run installation and package checks on the node. For custom deployments, arrange recovery on the node before stopping a service. A later model turn may never arrive.
 

@@ -3,7 +3,7 @@ window.contextView=async(id,request,run)=>{
   if(document.querySelector('dialog.context'))return;
   if(!document.getElementById('context-style')){
     const css=document.createElement('link');
-    css.id='context-style';css.rel='stylesheet';css.href='/contextView.css';
+    css.id='context-style';css.rel='stylesheet';css.href='./contextView.css';
     document.head.append(css);
   }
   function el(root,tag,text=''){

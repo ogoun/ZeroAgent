@@ -52,7 +52,7 @@ pub(crate) fn choose(home: &Path, task: &str) -> std::io::Result<Option<String>>
         Ok(_) | Err(Error::Offline) => {
             notice!(
                 "No enrolled node. Connect one in Operator and send the task again. No local commands ran.",
-                "Нет подключённого узла. Добавьте его в разделе «Оператор» и повторите задачу. Локальные команды не запускались."
+                "Нет подключённого узла. Добавьте его в разделе «Узлы» и повторите задачу. Локальные команды не запускались."
             );
             return Ok(None);
         }

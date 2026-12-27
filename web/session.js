@@ -4,8 +4,9 @@ if (location.hash) history.replaceState(null, '', '/');
 
 // A new process on the same port must always start with its own invitation.
 const instance = document.documentElement.dataset.bfg;
-let proof = '';
-export const hasLink = (!instance || link.startsWith('phone-')) && /^(phone-)?[\da-f]{64}$/.test(link);
+export const remote=document.documentElement.dataset.relay;
+let proof=remote||'';
+export const hasLink = !instance && /^[\da-f]{64}$/.test(link);
 export const paired = !!instance && !hasLink;
 // Reloading to switch languages must keep an unused invitation in the fragment.
 // Never persist the pairing link in web storage or send it in an HTTP URL.
@@ -19,7 +20,7 @@ export async function pair(code,load) {
 
 function post(view,body,signal){
   const headers={'X-ZeroAgent':proof,'X-ZeroAgent-Lang':document.documentElement.lang};
-  return fetch('/api/'+view,{method:'POST',headers,body:JSON.stringify(body),signal});
+  return fetch('./api/'+view,{method:'POST',headers,body:JSON.stringify(body),signal});
 }
 export async function act(id,kind,text='',attachment,worker,composer) {
   const result = await post('act',{id,kind,text,attachment,worker,composer});
@@ -35,7 +36,7 @@ export async function activeTree(id,signal,view='tree') {
   return result.json();
 }
 
-export async function listen(receive,status,nodes,load) {
+export async function listen(receive,status,nodes,load,relay) {
   let after = 0;
   let delay = 400;
   for (;;) {
@@ -49,11 +50,12 @@ export async function listen(receive,status,nodes,load) {
         proof = await (await load('access'))({instance,signal:controller.signal,status});
         if (!proof) return;
       }
-      const result = await fetch('/api/events', {
+      const result = await fetch('./api/events', {
         signal:controller.signal,
         headers:{'X-ZeroAgent':proof,'Last-Event-ID':String(after)}
       });
       if (result.status === 401 || result.status === 429) {
+        if(remote && result.status===401){location.reload();return}
         sessionStorage.removeItem('zeroagent');
         status('denied');
         return;
@@ -63,6 +65,7 @@ export async function listen(receive,status,nodes,load) {
       let pending = '';
       status('online');
       if(result.headers.has('x-operators'))nodes();
+      if(!remote && result.headers.has('x-relay'))relay();
       delay = 400;
       for (;;) {
         const {done,value} = await reader.read();

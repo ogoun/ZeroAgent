@@ -12,8 +12,8 @@ test('a live worker can have an outstanding or unknown result',async({page},info
       return route.fulfill({json:{controller_version:[1,0,0],nodes,total:1,limit:50,offset:0,now,listen:'0.0.0.0:7744'}});
     });
     for(const [language,menu,online,issued,unknown] of [
-      ['ru','Оператор','На связи','Задание #42 · Ожидаем результат','Исход неизвестен'],
-      ['en','Operator','Online','Task #42 · Awaiting result','Outcome unknown']
+      ['ru','Узлы','На связи','Задание #42 · Ожидаем результат','Исход неизвестен'],
+      ['en','Nodes','Online','Task #42 · Awaiting result','Outcome unknown']
     ]){
       await page.setViewportSize({width:1440,height:900});
       if(language==='en'){
@@ -59,7 +59,7 @@ test('service paths show the application components and incomplete evidence on a
     }));
     const menu=page.getByLabel('Меню',{exact:true});
     if(await menu.isVisible())await menu.click();
-    await page.getByRole('button',{name:'Оператор',exact:true}).click();
+    await page.getByRole('button',{name:'Узлы',exact:true}).click();
     const d=page.locator('dialog.operators');
     await expect(d.locator('.node-access')).toContainText('Каталоги служб');
     await d.getByRole('button',{name:'Задания',exact:true}).click();
@@ -83,7 +83,7 @@ test('node dialog adapts to narrow screens, long names, tags and project control
       controller_version:[0,10,0],nodes,total:nodes.length,limit:50,offset:0,now,listen:'0.0.0.0:7744'
     }}));
     const button=(box,name)=>box.getByRole('button',{name,exact:true});
-    await button(page,'Оператор').click();
+    await button(page,'Узлы').click();
     const d=page.locator('dialog.operators');
     await expect(d.locator('.node-title')).toContainText('node-f19a731b');
     await expect(d.locator('.node-ip')).toContainText(nodes[0].address);
@@ -165,7 +165,7 @@ test('node chat preserves the draft and only actual alerts reach the composer',a
     await field.fill('show filesystem usage');
     const warnings=page.locator('.workspace > footer > button [role=alert]');
     // The test profile has no registry until the owner opens the node list.
-    await page.getByRole('button',{name:'Operator',exact:true}).click();
+    await page.getByRole('button',{name:'Nodes',exact:true}).click();
     await page.getByRole('button',{name:'Open chat',exact:true}).click();
     await page.waitForFunction(()=>!!window.operatorAlerts);
     await refresh();
@@ -220,7 +220,7 @@ test('a reboot notification opens the right card, clears on a fresh check and ca
       await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
       await next;
     };
-    await button(page,'Оператор').click();
+    await button(page,'Узлы').click();
     await expect(card).toContainText('Обновление №17');
     await page.keyboard.press('Escape');
     await expect(banner).toContainText(name);
@@ -266,7 +266,7 @@ test('English directory keeps a multi-page selection and names the scope of auto
       return route.fulfill({json:{total:2,all:2,nodes,limit:1,offset,now,revision:'same',matches:names,listen:'0.0.0.0:7744'}});
     });
     const button=(box,name)=>box.getByRole('button',{name,exact:true});
-    await button(page,'Operator').click();
+    await button(page,'Nodes').click();
     const d=page.locator('dialog.operators');
     await d.getByLabel('Select node server-a').check();
     await button(d,'Next').click();

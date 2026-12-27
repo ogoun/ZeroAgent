@@ -1,0 +1,148 @@
+//! Only fixed service operations. No paths, commands or secrets in SSH argv
+//! come from the browser. Reuse the Operator's verified login and binary.
+use super::*;
+
+const FOLDER: &str = "ZeroAgent-Relay";
+const CONFIG: &str = "ZeroAgent-Relay/relay.json";
+fn listen(address: SocketAddr) -> SocketAddr {
+    if address.is_ipv4() {
+        "0.0.0.0:443".parse().unwrap()
+    } else {
+        "[::]:443".parse().unwrap()
+    }
+}
+pub async fn inspect(address: SocketAddr) -> Result<String> {
+    preview(address, listen(address)).await.map(|p| p.1)
+}
+async fn execute(ssh: &client::Handle<Host>, os: Target, remove: bool) -> Result<()> {
+    let command = match (os, remove) {
+        (Target::Linux, false) => include_str!("relay-start.sh"),
+        (Target::Linux, true) => include_str!("relay-stop.sh"),
+        (Target::Windows, false) => include_str!("relay-start.ps1"),
+        (Target::Windows, true) => include_str!("relay-stop.ps1"),
+    };
+    let mut ch = ssh
+        .channel_open_session()
+        .await
+        .map_err(|_| Failure::Autostart)?;
+    let shell = match os {
+        Target::Linux => "sh -s",
+        Target::Windows => "powershell.exe -NoProfile -NonInteractive -Command -",
+    };
+    ch.exec(true, shell).await.map_err(|_| Failure::Autostart)?;
+    ch.data(command.replace("\r\n", "\n").as_bytes())
+        .await
+        .map_err(|_| Failure::Autostart)?;
+    ch.eof().await.map_err(|_| Failure::Autostart)?;
+    let mut n = 0;
+    while let Some(event) = ch.wait().await {
+        match event {
+            ChannelMsg::ExitStatus { exit_status: 0 } => return Ok(()),
+            ChannelMsg::ExitStatus { .. } => break,
+            ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
+                n += data.len();
+                if n > 16384 {
+                    break;
+                }
+            }
+            _ => (),
+        }
+    }
+    Err(Failure::Autostart)
+}
+async fn apply(login: Login, key: &str, config: Option<&[u8]>) -> Result<()> {
+    let address = login.address();
+    let bind = listen(address);
+    let (callback, pin) = preview(address, bind).await?;
+    if pin != login.fingerprint() {
+        return Err(Failure::Connect);
+    }
+    let ssh = login.connect(bind, callback).await?;
+    let os = platform::detect(&ssh).await?;
+    let ch = ssh
+        .channel_open_session()
+        .await
+        .map_err(|_| Failure::Sftp)?;
+    ch.request_subsystem(true, "sftp")
+        .await
+        .map_err(|_| Failure::Sftp)?;
+    let fs = SftpSession::new(ch.into_stream())
+        .await
+        .map_err(|_| Failure::Sftp)?;
+    let exe = match os {
+        Target::Linux => "ZeroAgent-Relay/bfg",
+        Target::Windows => "ZeroAgent-Relay/bfg.exe",
+    };
+    if let Some(data) = config {
+        let source = os.source().await?;
+        fs.create_dir(FOLDER)
+            .await
+            .map_err(|_| Failure::Directory)?;
+        let mut executable = false;
+        let mut settings = false;
+        let put = async {
+            upload(&fs, os, source, &mut executable, FOLDER, exe).await?;
+            upload(
+                &fs,
+                os,
+                (
+                    Box::new(std::io::Cursor::new(data.to_vec())),
+                    data.len() as u64,
+                ),
+                &mut settings,
+                FOLDER,
+                CONFIG,
+            )
+            .await
+        }
+        .await;
+        if let Err(e) = put {
+            if settings {
+                let _ = fs.remove_file(CONFIG).await;
+            }
+            if executable {
+                let _ = fs.remove_file(exe).await;
+            }
+            let _ = fs.remove_dir(FOLDER).await;
+            return Err(e);
+        }
+        execute(&ssh, os, false).await
+    } else {
+        // Never stop an unrelated installation under a reused hostname.
+        let mut data = Vec::new();
+        fs.open(CONFIG)
+            .await
+            .map_err(|_| Failure::Transfer)?
+            .take(8193)
+            .read_to_end(&mut data)
+            .await
+            .map_err(|_| Failure::Transfer)?;
+        let config: serde_json::Value =
+            serde_json::from_slice(&data).map_err(|_| Failure::Input)?;
+        if data.len() > 8192
+            || key.len() != 64
+            || config.get("key").and_then(|v| v.as_str()) != Some(key)
+        {
+            return Err(Failure::Input);
+        }
+        execute(&ssh, os, true).await?;
+        fs.remove_file(CONFIG)
+            .await
+            .map_err(|_| Failure::Transfer)?;
+        fs.remove_file(exe).await.map_err(|_| Failure::Transfer)?;
+        fs.remove_dir(FOLDER).await.map_err(|_| Failure::Directory)
+    }
+}
+pub async fn deploy(login: Login, config: &[u8]) -> Result<()> {
+    if config.len() > 8192 {
+        return Err(Failure::Input);
+    }
+    tokio::time::timeout(Duration::from_secs(300), apply(login, "", Some(config)))
+        .await
+        .map_err(|_| Failure::Timeout)?
+}
+pub async fn uninstall(login: Login, key: &str) -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(60), apply(login, key, None))
+        .await
+        .map_err(|_| Failure::Timeout)?
+}

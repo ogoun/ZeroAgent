@@ -76,7 +76,7 @@ function diagram({labels,across}){
 const entries=new WeakMap();
 let styled=false;
 function styles(){
-  if(!styled){document.head.append(el('link',{rel:'stylesheet',href:'/artifact.css'}));styled=true}
+  if(!styled){document.head.append(el('link',{rel:'stylesheet',href:'./artifact.css'}));styled=true}
 }
 function documentFor(item){
   const node=item.flow?diagram(item.flow):clean(item.source);

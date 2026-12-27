@@ -165,10 +165,10 @@ pub(crate) async fn privacy_hint(store: &ProjectStore, run: RunId, russian: bool
     };
     let next = match (operator, russian) {
         (true, true) => {
-            "Проверьте результаты в «Оператор → Задания». Пауза не отменяет выданные задания. Не повторяйте изменения с неизвестным результатом. Для работы с закрытыми данными выберите локальную модель и введите /resume."
+            "Проверьте результаты в «Узлы → Задания». Пауза не отменяет выданные задания. Не повторяйте изменения с неизвестным результатом. Для работы с закрытыми данными выберите локальную модель и введите /resume."
         }
         (true, false) => {
-            "Check results in Operator → Tasks. Pausing does not cancel issued jobs. Do not repeat changes with unknown outcomes. For sensitive data, choose a local model and enter /resume."
+            "Check results in Nodes → Tasks. Pausing does not cancel issued jobs. Do not repeat changes with unknown outcomes. For sensitive data, choose a local model and enter /resume."
         }
         (false, true) => {
             "Для работы с закрытыми данными выберите локальную модель и введите /resume."
@@ -2203,7 +2203,7 @@ async fn launch(
                 Some(Route::Counted { .. }) => {
                     operator_scope.as_ref().ok_or_else(||RunError::Operator(crate::interactive::copy(
                         "The number of accessible nodes with this name, tag or group differs from your request. Check the selection and project access in Operator.",
-                        "Число доступных узлов с таким именем, меткой или группой не совпало с запросом. Проверьте выбор и доступ проекта в разделе «Оператор».",
+                        "Число доступных узлов с таким именем, меткой или группой не совпало с запросом. Проверьте выбор и доступ проекта в разделе «Узлы».",
                     )))?;
                 }
                 Some(Route::Project) => {
@@ -2742,7 +2742,7 @@ async fn launch(
                 } else if route.is_some() {
                     return Err(RunError::Operator(crate::interactive::copy(
                         "Could not verify the original nodes, their permissions and settings. The task is paused. Check project access and the original nodes in Operator, then retry /resume.",
-                        "Не удалось подтвердить исходные узлы, их права и настройки. Задача на паузе. Проверьте доступ проекта и исходные узлы в разделе «Оператор», затем повторите /resume.",
+                        "Не удалось подтвердить исходные узлы, их права и настройки. Задача на паузе. Проверьте доступ проекта и исходные узлы в разделе «Узлы», затем повторите /resume.",
                     )));
                 } else {
                     tools.withdraw(

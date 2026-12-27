@@ -158,11 +158,11 @@ fn operator_message(code: Option<&str>, failed: bool) -> Option<&'static str> {
         ),
         Some("offline") => (
             "No recent Operator contact. No job was queued on this node. See Operator for the last contact time.",
-            "Нет свежего ответа Оператора. Задание на этот узел не отправлено. Время последнего сеанса есть в разделе «Оператор».",
+            "Нет свежего ответа Оператора. Задание на этот узел не отправлено. Время последнего сеанса есть в разделе «Узлы».",
         ),
         Some("changed") => (
-            "Node identity, permissions or available actions changed. Check Operator → Tasks before sending a new message with the intended nodes.",
-            "Узел, права или доступные действия изменились. Сверьте результаты в «Оператор → Задания» и укажите нужные узлы в новом сообщении.",
+            "Node identity, permissions or available actions changed. Check Nodes → Tasks before sending a new message with the intended nodes.",
+            "Узел, права или доступные действия изменились. Сверьте результаты в «Узлы → Задания» и укажите нужные узлы в новом сообщении.",
         ),
         Some("storage") => (
             "Could not read or save the Operator registry.",

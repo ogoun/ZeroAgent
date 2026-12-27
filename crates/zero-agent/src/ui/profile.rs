@@ -33,6 +33,7 @@ pub(crate) fn protect(input: &[u8], save: bool) -> Result<Vec<u8>, ()> {
     op().map_err(|_| ())
 }
 
+pub(super) const RELAYS: ProfileFile = ProfileFile("relays.bin");
 pub(super) const MEMORY: ProfileFile = ProfileFile("ui-memory.bin");
 pub(super) const SETTINGS: ProfileFile = ProfileFile("ui-settings.json");
 pub(super) const TEMPLATES: ProfileFile = ProfileFile("ui-templates.json");
@@ -44,7 +45,7 @@ impl ProfileFile {
     }
 
     fn limit(&self) -> usize {
-        if self.0 == CONTROLLER.0 {
+        if self.0 == CONTROLLER.0 || self.0 == RELAYS.0 {
             1024 * 1024
         } else {
             32768

@@ -3,7 +3,7 @@ window.knowledge=async(id,request,field,act)=>{
   if(document.querySelector('dialog[open]'))return;
   if(!document.getElementById('knowledge-style')){
     const link=document.createElement('link');
-    link.id='knowledge-style';link.rel='stylesheet';link.href='/knowledge.css';
+    link.id='knowledge-style';link.rel='stylesheet';link.href='./knowledge.css';
     document.head.append(link);
   }
   function el(root,tag,text=''){

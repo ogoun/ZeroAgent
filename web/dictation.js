@@ -9,7 +9,7 @@ window.dictation=(id,_,draft)=>{
   };
   if(!document.getElementById('dictation-style')){
     const css=el(document.head,'link');
-    css.id='dictation-style';css.rel='stylesheet';css.href='/dictation.css';
+    css.id='dictation-style';css.rel='stylesheet';css.href='./dictation.css';
   }
   const dialog=el(document.body,'dialog');
   dialog.className='palette dictation';

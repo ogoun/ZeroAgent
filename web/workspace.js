@@ -15,7 +15,7 @@ function button(parent,text,title,action,cls=''){
 }
 const css=add(document.head,'link');
 css.rel='stylesheet';
-css.href='/workspace.css';
+css.href='./workspace.css';
 
 const collator=new Intl.Collator('ru',{numeric:true,sensitivity:'base'});
 const date=new Intl.DateTimeFormat('ru',{dateStyle:'short',timeStyle:'short'});

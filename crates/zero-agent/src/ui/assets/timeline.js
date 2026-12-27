@@ -68,7 +68,7 @@ function stylesheet(){
   return styles??=new Promise((resolve,reject)=>{
     const link=document.createElement('link');
     link.rel='stylesheet';
-    link.href='/timeline.css';
+    link.href='./timeline.css';
     link.onload=resolve;
     link.onerror=()=>{styles=null;link.remove();reject();};
     document.head.append(link);

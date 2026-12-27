@@ -98,7 +98,7 @@ test('project list shows the previous node check locally and never adds peer nam
     await expect(projects).toContainText('Узлы не проверялись');
     expect(methods).toEqual([]);
     await page.keyboard.press('Escape');
-    await page.getByRole('button',{name:'Узлы',exact:true}).click();
+    await page.getByRole('button',{name:'Узлы с моделями',exact:true}).click();
     await expect(nodes).toContainText('node-silver');
     await page.keyboard.press('Escape');
     await expect(nodes).toHaveCount(0);
@@ -108,7 +108,7 @@ test('project list shows the previous node check locally and never adds peer nam
     await projects.getByRole('button',{name:'Сводка в вопрос'}).click();
     await expect(draft).not.toHaveValue(/node-silver/);
     expect(methods).toEqual(['connect','disconnect']);
-    await page.getByRole('button',{name:'Узлы',exact:true}).click();
+    await page.getByRole('button',{name:'Узлы с моделями',exact:true}).click();
     await expect(nodes).toContainText('Нет доступа');
     await page.keyboard.press('Escape');
     await open();

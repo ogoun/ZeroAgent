@@ -54,7 +54,7 @@ test('cloud checks keep Operator receipts, withhold risky arguments and never re
     const tick=()=>command(['run','--once']);
     const open=async()=>{
       const opening=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-      await btn('Оператор').click();
+      await btn('Узлы').click();
       const id=(await opening).postDataJSON().id;
       await expect(page.getByRole('dialog',{name:'Узлы',exact:true})).toBeVisible();
       return op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{
@@ -113,7 +113,7 @@ test('cloud checks keep Operator receipts, withhold risky arguments and never re
     await page.keyboard.press('Escape');
     await ask('Проверь инвентарь узла lab');
     await expect(page.locator('.feed')).toContainText('Пауза (privacy)');
-    await expect(page.locator('.feed')).toContainText('Оператор → Задания');
+    await expect(page.locator('.feed')).toContainText('Узлы → Задания');
     await expect(page.locator('.feed')).toContainText('номер документа или карты');
     expect(requests).toHaveLength(5);
   },{script:true,trusted:null,operatorListen:'127.0.0.1:0',cloudFilter:true});

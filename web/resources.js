@@ -4,7 +4,7 @@ window.resources=async(id,request,operators,act,loadModule)=>{
     const node=document.createElement(tag);node.textContent=text;root.append(node);return node;
   }
   if(!document.getElementById('resources-style')){
-    const css=el(document.head,'link');css.id='resources-style';css.rel='stylesheet';css.href='/resources.css';
+    const css=el(document.head,'link');css.id='resources-style';css.rel='stylesheet';css.href='./resources.css';
   }
   const ctrl=new AbortController();
   const d=el(document.body,'dialog');

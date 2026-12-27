@@ -5,7 +5,7 @@ window.taskDetails=async(id,request,view,act,loadModule)=>{
   if(report)return (await loadModule(report))(id,request);
   if(!document.getElementById('details-style')){
     const css=document.createElement('link');
-    css.id='details-style';css.rel='stylesheet';css.href='/taskDetails.css';
+    css.id='details-style';css.rel='stylesheet';css.href='./taskDetails.css';
     document.head.append(css);
   }
   function el(parent,tag,text='',cls=''){

@@ -38,7 +38,7 @@ test('route by tag from an untrusted folder without SSH or local tools',async({p
       input:stdin,cwd,timeout:35000,windowsHide:true,env:{...process.env,ZA_HOME:profile}
     });
     const first=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-    await button(page,'Оператор').click();
+    await button(page,'Узлы').click();
     let {id}=(await first).postDataJSON();
     const d=page.getByRole('dialog',{name:'Узлы',exact:true});
     const addr=(await d.getByText(/Приём включён/).textContent()).split(' · ')[1];
@@ -83,7 +83,7 @@ test('route by tag from an untrusted folder without SSH or local tools',async({p
     expect(results[1]).toContain('"ports"');
     await ready();
     const refresh=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-    await button(page,'Оператор').click();
+    await button(page,'Узлы').click();
     id=(await refresh).postDataJSON().id;
     const tasks=()=>api({action:'tasks',name,binding});
     expect((await tasks()).schedules).toEqual([]);
@@ -183,7 +183,7 @@ for(const group of [false,true])test(group?
     const tick=name=>expect(command(name,['run','--once','--allow-listeners']).status).toBe(0);
     const open=async()=>{
       const first=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-      await button('Оператор').click();
+      await button('Узлы').click();
       const {id}=(await first).postDataJSON();
       await expect(page.getByRole('dialog',{name:'Узлы',exact:true})).toBeVisible();
       return op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{

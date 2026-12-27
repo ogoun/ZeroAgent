@@ -15,6 +15,11 @@ pub(crate) use project::task::{TaskMode, record_result};
 
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
+    /// Serve the browser Relay, independent of the peer network.
+    ServeUi {
+        #[arg(long)]
+        config: std::path::PathBuf,
+    },
     /// Показать подключённые узлы. Временное имя не занимает имя основного соединения.
     List,
     /// Держать соединение до Ctrl+C, переподключаться при потере сети.
@@ -189,6 +194,12 @@ impl Command {
     }
 
     async fn execute(&self, home: &Path) -> Result<(), Failure> {
+        if let Self::ServeUi { config } = self {
+            return crate::ui::gateway::serve(config).await.map_err(|err| {
+                eprintln!("bfg relay: {err}");
+                Failure::Connection
+            });
+        }
         let (cfg, endpoint) = Settings::load(home)?;
         if !matches!(self, Self::List | Self::Connect) {
             return project::client(self, home, &cfg, &endpoint).await;

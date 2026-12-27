@@ -1,0 +1,21 @@
+.palette.relay{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:16px;width:min(670px,96vw);max-width:96vw;max-height:92dvh;padding:clamp(12px,3vw,24px);overflow:auto;overflow-wrap:anywhere}
+.relay .r-row,#relay-codes .r-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.relay .r-row>:first-child{margin-right:auto;min-width:0}
+.relay .r-row>span:first-child{flex:1 1 12em}
+.relay h2,.relay h3{margin:0;font-size:1.15em}
+.relay h3{margin-top:8px;font-size:.95em}
+.relay article,.relay form{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:12px}
+.relay article{padding:14px;border:1px solid var(--line);border-radius:12px}
+.relay a{color:var(--accent)}
+.relay label:not([hidden]){display:grid;gap:5px;font-weight:500;min-width:0}
+.relay :is(input,textarea,select){width:100%;min-width:0;max-width:100%;padding:10px;background:var(--bg);color:var(--ink);font:inherit;border:1px solid var(--line);border-radius:8px}
+.relay select{appearance:auto}
+.relay button{background:var(--side);white-space:normal;height:auto;padding:8px 12px}
+.relay form p,.relay section>p{margin:6px 0;color:var(--muted)}
+.relay p:empty{display:none}
+.relay [role=status]{color:var(--warning)}
+#relay-codes .r-row{background:var(--tint);padding:10px 16px;overflow-wrap:anywhere}
+#relay-codes strong,.relay article strong{color:var(--accent);font-size:1.3em;letter-spacing:.12em}
+#relay-codes span{font-size:.92em;flex:1 1 250px}
+#relay-codes{max-height:25dvh;overflow:auto}
+aside nav>a{padding:8px;color:var(--ink)}

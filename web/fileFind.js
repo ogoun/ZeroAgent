@@ -2,7 +2,7 @@
 // mounted so Esc returns to its exact position, even inside a Markdown file.
 const style=document.createElement('link');
 style.rel='stylesheet';
-style.href='/fileFind.css';
+style.href='./fileFind.css';
 document.head.append(style);
 window.fileFind=({find,stage,text,name,lines,add,button,attach,dialog})=>{
   const main=stage.parentElement;

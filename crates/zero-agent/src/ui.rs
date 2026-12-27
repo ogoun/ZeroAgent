@@ -3,6 +3,7 @@ pub(crate) mod activity;
 mod devices;
 pub(crate) mod dialog;
 mod distribution;
+pub(crate) mod gateway;
 mod upgrade;
 pub use dialog::in_language;
 pub mod human;
@@ -170,6 +171,7 @@ struct App {
     host: String,
     origin: String,
     auth: Mutex<devices::Devices>,
+    relay: gateway::Manager,
     metrics: Option<metrics::Key>,
     session: dialog::Session,
     network: crate::relay::browser::Network,
@@ -494,6 +496,11 @@ async fn events(State(app): State<Shared>, headers: HeaderMap) -> Result<Respons
     }))
     .keep_alive(KeepAlive::default().interval(Duration::from_secs(1)))
     .into_response();
+    if app.relay.configured() {
+        response
+            .headers_mut()
+            .insert("x-relay", HeaderValue::from_static("1"));
+    }
     if app.operators.configured() {
         response
             .headers_mut()
@@ -572,6 +579,7 @@ fn routes(app: Shared) -> Router {
         "csv.js",
         "dictation.js",
         "devices.js",
+        "relaySetup.js",
         "sessionLink.js",
         "reference.js",
         "Tree.js",
@@ -969,6 +977,15 @@ fn routes(app: Shared) -> Router {
             }),
         )
         .route(
+            "/relay.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/relay.css"),
+                )
+            }),
+        )
+        .route(
             "/phone.css",
             get(|| async {
                 asset(
@@ -1029,8 +1046,8 @@ fn routes(app: Shared) -> Router {
         .route("/api/pair", post(pair).layer(DefaultBodyLimit::max(160)))
         .route("/api/reopen", post(reopen))
         .route(
-            "/api/device",
-            post(devices::manage).layer(DefaultBodyLimit::max(64)),
+            "/api/relay",
+            post(gateway::manage).layer(DefaultBodyLimit::max(128 * 1024)),
         )
         .route(
             "/api/terminals",
@@ -1162,7 +1179,7 @@ async fn serve_with(
             devices::Devices {
                 anonymous: FailureWindow::default(),
                 owner: auth,
-                phone: None,
+                clients: Default::default(),
             },
             token()?,
             None,
@@ -1174,6 +1191,7 @@ async fn serve_with(
         host: addr.to_string(),
         origin: format!("http://{addr}"),
         auth: Mutex::new(auth),
+        relay: gateway::Manager::new(&home)?,
         updates: upgrade::Updates::new(tx, cycle, draft),
         metrics,
         session: session.clone(),
@@ -1181,6 +1199,7 @@ async fn serve_with(
         terminal: Mutex::new(None),
         operators,
     });
+    gateway::start(&app);
     let worker = session.start(home.clone())?;
     if telemetry.ui_handoff {
         while !session.idle() {
@@ -1208,7 +1227,7 @@ async fn serve_with(
             restart=Some(launch);
             if let Ok(devices)=app.auth.lock(){
                 devices.owner.viewers.send_replace(());
-                if let Some(phone)=&devices.phone{phone.viewers.send_replace(());}
+                for auth in devices.clients.values(){auth.viewers.send_replace(());}
             }
             app.operators.stop_listener();
             tokio::time::sleep(Duration::from_millis(250)).await;

@@ -4,6 +4,7 @@ mod boot;
 pub use boot::BootIssue;
 mod connection;
 mod platform;
+pub mod relay;
 use connection::Host;
 pub use connection::preview;
 use platform::Target;
@@ -145,6 +146,8 @@ async fn upload(
     target: Target,
     source: (Box<dyn tokio::io::AsyncRead + Unpin + Send>, u64),
     created: &mut bool,
+    dir: &str,
+    file_name: &str,
 ) -> Result<()> {
     let (mut source, size) = source;
     if !(1..=512 * 1024 * 1024).contains(&size) {
@@ -153,11 +156,10 @@ async fn upload(
     let mut mode = FileAttributes::empty();
     mode.permissions = Some(0o700);
     if target == Target::Linux {
-        fs.set_metadata(DIR, mode.clone())
+        fs.set_metadata(dir, mode.clone())
             .await
             .map_err(|_| Failure::Transfer)?;
     }
-    let file_name = target.file();
     let mut target = fs
         .open_with_flags_and_attributes(
             file_name,
@@ -302,7 +304,7 @@ pub async fn install(
     let mut created = false;
     let mut joining = false;
     let result = tokio::time::timeout(Duration::from_secs(300), async {
-        upload(&fs, target, source, &mut created).await?;
+        upload(&fs, target, source, &mut created, DIR, target.file()).await?;
         joining = true;
         enroll(&ssh, target, agent, invite).await
     })

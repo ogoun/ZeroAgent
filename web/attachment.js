@@ -129,7 +129,7 @@ export async function prepare(file,loadModule,line){
 if(typeof window!=='undefined'){
   const css=document.createElement('link');
   css.rel='stylesheet';
-  css.href='/attachment.css';
+  css.href='./attachment.css';
   document.head.append(css);
   window.attachment=prepare;
   prepare.lines=lines;

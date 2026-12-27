@@ -7,7 +7,7 @@ window.memory=async (id,request,view,act,loadModule)=>{
   const state=await post({action:history?'activity':queue?'queue':project?'solutions':'info'});
   if(!document.getElementById('memory-style')){
     const link=document.createElement('link');
-    link.id='memory-style';link.rel='stylesheet';link.href='/memory.css';
+    link.id='memory-style';link.rel='stylesheet';link.href='./memory.css';
     document.head.append(link);
   }
   function add(parent,tag,text='',cls=''){

@@ -53,7 +53,7 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     }).status;
     const tick=name=>command(name,['run','--once','--allow-listeners','--recipes',catalog]);
     const open=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-    await btn('Оператор').click();
+    await btn('Узлы').click();
     let id=(await open).postDataJSON().id;
     const api=op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{
       method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify({id,op})
@@ -68,7 +68,7 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     const lab=(await api({action:'list'})).nodes.find(n=>n.name==='lab');
     const tasks=async()=>{
       const opening=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-      await btn('Оператор').click();
+      await btn('Узлы').click();
       id=(await opening).postDataJSON().id;
       await expect(page.getByRole('dialog',{name:'Узлы',exact:true})).toBeVisible();
       const state=await api({action:'tasks',name:'lab',binding:lab.binding});
@@ -164,7 +164,7 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     // Both workers belong to an auto group. A node override takes precedence.
     const d=page.locator('dialog.operators');
     const card=name=>d.locator('li').filter({hasText:name});
-    await btn('Оператор').click();
+    await btn('Узлы').click();
     await d.getByLabel('Выбрать узел lab',{exact:true}).check();
     await d.getByLabel('Выбрать узел second',{exact:true}).check();
     await btn('Создать группу').click();
@@ -215,7 +215,7 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     expect(results[7]).toContain('node-sample');
     expect(calls[7].find(t=>t.name==='operator_task').description).toContain('Health alone cannot prove data preservation');
     await expect(btn('Нет (N)')).toHaveCount(0);
-    await btn('Оператор').click();
+    await btn('Узлы').click();
     await d.getByLabel('Все группы').selectOption({label:'Лаборатория'});
     await btn('Настройки группы').click();
     await expect(d).toContainText('Индивидуальные настройки сохранятся · 1');
@@ -231,7 +231,7 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     await btn('Нет (N)').click();
     await ready();
     expect((await tasks()).history).toHaveLength(after.history.length+1);
-    await btn('Оператор').click();
+    await btn('Узлы').click();
     await expect(card('second').locator('.node-ip')).toContainText('127.0.0.1');
     const search=d.getByRole('searchbox');
     await search.fill('127.0.0.');
@@ -277,7 +277,7 @@ test('conflicting command fields explain the stall without sending anything to t
     }).status;
     const open=async()=>{
       const opening=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-      await btn('Оператор').click();
+      await btn('Узлы').click();
       const id=(await opening).postDataJSON().id;
       await expect(page.getByRole('dialog',{name:'Узлы',exact:true})).toBeVisible();
       return op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{

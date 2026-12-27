@@ -3,7 +3,7 @@ window.wiki=async(parent,id,request,el)=>{
   if(!parent.open||document.querySelector('.wiki'))return;
   if(!document.getElementById('wiki-css')){
     const css=el(document.head,'link');
-    css.id='wiki-css';css.rel='stylesheet';css.href='/wiki.css';
+    css.id='wiki-css';css.rel='stylesheet';css.href='./wiki.css';
   }
   const d=el(document.body,'dialog','','palette prefs wiki');
   d.setAttribute('aria-label','Вики кода');

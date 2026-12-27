@@ -67,7 +67,7 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
     }).status;
     const tick=()=>worker(['run','--once']);
     const opening=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-    await btn('Оператор').click();
+    await btn('Узлы').click();
     let {id}=(await opening).postDataJSON();
     const api=op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{
       method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify({id,op})
@@ -127,7 +127,7 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
           journal.prepare('UPDATE snapshots SET state=? WHERE seq=? AND lower(hex(run_id))=?').run(state.replace(scope,scope.slice(0,70)),seq,run);
         } finally {journal.close();}
         const reopened=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-        await btn('Оператор').click();
+        await btn('Узлы').click();
         id=(await reopened).postDataJSON().id;
         await expect(page.getByRole('dialog',{name:'Узлы',exact:true})).toBeVisible();
         const added='later';

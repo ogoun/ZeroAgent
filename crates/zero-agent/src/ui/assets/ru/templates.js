@@ -4,7 +4,7 @@ window.templates=async (parent,id,request,el)=>{
   if(!parent.open||document.querySelector('.templates'))return;
   if(!document.getElementById('templates-css')){
     const css=el(document.head,'link');
-    css.id='templates-css';css.rel='stylesheet';css.href='/templates.css';
+    css.id='templates-css';css.rel='stylesheet';css.href='./templates.css';
   }
   const dialog=el(document.body,'dialog','','palette prefs templates');
   dialog.setAttribute('aria-label','Шаблоны задач');

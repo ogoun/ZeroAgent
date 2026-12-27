@@ -3,7 +3,7 @@ let queue=Promise.resolve();
 function sheet(name){
   const link=document.createElement('link');
   link.rel='stylesheet';
-  link.href='/'+name+'.css';
+  link.href='./'+name+'.css';
   document.head.append(link);
 }
 sheet('markdown');

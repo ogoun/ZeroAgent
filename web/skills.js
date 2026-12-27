@@ -5,7 +5,7 @@ window.skills=async(id,request,field,act)=>{
     const n=document.createElement(tag);n.textContent=text;root.append(n);return n;
   }
   if(!document.getElementById('skills-style')){
-    const css=el(document.head,'link');css.id='skills-style';css.rel='stylesheet';css.href='/skills.css';
+    const css=el(document.head,'link');css.id='skills-style';css.rel='stylesheet';css.href='./skills.css';
   }
   const ctrl=new AbortController();
   const d=el(document.body,'dialog');

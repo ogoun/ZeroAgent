@@ -19,7 +19,7 @@ for(const pause of [true,false])test('recover an interrupted command once, witho
   let id,addr,binding;
   const open=async()=>{
     const opened=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-    await btn('Оператор').click();
+    await btn('Узлы').click();
     id=(await opened).postDataJSON().id;
     return (await page.getByText(/Приём включён/).textContent()).split(' · ')[1];
   };

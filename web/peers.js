@@ -33,7 +33,7 @@ window.peers=async (_,read)=>{
   if(!document.querySelector('link[href="/peers.css"]')){
     const link=add(document.head,'link');
     link.rel='stylesheet';
-    link.href='/peers.css';
+    link.href='./peers.css';
   }
   const dialog=add(document.body,'dialog');
   dialog.className='peers';
@@ -79,6 +79,7 @@ window.peers=async (_,read)=>{
   const preview=add(files,'button','Прочитать файл');
   const text=add(body,'pre');
   const toggle=add(body,'button','Терминал проекта');
+  if(document.documentElement.dataset.relay)toggle.hidden=true;
   const term=add(body,'section');
   term.className='console';
   term.hidden=true;
@@ -214,7 +215,7 @@ window.peers=async (_,read)=>{
     choices(nodes,response.names,'Выберите узел');
     const fresh=response.names.filter(n=>!known.includes(n));
     status.textContent=fresh.length?'Подключены · '+fresh.join(', '):
-      response.names.length?'Выберите узел.':'Других агентов с моделями нет. Управляемые серверы находятся в разделе «Оператор».';
+      response.names.length?'Выберите узел.':'Других агентов с моделями нет. Управляемые серверы находятся в разделе «Узлы».';
   }
   async function events(){
     const result=await query({type:'events',project:projects.value,after});

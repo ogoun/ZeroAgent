@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZeroAgent · Relay</title>
+<link rel="stylesheet" href="/portal.css">
+<script src="/portal.js" defer></script>
+</head>
+<body><main>
+<header><strong>ZeroAgent</strong><span>Relay</span><button id="lang">RU</button></header>
+<h1 data-ru="Подключение к агенту">Connect to an agent</h1>
+<nav></nav>
+<form>
+<label for="agent" data-ru="Агент">Agent</label>
+<select id="agent" required></select>
+<label for="device" data-ru="Название этого устройства">This device</label>
+<input id="device" maxlength="32" autocomplete="off" required>
+<button type="button" id="request" data-ru="Запросить код" disabled>Request code</button>
+<label for="code" data-ru="Одноразовый код с экрана агента">One-time code from the agent</label>
+<input id="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{8}" placeholder="00000000" maxlength="8" required>
+<button type="submit" id="enter" data-ru="Вход" disabled>Sign in</button>
+</form>
+<p role="status"></p>
+</main></body></html>

@@ -3,7 +3,7 @@ window.evidence=async(id,request,run)=>{
   if(document.querySelector('dialog.evidence'))return;
   if(!document.getElementById('evidence-style')){
     const css=document.createElement('link');
-    css.id='evidence-style';css.rel='stylesheet';css.href='/evidence.css';
+    css.id='evidence-style';css.rel='stylesheet';css.href='./evidence.css';
     document.head.append(css);
   }
   function el(root,tag,text=''){

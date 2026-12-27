@@ -54,7 +54,7 @@ window.uploads.listen=(form,load,id,current,reading,set,error,general)=>{
   if(!document.querySelector('link[href="/composer.css"]')){
     const css=document.createElement('link');
     css.rel='stylesheet';
-    css.href='/composer.css';
+    css.href='./composer.css';
     document.head.append(css);
   }
   const controller=new AbortController();

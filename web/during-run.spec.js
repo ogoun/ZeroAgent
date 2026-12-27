@@ -1,5 +1,9 @@
 import {test,expect} from '@playwright/test';
-import {spawnSync} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
+import {createServer} from 'node:net';
+import {writeFileSync} from 'node:fs';
+import {once} from 'node:events';
 import {withLocalModel} from './test-model.js';
 
 const button=(root,name)=>root.getByRole('button',{name,exact:true});
@@ -41,7 +45,7 @@ test('view settings, project memory and the actual operator directory while a ta
     const d=page.locator('dialog[open]');
     const directory=()=>page.waitForRequest(r=>r.url().endsWith('/api/operators'));
     const req=directory();
-    await menu(page,'Оператор');
+    await menu(page,'Узлы');
     const {id}= (await req).postDataJSON();
     await expect(d).toContainText('Приём включён');
     const addr=(await d.getByText(/Приём включён/).textContent()).split(' · ')[1];
@@ -93,53 +97,172 @@ test('view settings, project memory and the actual operator directory while a ta
   },{operatorListen:'127.0.0.1:0'});
 });
 
-test('one-use phone link joins the active desktop, cannot invite and loses live access on revoke',async({page,browser},info)=>{
-  test.setTimeout(60000);
+async function startRelay(info,run){
+  const sock=createServer();
+  sock.listen(0,'127.0.0.1');
+  await once(sock,'listening');
+  const listen='127.0.0.1:'+sock.address().port;
+  await new Promise(resolve=>sock.close(resolve));
+  const origin='http://'+listen;
+  const config=info.outputPath('relay.json');
+  const key=randomBytes(32).toString('hex');
+  writeFileSync(config,JSON.stringify({origin,listen,key}),{mode:0o600});
+  const proc=spawn(process.env.BFG_TEST_BIN||'bfg',['relay','serve-ui','--config',config],{
+    env:{...process.env,ZA_HOME:info.outputPath('relay-home')},windowsHide:true
+  });
+  let message='';
+  proc.stderr.on('data',data=>message+=data);
+  try{
+    await expect.poll(async()=>{
+      if(proc.exitCode!==null)throw Error('Relay exited '+proc.exitCode+' '+message);
+      try{return (await fetch(origin+'/agents')).status}catch{return 0}
+    }).toBe(200);
+    await run({origin,key});
+  }finally{if(proc.exitCode===null){proc.kill();await once(proc,'exit')}}
+}
+
+test('Relay code joins the active desktop, remembers the browser, and resets live access',async({page,browser},info)=>{
+  test.setTimeout(80000);
   const responses=[];
   await withLocalModel(page,info,(_,res)=>{responses.push(res)},async({ready})=>{
-    await start(page);
-    await expect.poll(()=>responses.length,{timeout:15000}).toBe(1);
-    await menu(page,'Подключить телефон');
-    const d=page.locator('dialog.device');
-    await button(d,'Создать QR-код').click();
-    await expect(d.locator('canvas')).toBeVisible();
-    const url=await d.locator('code').textContent();
-    expect(/^http:\/\/127\.0\.0\.1:\d+\/#phone-[a-f0-9]{64}$/.test(url)).toBe(true);
-    // Optional optical check in CI. Decode the displayed image in memory, never log the invitation.
-    if(process.env.BFG_TEST_QR_PYTHON){
-      const pixels=await d.locator('canvas').screenshot();
-      const scan=spawnSync(process.env.BFG_TEST_QR_PYTHON,['-B','-c',
-        'import cv2,numpy as np,sys; im=cv2.imdecode(np.frombuffer(sys.stdin.buffer.read(),dtype=np.uint8),0); print(cv2.QRCodeDetector().detectAndDecode(im)[0])'
-      ],{input:pixels,timeout:15000,windowsHide:true});
-      expect(scan.status).toBe(0);
-      expect(scan.stdout.toString().trim()===url).toBe(true);
-    }
-    const pin=await d.locator('strong').last().textContent();
-    expect(/^\d{8}$/.test(pin)).toBe(true);
-    const mobile=await browser.newContext({viewport:{width:375,height:720}});
-    try{
-      const phone=await mobile.newPage();
-      await phone.addInitScript(()=>localStorage.setItem('zero.appearance.v1',JSON.stringify({language:'ru'})));
-      await phone.goto(url);
-      await phone.getByLabel('Одноразовый код').fill(pin);
-      await button(phone,'Подключиться →').click();
-      await expect(phone.locator('.badge')).toHaveText('В работе');
-      await expect(phone.locator('.feed')).toContainText('Объясни что такое HTTP');
-      await expect(draft(phone)).toHaveValue('');
-      await expect(d).toContainText('Телефон на связи');
-      await expect(d.locator('canvas')).toHaveCount(0);
-      expect((await api(phone,'device','invite')).status).toBe(403);
-      await phone.reload();
-      await expect(phone.locator('.badge')).toHaveText('В работе');
-      const denied=phone.waitForResponse(r=>r.url().endsWith('/api/events')&&r.status()===401);
-      await button(d,'Отключить телефон').click();
-      await denied;
-      expect((await api(phone,'device','status')).status).toBe(401);
+    await startRelay(info,async({origin,key})=>{
+      await start(page);
+      await expect.poll(()=>responses.length,{timeout:15000}).toBe(1);
+      await menu(page,'Relay');
+      const d=page.getByRole('dialog',{name:'Relay',exact:true});
+      await button(d,'Добавить Relay').click();
+      const f=page.getByRole('dialog',{name:'Добавить Relay',exact:true});
+      await f.locator('[name=action]').selectOption('add');
+      await f.locator('[name=alias]').fill('studio');
+      await f.locator('[name=url]').fill(origin);
+      await f.locator('[name=key]').fill(key);
+      await button(f,'Подключить').click();
+      await expect(f).toHaveCount(0);
+      await expect(d).toContainText('На связи');
       await closeDialog(page);
-      await expect(draft(page)).toHaveValue('оставить черновик');
-      await expect(page.locator('.badge')).toHaveText('В работе');
-      finish(responses[0]);
-      await ready();
-    }finally{await mobile.close()}
+      const mobile=await browser.newContext({locale:'ru-RU',viewport:{width:375,height:720}});
+      try{
+        const phone=await mobile.newPage();
+        const errors=[];
+        phone.on('pageerror',err=>errors.push(err.message));
+        await phone.goto(origin);
+        await expect(phone.locator('#agent')).toHaveValue('studio');
+        await expect(phone.locator('body')).toHaveJSProperty('scrollWidth',375);
+        await phone.locator('#device').fill('My browser');
+        await button(phone,'Запросить код').click();
+        const banner=page.locator('#relay-codes strong');
+        await expect(banner).toBeVisible({timeout:8000});
+        const pin=await banner.textContent();
+        expect(/^\d{8}$/.test(pin)).toBe(true);
+        const loginURL=origin+'/a/studio/login';
+        const post={method:'POST',headers:{Origin:origin},body:JSON.stringify({name:'Other',code:pin})};
+        expect((await fetch(loginURL,post)).status).toBe(401);
+        expect((await fetch(loginURL,{...post,headers:{Origin:'https://example.invalid'}})).status).toBe(403);
+        await phone.locator('#code').fill(pin);
+        await button(phone,'Вход').click();
+        await expect(phone.locator('.badge')).toHaveText('В работе');
+        await expect(phone.locator('.feed')).toContainText('Объясни что такое HTTP');
+        await expect(draft(phone)).toHaveValue('');
+        expect(await phone.evaluate(async()=>(await fetch('./api/events',{
+          headers:{'X-ZeroAgent':'a'.repeat(17000)}
+        })).status)).toBe(431);
+        await expect(phone.locator('.badge')).toHaveText('В работе');
+        await expect(banner).toHaveCount(0,{timeout:8000});
+        expect(await phone.evaluate(async body=>(await fetch('./login',{method:'POST',body})).status,post.body)).toBe(401);
+        expect(await phone.evaluate(async()=>(await fetch('./api/relay',{method:'POST',
+          headers:{'X-ZeroAgent':document.documentElement.dataset.relay},body:'{"op":"status"}'})).status)).toBe(403);
+        await phone.reload();
+        await expect(phone.locator('.badge')).toHaveText('В работе');
+        await phone.goto(origin);
+        await phone.getByRole('link',{name:'Открыть studio →'}).click();
+        await expect(phone.locator('.badge')).toHaveText('В работе');
+        await menu(page,'Relay');
+        await expect(d).toContainText('My browser');
+        const denied=phone.waitForResponse(r=>r.url().endsWith('/api/events')&&r.status()===401);
+        page.once('dialog',q=>q.accept());
+        await button(d,'Сбросить сеанс').click();
+        await denied;
+        await expect(d).toContainText('Нужен код');
+        page.once('dialog',q=>q.accept());
+        await button(d,'Удалить').click();
+        await expect(d).not.toContainText('My browser');
+        page.once('dialog',q=>q.accept());
+        await button(d,'Отключить').click();
+        await expect.poll(async()=>await (await fetch(origin+'/agents')).json()).toEqual([]);
+        expect(errors).toEqual([]);
+        await closeDialog(page);
+        await expect(draft(page)).toHaveValue('оставить черновик');
+        await expect(page.locator('.badge')).toHaveText('В работе');
+        finish(responses[0]);await ready();
+      }finally{await mobile.close()}
+    });
   });
+});
+
+test('two agents behind one Relay keep separate grants, survive restart and reject cross-tab proofs',async({page,browser},info)=>{
+  test.setTimeout(90000);
+  const admin2=await page.context().newPage();
+  const mobile=await browser.newContext({locale:'en-US',viewport:{width:390,height:780}});
+  const tab=await mobile.newPage();
+  const second=await mobile.newPage();
+  try{
+    await startRelay(info,async({origin,key})=>{
+      const enroll=async(p,name)=>{
+        const result=await api(p,'relay',{op:'add',url:origin,alias:name,key});
+        expect(result.status).toBe(200);
+        await expect.poll(async()=> (await (await fetch(origin+'/agents')).json()).some(v=>v.name===name)).toBe(true);
+      };
+      const pair=async(owner,remote,name)=>{
+        await remote.goto(origin);
+        await remote.locator('#agent').selectOption(name);
+        await button(remote,'Request code').click();
+        await expect.poll(async()=>(await api(owner,'relay',{op:'status'})).data.services[0].code).not.toBeNull();
+        const pin=(await api(owner,'relay',{op:'status'})).data.services[0].code;
+        await expect(button(remote,'Sign in')).toBeEnabled();
+        await remote.locator('#code').fill(pin);
+        await button(remote,'Sign in').click();
+        await expect(remote.locator('.badge')).toHaveText('Ready to work');
+      };
+      await withLocalModel(page,info,()=>{},async()=>{
+        await enroll(page,'desk');
+        await pair(page,tab,'desk');
+        await withLocalModel(admin2,info,()=>{},async()=>{
+          await enroll(admin2,'office');
+          await second.goto(origin);
+          await expect(second.getByRole('link')).toHaveCount(1);
+          await pair(admin2,second,'office');
+          const proof=await tab.evaluate(()=>document.documentElement.dataset.relay);
+          expect(await second.evaluate(async p=>(await fetch('./api/events',{headers:{'X-ZeroAgent':p}})).status,proof)).toBe(401);
+          await second.goto(origin);
+          await expect(second.getByRole('link')).toHaveCount(2);
+          await second.getByRole('link',{name:'Open desk →'}).click();
+          await expect(second.locator('.badge')).toHaveText('Ready to work');
+        },{home:info.outputPath('admin-two'),cwd:info.outputPath('office')});
+      });
+      await expect.poll(async()=>await (await fetch(origin+'/agents')).json()).toEqual([]);
+      await withLocalModel(page,info,()=>{},async()=>{
+        await expect.poll(async()=> (await (await fetch(origin+'/agents')).json()).length).toBe(1);
+        await tab.goto(origin);
+        await tab.getByRole('link',{name:'Open desk →'}).click();
+        await expect(tab.locator('.badge')).toHaveText('Ready to work');
+        const id=(await api(page,'relay',{op:'status'})).data.services[0].id;
+        expect((await api(page,'relay',{op:'reset',id})).status).toBe(200);
+        await tab.goto(origin+'/a/desk/');
+        await expect(tab.locator('#request')).toBeVisible();
+        await expect(tab.getByRole('link')).toHaveCount(0);
+        await expect(tab.locator('#agent')).toHaveValue('desk');
+        await button(tab,'Request code').click();
+        await expect(button(tab,'Sign in')).toBeEnabled();
+        const code=(await api(page,'relay',{op:'status'})).data.services[0].code;
+        expect(code).toMatch(/^\d{8}$/);
+        const wrong=code==='00000000'?'11111111':'00000000';
+        const tryLogin=pin=>tab.evaluate(async code=>(await fetch('/a/desk/login',{
+          method:'POST',body:JSON.stringify({name:'Retry',code})
+        })).status,pin);
+        for(let i=0;i<5;i++)expect(await tryLogin(wrong)).toBe(401);
+        expect((await api(page,'relay',{op:'status'})).data.services[0].code).toBeNull();
+        expect(await tryLogin(code)).toBe(401);
+      },{trusted:null});
+    });
+  }finally{await mobile.close()}
 });

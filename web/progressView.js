@@ -5,7 +5,7 @@ window.progressView=async(id,request,run)=>{
   }
   if(!document.getElementById('progress-style')){
     const css=el(document.head,'link');
-    css.id='progress-style';css.rel='stylesheet';css.href='/progressView.css';
+    css.id='progress-style';css.rel='stylesheet';css.href='./progressView.css';
   }
   const ctrl=new AbortController();
   const d=el(document.body,'dialog');

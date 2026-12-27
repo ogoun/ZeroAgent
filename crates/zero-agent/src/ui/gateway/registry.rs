@@ -1,0 +1,526 @@
+use super::super::{profile::RELAYS, settings::response};
+use super::*;
+use serde_json::json;
+use std::path::PathBuf;
+use tokio::sync::watch;
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct Target {
+    pub id: String,
+    pub url: String,
+    pub alias: String,
+    pub key: String,
+    #[serde(default)]
+    pub ssh: Option<SocketAddr>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+struct Entry {
+    target: Target,
+    clients: Vec<Client>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+struct Client {
+    id: String,
+    name: String,
+    hash: Option<String>,
+    created: u64,
+}
+const CLIENT_LIFETIME: u64 = 30 * 86400;
+fn now() -> u64 {
+    std::time::UNIX_EPOCH
+        .elapsed()
+        .unwrap_or_default()
+        .as_secs()
+}
+impl Client {
+    fn active(&self, at: u64) -> bool {
+        self.hash.is_some() && at.saturating_sub(self.created) < CLIENT_LIFETIME
+    }
+}
+struct Invitation {
+    browser: String,
+    code: String,
+    issued: Instant,
+    attempts: u8,
+}
+#[derive(Default)]
+struct Live {
+    stop: Option<watch::Sender<()>>,
+    online: bool,
+    invite: Option<Invitation>,
+    last: Option<Instant>,
+    seen: HashMap<String, Instant>,
+}
+impl Live {
+    fn expire(&mut self) {
+        if self
+            .invite
+            .as_ref()
+            .is_some_and(|i| i.issued.elapsed() >= TTL)
+        {
+            self.invite = None;
+        }
+    }
+}
+struct Registry {
+    bytes: Option<Vec<u8>>,
+    entries: Vec<Entry>,
+    live: HashMap<String, Live>,
+}
+pub(in crate::ui) struct Manager {
+    pub(super) home: PathBuf,
+    dir: PathBuf,
+    state: Mutex<Registry>,
+    pub(super) installing: tokio::sync::Mutex<()>,
+}
+fn protect(value: &[u8], save: bool) -> Result<Vec<u8>, ()> {
+    #[cfg(windows)]
+    {
+        super::super::profile::protect(value, save)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = save;
+        Ok(value.to_vec())
+    }
+}
+impl Manager {
+    pub(in crate::ui) fn new(home: &Path) -> io::Result<Self> {
+        let cwd = std::env::current_dir()?.canonicalize()?;
+        let scope = blake3::hash(cwd.as_os_str().as_encoded_bytes()).to_hex();
+        let dir = home.join("browser-relays").join(scope.as_str());
+        let bytes = RELAYS.read(&dir).map_err(|_| err())?;
+        let entries = match &bytes {
+            Some(data) => serde_json::from_slice(&protect(data, false).map_err(|_| err())?)
+                .map_err(|_| err())?,
+            None => Vec::new(),
+        };
+        Ok(Self {
+            home: home.to_owned(),
+            dir,
+            state: Mutex::new(Registry {
+                bytes,
+                entries,
+                live: HashMap::new(),
+            }),
+            installing: Default::default(),
+        })
+    }
+    fn save(&self, state: &mut Registry, entries: Vec<Entry>) -> Result<(), Code> {
+        let bytes = protect(
+            &serde_json::to_vec(&entries).map_err(|_| Code::INTERNAL_SERVER_ERROR)?,
+            true,
+        )
+        .map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+        RELAYS
+            .replace(&self.dir, state.bytes.as_deref(), Some(&bytes))
+            .map_err(|_| Code::CONFLICT)?;
+        state.bytes = Some(bytes);
+        state.entries = entries;
+        Ok(())
+    }
+    pub(super) fn status(&self, id: &str, online: bool) {
+        if let Some(live) = self.state.lock().unwrap().live.get_mut(id) {
+            live.online = online;
+            if !online {
+                live.invite = None;
+                live.seen.clear()
+            }
+        }
+    }
+    pub(in crate::ui) fn configured(&self) -> bool {
+        !self.state.lock().unwrap().entries.is_empty()
+    }
+}
+fn connect(app: &Shared, target: Target, reg: &mut Registry) {
+    let (tx, rx) = watch::channel(());
+    reg.live.entry(target.id.clone()).or_default().stop = Some(tx);
+    let weak = Arc::downgrade(app);
+    tokio::spawn(async move {
+        agent::run(weak, target, rx).await;
+    });
+}
+pub(in crate::ui) fn start(app: &Shared) {
+    let mut reg = app.relay.state.lock().unwrap();
+    for entry in reg.entries.clone() {
+        connect(app, entry.target, &mut reg)
+    }
+}
+fn check_target(url: &str, alias: &str, key: &str) -> Result<(), Code> {
+    if origin(url).is_none() || !valid_name(alias) || !valid_key(key) {
+        return Err(Code::BAD_REQUEST);
+    }
+    Ok(())
+}
+pub(super) fn add(
+    app: &Shared,
+    url: String,
+    alias: String,
+    key: String,
+    ssh: Option<SocketAddr>,
+) -> Result<String, Code> {
+    check_target(&url, &alias, &key)?;
+    let target = Target {
+        id: secret()?,
+        url,
+        alias,
+        key,
+        ssh,
+    };
+    let mut reg = app.relay.state.lock().unwrap();
+    if reg.entries.iter().any(|e| e.target.url == target.url) {
+        return Err(Code::CONFLICT);
+    }
+    let mut entries = reg.entries.clone();
+    entries.push(Entry {
+        target: target.clone(),
+        clients: vec![],
+    });
+    app.relay.save(&mut reg, entries)?;
+    let id = target.id.clone();
+    connect(app, target, &mut reg);
+    Ok(id)
+}
+pub(super) fn target(app: &App, id: &str) -> Result<Target, Code> {
+    app.relay
+        .state
+        .lock()
+        .unwrap()
+        .entries
+        .iter()
+        .find(|e| e.target.id == id)
+        .map(|e| e.target.clone())
+        .ok_or(Code::NOT_FOUND)
+}
+pub(super) fn revoke(app: &App, id: &str, who: Option<&str>, remove: bool) -> Result<(), Code> {
+    let mut reg = app.relay.state.lock().unwrap();
+    let mut entries = reg.entries.clone();
+    let entry = entries
+        .iter_mut()
+        .find(|e| e.target.id == id)
+        .ok_or(Code::NOT_FOUND)?;
+    let mut keys = vec![];
+    for c in &mut entry.clients {
+        if who.is_none_or(|k| k == c.id) {
+            keys.push(c.id.clone());
+            c.hash = None;
+        }
+    }
+    if who.is_some() && keys.is_empty() {
+        return Err(Code::NOT_FOUND);
+    }
+    if remove {
+        if let Some(key) = who {
+            entry.clients.retain(|c| c.id != key)
+        } else {
+            entries.retain(|e| e.target.id != id)
+        }
+    }
+    app.relay.save(&mut reg, entries)?;
+    let mut devices = app.auth.lock().unwrap();
+    for key in keys {
+        devices.clients.remove(&key);
+    }
+    if remove && who.is_none() {
+        reg.live.remove(id);
+    } else if let Some(live) = reg.live.get_mut(id) {
+        live.invite = None;
+    }
+    Ok(())
+}
+fn secret() -> Result<String, Code> {
+    token().map_err(|_| Code::INTERNAL_SERVER_ERROR)
+}
+fn hash(raw: &str) -> String {
+    blake3::hash(raw.as_bytes()).to_hex().to_string()
+}
+fn issue(target: &Target, challenge: bool, raw: String) -> Response {
+    let secure = target.url.starts_with("https:");
+    let cookie = format!(
+        "{}={raw}; Path=/; Max-Age={}; HttpOnly; SameSite=Strict{}",
+        cookie_name(&target.alias, challenge, secure),
+        if challenge {
+            TTL.as_secs()
+        } else {
+            CLIENT_LIFETIME
+        },
+        if secure { "; Secure" } else { "" }
+    );
+    ([("set-cookie", cookie)], "ok").into_response()
+}
+pub(super) fn invite(app: &App, target: &Target) -> Result<Response, Code> {
+    let mut reg = app.relay.state.lock().unwrap();
+    let live = reg.live.get_mut(&target.id).ok_or(Code::NOT_FOUND)?;
+    live.expire();
+    if live.invite.is_some()
+        || live
+            .last
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(10))
+    {
+        return Err(Code::TOO_MANY_REQUESTS);
+    }
+    let raw = secret()?;
+    let code = format!(
+        "{:08}",
+        getrandom::u32().map_err(|_| Code::INTERNAL_SERVER_ERROR)? % 100_000_000
+    );
+    let issued = Instant::now();
+    eprintln!(
+        "Relay · {} · {} · {}  {code}  (5 min)",
+        target.url,
+        target.alias,
+        if super::super::dialog::russian() {
+            "Код входа"
+        } else {
+            "Sign-in code"
+        }
+    );
+    live.invite = Some(Invitation {
+        browser: hash(&raw),
+        code,
+        issued,
+        attempts: 0,
+    });
+    live.last = Some(issued);
+    Ok(issue(target, true, raw))
+}
+#[derive(Deserialize)]
+struct Login {
+    code: String,
+    name: String,
+}
+pub(super) fn login(
+    app: &App,
+    target: &Target,
+    browser: &str,
+    body: &[u8],
+) -> Result<Response, Code> {
+    let login: Login = serde_json::from_slice(body).map_err(|_| Code::BAD_REQUEST)?;
+    if login.name.is_empty() || login.name.len() > 128 || login.name.chars().any(char::is_control) {
+        return Err(Code::BAD_REQUEST);
+    }
+    let mut reg = app.relay.state.lock().unwrap();
+    let live = reg.live.get_mut(&target.id).ok_or(Code::NOT_FOUND)?;
+    live.expire();
+    let pin = live.invite.as_mut().ok_or(Code::UNAUTHORIZED)?;
+    if !same(&pin.browser, &hash(browser)) {
+        return Err(Code::UNAUTHORIZED);
+    }
+    if !same(&pin.code, &login.code) {
+        pin.attempts += 1;
+        if pin.attempts >= 5 {
+            live.invite = None;
+        }
+        return Err(Code::UNAUTHORIZED);
+    }
+    live.invite = None;
+    let raw = secret()?;
+    let mut entries = reg.entries.clone();
+    let entry = entries
+        .iter_mut()
+        .find(|e| e.target.id == target.id)
+        .ok_or(Code::NOT_FOUND)?;
+    let created = now();
+    entry
+        .clients
+        .retain(|c| c.hash.is_some() || c.name != login.name);
+    entry.clients.push(Client {
+        id: secret()?,
+        name: login.name,
+        hash: Some(hash(&raw)),
+        created,
+    });
+    app.relay.save(&mut reg, entries)?;
+    Ok(issue(target, false, raw))
+}
+pub(super) fn access(app: &App, target: &Target, raw: &str) -> Result<(String, String), Code> {
+    if !valid_key(raw) {
+        return Err(Code::UNAUTHORIZED);
+    }
+    let digest = hash(raw);
+    let mut reg = app.relay.state.lock().unwrap();
+    let id = reg
+        .entries
+        .iter()
+        .find(|e| e.target.id == target.id)
+        .and_then(|e| {
+            e.clients
+                .iter()
+                .find(|c| c.active(now()) && c.hash.as_deref().is_some_and(|h| same(h, &digest)))
+        })
+        .map(|c| c.id.clone())
+        .ok_or(Code::UNAUTHORIZED)?;
+    let live = reg.live.get_mut(&target.id).ok_or(Code::UNAUTHORIZED)?;
+    live.seen.insert(id.clone(), Instant::now());
+    let mut devices = app.auth.lock().unwrap();
+    let auth = match devices.clients.entry(id) {
+        std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+        std::collections::hash_map::Entry::Vacant(e) => {
+            let mut auth = Auth::new(0).map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+            auth.launch = None;
+            e.insert(auth)
+        }
+    };
+    Ok((auth.cookie.clone(), auth.proof.clone()))
+}
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum RequestBody {
+    Status,
+    Add {
+        url: String,
+        alias: String,
+        key: String,
+    },
+    Reset {
+        id: String,
+        client: Option<String>,
+    },
+    Remove {
+        id: String,
+        client: Option<String>,
+    },
+    Dismiss {
+        id: String,
+    },
+    Preview {
+        address: SocketAddr,
+    },
+    Install {
+        config: install::Setup,
+        credentials: za_operator::install::Login,
+    },
+    Uninstall {
+        id: String,
+        credentials: za_operator::install::Login,
+    },
+    Key {
+        id: String,
+    },
+}
+pub(in crate::ui) async fn manage(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    input: String,
+) -> Result<Response, Code> {
+    app.auth
+        .lock()
+        .unwrap()
+        .owner
+        .authenticate(&headers, Credential::Tab)?;
+    let input = zeroize::Zeroizing::new(input);
+    let request: RequestBody = serde_json::from_str(&input).map_err(|_| Code::BAD_REQUEST)?;
+    match request {
+        RequestBody::Status => (),
+        RequestBody::Add { url, alias, key } => {
+            add(&app, url, alias, key, None)?;
+        }
+        RequestBody::Reset { id, client } => revoke(&app, &id, client.as_deref(), false)?,
+        RequestBody::Remove { id, client } => revoke(&app, &id, client.as_deref(), true)?,
+        RequestBody::Dismiss { id } => {
+            if let Some(l) = app.relay.state.lock().unwrap().live.get_mut(&id) {
+                l.invite = None;
+            }
+        }
+        RequestBody::Preview { address } => return install::preview(&app, address).await,
+        RequestBody::Install {
+            config,
+            credentials,
+        } => return install::deploy(&app, config, credentials).await,
+        RequestBody::Uninstall { id, credentials } => {
+            return install::uninstall(&app, &id, credentials).await;
+        }
+        RequestBody::Key { id } => return Ok(response(json!({"key":target(&app,&id)?.key}))),
+    }
+    let mut reg = app.relay.state.lock().unwrap();
+    for l in reg.live.values_mut() {
+        l.expire()
+    }
+    let devices = app.auth.lock().unwrap();
+    let at = now();
+    let services: Vec<_> = reg
+        .entries
+        .iter()
+        .map(|entry| {
+            let target = &entry.target;
+            let live = reg.live.get(&target.id);
+            let clients: Vec<_> = entry
+                .clients
+                .iter()
+                .map(|client| {
+                    let active = client.active(at);
+                    let recent = live
+                        .and_then(|v| v.seen.get(&client.id))
+                        .is_some_and(|last| last.elapsed() < Duration::from_secs(30));
+                    let streaming = devices
+                        .clients
+                        .get(&client.id)
+                        .is_some_and(|auth| auth.viewers.receiver_count() > 0);
+                    json!({
+                        "id":client.id, "name":client.name, "created":client.created,
+                        "active":active, "online":active && (recent||streaming)
+                    })
+                })
+                .collect();
+            json!({
+                "id":target.id, "url":target.url, "alias":target.alias, "ssh":target.ssh,
+                "clients":clients, "online":live.is_some_and(|v|v.online),
+                "code":live.and_then(|v|v.invite.as_ref()).map(|i|&i.code)
+            })
+        })
+        .collect();
+    Ok(response(json!({"services":services})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expire_pending_codes_and_remembered_devices_independently() {
+        let mut live = Live {
+            invite: Some(Invitation {
+                browser: token().unwrap(),
+                code: String::new(),
+                issued: Instant::now(),
+                attempts: 0,
+            }),
+            ..Default::default()
+        };
+        live.expire();
+        live.invite.as_mut().unwrap().issued -= TTL;
+        live.expire();
+        assert!(live.invite.is_none());
+        let mut client = Client {
+            id: token().unwrap(),
+            name: "mobile".into(),
+            hash: Some(token().unwrap()),
+            created: 100,
+        };
+        assert!(client.active(100 + CLIENT_LIFETIME - 1));
+        assert!(!client.active(100 + CLIENT_LIFETIME));
+        client.hash = None;
+        assert!(!client.active(101));
+    }
+
+    #[test]
+    fn secure_cookies_are_separate_per_agent_and_purpose() {
+        let target = Target {
+            id: token().unwrap(),
+            url: "https://relay.example".into(),
+            alias: "lab".into(),
+            key: token().unwrap(),
+            ssh: None,
+        };
+        for (pairing, name, ttl) in [(true, "code", 300), (false, "access", 2592000)] {
+            let raw = token().unwrap();
+            let response = issue(&target, pairing, raw.clone());
+            assert_eq!(
+                response.headers()["set-cookie"].to_str().unwrap(),
+                format!(
+                    "__Host-za-{name}-lab={raw}; Path=/; Max-Age={ttl}; HttpOnly; SameSite=Strict; Secure"
+                )
+            );
+        }
+    }
+}

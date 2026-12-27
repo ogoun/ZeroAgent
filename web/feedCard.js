@@ -8,7 +8,7 @@ function add(parent,tag,text){
 function loadStyles(){
   if(!document.getElementById('calendar-style')){
     const link=document.createElement('link');
-    link.id='calendar-style';link.rel='stylesheet';link.href='/feedCard.css';
+    link.id='calendar-style';link.rel='stylesheet';link.href='./feedCard.css';
     document.head.append(link);
   }
 }

@@ -164,11 +164,11 @@ impl State {
             }
             return Verdict::Blocked(if ru {
                 format!(
-                    "Оператор · {id}. Результатов без подтверждения — {missing}. Проверьте задание в разделе «Оператор → Задания». Не повторяйте команду до выяснения результата."
+                    "Оператор · {id}. Результатов без подтверждения — {missing}. Проверьте задание в разделе «Узлы → Задания». Не повторяйте команду до выяснения результата."
                 )
             } else {
                 format!(
-                    "Operator · {id}. Unconfirmed results: {missing}. Check Operator → Tasks before continuing. Do not repeat the command."
+                    "Operator · {id}. Unconfirmed results: {missing}. Check Nodes → Tasks before continuing. Do not repeat the command."
                 )
             });
         }

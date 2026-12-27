@@ -3,7 +3,7 @@
   let treeModule;
   const treeView=()=>treeModule??=import('./Tree.svelte');
   import { confirmCorrection, finishRequests, stopEvent } from './receipts.js';
-  import { act, activeTree, hasLink, pair, paired, listen } from './session.js';
+  import { act, activeTree, hasLink, pair, paired, listen, remote } from './session.js';
   import { composerHistory } from './composerHistory.js';
   const history=composerHistory();
 
@@ -94,14 +94,14 @@
   }
   const find=s=>document.querySelector(s);
   function sheet(name){
-    const href='/'+name+'.css';
+    const href='./'+name+'.css';
     if(!find('link[href="'+href+'"]'))asset('link',{rel:'stylesheet',href});
   }
   function asset(tag,props){
     return document.head.appendChild(Object.assign(document.createElement(tag),props));
   }
   async function loadModule(name){
-    if(!window[name])await new Promise((onload,onerror)=>asset('script',{type:'module',src:(document.documentElement.lang==='ru'?'/ru/':'/')+name+'.js',onload,onerror}));
+    if(!window[name])await new Promise((onload,onerror)=>asset('script',{type:'module',src:(document.documentElement.lang==='ru'?'./ru/':'./')+name+'.js',onload,onerror}));
     return window[name];
   }
   let renderer;
@@ -201,12 +201,12 @@
     let loaded;
     listen(receive, v=>{
       connection=v;
-      if(v==='online'&&!loaded)loaded=loadModule('upgrade').then(start=>start(
+      if(!remote&&v==='online'&&!loaded)loaded=loadModule('upgrade').then(start=>start(
         activeTree,()=>taskReady&&question.id,()=>reading||file,
         ()=>({draft,drafts}),saved=>{draft=saved.draft;drafts=saved.drafts},
         text=>updateError=text,lock=>sending=lock
       )).catch(()=>{});
-    },()=>loadModule('operatorAlerts').then(show=>show(activeTree)).catch(()=>{}),loadModule);
+    },()=>loadModule('operatorAlerts').then(show=>show(activeTree)).catch(()=>{}),loadModule,()=>loadModule('devices').then(open=>open(null,activeTree,true,null,loadModule)));
   }
   if (paired) begin();
   async function login(e) {
@@ -421,8 +421,8 @@
       <button disabled={!allowed} onclick={()=>send(general?'/back':'/chat')}><span aria-hidden="true">◎</span>{general?'К проекту':'Общий разговор'}</button>
       <button disabled={!viewId} onclick={()=>panel('timeline')}><span aria-hidden="true">≡</span>Лента событий</button>
       <button disabled={!viewId} onclick={()=>panel('settings',navigate)}><span aria-hidden="true">⚙</span>Настройки</button>
-      <button disabled={!online} onclick={()=>panel('devices')}><span aria-hidden="true">▯</span>Подключить телефон</button>
-      <button id="operators-panel" disabled={!viewId} onclick={()=>panel('settings',null)}><span aria-hidden="true">▣</span>Оператор</button>
+      {#if remote}<a href="/">← Relay</a>{:else}<button disabled={!online} onclick={()=>panel('devices')}><span aria-hidden="true">⇄</span>Relay</button>{/if}
+      <button id="operators-panel" disabled={!viewId} onclick={()=>panel('settings',null)}><span aria-hidden="true">▣</span>Узлы</button>
       {#each groups as [group,items]}
         <h3>{group}</h3>
         {#each items as [icon,label,command]}
@@ -438,12 +438,14 @@
     <div>
     <header>
       <button class="toggle" aria-label="Меню" onclick={()=>menu=!menu}>☰</button>
-      <button disabled={!general&&!viewId} onclick={()=>general?panel('peers'):panel('settings',null)}>Узлы</button>
+      {#if general}<button onclick={()=>panel('peers')}>Узлы с моделями</button>
+      {:else}<button aria-label="Открыть список узлов" disabled={!viewId} onclick={()=>panel('settings',null)}>Узлы</button>{/if}
       <button class="path" title={general?'Проекты':project+' · Файлы (Ctrl+Shift+F)'} disabled={general?!allowed:!browserId||busy} onclick={()=>send(general?'/projects':'/files')}><span>{general?'Проекты':'Проект'}</span><strong>{general?'Общий разговор':folder || '…'}</strong></button>
       <button class="shortcut" aria-label="Палитра команд" title="Палитра команд (Ctrl+K)" disabled={!viewId&&!allowed} onclick={showCommands}>⌕ <kbd>Ctrl K</kbd></button>
       <button class="upgrade" hidden></button>
       <div class="badge" class:offline={!online} class:waiting={question && !ready}><i></i>{status}</div>
     </header>
+    {#if !remote}<div id="relay-codes" role="status"></div>{/if}
     {#if updateError}
       <div class="updateError" role="alert">{updateError}<button aria-label="Закрыть" onclick={()=>updateError=''}>×</button></div>
     {/if}

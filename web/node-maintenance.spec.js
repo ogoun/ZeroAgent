@@ -52,7 +52,7 @@ for(const privacy of [false,true])test(privacy
       input,cwd,timeout:25000,windowsHide:true,env:{...process.env,ZA_HOME:info.outputPath('worker')}
     }).status;
     const opening=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-    await btn('Оператор').click();
+    await btn('Узлы').click();
     let {id}=(await opening).postDataJSON();
     const api=op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{
       method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify({id,op})
@@ -66,7 +66,7 @@ for(const privacy of [false,true])test(privacy
     expect(nodes[0].details.inventory.maintenance).toBe(true);
     await api({action:'manage',revision,edit:{kind:'override',names:[name],mode:'auto'}});
     await page.keyboard.press('Escape');
-    await btn('Оператор').click();
+    await btn('Узлы').click();
     await btn('Защита обслуживания').click();
     await btn('Включить защиту').click();
     await expect(btn('Защита включена')).toBeVisible();
@@ -85,7 +85,7 @@ for(const privacy of [false,true])test(privacy
         expect(requests).toBe(2);
         expect(receipts).toHaveLength(1);
         const reopening=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-        await btn('Оператор').click();
+        await btn('Узлы').click();
         id=(await reopening).postDataJSON().id;
         const {history}=await api({action:'tasks',name,binding:nodes[0].binding});
         expect(history).toHaveLength(1);

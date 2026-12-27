@@ -153,11 +153,6 @@ pub(super) async fn handle(
                 Snapshot {
                     port,
                     owner: Ticket::copy(&auth.owner),
-                    phone: auth
-                        .phone
-                        .as_ref()
-                        .filter(|a| a.launch.is_none())
-                        .map(Ticket::copy),
                     restart,
                     draft,
                     cycle: super::token().map_err(|_| Code::INTERNAL_SERVER_ERROR)?,
@@ -225,7 +220,6 @@ impl Ticket {
 pub(super) struct Snapshot {
     pub port: u16,
     owner: Ticket,
-    phone: Option<Ticket>,
     pub restart: dialog::Restart,
     pub cycle: String,
     pub draft: String,
@@ -239,11 +233,7 @@ impl Snapshot {
         Ok(devices::Devices {
             anonymous: Default::default(),
             owner: self.owner.clone().restore(self.port)?,
-            phone: self
-                .phone
-                .clone()
-                .map(|t| t.restore(self.port))
-                .transpose()?,
+            clients: Default::default(),
         })
     }
 }

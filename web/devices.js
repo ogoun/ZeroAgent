@@ -1,80 +1,95 @@
-// The QR bitmap and the separate code only live in this dialog.
-window.devices=async(_,request)=>{
-  if(document.querySelector('dialog[open]'))return;
-  function add(root,tag,text=''){
-    const node=document.createElement(tag);node.textContent=text;root.append(node);return node;
+let timer,dialog,last='',pending=false,request,load,seq=0;
+function add(root,tag,text=''){
+  const node=document.createElement(tag);node.textContent=text;root.append(node);return node;
+}
+function btn(root,name,fn){
+  const b=add(root,'button',name);
+  b.type='button';
+  b.onclick=fn;
+  return b;
+}
+function row(parent){
+  const el=add(parent,'div');el.className='r-row';return el;
+}
+async function refresh(op='status',id,client){
+  const n=++seq;
+  try{
+    const data=await request({op,id,client},null,'relay');
+    if(n===seq)draw(data.services);
+  }catch{if(dialog)dialog.querySelector('[role=status]').textContent="Не удалось обновить Relay. Проверьте подключение."}
+}
+function draw(services){
+  clearTimeout(timer);
+  if(dialog||services.length)timer=setTimeout(()=>refresh(),3000);
+  const state=JSON.stringify(services);
+  if(state===last)return;
+  last=state;
+  const banner=document.querySelector('#relay-codes');
+  banner.replaceChildren();
+  for(const s of services)if(s.code){
+    const bar=row(banner);
+    add(bar,'b','Relay · '+s.alias+' · '+s.url);
+    add(bar,'strong',s.code);
+    add(bar,'span',"Только для вашего устройства. Код даёт управление сеансом.");
+    btn(bar,"Отклонить",()=>refresh('dismiss',s.id));
   }
-  const d=add(document.body,'dialog');
-  d.className='palette device';
-  d.setAttribute('aria-label','Подключить телефон');
-  const top=add(d,'header');
-  add(top,'h2','Подключить телефон');
-  const close=add(top,'button','×');
-  close.setAttribute('aria-label','Закрыть');
-  close.onclick=()=>d.close();
-  const info=add(d,'section');
-  info.style.overflow='auto';
-  const status=add(d,'p');
-  status.setAttribute('role','status');
-  const bar=add(d,'footer');
-  const action=add(bar,'button');
-  action.className='primary';
-  const ctrl=new AbortController();
-  let timer,link;
-  d.onclose=()=>{clearTimeout(timer);ctrl.abort();d.remove()};
-  d.showModal();
-  function draw(data){
-    info.replaceChildren();
-    if(data.secondary){
-      add(info,'p','Этот телефон подключён к сеансу. Управляйте доступом с компьютера.');
-      return;
+  if(!dialog||pending)return;
+  const box=dialog.querySelector('section');
+  box.replaceChildren();
+  if(!services.length)add(box,'p',"Нет подключённых Relay. Установите службу или добавьте существующую.");
+  for(const s of services){
+    const card=add(box,'article');
+    const top=row(card);
+    add(top,'b',s.alias);
+    add(top,'span',s.online?"На связи":"Нет связи");
+    const link=add(card,'a',s.url);
+    link.href=s.url+'/?agent='+s.alias;link.target='_blank';link.rel='noopener noreferrer';
+    if(s.code){
+      add(card,'strong',s.code);
+      add(card,'p',"Код действует пять минут. Устройство получит доступ к диалогу и подтверждениям.");
+      btn(card,"Отклонить",()=>refresh('dismiss',s.id));
     }
-    if(data.paired){
-      add(info,'p','Отключение закроет доступ телефона к этому сеансу. Задача продолжится.');
-      return;
+    const change=(op,c)=>{if(confirm(op==='reset'?"Потребовать новый код для входа?":c?"Удалить устройство и закрыть его доступ?":"Отключить этот агент и удалить доступ всех его клиентов? Служба останется на сервере."))refresh(op,s.id,c?.id)};
+    add(card,'h3',"Устройства"+' · '+s.clients.length);
+    for(const c of s.clients){
+      const line=row(card);
+      add(line,'span',c.name+' · '+new Date(1000*c.created).toLocaleString()+' · '+(c.online?"На связи":c.active?"Запомнено":"Нужен код"));
+      if(c.active)btn(line,"Сбросить сеанс",()=>change('reset',c));
+      btn(line,"Удалить",()=>change('remove',c));
     }
-    const address=location.host;
-    add(info,'p','1. В SSH-клиенте телефона подключитесь к компьютеру и настройте локальную переадресацию. Оставьте туннель открытым.');
-    add(info,'strong',address+' → '+address);
-    add(info,'p','2. Отсканируйте QR-код на телефоне и введите восемь цифр с этого экрана. Телефон получит управление текущим сеансом, включая подтверждения.');
-    if(!data.url)return;
-    const c=add(info,'canvas');
-    c.setAttribute('aria-label','QR-код для входа');
-    const size=data.rows.length;
-    c.width=c.height=(size+8)*6;
-    Object.assign(c.style,{display:'block',width:'min(100%, 236px)',margin:'auto'});
-    const ctx=c.getContext('2d');
-    ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='black';
-    data.rows.forEach((row,y)=>Array.from(row,(v,x)=>{if(v==='1')ctx.fillRect((x+4)*6,(y+4)*6,6,6)}));
-    const code=add(info,'strong',data.code);
-    Object.assign(code.style,{display:'block',textAlign:'center',letterSpacing:'.16em',fontSize:'1.4em'});
-    const more=add(info,'details');
-    add(more,'summary','Если камера не открывает ссылку');
-    add(more,'code',data.url).style.overflowWrap='anywhere';
-  }
-  async function load(command){
-    clearTimeout(timer);
-    action.disabled=true;
-    try{
-      const data=await request(command,ctrl.signal,'device');
-      if(!d.open)return;
-      if(data.pending){
-        status.textContent='Осталось секунд · '+data.remaining;
-        timer=setTimeout(()=>load('poll'),1000);
-        return;
+    const tools=row(card);
+    if(s.clients.length)btn(tools,"Сбросить все сеансы",()=>change('reset'));
+    btn(tools,"Ключ для другого агента",async()=>{
+      if(confirm("Ключ позволяет подключать агенты к этому Relay. Скопируйте его только на доверенный компьютер.")){
+        const key=await request({op:'key',id:s.id},null,'relay');
+        prompt("Ключ Relay",key.key);
       }
-      const key=data.url||data.paired||false;
-      if(link!==key){link=key;draw(data)}
-      status.textContent=data.url?'Осталось секунд · '+data.remaining:data.paired?(data.online?'Телефон на связи':'Доступ выдан · телефон не в сети'):'';
-      action.hidden=!!data.secondary;
-      action.textContent=data.paired?'Отключить телефон':data.url?'Отменить приглашение':'Создать QR-код';
-      action.onclick=()=>load(key?'revoke':'invite');
-      if(key)timer=setTimeout(()=>load(data.url?'poll':'status'),data.url?1000:3000);
-    }catch{
-      info.replaceChildren();link=undefined;
-      status.textContent='Не удалось получить состояние. Проверьте соединение.';
-      action.textContent='Обновить';action.onclick=()=>load('status');
-    }finally{action.disabled=false}
+    });
+    btn(tools,"Отключить",()=>change('remove'));
+    if(s.ssh)btn(tools,"Удалить службу",()=>setup(s));
   }
-  await load('status');
+}
+async function setup(s){
+  const parent=dialog;
+  const init=await load('relaySetup');
+  if(parent!==dialog)return;
+  pending=true;
+  init({parent,s,add,btn,row,request,done:()=>{pending=false;last='';refresh()}});
+}
+window.devices=(_,api,watch,__,loader)=>{
+  request=api;load=loader;
+  if(!document.getElementById('relay-style'))document.head.append(Object.assign(document.createElement('link'),{id:'relay-style',rel:'stylesheet',href:'./relay.css'}));
+  if(!watch&&!dialog){
+    const d=dialog=add(document.body,'dialog');
+    d.className='palette relay';d.setAttribute('aria-label','Relay');
+    const top=row(d);
+    add(top,'h2','Relay');
+    btn(top,"Добавить Relay",()=>setup()).className='primary';
+    btn(top,'×',()=>d.close()).setAttribute('aria-label',"Закрыть");
+    add(d,'section');
+    add(d,'p').setAttribute('role','status');
+    d.onclose=()=>{d.remove();dialog=null;pending=false};
+    last='';d.showModal();
+  }
+  refresh();
 };

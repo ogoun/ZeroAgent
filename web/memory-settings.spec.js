@@ -414,7 +414,7 @@ for(const goal of [false,true])test((goal?'continuous goal ':'')+'fresh continue
         input,cwd,timeout:20000,windowsHide:true,env:{...process.env,ZA_HOME:info.outputPath('worker')}
       }).status;
       const opening=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-      await button('Оператор').click();
+      await button('Узлы').click();
       const {id}=(await opening).postDataJSON();
       const api=op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{
         method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify({id,op})
@@ -487,7 +487,7 @@ test('node chat uses selected memory, writes in this solution and keeps local to
         input,cwd,timeout:20000,windowsHide:true,env:{...process.env,ZA_HOME:info.outputPath('worker')}
       }).status;
       const opening=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-      await button('Оператор').click();
+      await button('Узлы').click();
       const {id}=(await opening).postDataJSON();
       const api=op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{
         method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify({id,op})

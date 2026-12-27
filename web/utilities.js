@@ -2,7 +2,7 @@
 // can create files or execute a tool, after an explicit confirmation.
 const css=document.createElement('link');
 css.rel='stylesheet';
-css.href='/utilities.css';
+css.href='./utilities.css';
 document.head.append(css);
 
 window.utilities=async(id,request,field,act,loadModule)=>{

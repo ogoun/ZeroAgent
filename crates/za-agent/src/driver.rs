@@ -3919,7 +3919,7 @@ async fn model_output(
         turn_finished(deps, st, "refusal", None).await?;
         st.answer = Some(if direct_offline(st) {
             if st.task.contains(|c: char| ('\u{0400}'..='\u{04ff}').contains(&c)) {
-                "Нет свежего ответа Оператора. Состояние сервера неизвестно. Время последнего сеанса есть в разделе «Оператор». Повторных действий на узле не было."
+                "Нет свежего ответа Оператора. Состояние сервера неизвестно. Время последнего сеанса есть в разделе «Узлы». Повторных действий на узле не было."
             } else {
                 "No recent Operator contact. Host status is unknown. The Operator panel shows the last contact time. No action was retried."
             }
@@ -4078,9 +4078,9 @@ async fn model_output(
         if review_node_access(st, &rev.text) {
             if st.counters.operator_access_reminded {
                 st.answer = Some(if rev.text.contains(|c: char| ('\u{0400}'..='\u{04ff}').contains(&c)) {
-                    "Модель повторно сослалась на локальные разрешения. Они не управляют файлами узла. Проверка доступа на узле не подтверждена. Перед продолжением проверьте выполненные действия в «Оператор → Задания»."
+                    "Модель повторно сослалась на локальные разрешения. Они не управляют файлами узла. Проверка доступа на узле не подтверждена. Перед продолжением проверьте выполненные действия в «Узлы → Задания»."
                 } else {
-                    "The model cited local permissions again. They do not control node files. Access on the node remains unverified. Check prior actions in Operator → Tasks before continuing."
+                    "The model cited local permissions again. They do not control node files. Access on the node remains unverified. Check prior actions in Nodes → Tasks before continuing."
                 }.into());
                 return finish_with(st, RunStatus::Blocked);
             }

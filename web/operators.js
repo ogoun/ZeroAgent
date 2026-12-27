@@ -3,7 +3,7 @@ import {button,controls,receiverStatus} from './viewMode.js';
 window.operators=async(parent,id,request,el,load)=>{
   if(parent&&!parent.open||document.querySelector('.operators'))return;
   if(!document.querySelector('link[href="/operators.css"]'))
-    document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href:'/operators.css'}));
+    document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href:'./operators.css'}));
   const [render,alerts,directory]=await Promise.all([load('operatorNodes'),load('operatorAlerts'),load('operatorDirectory')]);
   if(parent&&!parent.open||document.querySelector('.operators'))return;
   alerts(request);
@@ -17,7 +17,7 @@ window.operators=async(parent,id,request,el,load)=>{
   let secret='',timer,busy=false;
   d.onclose=()=>{abort.abort();secret='';clearTimeout(timer);d.remove()};
   const top=el(d,'header');
-  el(top,'h2','Оператор');
+  el(top,'h2','Узлы');
 
   button(top,'×',()=>d.close()).setAttribute('aria-label','Закрыть узлы');
   const alert=el(d,'p');

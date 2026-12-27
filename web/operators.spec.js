@@ -299,7 +299,7 @@ test('pair operator outside the chat, reconnect and revoke from settings',async(
     await page.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
     if(await menu.isVisible())await menu.click();
-    await button(page,'Оператор').click();
+    await button(page,'Узлы').click();
     await expect(listen).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(d).toHaveCount(0);
@@ -313,7 +313,7 @@ test('paginate, find and revoke a node past the first page on mobile',async({pag
     const menu=page.getByLabel('Меню',{exact:true});
     if(await menu.isVisible())await menu.click();
     const first=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-    await page.getByRole('button',{name:'Оператор',exact:true}).click();
+    await page.getByRole('button',{name:'Узлы',exact:true}).click();
     const {id}=(await first).postDataJSON();
     const d=page.getByRole('dialog',{name:'Узлы',exact:true});
     const button=name=>d.getByRole('button',{name,exact:true});
@@ -368,7 +368,7 @@ test('busy port stays visible and enrollment alone is not a startup confirmation
     await withLocalModel(page,info,()=>{},async()=>{
       const menu=page.getByLabel('Меню',{exact:true});
       if(await menu.isVisible())await menu.click();
-      await page.getByRole('button',{name:'Оператор',exact:true}).click();
+      await page.getByRole('button',{name:'Узлы',exact:true}).click();
       const d=page.getByRole('dialog',{name:'Узлы',exact:true});
       await expect(d.getByRole('alert')).toContainText('Приём не запущен');
       const address=d.getByLabel('Адрес и порт агента');

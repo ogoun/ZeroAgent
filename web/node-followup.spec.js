@@ -35,7 +35,7 @@ test('a project grant and a short follow-up preserve the original node goal only
     let id;
     const open=async()=>{
       const request=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-      await button(page,'Оператор').click();
+      await button(page,'Узлы').click();
       id=(await request).postDataJSON().id;
       await expect(d).toBeVisible();
     };
@@ -157,7 +157,7 @@ test('adding two project nodes preserves the group goal, replacing a grant does 
     };
     const open=async()=>{
       const request=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
-      await btn('Оператор').click();
+      await btn('Узлы').click();
       const {id}=(await request).postDataJSON();
       await expect(page.getByRole('dialog',{name:'Узлы',exact:true})).toBeVisible();
       return op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{

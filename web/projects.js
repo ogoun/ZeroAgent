@@ -3,7 +3,7 @@ window.projects=async(id,request,field,act)=>{
   if(document.querySelector('dialog[open]'))return;
   if(!document.getElementById('projects-style')){
     const css=document.createElement('link');
-    css.id='projects-style';css.rel='stylesheet';css.href='/projects.css';
+    css.id='projects-style';css.rel='stylesheet';css.href='./projects.css';
     document.head.append(css);
   }
   function el(root,tag,text=''){

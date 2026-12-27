@@ -1,7 +1,7 @@
 // The optional session link is verified locally against the active UI profile.
 const css=document.createElement('link');
 css.rel='stylesheet';
-css.href='/memoryHistory.css';
+css.href='./memoryHistory.css';
 document.head.append(css);
 
 window.memoryHistory=(post,data,add,parent)=>{
