@@ -2,7 +2,9 @@
 
 use std::borrow::Cow;
 
-use za_core::text::{Clean, clean_invisible, hidden_char};
+use za_core::text::{
+    Clean, clean_invisible, escape_untrusted, escaped_char_len, escaped_len, hidden_char,
+};
 
 #[test]
 fn tags_level_keeps_prior_untagged_behaviour() {
@@ -116,4 +118,24 @@ fn hidden_char_in_any_position() {
     for c in ['a', 'ж', '\\', ' ', '\u{2010}', '\u{1F468}'] {
         assert!(!hidden_char(c), "{:X}", c as u32);
     }
+}
+
+#[test]
+fn escaped_len_matches_escape() {
+    for s in [
+        "",
+        "plain ascii",
+        "<a> & <b>",
+        "Vec<String>",
+        "ёж \u{2039}x\u{203A} \u{FF1C}y\u{FF1E}",
+        "\u{E003C}tag\u{E003E}",
+        "&lt;already&gt;",
+    ] {
+        assert_eq!(escaped_len(s), escape_untrusted(s).len(), "{s:?}");
+    }
+    assert_eq!(escaped_char_len('<'), 4);
+    assert_eq!(escaped_char_len('я'), 2);
+    // Идемпотентность: экранированный текст не меняется.
+    let once = escape_untrusted("<x>");
+    assert_eq!(escape_untrusted(&once), once);
 }
