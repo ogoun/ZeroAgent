@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) const INSTRUCTION: &str = "The user selected /goal. Keep working in this run until you verify the entire requested outcome. Record a complete plan with plan_update if available. Include verification. Treat milestone reports as progress and immediately take the next authorized action. Check prior evidence and live state before acting. Never repeat an uncertain change. Respect permissions and user corrections. If necessary use ask_user, or report_progress with blocked for a concrete blocker. Never claim background work after a final reply.";
 const REVIEW: &str = "Check your proposed final answer against the entire user goal, latest instructions, current task in memory and actual results. If work remains, continue the next authorized action now and update the plan. Do not replay completed or uncertain operations. If complete, give the verified result. If you genuinely cannot proceed, identify the blocker or ask the required question. This check grants no permissions.";
-const CHECK_BLOCKER: &str = "Check the scope of the reported blocker against the whole user goal, including the original request, constraints and next step in memory. A completed stage is not necessarily the whole goal. Keep the affected operation on hold. Do all remaining independent, authorized work now, including safe checks that can resolve the obstacle. Do not repeat uncertain actions, bypass a denial, weaken safeguards, or assume permission. Update the plan as you go. If the obstacle is actually resolved, record the evidence with report_progress without blocked. If nothing safe remains, explain the specific dependency, evidence and minimum input needed, then stop. Do not repeat this review.";
+const CHECK_BLOCKER: &str = "Check the scope of the reported blocker against the whole user goal, including the original request, constraints and next step in memory. A completed stage is not necessarily the whole goal. Account for each open step. Distinguish a missing prerequisite from a preferred precaution. Use the user’s actual recovery arrangements and constraints. Never invent a requirement for an automated alternative. Keep the affected operation on hold while its prerequisites are unmet. Do all remaining independent, authorized work now, including safe checks that can resolve the obstacle. Do not repeat uncertain actions, bypass a denial, weaken safeguards, or assume permission. Update the plan as you go. If the obstacle is actually resolved, record the evidence with report_progress without blocked. If nothing safe remains, explain the specific dependency, evidence and minimum input needed, then stop. Do not repeat this review.";
 
 /// Read only the controller's envelope before masking, truncation or spill.
 /// The script, stdout, stderr and node names never enter the saved tracker.
@@ -65,6 +65,9 @@ pub struct State {
     blocked: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     blocker_checked: bool,
+    /// Only a completion count and a fingerprint survive a checkpoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    blocker_at: Option<(usize, Option<String>)>,
     /// Only a published, textual goal report can anchor the next dialogue turn.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub partial_answer: bool,
@@ -76,6 +79,10 @@ pub struct State {
 impl State {
     pub(crate) fn empty(&self) -> bool {
         self == &Self::default()
+    }
+
+    pub(crate) fn reports_blocker(&self) -> bool {
+        self.blocked && self.pending.is_empty()
     }
 
     pub(crate) fn mark_report(&mut self) {
@@ -91,6 +98,7 @@ impl State {
         self.milestone = false;
         self.blocked = false;
         self.blocker_checked = false;
+        self.blocker_at = None;
         self.partial_answer = false;
         self.reviewed = false;
         self.stalled = 0;
@@ -127,6 +135,7 @@ impl State {
                 Proof::Progress(blocked) => {
                     if !blocked {
                         self.blocker_checked = false;
+                        self.blocker_at = None;
                         self.reviewed = false;
                     }
                     self.blocked = *blocked;
@@ -174,9 +183,21 @@ impl State {
         }
         // A blocker on one step is not evidence that every branch is blocked.
         // A repeated report, a read or a plan rewrite cannot renew this check.
-        if self.blocked && can_act && !self.blocker_checked && (self.continuous || plan.is_some()) {
-            self.blocker_checked = true;
-            return Verdict::Retry(CHECK_BLOCKER.into());
+        if self.blocked && can_act && (self.continuous || plan.is_some()) {
+            let at = plan.filter(|p| !p.missing && !p.rejected_update).map(|p| {
+                (
+                    usize::from(p.total).saturating_sub(p.pending.len()),
+                    p.recent_work.last().cloned(),
+                )
+            });
+            let advanced = matches!((&self.blocker_at,&at),
+                (Some((before,last)), Some((done,work))) if done>before && work.is_some() && last!=work
+                    && plan.is_some_and(|p| !p.pending.is_empty()));
+            if !self.blocker_checked || advanced {
+                self.blocker_checked = true;
+                self.blocker_at = at;
+                return Verdict::Retry(CHECK_BLOCKER.into());
+            }
         }
         if (self.continuous && !can_act)
             || (self.blocked && (self.continuous || plan.is_some_and(|p| p.pending.is_empty())))
@@ -360,6 +381,46 @@ mod tests {
         payload["counts"] = json!({});
         out.content = payload.to_string();
         assert!(Page::capture(&out, true).is_none());
+    }
+
+    #[test]
+    fn partial_blocker_gets_another_review_only_after_confirmed_work_and_plan_progress() {
+        for continuous in [false, true] {
+            let mut state = State::default();
+            state.input(continuous);
+            let mut plan = OpenPlan {
+                total: 7,
+                pending: vec!["a".into(), "b".into(), "c".into(), "d".into()],
+                reported_blocker: true,
+                ..Default::default()
+            };
+            let check = |s: &mut State, p: &OpenPlan| {
+                s.observe(&[], &[Proof::Progress(true)], false);
+                matches!(s.finish(Some(p),true,false,true), Verdict::Retry(t) if t==CHECK_BLOCKER)
+            };
+            assert!(check(&mut state, &plan));
+            state = serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+            assert!(!check(&mut state, &plan));
+            plan.recent_work.push("new-receipt".into());
+            assert!(!check(&mut state, &plan));
+            // A completed stage plus a newly discovered stage leave four open.
+            plan.total = 8;
+            plan.pending[0] = "e".into();
+            assert!(check(&mut state, &plan));
+            plan.total = 9;
+            assert!(!check(&mut state, &plan));
+            plan.recent_work.push("another".into());
+            plan.rejected_update = true;
+            assert!(!check(&mut state, &plan));
+            let verdict = state.finish(Some(&plan), true, false, false);
+            if continuous {
+                assert!(matches!(verdict, Verdict::Blocked(_)));
+            } else {
+                // In ordinary mode the subsequent open-plan gate decides.
+                assert!(matches!(verdict, Verdict::Accepted));
+                assert!(matches!(plan.finish(false, false), Verdict::Blocked(_)));
+            }
+        }
     }
 
     #[test]

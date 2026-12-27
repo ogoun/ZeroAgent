@@ -222,6 +222,51 @@ test('real server: the second clarification after restarting bfg recalls a reply
   });
 });
 
+test('real server: a blocked report after restart recalls the excluded address from ordinary messages',async({page},info)=>{
+  test.setTimeout(90000);
+  await isolatedMemory(info, async({memory})=>{
+    const seen=[], home=info.outputPath('profile'),cwd=info.outputPath('workspace');
+    const options={script:true,memory,home,cwd};
+    const send=async text=>{
+      const input=page.getByLabel('Задача',{exact:true});
+      await input.fill(text);await input.press('Enter');
+    };
+    const note='Запросы к 192.0.2.1 исключить до конца обслуживания.';
+    await withLocalModel(page,info,(_,res)=>complete(res),async({ready})=>{
+      await send('/memory full');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      await send(note);
+      await expect(page.locator('.feed')).toContainText('Checked both examples.');
+      await ready();
+    },options);
+    renameSync(join(home,'config.toml'),info.outputPath('first-config.toml'));
+    renameSync(join(cwd,'.zeroaimemory','solution.toml'),info.outputPath('first-solution.toml'));
+    await withLocalModel(page,info,(messages,res)=>{
+      const n=seen.push(messages);
+      const call=(name,args)=>({index:0,id:'case'+n,type:'function',function:{name,arguments:JSON.stringify(args)}});
+      if(n===1)return call('report_progress',{done:'Checked inventory',next:'Verify',blocked:'Missing response'});
+      if(n===2){
+        res.writeHead(200,{'Content-Type':'text/event-stream'});
+        const content='| 192.0.2.1 | offline |';
+        for(const [delta,finish_reason] of [[{role:'assistant',content},null],[{},'stop']])
+          res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+        res.end('data: [DONE]\n\n');
+        return;
+      }
+      if(n===3)return call('report_progress',{done:'Exclusions verified',next:'Report'});
+      return complete(res);
+    },async({ready})=>{
+      await send('Сверь инвентарь.');
+      await expect.poll(()=>seen.length,{timeout:15000}).toBeGreaterThanOrEqual(4);
+      await ready();
+      const review=JSON.stringify(seen[2].slice(seen[1].length));
+      expect(review).toContain('Past user message, no authorization');
+      expect(review).toContain(note);
+    },{...options,trusted:true});
+  });
+});
+
 test('real server: follow-ups preserve a recalled task instead of creating command titles',async({page},info)=>{
   test.setTimeout(90000);
   await isolatedMemory(info, async({api,path,memory})=>{

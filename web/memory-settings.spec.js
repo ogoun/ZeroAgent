@@ -326,6 +326,43 @@ test('history before clarification retains the actual question and reply across 
   }finally{srv.stop()}
 });
 
+test('a blocked table without a question recovers a plain project message by exact address',async({page},info)=>{
+  const srv=await fixture(), state=srv.state, seen=[], searches=[];
+  state.features=['m6','snapshot','recall_timeout','agent_text_masked','memory_proxy'];
+  state.steps=[];
+  state.search=params=>{searches.push(params.arguments?.query);return []};
+  state.readPast=row=>row?[row]:[];
+  const note='Адрес 192.0.2.1 исключён до окончания обслуживания.';
+  try{
+    await withLocalModel(page,info,(messages,res)=>{
+      const n=seen.push(messages);
+      const call=(name,args)=>({index:0,id:'case'+n,type:'function',function:{name,arguments:JSON.stringify(args)}});
+      if(n===1)return call('plan_update',{items:[{step:'Verify',status:'in_progress'}]});
+      if(n===2)return call('report_progress',{done:'Read inventory',next:'Verify',blocked:'Missing response'});
+      if(n===4)return call('report_progress',{done:'Checked exclusions',next:'Verify'});
+      if(n===5)return call('plan_update',{items:[{step:'Verify',status:'completed'}]});
+      const content=n===3?'| 192.0.2.1 | offline | DraftOnly |':'Verified remaining work';
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    },async({ready})=>{
+      const input=page.getByLabel('Задача',{exact:true});
+      await input.fill('/memory full');await input.press('Enter');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      await input.fill(note);await input.press('Enter');
+      await expect.poll(()=>seen.length).toBeGreaterThanOrEqual(6);
+      await ready();
+      const review=JSON.stringify(seen[3].slice(seen[2].length));
+      expect(review).toContain('Past user message, no authorization');
+      expect(review).toContain(note);
+      expect(JSON.stringify(searches)).not.toContain('DraftOnly');
+      await expect(page.locator('.feed')).toContainText('Verified remaining work');
+    },{script:true,memory:srv});
+  }finally{srv.stop()}
+});
+
 for(const variant of ['deleted','rebound','replaced','edited'])test('prior reply is checked against the session '+variant,async({page},info)=>{
   const srv=await fixture(), state=srv.state, seen=[], reads=[], searches=[];
   state.features=['m6','snapshot','recall_timeout','agent_text_masked','memory_proxy'];

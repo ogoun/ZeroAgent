@@ -103,6 +103,9 @@ pub struct MemoryState {
     /// Old snapshots must replay the original search budget and effect keys.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub review_answers: bool,
+    /// An earlier question must not consume the check before a blocked report.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blocker_reviewed: bool,
     /// Positions in this snapshot's message list only. No extra copies of
     /// user data and no cross-run references.
     #[serde(skip_serializing_if = "Vec::is_empty")]

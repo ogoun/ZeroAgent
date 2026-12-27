@@ -82,9 +82,31 @@ async fn old_question_is_bound_to_the_delivered_request_and_scope() {
             .unwrap()
             .is_empty()
     );
+    let next = db
+        .latest_event(run, EventKind::ModelRequest)
+        .await
+        .unwrap()
+        .unwrap();
+    let ordinary = serde_json::to_vec(&(
+        run,
+        json!({"seq":next.seq.0,"prompt":"Excluded until Monday","calls":[]}),
+    ))
+    .unwrap();
+    let msg = db
+        .outbox_put(
+            "history:a".into(),
+            format!("history:{}", next.id.0.simple()),
+            ordinary.clone(),
+        )
+        .await
+        .unwrap();
+    db.outbox_mark(msg.id, "sent", None, None).await.unwrap();
     assert_eq!(
         db.delivered_questions("history:a".into()).await.unwrap(),
-        vec![(payload, "Original question".to_string())]
+        vec![
+            (ordinary, String::new()),
+            (payload, "Original question".to_string())
+        ]
     );
 }
 

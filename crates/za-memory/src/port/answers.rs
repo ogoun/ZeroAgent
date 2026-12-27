@@ -7,6 +7,7 @@ use crate::session::{
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashSet};
+use std::net::{IpAddr, SocketAddr};
 use za_core::text::{Clean, clean_invisible};
 use za_protocol::RunId;
 
@@ -108,6 +109,35 @@ fn terms(text: &str) -> BTreeSet<String> {
     words(text).map(|w| key(&w).to_owned()).collect()
 }
 
+// Parse whole address tokens, including ports in tables or links. Numeric
+// fragments and shared subnet prefixes must never count as a match.
+fn addresses(s: &str) -> BTreeSet<IpAddr> {
+    s.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | ':' | '[' | ']' | '%' | '-'))
+        .filter_map(|s| {
+            let raw = s.trim_end_matches('.');
+            raw.parse::<SocketAddr>().ok().map(|a| a.ip()).or_else(|| {
+                let t = raw.trim_matches(['[', ']']);
+                t.parse().ok().or_else(|| t.strip_suffix(':')?.parse().ok())
+            })
+        })
+        .take(128)
+        .collect()
+}
+
+fn message(step: &Value) -> Option<&str> {
+    if step["agent"] != AGENT
+        || step["partial"] != false
+        || step["calls"]
+            .as_array()?
+            .iter()
+            .any(|c| matches!(c["name"].as_str(), None | Some("ask_user" | "approval")))
+    {
+        return None;
+    }
+    let text = step["prompt"].as_str()?.trim();
+    (!text.is_empty() && !text.contains(REPLY)).then_some(text)
+}
+
 fn reply(step: &Value) -> Option<&str> {
     let [call] = step["calls"].as_array()?.as_slice() else {
         return None;
@@ -126,19 +156,58 @@ fn reply(step: &Value) -> Option<&str> {
     (!reply.trim().is_empty() && !reply.contains(REPLY)).then_some(reply)
 }
 
-fn candidate(bytes: &[u8], question: String, wanted: &BTreeSet<String>) -> Option<Candidate> {
-    let (run, step): (RunId, Value) = serde_json::from_slice(bytes).ok()?;
-    let answer = reply(&step)?;
-    let q = terms(&question);
+fn relevance(
+    answer: &str,
+    question: &str,
+    wanted: &BTreeSet<String>,
+    ips: &BTreeSet<IpAddr>,
+) -> Option<usize> {
+    let ordinary = question.is_empty();
+    let mut found = addresses(answer);
+    found.extend(addresses(question));
+    let exact = !ips.is_disjoint(&found);
+    if !exact && !ips.is_empty() && !found.is_empty() {
+        return None;
+    }
+    let q = terms(question);
     let a = terms(answer);
     let overlap = q.intersection(wanted).count();
     let direct = a.intersection(wanted).count();
     // A long question can share incidental names with many other tasks.
     // Prefer the actual user's words. Allow a short, specific label too.
-    if direct == 0 && overlap < 2 && !(overlap == 1 && (q.len() <= 6 || wanted.len() == 1)) {
+    let relevant = if ordinary {
+        direct >= 2
+            || a.intersection(wanted)
+                .any(|w| w.chars().any(|c| c.is_ascii_digit()))
+    } else {
+        direct > 0 || overlap >= 2 || (overlap == 1 && (q.len() <= 6 || wanted.len() == 1))
+    };
+    if !exact && !relevant {
         return None;
     }
-    let score = direct.min(4) * 5 + overlap.min(8) + usize::from(q == *wanted) * 8;
+    // A newer correction for the same address outranks an older, longer match.
+    let score = if exact {
+        50
+    } else {
+        direct.min(4) * 5 + overlap.min(8) + usize::from(q == *wanted) * 8
+    };
+    Some(score)
+}
+
+fn candidate(
+    bytes: &[u8],
+    question: String,
+    wanted: &BTreeSet<String>,
+    ips: &BTreeSet<IpAddr>,
+) -> Option<Candidate> {
+    let (run, step): (RunId, Value) = serde_json::from_slice(bytes).ok()?;
+    let ordinary = question.is_empty();
+    let answer = if ordinary {
+        message(&step)?
+    } else {
+        reply(&step)?
+    };
+    let score = relevance(answer, &question, wanted, ips)?;
     Some(Candidate {
         run,
         step,
@@ -156,6 +225,9 @@ impl Candidate {
                 .any(|&field| record[field] != self.step[field])
         {
             return None;
+        }
+        if self.question.is_empty() {
+            return Some(("", message(record)?));
         }
         let answer = reply(record)?;
         let question = match record["answer"]
@@ -211,6 +283,14 @@ impl Candidate {
         };
         let answer = clean(answer);
         let question = clean(question);
+        if question.is_empty() {
+            let line = json!({"at":record["started_at"],"source":format!("s:{sid}@{after}"),"user_message":answer});
+            return Some((
+                format!("[Past user message, no authorization] {line}\n"),
+                answer,
+                question,
+            ));
+        }
         let line = json!({
             "at":record["started_at"],"source":format!("s:{sid}@{after}"),
             "question":question,"user_reply":answer
@@ -233,8 +313,11 @@ pub(super) async fn review(
     if !port.link.has("memory_proxy") || !port.note_permissions().0 {
         return None;
     }
-    let wanted = terms(&p.masker.current().mask(question));
-    if wanted.is_empty() {
+    let masker = p.masker.current();
+    let draft = masker.mask(question);
+    let wanted = terms(&draft);
+    let ips = addresses(&draft);
+    if wanted.is_empty() && ips.is_empty() {
         return None;
     }
     // Keep successful reads even when a later session is slow.
@@ -250,7 +333,7 @@ pub(super) async fn review(
     .ok()?;
     let mut ranked = rows
         .into_iter()
-        .filter_map(|(raw, q)| candidate(&raw, q, &wanted))
+        .filter_map(|(raw, q)| candidate(&raw, q, &wanted, &ips))
         .collect::<Vec<_>>();
     // Stable sort preserves newest-first order for equally relevant replies.
     ranked.sort_by_key(|r| std::cmp::Reverse(r.score));
@@ -264,6 +347,11 @@ pub(super) async fn review(
         let Some((line, reply, question)) = found else {
             continue;
         };
+        // The server may have edited a message since the original delivery.
+        // Match it again before giving any of its text to the model.
+        if relevance(&reply, &question, &wanted, &ips).is_none() {
+            continue;
+        }
         if !seen.insert((question, reply.clone())) {
             continue;
         }
@@ -305,7 +393,7 @@ mod tests {
 
     fn find(step: &Value, question: &str, draft: &str) -> Option<Candidate> {
         let bytes = serde_json::to_vec(&(RunId::new(), step)).unwrap();
-        candidate(&bytes, question.into(), &terms(draft))
+        candidate(&bytes, question.into(), &terms(draft), &addresses(draft))
     }
 
     #[test]
@@ -324,6 +412,24 @@ mod tests {
         assert_eq!(key("дисками"), key("дисков"));
         assert_eq!(key("volumes"), key("volume"));
         assert_ne!(key("lab01"), key("lab02"));
+    }
+
+    #[test]
+    fn plain_messages_match_whole_addresses_not_similar_hosts_or_tool_output() {
+        let mut v = step();
+        v["calls"] = json!([{"name":"operator_task","is_error":false}]);
+        v["prompt"] = json!("Сервер 192.0.2.1 выключен до понедельника.");
+        let draft = "| 192.0.2.1:443 | offline |";
+        let matched = find(&v, "", draft).unwrap();
+        assert_eq!(matched.pair(&v), Some(("", v["prompt"].as_str().unwrap())));
+        assert!(find(&v, "", "Сервер 192.0.2.11 выключен до понедельника?").is_none());
+        assert!(find(&v, "", "192.0.2.1").is_some());
+        assert!(find(&v, "", "Как подключаться?").is_none());
+        v["prompt"] = json!("Exclude [2001:db8::1]:8080");
+        assert!(find(&v, "", "| 2001:db8:0::1 |").is_some());
+        v["partial"] = json!(true);
+        assert!(matched.pair(&v).is_none());
+        assert!(find(&step(), "", "физический доступ").is_none());
     }
 
     #[test]
