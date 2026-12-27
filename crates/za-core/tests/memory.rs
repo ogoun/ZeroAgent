@@ -146,10 +146,18 @@ fn memory_levels_without_l3() {
 
 #[test]
 fn memory_budget_by_window() {
-    assert_eq!(memory_budget(8192), 200);
-    assert_eq!(memory_budget(16_384), 400);
-    assert_eq!(memory_budget(32_768), 800);
-    assert_eq!(memory_budget(131_072), 1500);
+    for (window, expected) in [
+        (0, 200),
+        (16_383, 200),
+        (16_384, 400),
+        (32_767, 400),
+        (32_768, 800),
+        (65_535, 800),
+        (65_536, 1500),
+        (u32::MAX, 1500),
+    ] {
+        assert_eq!(memory_budget(window), expected, "window {window}");
+    }
 }
 
 /// D138: новые методы порта — с умолчаниями «недоступна» или «ничего»; `NoMemory` их не
