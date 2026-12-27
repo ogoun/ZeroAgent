@@ -69,7 +69,7 @@ pub(super) async fn catch_up(
             lines.push(format!("Selected memory task {card}"));
         }
         if let Some(goal) = work.get("goal").and_then(|v| v.as_str()) {
-            lines.push(format!("Goal {goal}"));
+            lines.push(za_agent::work_subject(goal));
         }
         if !ended || saved["counters"]["operator_unresolved"] == true {
             lines.push("Interrupted or unconfirmed. Verify live state and job receipts. Do not retry changes.".into());

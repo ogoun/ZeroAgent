@@ -658,7 +658,8 @@ test('project memory keeps the working directory, transfer draft, rights and per
         const original=window.fetch;
         const gate=new Promise(resolve=>{window.releaseMemoryReply=resolve});
         window.fetch=async (url,...args)=>{
-          if(url!=='/api/act')return original.call(window,url,...args);
+          if(new URL(url,document.baseURI).href!==new URL('./api/act',document.baseURI).href)
+            return original.call(window,url,...args);
           window.fetch=original;
           const response=await original.call(window,url,...args);
           await gate;
@@ -1256,7 +1257,49 @@ test('address edited in the UI, protected token, restart, no command or echo',as
 });
 
 
-for(const lostResponse of [false,true])test('full memory publishes an unlinked plan before the next reply and resumes the same card, lost response '+lostResponse,async({page},info)=>{
+for(const [prompt,select] of [
+  ['Доделывай',true],
+  ['Продолжай!',true],
+  ['Вижу недоделанные задачи, доделай',false],
+  ['Продолжай, но только чтение',false],
+])test('continuation has no new memory card · '+prompt,async({page},info)=>{
+  test.setTimeout(40000);
+  const srv=await fixture(), state=srv.state, requests=[];
+  state.features=['m6','snapshot','recall_timeout'];
+  state.task={id:'00000000000000000000000001',space_id:srv.solution.space_id,kind:'task',rev:3,
+    status:'in_progress',data:{next_step:'Check existing work. '.repeat(15)+'original-step'}};
+  const input=page.getByLabel('Задача',{exact:true});
+  const send=async text=>{await input.fill(text);await input.press('Enter')};
+  try{
+    await withLocalModel(page,info,(messages,res)=>{
+      const n=requests.push(JSON.stringify(messages));
+      if(n<3)return {index:0,id:'case'+n,type:'function',function:{name:'plan_update',
+        arguments:JSON.stringify({items:[{step:'Verify',status:n===1?'in_progress':'completed'}]})}};
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content:'VERIFIED'},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    },async({ready})=>{
+      await send('/memory full');await page.getByRole('button',{name:'Да (y)'}).click();await ready();
+      await send(prompt);
+      await expect(page.locator('.feed')).toContainText('VERIFIED',{timeout:15000});
+      await ready();
+      expect(state.entries.filter(e=>e.body.kind==='task').map(e=>e.body.title)).toEqual([]);
+      expect(requests[0]).toContain(prompt);
+      const note=state.snapshots.at(-1).body.data;
+      expect(note.compact_summary).toContain('Follow-up '+prompt);
+      if(select){
+        expect(requests[0]).toContain('original-step');
+        expect(note.compact_summary).toContain('Selected memory task');
+        expect(note.compact_summary).toContain('k:'+state.task.id);
+      }else{
+        expect(note.compact_summary).not.toContain('Selected memory task');
+      }
+    },{script:true,memory:srv});
+  }finally{srv.stop()}
+});
+
+for(const [lostResponse,command] of [[false,'/resume'],[true,'/resume'],[false,'Доделывай']])test('full memory publishes an unlinked plan before the next reply and resumes the same card via '+command+', lost response '+lostResponse,async({page},info)=>{
   test.setTimeout(50000);
   const srv=await fixture(), state=srv.state;
   state.features=['m6','snapshot','recall_timeout'];
@@ -1291,10 +1334,12 @@ for(const lostResponse of [false,true])test('full memory publishes an unlinked p
       await button('Пауза').click();await ready();
       expect(state.managed.status).toBe('in_progress');
       expect(state.snapshots.at(-1).body.data.compact_summary).toContain('k:'+id);
-      await send('/resume');
-      const row=page.locator('.choices details');
-      await row.locator('summary').click();
-      await row.getByRole('button',{name:/Продолжить/}).click();
+      await send(command);
+      if(command==='/resume'){
+        const row=page.locator('.choices details');
+        await row.locator('summary').click();
+        await row.getByRole('button',{name:/Продолжить/}).click();
+      }
       await expect(page.locator('.feed')).toContainText('VERIFIED');
       await ready();
       expect(state.entries).toHaveLength(1);

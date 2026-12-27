@@ -146,6 +146,40 @@ test('real server: history before clarification finds a later verification witho
   });
 });
 
+test('real server: follow-ups preserve a recalled task instead of creating command titles',async({page},info)=>{
+  test.setTimeout(90000);
+  await isolatedMemory(info, async({api,path,memory})=>{
+    const title='Verify the example export';
+    const original=await (await api(path,{kind:'task',title,data:{next_step:'Check existing examples'}})).json();
+    const card=await (await api('entries/'+original.id,{status:'in_progress'},'PATCH',
+      {'If-Match':'"'+original.rev+'"'})).json();
+    const requests=[];
+    await withLocalModel(page,info,(messages,res)=>{
+      const n=requests.push(JSON.stringify(messages));
+      if(n%3===0)return complete(res);
+      return {index:0,id:'case'+n,type:'function',function:{name:'plan_update',
+        arguments:JSON.stringify({items:[{step:'Verify',status:n%3===1?'in_progress':'completed'}]})}};
+    },async({ready})=>{
+      const input=page.getByLabel('Задача',{exact:true});
+      const send=async text=>{await input.fill(text);await input.press('Enter')};
+      await send('/memory full');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      for(const prompt of ['Доделывай','Продолжай','Вижу недоделанные задачи, доделай']){
+        const start=requests.length;
+        await send(prompt);
+        await expect.poll(()=>requests.length,{timeout:15000}).toBe(start+3);
+        await ready();
+        expect(requests[start]).toContain(prompt);
+        if(!start)expect(requests[0]).toContain('Check existing examples');
+        const rows=(await (await api(path+'?kind=task')).json()).items;
+        expect(rows.map(t=>t.title)).toEqual([title]);
+        expect(rows[0]).toMatchObject({id:card.id,status:'in_progress',rev:card.rev});
+      }
+    },{script:true,memory});
+  });
+});
+
 test('real server: one assignment, lost PATCH reply, duplicate log and completion',async({page},info)=>{
   test.setTimeout(90000);
   await isolatedMemory(info, async({api,path,memory})=>{

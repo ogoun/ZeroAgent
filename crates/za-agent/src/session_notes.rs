@@ -557,11 +557,19 @@ async fn handoff(deps: &LoopDeps, st: &LoopState, trigger: &str) -> Option<Strin
     if let Some(card) = work.task_context.as_deref() {
         lines.push(format!("Selected memory task {card}"));
     }
-    lines.push(format!(
-        "Goal {}",
-        work.goal.chars().take(500).collect::<String>()
-    ));
+    lines.push(work_subject(&work.goal));
     Some(lines.join("\n"))
+}
+
+/// Use the same labels in live snapshots and delayed delivery after a restart.
+/// The selected card stays separate from the user's own text.
+pub fn work_subject(goal: &str) -> String {
+    let label = if crate::select_task::refers_to_work(goal) {
+        "Follow-up"
+    } else {
+        "Goal"
+    };
+    format!("{label} {}", goal.chars().take(500).collect::<String>())
 }
 
 pub(crate) async fn send(deps: &LoopDeps, st: &mut LoopState, trigger: &'static str) {
@@ -844,6 +852,39 @@ mod tests {
             parts: vec![Part::Text("one".into())],
         });
         assert_eq!(review.original(&history).as_deref(), Some("one"));
+    }
+
+    #[test]
+    fn a_follow_up_never_becomes_its_own_card_even_without_a_managed_task() {
+        let m = crate::MemoryState {
+            recall_scope: Some("full:project".into()),
+            ..Default::default()
+        };
+        let mut batch = [
+            call("memory_log", json!({"kind":"task","title":"Доделывай!"})),
+            call(
+                "memory",
+                json!({"action":"log","kind":"task","title":"Продолжай"}),
+            ),
+            call(
+                "memory_log",
+                json!({"kind":"task","title":"Доделай экспорт таблиц"}),
+            ),
+            call("memory_log", json!({"kind":"insight","title":"Продолжай"})),
+            call("memory_update_entry", json!({"action":"status"})),
+        ];
+        reuse_task("Доделывай", &m, &mut batch);
+        assert!(
+            batch[..2]
+                .iter()
+                .all(|c| matches!(c.verdict, CallVerdict::Reject(_)))
+        );
+        assert!(batch[2..].iter().all(|c| c.verdict == CallVerdict::Run));
+        assert_eq!(work_subject("Доделывай"), "Follow-up Доделывай");
+        assert_eq!(
+            work_subject("Доделай экспорт таблиц"),
+            "Goal Доделай экспорт таблиц"
+        );
     }
 
     #[test]

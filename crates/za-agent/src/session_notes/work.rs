@@ -11,10 +11,7 @@ use za_protocol::{Actor, EventKind, RunMode, snapshot_trigger};
 /// Only a receipt from this run can stand in for the same assignment.
 /// Never search the project by title. Parallel runs may share a prompt.
 pub(crate) fn reuse_task(task: &str, m: &MemoryState, calls: &mut [PlannedCall]) {
-    let Some((id, _, _)) = &m.managed_task else {
-        return;
-    };
-    if m.explicit_task || !m.full() || m.work_version_conflict {
+    if !m.full() {
         return;
     }
     for planned in calls {
@@ -25,13 +22,22 @@ pub(crate) fn reuse_task(task: &str, m: &MemoryState, calls: &mut [PlannedCall])
             && args["kind"] == "task"
             && args.get("scope").is_none()
             && args.get("space").is_none()
-            && args["title"]
-                .as_str()
-                .is_some_and(|s| s.split_whitespace().eq(task.split_whitespace()))
+            && let Some(title) = args["title"].as_str()
         {
-            planned.verdict = CallVerdict::Reuse(format!(
-                "Already tracked in this run as {id}. No new task or additional fields saved. Continue the work. Save any distinct findings separately."
-            ));
+            if crate::select_task::refers_to_work(task) && crate::select_task::refers_to_work(title)
+            {
+                planned.verdict = CallVerdict::Reject(
+                    "A follow-up is not a task title. No card created. Use the existing work and check its next step.".into()
+                );
+            } else if !m.explicit_task
+                && !m.work_version_conflict
+                && let Some((id, _, _)) = &m.managed_task
+                && title.split_whitespace().eq(task.split_whitespace())
+            {
+                planned.verdict = CallVerdict::Reuse(format!(
+                    "Already tracked in this run as {id}. No new task or additional fields saved. Continue the work. Save any distinct findings separately."
+                ));
+            }
         }
     }
 }
@@ -141,7 +147,7 @@ async fn sync(deps: &LoopDeps, st: &mut LoopState, status: &'static str, next: S
         || matches!(st.setup.run_mode, RunMode::ReadOnly | RunMode::Plan)
         || !st.policy.permits_task_sync()
         || !deps.policy.permits_task_sync()
-        || crate::select_task::continuation(&st.task)
+        || (m.managed_task.is_none() && crate::select_task::refers_to_work(&st.task))
     {
         return;
     }

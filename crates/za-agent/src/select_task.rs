@@ -65,13 +65,18 @@ fn normalized(task: &str) -> String {
 /// Команда только из собственного сообщения пользователя, целиком.
 /// Содержимое карточки памяти и подсказок здесь не разбирается.
 pub(crate) fn answer_only_request(task: &str) -> bool {
-    let text = normalized(task);
+    answer_only(polite(&normalized(task)))
+}
+
+fn answer_only(text: &str) -> bool {
     let Some((verb, rest)) = text.split_once(' ') else {
         return false;
     };
     match verb.strip_suffix([',', '.']).unwrap_or(verb) {
-        "продолжи" | "продолжай" => rest == "без инструментов",
-        "continue" | "resume" => matches!(rest, "without tools" | "no tools"),
+        "продолжи" | "продолжай" | "доделай" | "доделывай" => {
+            rest == "без инструментов"
+        }
+        "continue" | "resume" | "finish" => matches!(rest, "without tools" | "no tools"),
         _ => false,
     }
 }
@@ -103,16 +108,30 @@ pub(crate) fn forbids_tools(task: &str) -> bool {
 /// Only an unqualified request can resume execution without another choice.
 pub fn resume_intent(task: &str) -> bool {
     let task = crate::quality::continuous_task(task).unwrap_or(task);
-    continuation(task) && !answer_only_request(task)
+    unqualified(polite(&normalized(task)))
 }
 
 pub(crate) fn continuation(task: &str) -> bool {
     // Полное совпадение. Не выбрасываем названия задач, условия и запреты.
-    if answer_only_request(task) {
-        return true;
-    }
-    let normalized = normalized(task);
-    let text = normalized.as_str();
+    let text = normalized(task);
+    let text = polite(&text);
+    unqualified(text) || answer_only(text)
+}
+
+fn polite(text: &str) -> &str {
+    let text = text
+        .strip_prefix("пожалуйста, ")
+        .or_else(|| text.strip_prefix("пожалуйста "))
+        .or_else(|| text.strip_prefix("please "))
+        .unwrap_or(text);
+    text.strip_suffix(", пожалуйста")
+        .or_else(|| text.strip_suffix(" пожалуйста"))
+        .or_else(|| text.strip_suffix(", please"))
+        .or_else(|| text.strip_suffix(" please"))
+        .unwrap_or(text)
+}
+
+fn unqualified(text: &str) -> bool {
     if matches!(
         text,
         "continue"
@@ -122,6 +141,9 @@ pub(crate) fn continuation(task: &str) -> bool {
             | "resume work"
             | "proceed"
             | "keep going"
+            | "finish it"
+            | "finish the task"
+            | "finish the current task"
             | "далее"
             | "дальше"
             | "делай"
@@ -157,13 +179,104 @@ pub(crate) fn continuation(task: &str) -> bool {
                     | "задачу с учётом последних изменений"
             )
         }
-        "доделай" | "закончи" | "заверши" => {
-            matches!(rest, "начатое" | "работу" | "задачу")
+        "доделай" | "доделывай" | "закончи" | "заверши" => {
+            matches!(rest, "начатое" | "работу" | "задачу" | "текущую задачу")
+                || (rest.is_empty() && matches!(verb, "доделай" | "доделывай"))
         }
         "доведи" => matches!(
             rest,
             "работу до конца" | "задачу до конца" | "работу до конца по актуальному заданию"
         ),
+        _ => false,
+    }
+}
+
+/// A reference to existing work is not a new assignment. Only the narrower
+/// continuation() can select a paused run. Keep qualifiers and multi-task
+/// requests in the user's own message so neither scope nor constraints vanish.
+pub(crate) fn refers_to_work(task: &str) -> bool {
+    let text = normalized(task);
+    let text = polite(&text);
+    if unqualified(text) || answer_only(text) {
+        return true;
+    }
+    let (first, rest) = text
+        .split_once([',', '.', '!', ';', '—', ':'])
+        .map_or((text, ""), |(first, rest)| {
+            (first.trim_end(), rest.trim_start())
+        });
+    if !rest.is_empty() && unqualified(first) {
+        return true;
+    }
+    // Existing work can be named before or after the imperative, e.g.
+    // "Finish the remaining tasks" or "Есть незакрытые задачи, доделай".
+    let existing = |s: &str| {
+        let s = s
+            .strip_prefix("все ")
+            .or_else(|| s.strip_prefix("all "))
+            .unwrap_or(s);
+        let s = s.strip_prefix("the ").unwrap_or(s);
+        let Some((kind, noun)) = s.split_once(' ') else {
+            return false;
+        };
+        match noun {
+            "задачи" | "пункты" | "шаги" | "дела" => matches!(
+                kind,
+                "недоделанные"
+                    | "незавершённые"
+                    | "незавершенные"
+                    | "незакрытые"
+                    | "оставшиеся"
+                    | "открытые"
+                    | "текущие"
+            ),
+            "tasks" | "steps" | "work" => matches!(
+                kind,
+                "unfinished" | "remaining" | "pending" | "open" | "current"
+            ),
+            _ => false,
+        }
+    };
+    if unqualified(rest)
+        && (existing(first)
+            || first.split_once(' ').is_some_and(|(lead, object)| {
+                matches!(lead, "вижу" | "остались" | "есть") && existing(object)
+            }))
+    {
+        return true;
+    }
+    let Some((verb, object)) = first.split_once(' ') else {
+        return false;
+    };
+    match verb {
+        "продолжай" | "продолжи" | "доделай" | "доделывай" | "закончи" | "заверши" | "выполни"
+        | "continue" | "resume" | "finish" | "complete" => {
+            existing(object)
+                || [
+                    "без ",
+                    "но ",
+                    "с учётом ",
+                    "с учетом ",
+                    "до конца",
+                    "without ",
+                    "but ",
+                ]
+                .iter()
+                .any(|prefix| object.starts_with(prefix))
+                || matches!(
+                    object,
+                    "всё"
+                        | "все"
+                        | "остальное"
+                        | "их"
+                        | "все задачи"
+                        | "все пункты"
+                        | "все шаги"
+                        | "them"
+                        | "all tasks"
+                        | "the rest"
+                )
+        }
         _ => false,
     }
 }
@@ -441,6 +554,9 @@ mod tests {
             "Привет, на чём мы остановились? Продолжай работу.",
             " Доделай  начатое! ",
             "Возобнови выполнение задачи",
+            "пожалуйста, Доделывай…",
+            "Доделай!",
+            "Finish it, please",
             "resume work",
             "ДЕЛАЙ!",
             "делай задачу!",
@@ -462,6 +578,42 @@ mod tests {
             "Далее?",
         ] {
             assert!(!continuation(request), "{request}");
+        }
+    }
+
+    #[test]
+    fn only_a_bare_follow_up_may_resume_a_pause() {
+        for s in ["Доделывай", "Доделай", "Продолжай!", "Finish it", "Далее"]
+        {
+            assert!(resume_intent(s) && resume_intent(&format!("/goal {s}")));
+            assert!(continuation(s) && refers_to_work(s));
+        }
+        for s in [
+            "Вижу недоделанные задачи, доделай",
+            "Доделай оставшиеся шаги",
+            "Продолжай, но только чтение",
+            "Продолжай без изменения файлов",
+            "Доделывай всё",
+            "Finish the remaining tasks",
+            "Continue, but show a plan first",
+        ] {
+            assert!(!resume_intent(s) && !continuation(s), "{s}");
+            assert!(refers_to_work(s), "{s}");
+        }
+        for s in [
+            "Доделай экспорт таблиц",
+            "Не продолжай",
+            "Объясни слово «доделывай»",
+            "Доделай тесты для открытых задач",
+            "Finish the invoice report",
+            "Implement the continue command",
+        ] {
+            assert!(!resume_intent(s) && !refers_to_work(s), "{s}");
+        }
+        for s in ["Доделывай, без инструментов", "Please finish without tools"]
+        {
+            assert!(continuation(s) && refers_to_work(s) && forbids_tools(s));
+            assert!(!resume_intent(s));
         }
     }
 
@@ -564,7 +716,9 @@ mod tests {
         );
         prepare(&mut m, "Продолжи One", &mut text);
         assert!(m.task_choices.is_empty());
-        prepare(&mut m, " ПРОДОЛЖИ! ", &mut text);
+        prepare(&mut m, "Вижу недоделанные задачи, доделай", &mut text);
+        assert!(m.task_choices.is_empty());
+        prepare(&mut m, " ДОДЕЛЫВАЙ! ", &mut text);
         assert_eq!(text, "rule\nend");
         assert_eq!(m.task_choices.len(), 2);
         assert_eq!(label(1, B, &m.task_choices[1].1), format!("2 · Two · {B}"));

@@ -119,6 +119,7 @@ pub use reviewer::ids as reviewer_ids;
 pub use reviewer::work::{reject_stale_work, start_work};
 pub use reviewer::{ReviewMode, ReviewPlan, start_planned_reviews, start_review, start_reviews};
 pub use select_task::{resume_intent, task_selection};
+pub use session_notes::work_subject;
 pub use skills::{
     ACTIVATE_SKILL_TOOL, CARD_LIMIT, SKILL_OUTPUT_LIMIT, SKILLS_CAPABILITY, SKILLS_DISABLED,
     activate_skill_tool, catalog_payload, skill_output_limit, skill_recall_limit,

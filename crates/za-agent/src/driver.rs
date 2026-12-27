@@ -1043,11 +1043,11 @@ async fn step_zero(
             .turns
             .first()
             .map_or_else(|| spec.task.clone(), |(text, _)| text.clone());
-        if crate::select_task::continuation(&goal)
-            && spec.dialogue.turns.is_empty()
-            && !memory.answer_only
-        {
-            task_text.push_str("\nIf the precise work is unclear, use memory_read s:recent and read the matching session snapshot and steps. Check task versions and actual job receipts. A summary is not an execution receipt. Ask which work if ambiguous. Do not retry unknown operations.");
+        if !memory.answer_only && crate::select_task::refers_to_work(&spec.task) {
+            task_text.push_str("\nThis message refers to existing work. Preserve its scope and constraints. Do not create a task for the follow-up. For multiple tasks, check the project task list and their current steps.");
+            if spec.dialogue.turns.is_empty() {
+                task_text.push_str("\nIf the precise work is unclear, use memory_read s:recent and read the matching session snapshot and steps. Check task versions and actual job receipts. A summary is not an execution receipt. Ask which work if ambiguous. Do not retry unknown operations.");
+            }
         }
         let task_context = memory_text
             .as_deref()
