@@ -437,6 +437,9 @@ pub struct AtBoundary {
     pub budget: Option<Budget>,
     /// Режим resume со снимка `Model`: до конца шага не применяется (D6).
     pub run_mode: Option<RunMode>,
+    /// Permissions can change immediately on an audited resume, but the
+    /// corresponding model instruction belongs at the next step boundary.
+    pub mode_before_approval: Option<RunMode>,
     /// После ввода — управляющее сообщение `resume` с блоком `<state>` (эффект `state`).
     pub resume_note: bool,
     /// Шаг, начатый до resume без блока `<state>` (у него уже есть эффекты после

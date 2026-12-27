@@ -1313,6 +1313,19 @@ pub(crate) async fn run_graph(
     st: &mut LoopState,
     at: NodeId,
 ) -> Result<LoopOutcome, LoopError> {
+    let can_switch = st.setup.role == RunRole::Top
+        && st.trusted
+        && !st.taint.contains(taint_origin::PEER)
+        && st.setup.run_mode.is_task_mode()
+        && st.at_boundary.policy.is_none()
+        && st.at_boundary.trusted.is_none()
+        && st
+            .at_boundary
+            .run_mode
+            .is_none_or(|m| m == st.setup.run_mode);
+    st.sig
+        .task_mode
+        .send_replace(can_switch.then_some(st.setup.run_mode));
     match drive(deps, st, at).await {
         Ok(o) => Ok(o),
         Err(e) if e.is_store_fault() => store_pause(deps, st, e).await,
@@ -1731,10 +1744,26 @@ async fn boundary(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopErr
     if let Some(b) = st.at_boundary.budget.take() {
         st.budget = b;
     }
-    if let Some(m) = st.at_boundary.run_mode.take() {
+    let previous = st
+        .at_boundary
+        .mode_before_approval
+        .take()
+        .unwrap_or(st.setup.run_mode);
+    let selected = *st.sig.task_mode.borrow();
+    if let Some(m) = selected.or(st.at_boundary.run_mode.take()) {
         st.setup.run_mode = m;
-        if m == RunMode::Unattended && st.setup.role == RunRole::Top {
+    }
+    if previous != st.setup.run_mode && st.setup.role == RunRole::Top {
+        if st.setup.run_mode == RunMode::Unattended {
             push_nudges(st, &[TASK_AUTONOMY.to_owned()])?;
+        } else if previous == RunMode::Unattended {
+            push_nudges(
+                st,
+                &[
+                    "Unattended execution has ended. Respect the current local approval policy."
+                        .to_owned(),
+                ],
+            )?;
         }
     }
     // Политика, доверие и гранты resume (D92) — тоже с границы.
@@ -4046,7 +4075,8 @@ async fn tools_node(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopE
             .map(|hint| hint.checks.clone())
             .unwrap_or_default(),
         project_dir: st.setup.project_dir.clone(),
-        mode: st.setup.run_mode,
+        // Freeze once for the entire batch. Never change a decision in flight.
+        mode: st.sig.task_mode.borrow().unwrap_or(st.setup.run_mode),
         parallel: sh.parallel,
         reply_tables: if st.setup.context.previews_replies()
             && st

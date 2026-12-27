@@ -230,7 +230,7 @@ pub(crate) fn confirm(prompt: &str) -> io::Result<Option<bool>> {
     }
 }
 
-fn show_mode(mode: RunMode) -> &'static str {
+pub(crate) fn show_mode(mode: RunMode) -> &'static str {
     match mode {
         RunMode::ReadOnly => copy("Read only", "Только чтение"),
         RunMode::Ask => copy(
@@ -1032,12 +1032,19 @@ impl Dialog {
                             && (run::local_auto_candidate(&p) || run::task_candidate(&p))
                             && let Some((_, snap)) = store.latest_snapshot(run).await?
                         {
-                            run::auto_scope(store, &snap).await?
+                            run::auto_scope(store, run, &snap).await?
                         } else {
                             None
                         };
-                        let auto_trust = scope.clone().filter(|_| run::local_auto_candidate(&p));
-                        let task_trust = scope.filter(|_| run::task_candidate(&p));
+                        let auto_trust = scope
+                            .as_ref()
+                            .filter(|(mode, _)| {
+                                *mode != RunMode::Auto && run::local_auto_candidate(&p)
+                            })
+                            .map(|(_, trust)| trust.clone());
+                        let task_trust = scope
+                            .filter(|_| run::task_candidate(&p))
+                            .map(|(_, trust)| trust);
                         if input_prompt.is_none() && row.kind == InterruptKind::Approval.as_str() {
                             input_prompt = Some(approval_hint(&p, auto_trust.is_some()).into());
                         }

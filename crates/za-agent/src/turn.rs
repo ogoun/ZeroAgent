@@ -82,6 +82,7 @@ pub struct ControlFlags {
 #[derive(Clone)]
 pub struct SignalTx {
     flags: Arc<watch::Sender<ControlFlags>>,
+    pub(crate) task_mode: watch::Sender<Option<za_protocol::RunMode>>,
     workers: WorkerSignals,
     input: mpsc::Sender<()>,
 }
@@ -160,6 +161,7 @@ impl SignalTx {
 #[derive(Debug)]
 pub struct Signals {
     flags: watch::Receiver<ControlFlags>,
+    pub(crate) task_mode: watch::Sender<Option<za_protocol::RunMode>>,
     workers: WorkerSignals,
     input: mpsc::Receiver<()>,
     /// Флаги, уже отданные циклу.
@@ -309,14 +311,19 @@ pub fn signal_channel() -> (SignalTx, Signals) {
     let (flags_tx, flags_rx) = watch::channel(ControlFlags::default());
     let flags_tx = Arc::new(flags_tx);
     let (input_tx, input_rx) = mpsc::channel(1);
+    // Independent of the input/stop signals. A change must never cancel a
+    // model stream, restart a command or propagate to an existing worker.
+    let (task_mode, _) = watch::channel(None);
     let workers = WorkerSignals::default();
     (
         SignalTx {
+            task_mode: task_mode.clone(),
             flags: Arc::clone(&flags_tx),
             workers: workers.clone(),
             input: input_tx,
         },
         Signals {
+            task_mode,
             flags: flags_rx,
             workers,
             input: input_rx,

@@ -78,6 +78,22 @@ impl fmt::Debug for RunControl {
 }
 
 impl RunControl {
+    /// Selected policy for the next local tool batch, if this run supports it.
+    pub fn task_mode(&self) -> Option<za_protocol::RunMode> {
+        *self.tx.task_mode.borrow()
+    }
+
+    /// Called by the interactive owner controller only after its audit commit.
+    pub fn apply_task_mode(&self, mode: za_protocol::RunMode) -> bool {
+        self.tx.task_mode.send_if_modified(|current| {
+            if current.is_none() || !mode.is_task_mode() {
+                return false;
+            }
+            *current = Some(mode);
+            true
+        })
+    }
+
     pub(crate) fn enable_corrections(&self, parent: &crate::turn::Signals) {
         parent.enable_corrections(self.run, self.tx.weak_input());
     }

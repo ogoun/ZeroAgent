@@ -2618,32 +2618,28 @@ async fn launch(
             // An additional question can pause the same batch before the next
             // snapshot. Keep the explicit decision across that replay, never
             // carry it to another run, a fork, or a later step.
-            if dialog
+            let interactive = dialog
                 .as_ref()
-                .is_some_and(|d| !d.targeted && d.editor.is_none())
-                && matches!(
-                    snap["setup"]["run_mode"].as_str(),
-                    Some("ask" | "accept-edits" | "auto")
-                )
-                && let Some(decision) = store.last_audit(&auto_action(r.run)).await?
-                && decision.action == auto_action(r.run)
-                && decision.actor == AUDIT_ACTOR_USER
-                && decision.payload["step"].is_u64()
-                && decision.payload["step"] == snap["step"]
+                .is_some_and(|d| !d.targeted && d.editor.is_none());
+            if let Some((mode, proof)) = task_mode_decision(&store, r.run, &snap).await?
+                && (interactive || lowers_task_access(&snap, mode))
             {
                 if prep.trusted
                     && change.policy.is_none()
                     && change.trusted.is_none()
-                    && auto_scope(&store, &snap)
+                    && task_mode_scope(&store, &snap)
                         .await?
-                        .is_some_and(|trust| decision.payload["trust"] == trust)
+                        .is_some_and(|(_, trust)| proof == trust)
                 {
-                    change.run_mode = Some(if decision.payload["mode"] == "unattended" {
-                        RunMode::Unattended
-                    } else {
-                        RunMode::Auto
-                    });
+                    change.run_mode = Some(mode);
                     change.auto_after_approval = true;
+                } else if lowers_task_access(&snap, mode) {
+                    // A request for stricter approvals must never fall back
+                    // to the more permissive mode in an older snapshot.
+                    return Err(RunError::Dialogue(crate::interactive::copy(
+                        "Trust or policy changed. Review access before resuming.",
+                        "Доверие или правила изменились. Проверьте доступ перед продолжением.",
+                    )));
                 } else {
                     eprintln!(
                         "{}",
@@ -2661,7 +2657,7 @@ async fn launch(
                 && prep.trusted
                 && change.policy.is_none()
                 && change.trusted.is_none()
-                && auto_scope(&store, &snap).await?.is_some()
+                && auto_scope(&store, r.run, &snap).await?.is_some()
             {
                 change.run_mode = Some(RunMode::Unattended);
                 change.auto_after_approval = true;
@@ -4063,24 +4059,111 @@ pub(crate) fn task_candidate(p: &Value) -> bool {
         }
 }
 
-pub(crate) async fn auto_scope(
+// A resume from another controller must honor a restriction made in the UI,
+// even if the last snapshot still contains the previous, broader access.
+fn lowers_task_access(snap: &Value, mode: RunMode) -> bool {
+    matches!(
+        (snap["setup"]["run_mode"].as_str(), mode),
+        (
+            Some("unattended"),
+            RunMode::Auto | RunMode::AcceptEdits | RunMode::Ask
+        ) | (Some("auto"), RunMode::AcceptEdits | RunMode::Ask)
+            | (Some("accept-edits"), RunMode::Ask)
+    )
+}
+
+async fn task_mode_decision(
     store: &ProjectStore,
+    run: RunId,
     snap: &Value,
-) -> Result<Option<String>, RunError> {
-    if snap["trusted"] != true
-        || snap["setup"]["role"] != "top"
-        || !matches!(
-            snap["setup"]["run_mode"].as_str(),
-            Some("ask" | "accept-edits" | "auto")
-        )
+) -> Result<Option<(RunMode, String)>, RunError> {
+    let action = auto_action(run);
+    let Some(row) = store.last_audit(&action).await? else {
+        return Ok(None);
+    };
+    if row.action != action
+        || row.actor != AUDIT_ACTOR_USER
+        || !row.payload["step"].is_u64()
+        || row.payload["step"] != snap["step"]
     {
         return Ok(None);
     }
+    let mode = match row.payload.get("mode") {
+        None => Some(RunMode::Auto), // legacy Auto approvals
+        Some(value) => serde_json::from_value::<RunMode>(value.clone()).ok(),
+    };
+    Ok(mode
+        .filter(|m| m.is_task_mode())
+        .zip(row.payload["trust"].as_str().map(str::to_owned)))
+}
+
+// An approval can interrupt a step before its new mode gets a snapshot.
+// Present and validate the same choices that resume will actually honor.
+pub(crate) async fn auto_scope(
+    store: &ProjectStore,
+    run: RunId,
+    snap: &Value,
+) -> Result<Option<(RunMode, String)>, RunError> {
+    let Some((saved, trust)) = task_mode_scope(store, snap).await? else {
+        return Ok(None);
+    };
+    let mode = match task_mode_decision(store, run, snap).await? {
+        Some((_, proof)) if proof != trust => return Ok(None),
+        Some((mode, _)) => mode,
+        None => saved,
+    };
+    Ok((mode != RunMode::Unattended).then_some((mode, trust)))
+}
+
+async fn task_mode_scope(
+    store: &ProjectStore,
+    snap: &Value,
+) -> Result<Option<(RunMode, String)>, RunError> {
+    if snap["trusted"] != true || snap["setup"]["role"] != "top" {
+        return Ok(None);
+    }
+    let Some(mode) = serde_json::from_value::<RunMode>(snap["setup"]["run_mode"].clone())
+        .ok()
+        .filter(|m| m.is_task_mode())
+    else {
+        return Ok(None);
+    };
     Ok(store
         .last_audit("trust.")
         .await?
         .filter(|row| row.action == audit_action::TRUST_GRANTED)
-        .map(|row| row.hash))
+        .map(|row| (mode, row.hash)))
+}
+
+/// Called in drive's select loop, while the graph itself is not being polled.
+/// The same-step audit record covers a pause before the next snapshot.
+pub(crate) async fn switch_task_mode(
+    ctl: &za_agent::RunControl,
+    project: &Path,
+    from: RunMode,
+    to: RunMode,
+) -> Result<bool, RunError> {
+    if !to.is_task_mode() || ctl.task_mode() != Some(from) || from == to {
+        return Ok(false);
+    }
+    let store = ctl.store();
+    let run = ctl.run_id();
+    let Some((_, snap)) = store.latest_snapshot(run).await? else {
+        return Ok(false);
+    };
+    let Some((_, trust)) = task_mode_scope(store, &snap).await? else {
+        return Ok(false);
+    };
+    if !snap["step"].is_u64() || !trust_check(store, project).await?.trusted {
+        return Ok(false);
+    }
+    store.append_audit(AuditNew {
+        actor: AUDIT_ACTOR_USER.to_owned(),
+        action: auto_action(run),
+        target: run.to_string(),
+        payload: json!({"step":snap["step"],"trust":trust,"mode":to,"from":from,"source":"live"}),
+    }).await?;
+    Ok(ctl.apply_task_mode(to))
 }
 
 pub(crate) async fn answer_once(
@@ -4187,10 +4270,14 @@ pub(crate) async fn answer_once(
                     if *unattended {
                         !remember && task_candidate(p)
                     } else {
-                        snap["setup"]["run_mode"] != "auto" && local_auto_candidate(p)
+                        local_auto_candidate(p)
                     }
                 })
-                || auto_scope(&store, snap).await?.as_ref() != Some(trust)
+                || !auto_scope(&store, *run, snap)
+                    .await?
+                    .is_some_and(|(mode, proof)| {
+                        &proof == trust && (*unattended || mode != RunMode::Auto)
+                    })
                 || !trust_check(&store, &project).await?.trusted
             {
                 return Err(wrong(

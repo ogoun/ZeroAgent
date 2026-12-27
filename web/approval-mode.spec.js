@@ -29,6 +29,111 @@ async function start(page,text){
   await page.getByLabel('Задача',{exact:true}).fill(text);
   await page.getByLabel('Отправить',{exact:true}).click();
 }
+
+test('switch a running task in both directions without restarting the model or sending the draft',async({page},info)=>{
+  test.setTimeout(50000);
+  const outside=info.outputPath('outside.txt');
+  writeFileSync(outside,'OUTSIDE_FIXTURE_271');
+  const requests=[];
+  const mode=page.getByLabel('Режим работы');
+  const draft=page.getByLabel('Задача',{exact:true});
+  await withLocalModel(page,info,(messages,res)=>{
+    requests.push({messages,res});
+    if(requests.length>2)batch(res,[]);
+  },async({ready,home})=>{
+    await mode.selectOption('ask');
+    await expect(mode).toHaveValue('ask');
+    await start(page,'Проверь данные и команды.');
+    await expect.poll(()=>requests.length).toBe(1);
+    await page.setViewportSize({width:390,height:780});
+    await expect(page.locator('.steering select')).toBeVisible();
+    await expect(mode.locator('option')).toHaveCount(4);
+    await draft.fill('НЕОТПРАВЛЕННЫЙ_ТЕКСТ');
+    await mode.selectOption('unattended');
+    await expect(mode).toHaveValue('unattended');
+    await expect(draft).toHaveValue('НЕОТПРАВЛЕННЫЙ_ТЕКСТ');
+    expect(await page.locator('.tools.steering').evaluate(n=>n.scrollWidth<=n.clientWidth)).toBe(true);
+    await page.reload();
+    await expect(mode).toHaveValue('unattended');
+    await expect(mode.locator('option')).toHaveCount(4);
+    batch(requests[0].res,[tool('read','read',{path:outside}),'one']);
+    await expect.poll(()=>requests.length,{timeout:15000}).toBe(2);
+    const text=JSON.stringify(requests[1].messages);
+    expect(text).toContain('OUTSIDE_FIXTURE_271');
+    expect(text).toContain('owner chose unattended');
+    expect(text).not.toContain('НЕОТПРАВЛЕННЫЙ_ТЕКСТ');
+    expect(inspect(home).prompts).toBe(0);
+    await mode.selectOption('ask');
+    await expect(mode).toHaveValue('ask');
+    batch(requests[1].res,['two']);
+    await expect(page.locator('.answer')).toContainText('из-за режима задачи');
+    await page.getByText('Нет (N)').click();
+    await ready();
+    await expect(mode).toHaveValue('ask');
+    expect(inspect(home).prompts).toBe(1);
+    expect(requests).toHaveLength(3);
+  },{script:true});
+});
+
+for(const target of ['ask','unattended'])test('switch to '+target+' survives pausing before the next snapshot and ends with the task',async({page},info)=>{
+  test.setTimeout(60000);
+  const mode=page.getByLabel('Режим работы');
+  const seen=[];
+  await withLocalModel(page,info,(messages,res)=>{
+    seen.push(JSON.stringify(messages));
+    if(seen.length===1){
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      res.write(': pause here\n\n');
+      return;
+    }
+    batch(res,seen.length===2?['routine']:[]);
+  },async({ready,home})=>{
+    await mode.selectOption('ask');
+    await expect(mode).toHaveValue('ask');
+    if(target==='ask'){
+      await mode.selectOption('unattended');
+      await expect(mode).toHaveValue('unattended');
+    }
+    await start(page,'Проверь команду.');
+    await expect.poll(()=>seen.length).toBe(1);
+    await page.locator('.steering select').selectOption(target);
+    await expect(mode).toHaveValue(target);
+    await page.getByRole('button',{name:'Пауза',exact:true}).click();
+    await ready();
+    await start(page,'/resume');
+    await page.getByLabel(/Номер задачи/).fill('1');
+    await page.getByText('Ответить',{exact:true}).click();
+    if(target==='ask')await page.getByText('Нет (N)').click();
+    await expect(page.locator('.feed')).toContainText('Проверка завершена',{timeout:20000});
+    await ready();
+    if(target==='ask'){
+      expect(inspect(home).prompts).toBe(1);
+      expect(seen.at(-1)).toContain('Unattended execution has ended');
+    }else{
+      expect(inspect(home)).toMatchObject({prompts:0,actions:['allow']});
+      expect(seen.at(-1)).toContain('owner chose unattended');
+    }
+    await expect(mode).toHaveValue('ask');
+  },{script:true});
+});
+
+test('changing folder instructions prevents enabling unattended during a task',async({page},info)=>{
+  const mode=page.getByLabel('Режим работы');
+  let pending;
+  await withLocalModel(page,info,(_,res)=>{pending=res},async({ready,cwd})=>{
+    await mode.selectOption('ask');
+    await expect(mode).toHaveValue('ask');
+    await start(page,'Проверь состояние.');
+    await expect.poll(()=>!!pending).toBe(true);
+    writeFileSync(resolve(cwd,'AGENTS.md'),'Updated instructions');
+    await page.locator('.steering select').selectOption('unattended');
+    await expect(page.locator('.feed')).toContainText('Режим не изменён');
+    await expect(mode).toHaveValue('ask');
+    batch(pending,[]);
+    await ready();
+  },{script:true});
+});
+
 for(const remember of [false,true])test('Auto from a pending local approval covers the batch, then '+(remember?'survives a restart until trust changes':'expires with the task'),async({page},info)=>{
   test.setTimeout(60000);
   const mode=page.getByLabel('Режим работы');

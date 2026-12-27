@@ -26,6 +26,16 @@ pub enum RunMode {
     Bypass,
 }
 
+impl RunMode {
+    /// Modes the owner can switch between within one interactive task.
+    pub fn is_task_mode(self) -> bool {
+        matches!(
+            self,
+            Self::Ask | Self::AcceptEdits | Self::Auto | Self::Unattended
+        )
+    }
+}
+
 /// Тир модели: определяет бюджет промпта и уровень мышления.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

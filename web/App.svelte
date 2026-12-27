@@ -20,7 +20,7 @@
   let impact = $state('');
   let choices = $state(null), approval = $state(false), reason = $state('');
   let feed = $state([]), question = $state(null), active = $state(0), menu = $state(false);
-  let acceptsInput = $state(false), correction = $state(false);
+  let acceptsInput = $state(false), correction = $state(false), liveMode = $state('');
   let stopRequest = $state(null);
   let stopping = $derived(stopRequest?.action ?? '');
   let steering = $derived(acceptsInput && !stopping);
@@ -79,7 +79,12 @@
     ['Расписание', [['◷','Задания','/schedule'],['◉','Планировщик','/schedule status'],['▦','Календарь','/schedule calendar'],['◇','Проверить даты','/schedule preview'],['+','Добавить задание','/schedule add'],['≡','Журнал запусков','/schedule history']]],
     ['ZeroAIMemory', [['◉','Состояние','/memory status'],['⌁','Подключить','/memory setup'],['◇','Решение проекта','/memory bind'],['↓','Только чтение','/memory read'],['⇅','Полный доступ','/memory full'],['◴','Расход памяти','/cost memory'],['◷','История памяти','/memory activity'],['↗','Сеанс в ZeroAIMemory','/memory session'],['≡','Очередь памяти','/memory outbox'],['↑','Отправить очередь','/memory retry'],['○','Выключить','/memory off']]]
   ]);
-  const modes = [['ask','Спрашивать'],['read-only','Только читать'],['plan','Планировать'],['accept-edits','Разрешать правки'],['auto','Авто · проект'],['unattended','Не спрашивать'],['auto save','Запомнить авто для папки…']];
+  function modeSelect(node,mode){
+    loadModule('taskMode').then(render=>{
+      if(node.isConnected)render(node,!!active,()=>mode,send);
+    }).catch(()=>error='Не удалось открыть сведения');
+    return {update(value){node.value=mode=value}};
+  }
   // Views never reply to a waiting prompt. Only commands without a view require a free composer.
   const snapshot = /^\/(projects?|skills|utilities|stats|network|cost( memory)?|inspect|evidence|progress|model|resources|journal|help|schedule( calendar| history| preview| status)?|memory (project|session|status|activity|outbox|queue))$/;
   function available(cmd){
@@ -237,7 +242,7 @@
       }
     } else if (kind==='running') {active=id; local=!!text; offline=false; acceptsInput=false; correction=false;stopRequest=null;showTree=false;}
     else if (kind==='memory_l0') offline=text || 'без чтения в этой задаче';
-    else if (kind==='steer') acceptsInput=true;
+    else if (kind==='steer') { acceptsInput=true; liveMode=text; }
     else if (kind==='stopping' || kind==='stop_ack') {
       stopRequest=stopEvent(feed,active,stopRequest,id,kind,JSON.parse(text));
     }
@@ -583,6 +588,11 @@
           <div class="attachments"></div>
           <textarea aria-label="Задача" rows="3" bind:this={field} bind:value={draft} oninput={history.reset} onkeydown={enter} placeholder={file?'Что сделать с файлом?':allowed?'Опишите задачу или введите /help':steering?'Уточните текущую задачу…':'Черновик без отправки'}></textarea>
           <div class="tools" class:steering={active && steering}>
+            {#key active}
+              {#if !general && (!active || steering && liveMode)}
+                <select aria-label="Режим работы" use:modeSelect={active?liveMode:session.mode} disabled={active?busy:!allowed}></select>
+              {/if}
+            {/key}
             {#if active && steering}
             <label title="Попросить агента пересмотреть весь план с учётом этого сообщения">
               <input type="checkbox" disabled={sending} bind:checked={correction}/>Поправка к плану
@@ -590,10 +600,7 @@
             <button type="button" disabled={!canSteer} title="Добавить на следующем шаге" onclick={()=>send(draft,correction?'correct':'queue',true)}>В очередь</button>
             <button type="button" class="primary" disabled={!canSteer} title="Прервать текущий ответ и передать сообщение" onclick={()=>send(draft,correction?'correct_now':'interrupt',true)}>{correction?'Поправить сейчас':'Уточнить сейчас'}</button>
             {:else}
-            {#if general}<button type="button" disabled={!allowed} onclick={()=>send('/back')}>К проекту</button>{:else}
-            <select aria-label="Режим работы" disabled={!allowed} value={session.mode} onchange={e=>{const target=e.currentTarget, value=target.value;target.value=session.mode;send('/mode '+value);}}>
-              {#each modes as [key,label]}<option value={key}>{label}</option>{/each}
-            </select>{/if}
+            {#if general}<button type="button" disabled={!allowed} onclick={()=>send('/back')}>К проекту</button>{/if}
             <button class="model" type="button" title="Выбрать модель" disabled={!available('/model')} onclick={()=>navigate('/model')}>{session.model || 'Модель'}</button>
               <button class="attach upload" type="button" aria-label="Прикрепить файл" disabled={!taskReady || file?.length===4}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M20 11 11 20a6 6 0 0 1-8-9l9-9a4 4 0 0 1 6 6L9 17a2 2 0 0 1-3-3l8-8"/></svg>

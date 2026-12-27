@@ -52,9 +52,8 @@ pub struct ResumeChange {
     /// Ввод пользователя: `turn.input` (`queue`) до первой границы.
     pub input: Option<String>,
     pub run_mode: Option<RunMode>,
-    /// Explicit local approval in the interactive controller. Apply Auto to
-    /// pending calls in the same batch too. Ordinary mode changes still wait
-    /// for the step boundary and recorded decisions are never overwritten.
+    /// Audited interactive approval or live task mode selection. Also apply it
+    /// to pending calls when replaying the step. Never overwrite prior decisions.
     pub auto_after_approval: bool,
     /// Новый снимок политики (R1-C1 D92): со снимка `Model` — с ближайшей границы.
     pub policy: Option<PolicySnapshot>,
@@ -354,10 +353,10 @@ pub async fn resume_run(
     }
     // D19: простой между процессами и время в паузе — не активное время.
     st.counters.last_boundary_ms = None;
+    let previous_mode = st.setup.run_mode;
     if change.auto_after_approval
-        && let Some(target @ (RunMode::Auto | RunMode::Unattended)) = change.run_mode
-        && (matches!(st.setup.run_mode, RunMode::Ask | RunMode::AcceptEdits)
-            || (st.setup.run_mode == RunMode::Auto && target == RunMode::Unattended))
+        && let Some(target) = change.run_mode.filter(|m| m.is_task_mode())
+        && st.setup.run_mode.is_task_mode()
         && st.trusted
         && change.policy.is_none()
         && change.trusted.is_none()
@@ -375,6 +374,7 @@ pub async fn resume_run(
                 interrupted_command: None,
                 budget: change.budget,
                 run_mode: change.run_mode,
+                mode_before_approval: None,
                 resume_note: false,
                 state_late: None,
                 policy: change.policy,
@@ -426,6 +426,9 @@ pub async fn resume_run(
             BOUNDARY
         }
     };
+    if change.auto_after_approval && previous_mode != st.setup.run_mode {
+        st.at_boundary.mode_before_approval = Some(previous_mode);
+    }
     if let Some(text) = &change.input {
         submit_input(&store, run, text, InputMode::Queue).await?;
     }

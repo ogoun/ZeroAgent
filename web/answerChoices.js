@@ -15,7 +15,7 @@ window.answerChoices=(root,choices,send)=>{
   if(choices.auto || choices.unattended){
     root.classList.add('auto');
     const row=add(root,'details');
-    add(row,'summary','Без подтверждений…');
+    add(row,'summary','Сменить режим · Без подтверждений…');
     add(row,'p','«Не спрашивать» разрешает это действие, локальные команды и файлы даже вне проекта. «Авто» ограничено проектом. Критичные операции, правила и права узлов проверяются отдельно.');
     const group=add(row,'div');
     group.className='buttons';

@@ -432,7 +432,13 @@ Consecutive identical messages appear once. You can edit the recalled text befor
 
 ### Keep working toward a goal
 
-For unattended work, choose **Don't ask** under the message box or enter `/mode unattended` as a separate message first. This grants local command and file access, including **outside the project**, for one task in a trusted folder. While a routine permission prompt is open, use **Skip routine approvals… → Don't ask for this task**. A pause and `/resume` keep the choice. A new task or recovery copy starts without it. A statement in ordinary text cannot change permissions.
+In a trusted folder, **Don't ask** grants local command and file access, including **outside the project**, for one task. Critical actions, explicit rules and node permissions still apply.
+
+- **Before starting**, choose **Don't ask** below the message box or send `/mode unattended` as a separate message.
+- **While the task runs in the web UI**, use the same menu below the message box. Choose **Ask** to restore prompts. The change applies from the next batch of commands. Commands already in progress continue. Read-only and Plan tasks keep their restrictions.
+- **If a routine permission prompt is already open**, expand **Change mode · Skip routine approvals… → Don't ask for this task**. This approves the displayed action too.
+
+A pause and `/resume` keep the choice. A new task or recovery copy starts without it. A statement in ordinary text cannot change permissions.
 
 After an external file read, the task continues. Subsequent step text and the final reply stay in the local journal. With full memory access, the project session gets a closing marker without the external file contents. The marker alone does not establish that an operation succeeded.
 

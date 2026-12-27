@@ -390,6 +390,17 @@ async fn act(State(app): State<Shared>, request: Request) -> Result<Code, Code> 
         "reply" if !text.contains('\0') && text.len() <= 32768 => {
             app.session.accept(id, text, attachment, composer)
         }
+        "task_mode" if !composer && text.len() <= 32 => {
+            let (from, to) = text.split_once(' ').ok_or(Code::BAD_REQUEST)?;
+            let parse = |s: &str| {
+                serde_json::from_value::<za_protocol::RunMode>(s.into())
+                    .ok()
+                    .filter(|m| m.is_task_mode())
+                    .ok_or(Code::BAD_REQUEST)
+            };
+            let mode = dialog::Steering::TaskMode(parse(from)?, parse(to)?);
+            app.session.input(id, mode, String::new()).await
+        }
         "pause" | "cancel" | "cancel_worker" | "pause_worker" | "resume_worker"
             if text.is_empty() =>
         {
@@ -547,6 +558,7 @@ fn routes(app: Shared) -> Router {
         "access.js",
         "upgrade.js",
         "answerChoices.js",
+        "taskMode.js",
         "agenda.js",
         "agentImport.js",
         "reportReview.js",

@@ -979,6 +979,11 @@ pub(crate) fn note(text: std::fmt::Arguments<'_>) {
 pub(super) enum Steering {
     Message(InputMode),
     Correction(InputMode),
+    TaskMode(za_protocol::RunMode, za_protocol::RunMode),
+}
+
+fn mode_name(mode: za_protocol::RunMode) -> String {
+    serde_json::json!(mode).as_str().unwrap_or_default().into()
 }
 
 pub(crate) struct Input {
@@ -996,6 +1001,30 @@ impl Input {
     ) {
         let text = masker.mask(self.text.trim());
         let queued = match self.mode {
+            Steering::TaskMode(from, to) => {
+                let accepted = if let Some(project) = CURRENT.with(|s| s.lock().project.clone()) {
+                    crate::run::switch_task_mode(ctl, &project, from, to).await.unwrap_or(false)
+                } else {
+                    false
+                };
+                if accepted {
+                    output("steer", format_args!("{}", mode_name(to)));
+                    let label = crate::interactive::show_mode(to);
+                    let message = crate::interactive::message!(
+                        "This task will use “{label}” from the next batch of commands. Node permissions stay unchanged.",
+                        "Для этой задачи со следующей группы команд — «{label}». Права узлов не изменились."
+                    );
+                    note(format_args!("{message}"));
+                } else {
+                    let message = crate::interactive::copy(
+                        "The mode did not change. Check the current task, folder trust and journal.",
+                        "Режим не изменён. Проверьте текущую задачу, доверие к папке и журнал.",
+                    );
+                    note(format_args!("{message}"));
+                }
+                let _ = self.ack.send(accepted);
+                return;
+            }
             Steering::Message(mode) => ctl.input(&text, mode).await.map(|seq| {
                 serde_json::json!({"seq":seq.0,"text":text,"mode":mode})
             }),
@@ -1162,7 +1191,8 @@ impl Active {
                     return;
                 }
                 log.inputs = Some(tx);
-                let seq = log.push("steer", String::new());
+                let mode = log.active.as_ref().and_then(|(_, ctl)| ctl.task_mode());
+                let seq = log.push("steer", mode.map(mode_name).unwrap_or_default());
                 s.changed.send_replace(seq);
             });
         }
