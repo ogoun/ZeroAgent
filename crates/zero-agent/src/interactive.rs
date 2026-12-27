@@ -938,8 +938,12 @@ impl Dialog {
             } => {}
             LoopOutcome::Finished {
                 status: RunStatus::Blocked,
+                answer: Some(text),
                 ..
-            } if partial_plan => {}
+            } if !text.trim().is_empty() => {
+                // The printer has already shown the specific explanation.
+                // Displaying it does not make this a resumable partial plan.
+            }
             LoopOutcome::Finished {
                 status: RunStatus::Blocked,
                 ..

@@ -412,6 +412,56 @@ for(const scenario of ['independent work','many milestones']){
   });
 }
 
+for(const scenario of ['advance','repeat','failed','bookkeeping','blocked']){
+  test('work inside a single open step: '+scenario,async({page},info)=>{
+    let turns=0;
+    await withLocalModel(page,info,(messages,response)=>{
+      const n=++turns;
+      const call=(name,args)=>({index:0,id:'step'+n,type:'function',function:{name,arguments:JSON.stringify(args)}});
+      const plan=status=>call('plan_update',{items:[{step:'Inspect all inputs',status}]});
+      const read=path=>call('read',{path});
+      if(n===1)return plan('in_progress');
+      if(n===2)return read('a.txt');
+      if(n===4){
+        if(scenario==='failed')return read('missing.txt');
+        if(scenario==='repeat')return read('a.txt');
+        if(scenario==='bookkeeping')return plan('in_progress');
+        return read('b.txt');
+      }
+      if(n===5)return call('report_progress',{done:'Stage two',next:'Check remaining files',
+        ...(scenario==='blocked'?{blocked:'Requires a decision'}:{})});
+      if(scenario==='advance'&&n===7)return read('c.txt');
+      if(scenario==='advance'&&n===9)return plan('completed');
+      const content=n===11?'COMPLETE RESULT':'Intermediate report '+n;
+      response.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content},null],[{},'stop']])
+        response.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      response.end('data: [DONE]\n\n');
+    },async({cwd,ready})=>{
+      for(const f of ['a','b','c'])writeFileSync(join(cwd,f+'.txt'),f);
+      const input=page.getByLabel('Задача',{exact:true});
+      await input.fill('Проверь все файлы');
+      await input.press('Enter');
+      await expect.poll(()=>turns).toBeGreaterThan(1);
+      await ready();
+      const feed=page.locator('.feed');
+      if(scenario==='advance'){
+        // After the plan closes the milestone still gets a final goal review.
+        expect(turns).toBe(11);
+        await expect(feed).toContainText('COMPLETE RESULT');
+        await expect(feed).not.toContainText('План не завершён');
+      }else{
+        expect(turns).toBe(scenario==='blocked'?7:6);
+        await expect(feed).toContainText('План не завершён');
+        await expect(feed).toContainText('Осталось по плану');
+        await expect(feed).toContainText('Inspect all inputs');
+        await expect(feed).toContainText('Intermediate report '+turns);
+      }
+      await expect(feed).not.toContainText('Не удалось продолжить задачу');
+    },{script:true});
+  });
+}
+
 for(const scenario of ['retry','stalled','removed','plan']){
   test('ordinary plan before the final answer: '+scenario,async({page},info)=>{
     let turns=0;
@@ -458,8 +508,9 @@ for(const scenario of ['retry','stalled','removed','plan']){
         expect(turns).toBe(4);
       }else{
         await expect(feed).not.toContainText('FINAL ANSWER');
-        await expect(feed).toContainText('План не завершён');
-        if(scenario==='removed')await expect(feed).toContainText('исчезли');
+        await expect(feed).toContainText('1 of 1 steps remain open');
+        await expect(feed).not.toContainText('Не удалось продолжить задачу');
+        if(scenario==='removed')await expect(feed).toContainText('omitted unfinished steps');
         expect(turns).toBe(scenario==='stalled'?3:4);
       }
     },{script:true});

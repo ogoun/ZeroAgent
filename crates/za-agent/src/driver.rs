@@ -4368,6 +4368,24 @@ async fn tools_node(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopE
             goal.observe(std::mem::take(&mut out.proofs));
         } else if st.setup.role == RunRole::Top && st.setup.run_mode != RunMode::Plan {
             crate::quality::OpenPlan::observe(&mut st.counters.open_plan, &out.proofs);
+            if matches!(verdict, ToolsVerdict::Next { aborted: false })
+                && let Some(plan) = &mut st.counters.open_plan
+            {
+                for c in &rev.calls {
+                    if out.confirmed.contains(&c.call.id)
+                        && screened
+                            .subjects
+                            .get(&c.call.id)
+                            .is_some_and(|kind| *kind != ToolKind::Control)
+                        && !matches!(
+                            c.call.name.as_str(),
+                            "plan_update" | "report_progress" | FINISH_TOOL
+                        )
+                    {
+                        plan.record_work(&c.call);
+                    }
+                }
+            }
             if out
                 .proofs
                 .iter()
@@ -5179,19 +5197,19 @@ async fn goal_gate(
     report: Option<&str>,
 ) -> Result<Option<Transition>, LoopError> {
     use crate::quality::Verdict;
+    let can_act = !answer_only(st)
+        && !st.memory.work_version_conflict
+        && st.setup.run_mode != RunMode::Plan
+        && !st.tools.is_empty();
+    let ru = st
+        .task
+        .chars()
+        .chain(report.unwrap_or_default().chars())
+        .any(|c| ('\u{0400}'..='\u{04ff}').contains(&c));
     if st.setup.role == RunRole::Top && !st.counters.continuation.empty() {
         if st.sig.stop_children() {
             return Ok(Some(Transition::Goto(BOUNDARY)));
         }
-        let can_act = !answer_only(st)
-            && !st.memory.work_version_conflict
-            && st.setup.run_mode != RunMode::Plan
-            && !st.tools.is_empty();
-        let ru = st
-            .task
-            .chars()
-            .chain(report.unwrap_or_default().chars())
-            .any(|c| ('\u{0400}'..='\u{04ff}').contains(&c));
         match st.counters.continuation.finish(
             st.counters.open_plan.as_deref(),
             st.tools.iter().any(|t| t.name == "plan_update"),
@@ -5234,7 +5252,7 @@ async fn goal_gate(
     } else if let Some(plan) = &mut st.counters.open_plan
         && st.setup.run_mode != RunMode::Plan
     {
-        plan.finish()
+        plan.finish(can_act, ru)
     } else {
         return Ok(None);
     };
@@ -5254,18 +5272,10 @@ async fn goal_gate(
                     && let Some(plan) = st.counters.open_plan.as_mut().filter(|p| p.has_report())
                 {
                     plan.partial_answer = true;
-                    let ru = st
-                        .task
-                        .chars()
-                        .chain(text.chars())
-                        .any(|c| ('\u{0400}'..='\u{04ff}').contains(&c));
                     let mut answer = if ru {
                         format!("**Частичный результат.** {message}\n\n{text}")
                     } else {
-                        format!(
-                            "**Partial result.** {}\n\n{text}",
-                            plan.partial_summary_en()
-                        )
+                        format!("**Partial result.** {message}\n\n{text}")
                     };
                     if let Some(row) = store_of(deps)
                         .latest_event(st.run, EventKind::PlanUpdated)

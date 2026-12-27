@@ -209,6 +209,12 @@ pub struct OpenPlan {
     pub partial_answer: bool,
     previous_open: Option<u8>,
     attempts: u8,
+    /// Distinct completed work inside a step. Only fingerprints, no arguments,
+    /// results or permissions. Bound the snapshot even in long-running plans.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    recent_work: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    advanced: bool,
 }
 
 impl OpenPlan {
@@ -385,12 +391,38 @@ impl OpenPlan {
         ))
     }
 
-    pub(crate) fn finish(&mut self) -> Verdict {
+    pub(crate) fn record_work(&mut self, call: &ToolCall) {
+        if self.pending.is_empty() || self.missing || self.rejected_update {
+            return;
+        }
+        let key = crate::call_fingerprint(&call.name, &call.arguments);
+        if self.recent_work.contains(&key) {
+            return;
+        }
+        if self.recent_work.len() >= 128 {
+            self.recent_work.remove(0);
+        }
+        self.recent_work.push(key);
+        self.advanced = true;
+    }
+
+    pub(crate) fn finish(&mut self, can_act: bool, ru: bool) -> Verdict {
+        let advanced = std::mem::take(&mut self.advanced);
         if self.pending.is_empty() {
             return Verdict::Accepted;
         }
         let open = self.pending.len() as u8;
-        if self.reported_blocker || self.previous_open.is_some_and(|last| open >= last) {
+        // A step can cover many independent operations. A new successful
+        // receipt allows one more review, never completion or a replay.
+        if !can_act
+            || self.reported_blocker
+            || self.previous_open.is_some_and(|last| {
+                open >= last && (!advanced || self.missing || self.rejected_update)
+            })
+        {
+            if !ru {
+                return Verdict::Blocked(self.partial_summary_en(can_act));
+            }
             return Verdict::Blocked(format!(
                 "План не завершён. Открыто шагов {} из {}. {}Подробности в /evidence.",
                 open,
@@ -399,26 +431,34 @@ impl OpenPlan {
                     "Последнее изменение не записано, потому что из него исчезли незакрытые шаги. Сохранён предыдущий план. "
                 } else if self.missing {
                     "Из плана исчезли незакрытые шаги. "
+                } else if self.reported_blocker {
+                    "В последнем отчёте указано препятствие. "
+                } else if !can_act {
+                    "Сейчас агент не может выполнять действия. "
                 } else {
-                    ""
+                    "После напоминания модель не выполнила новых действий с подтверждённым результатом. "
                 }
             ));
         }
         self.previous_open = Some(open);
         self.attempts = self.attempts.saturating_add(1);
         Verdict::Retry(format!(
-            "{} Continue the open plan. Keep step names verbatim. Check prior results before acting. Never repeat an operation just to update plan status. Respect refusals. If blocked, report_progress with blocked, explain why and keep unfinished steps open. Ask for decisions via ask_user when available.",
+            "{} Continue the open plan. Keep step names verbatim. Check prior results before acting. Continue the next independent authorized action inside the current step if needed. Never retry an uncertain change or repeat an operation just to update plan status. Respect refusals. If blocked, report_progress with blocked, explain why and keep unfinished steps open. Ask for decisions via ask_user when available.",
             self.summary()
         ))
     }
 
-    pub(crate) fn partial_summary_en(&self) -> String {
+    fn partial_summary_en(&self, can_act: bool) -> String {
         let warning = if self.rejected_update {
             " The last revision omitted unfinished steps. The previous plan was kept."
         } else if self.missing {
             " The last revision omitted unfinished steps."
+        } else if self.reported_blocker {
+            " The last progress report identified a blocker."
+        } else if !can_act {
+            " Actions are currently unavailable."
         } else {
-            ""
+            " No new action with a confirmed result followed the reminder."
         };
         format!(
             "{} of {} steps remain open.{warning} See /evidence for details.",
@@ -428,7 +468,9 @@ impl OpenPlan {
     }
 
     pub(crate) fn has_report(&self) -> bool {
-        self.reported_blocker || self.pending.len() < self.total as usize
+        self.reported_blocker
+            || self.pending.len() < self.total as usize
+            || !self.recent_work.is_empty()
     }
 }
 
@@ -740,7 +782,10 @@ mod tests {
         let names = vec!["Keep".into(), "After".into()];
         OpenPlan::observe(&mut slot, &[Proof::Plan(names.clone(), 1)]);
         OpenPlan::observe(&mut slot, &[Proof::Plan(names, 3)]);
-        assert!(matches!(slot.as_mut().unwrap().finish(), Verdict::Accepted));
+        assert!(matches!(
+            slot.as_mut().unwrap().finish(true, true),
+            Verdict::Accepted
+        ));
     }
 
     #[test]
@@ -771,7 +816,10 @@ mod tests {
         assert!(plan.accepts_revision(&drop));
         let mut slot = Some(Box::new(plan));
         OpenPlan::observe(&mut slot, &[Proof::Plan(vec!["Verify".into()], 1)]);
-        assert!(matches!(slot.as_mut().unwrap().finish(), Verdict::Accepted));
+        assert!(matches!(
+            slot.as_mut().unwrap().finish(true, true),
+            Verdict::Accepted
+        ));
     }
 
     #[test]
@@ -781,20 +829,62 @@ mod tests {
             &mut slot,
             &[Proof::Plan(vec!["Verify".into(), "Build".into()], 0b10)],
         );
-        assert!(matches!(slot.as_mut().unwrap().finish(), Verdict::Retry(_)));
+        assert!(matches!(
+            slot.as_mut().unwrap().finish(true, true),
+            Verdict::Retry(_)
+        ));
         let snapshot = serde_json::to_string(&slot).unwrap();
         assert!(!snapshot.contains("Verify"));
         let mut slot = serde_json::from_str(&snapshot).unwrap();
         OpenPlan::observe(&mut slot, &[Proof::Plan(vec!["Build".into()], 1)]);
         assert!(matches!(
-            slot.as_mut().unwrap().finish(),
+            slot.as_mut().unwrap().finish(true, true),
             Verdict::Blocked(_)
         ));
         OpenPlan::observe(
             &mut slot,
             &[Proof::Plan(vec!["Build".into(), "Verify".into()], 0b11)],
         );
-        assert!(matches!(slot.as_mut().unwrap().finish(), Verdict::Accepted));
+        assert!(matches!(
+            slot.as_mut().unwrap().finish(true, true),
+            Verdict::Accepted
+        ));
+    }
+
+    #[test]
+    fn new_receipts_advance_one_step_without_completing_or_replaying_it() {
+        let mut slot = None;
+        OpenPlan::observe(
+            &mut slot,
+            &[Proof::Plan(
+                vec!["Fleet".into(), "Review".into(), "Audit".into()],
+                0,
+            )],
+        );
+        let mut plan = slot.unwrap();
+        let mut call = ToolCall {
+            id: "one".into(),
+            name: "operator_task".into(),
+            raw_arguments: None,
+            arguments: serde_json::json!({"action":"command","node":"synthetic-alpha"}),
+        };
+        plan.record_work(&call);
+        assert!(matches!(plan.finish(true, true), Verdict::Retry(_)));
+        for i in 0..150 {
+            call.arguments["node"] = serde_json::json!(format!("synthetic-{i}"));
+            plan.record_work(&call);
+            assert!(matches!(plan.finish(true, true), Verdict::Retry(_)));
+            assert!(!plan.completed());
+        }
+        let saved = serde_json::to_string(&plan).unwrap();
+        assert!(!saved.contains("synthetic"));
+        let mut plan: OpenPlan = serde_json::from_str(&saved).unwrap();
+        call.id = "other".into();
+        plan.record_work(&call);
+        assert!(matches!(plan.finish(true, true), Verdict::Blocked(_)));
+        call.arguments["node"] = serde_json::json!("different");
+        plan.record_work(&call);
+        assert!(matches!(plan.finish(false, false), Verdict::Blocked(_)));
     }
 
     #[test]
@@ -814,16 +904,25 @@ mod tests {
             &[proof(&call, &ToolOutput::ok("saved")).unwrap()],
         );
         assert_eq!(slot.as_ref().unwrap().pending.len(), 3);
-        assert!(matches!(slot.as_mut().unwrap().finish(), Verdict::Retry(_)));
+        assert!(matches!(
+            slot.as_mut().unwrap().finish(true, true),
+            Verdict::Retry(_)
+        ));
         let steps = || vec!["a".into(), "b".into(), "c".into(), "d".into()];
         OpenPlan::observe(&mut slot, &[Proof::Plan(steps(), 0b0011)]);
-        assert!(matches!(slot.as_mut().unwrap().finish(), Verdict::Retry(_)));
+        assert!(matches!(
+            slot.as_mut().unwrap().finish(true, true),
+            Verdict::Retry(_)
+        ));
         OpenPlan::observe(&mut slot, &[Proof::Plan(steps(), 0b0111)]);
-        assert!(matches!(slot.as_mut().unwrap().finish(), Verdict::Retry(_)));
+        assert!(matches!(
+            slot.as_mut().unwrap().finish(true, true),
+            Verdict::Retry(_)
+        ));
         // Progress keeps the run alive. Repeating the same status does not.
         OpenPlan::observe(&mut slot, &[Proof::Plan(steps(), 0b0111)]);
         assert!(matches!(
-            slot.as_mut().unwrap().finish(),
+            slot.as_mut().unwrap().finish(true, true),
             Verdict::Blocked(_)
         ));
     }

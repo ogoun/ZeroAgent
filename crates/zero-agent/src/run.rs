@@ -3500,6 +3500,17 @@ pub(crate) async fn drive(
         Ok(LoopOutcome::Finished { answer, .. }) => answer.as_deref(),
         _ => None,
     };
+    // A controller's explanation can differ from the streamed draft. Print
+    // it once, using the same masking and prefix check as held answers.
+    if matches!(
+        &outcome,
+        Ok(LoopOutcome::Finished {
+            status: RunStatus::Blocked,
+            ..
+        })
+    ) {
+        printer.final_only = true;
+    }
     if printer.lagged && answer.is_some() {
         printer.research |= citations::active(store, ctl.run_id()).await;
         printer.searched |= store.has_tool_start(ctl.run_id(), "web_search").await?;
@@ -3848,6 +3859,10 @@ fn block_message(last: Option<&Value>, cause: Option<&Value>) -> &'static str {
             "The model returned empty responses.",
             "Модель вернула несколько пустых ответов подряд.",
         ),
+        _ if last.is_some_and(|t| t["outcome"] == "truncated") => copy(
+            "The model repeatedly reached the response length limit.",
+            "Ответ модели несколько раз подряд обрывался по лимиту длины.",
+        ),
         _ => copy(
             "The task could not continue. Check the last steps in the run history.",
             "Не удалось продолжить задачу. Проверьте последние шаги в истории запуска.",
@@ -3904,10 +3919,14 @@ async fn report(
         return ui.report(store, run, outcome, masker).await;
     }
     let code = match outcome {
-        LoopOutcome::Finished { status, .. } => match status {
+        LoopOutcome::Finished { status, answer, .. } => match status {
             RunStatus::Done | RunStatus::Partial => EXIT_DONE,
             RunStatus::Blocked => {
-                eprintln!("bfg (blocked) · {}", blocked_reason(store, run).await);
+                if answer.as_deref().is_none_or(|s| s.trim().is_empty()) {
+                    eprintln!("bfg (blocked) · {}", blocked_reason(store, run).await);
+                } else {
+                    eprintln!("bfg (blocked)");
+                }
                 EXIT_BLOCKED
             }
             other => {

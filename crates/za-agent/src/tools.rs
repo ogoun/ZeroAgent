@@ -147,6 +147,9 @@ pub struct ToolsOutcome {
     /// Only receipt metadata. Never collect the node, command or output for a snapshot.
     pub(crate) operator_actions: Vec<(String, bool, bool)>,
     pub(crate) operator_pages: Vec<crate::quality::continuation::Page>,
+    /// Call IDs with successful receipts, excluding partial and pending jobs.
+    /// Never inferred from assistant text, stdout or a reused result.
+    pub(crate) confirmed: Vec<String>,
     pub(crate) interrupted_command: Option<EffectKey>,
     pub(crate) read_stamps: Vec<(String, String)>,
     /// Расхождения с индексом. Не являются правками агента.
@@ -2189,6 +2192,14 @@ fn finish_part(
         Ok(v) => Ok(match serde_json::from_value::<Receipt>(v.clone()) {
             Ok(r) => {
                 note_exposure(call, &r, st, out);
+                if !r.out.is_error
+                    && r.out.command_ok != Some(false)
+                    && !r.operator_unresolved
+                    && !r.operator_offline
+                    && r.operator_page.is_none()
+                {
+                    out.confirmed.push(call.id.clone());
+                }
                 out.operator_offline |=
                     call.name == "operator_task" && r.operator_offline && r.out.is_error;
                 out.operator_unresolved |= call.name == "operator_task" && r.operator_unresolved;
