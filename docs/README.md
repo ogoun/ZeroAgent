@@ -11,6 +11,7 @@ Start with [models and MCP](en/models-mcp.md) or [files and checkpoints](en/proj
 | English | Русский |
 | --- | --- |
 | [ZeroAgent arena check](en/arena.md) | [Проверка ZeroAgent на арене](arena.md) |
+| [ZeroAgent 0.0.11 and ZeroAIMemory integration audit](en/audit-0.0.11.md) | [Проверка интеграции ZeroAgent 0.0.11 и ZeroAIMemory](audit-0.0.11.md) |
 | [Verify the format of your own build](en/build-info.md) | [Проверка формата собственной сборки](build-info.md) |
 | [Preview and deploy the site](en/deploy.md) | [Предпросмотр и выкладка сайта](deploy.md) |
 | [Vector cover](en/design.md) | [Векторная обложка](design.md) |

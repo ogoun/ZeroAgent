@@ -106,6 +106,13 @@ async function withLostReply(address, run) {
   expect(patches).toEqual([200,200]);
 }
 
+function complete(res) {
+  res.writeHead(200,{'Content-Type':'text/event-stream'});
+  for (const [delta,finish_reason] of [[{role:'assistant',content:'Checked both examples.'},null],[{},'stop']])
+    res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+  res.end('data: [DONE]\n\n');
+}
+
 test('real server: one assignment, lost PATCH reply, duplicate log and completion',async({page},info)=>{
   test.setTimeout(90000);
   await isolatedMemory(info, async({api,path,memory})=>{
@@ -118,15 +125,9 @@ test('real server: one assignment, lost PATCH reply, duplicate log and completio
       const call = (name,args)=>({index:0,id:'case'+n,type:'function',function:{name,arguments:JSON.stringify(args)}});
       if (n===1) return call('plan_update',{items:[{step,status:'in_progress'}]});
       if (n===2) return call('memory_log',{kind:'task',title,body:'Inspect both examples.'});
-      const finish = ()=>{
-        res.writeHead(200,{'Content-Type':'text/event-stream'});
-        for (const [delta,finish_reason] of [[{role:'assistant',content:'Checked both examples.'},null],[{},'stop']])
-          res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
-        res.end('data: [DONE]\n\n');
-      };
-      if (n===3) { receipt=messages.at(-1)?.content; release=finish; return; }
+      if (n===3) { receipt=messages.at(-1)?.content; release=()=>complete(res); return; }
       if (n===4) return call('plan_update',{items:[{step,status:'completed'}]});
-      finish();
+      complete(res);
     };
     await withLostReply(memory.address, async address=>{
       await withLocalModel(page,info,script,async({ready})=>{
@@ -150,3 +151,152 @@ test('real server: one assignment, lost PATCH reply, duplicate log and completio
     });
   });
 });
+
+// All four clients share one solution but have independent workflows and profiles.
+test('real server: identical assignments in four concurrent runs stay distinct',async({context},info)=>{
+  test.setTimeout(120000);
+  await isolatedMemory(info, async({api,path,memory})=>{
+    const title = 'Проверь два примера и сообщи результат проверки';
+    const tasks = async()=> (await (await api(path+'?kind=task')).json()).items;
+    const stages = [0,1,2,3].map(i=>'Verify fixture '+i);
+    const paused = new Set();
+    const results = await Promise.allSettled(stages.map(async (step,i)=>{
+      const page = await context.newPage();
+      let n=0, release;
+      const script = (messages,res)=>{
+        ++n;
+        if (n===1 || n===3) {
+          const status = n===1?'in_progress':'completed';
+          return {index:0,id:'case'+n,type:'function',function:{name:'plan_update',arguments:JSON.stringify({items:[{step,status}]})}};
+        }
+        if (n===2) {
+          release = ()=>complete(res);
+          paused.add(step);
+        } else complete(res);
+      };
+      try {
+        await withLocalModel(page,info,script,async({ready})=>{
+          const input = page.getByLabel('Задача',{exact:true});
+          await input.fill('/memory full');
+          await input.press('Enter');
+          await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+          await ready();
+          await input.fill(title);
+          await input.press('Enter');
+          await expect.poll(()=>paused.size,{timeout:30000}).toBe(stages.length);
+          const during = (await tasks()).filter(row=>row.data.next_step===step);
+          expect(during).toHaveLength(1);
+          expect(during[0]).toMatchObject({title,status:'in_progress',rev:2});
+          release();
+          await expect.poll(async()=> (await tasks()).find(t=>t.id===during[0].id)?.status,{timeout:20000}).toBe('done');
+          await ready();
+        },{script:true,memory,home:info.outputPath('profile-'+i),cwd:info.outputPath('workspace-'+i)});
+      } finally { await page.close(); }
+    }));
+    for (const result of results) if (result.status==='rejected') throw result.reason;
+    const rows = await tasks();
+    expect(rows).toHaveLength(stages.length);
+    expect(new Set(rows.map(t=>t.id)).size).toBe(stages.length);
+    for (const row of rows) expect(row).toMatchObject({title,status:'done',rev:3});
+  });
+});
+
+// Opt in separately from the browser checks. Only writes to isolatedMemory.
+test('scale: task pages, scoped recall and concurrent revision checks',async({},info)=>{
+  test.skip(process.env.BFG_TEST_ZAM_SCALE !== '1', 'Set BFG_TEST_ZAM_SCALE=1 for the 20k CPU run');
+  test.setTimeout(900000);
+  await isolatedMemory(info, async({api,path,memory})=>{
+    const guid = memory.solution.agent_solution_id;
+    const other = randomUUID();
+    await api('solutions', {agent_solution_id:other,name:'Second project'});
+    const foreign = await (await api('spaces/'+other+'/entries',{kind:'task',title:'Other project only'})).json();
+    const first = await (await api(path,{kind:'task',title:'Inspect the assignment',data:{next_step:'Check stages'}})).json();
+    const entry = 'entries/'+first.id;
+    const change = async (rev, body) => (await api(entry,body,'PATCH',{'If-Match':'"'+rev+'"'})).json();
+    const task = await change(first.rev,{status:'in_progress'});
+    const ids = new Set([task.id]);
+    async function readAll(n,filter) {
+      const start = performance.now(), pages = [], seen = new Set();
+      let cursor;
+      do {
+        const t = performance.now();
+        const suffix = cursor ? '&cursor='+encodeURIComponent(cursor) : '';
+        const data = await (await api(path+'?kind=task&limit=100'+filter+suffix)).json();
+        pages.push(performance.now()-t);
+        for (const {id} of data.items) {
+          if (!ids.has(id) || seen.has(id)) throw Error('Repeated or unexpected task ID');
+          seen.add(id);
+        }
+        cursor=data.next_cursor;
+        if (pages.length>n+1) throw Error('Cursor loop');
+      } while(cursor);
+      const total = Math.round(performance.now()-start);
+      expect(seen.size).toBe(n);
+      pages.sort((a,b)=>a-b);
+      console.log({n,filter,pages:pages.length,listMs:total,p95ms:Math.ceil(pages[Math.ceil(pages.length*.95)-1])});
+    }
+    let next=1;
+    for (const n of [1,100,1000,5000,20000]) {
+      await Promise.all(Array.from({length:4},async()=>{
+        while(next<n) {
+          const i=next++;
+          const created=await (await api(path,{kind:'task',title:'Project record '+i,data:{next_step:'Check '+i}})).json();
+          if (!created.id || ids.has(created.id)) throw Error('Expected a new task');
+          ids.add(created.id);
+        }
+      }));
+      await readAll(n,'');
+      if (n===20000) await readAll(n,'&top_level=1');
+    }
+    for (let i=0;i<5;i++) {
+      const result=await (await api('recall',{event:'session_start',solution:guid})).text();
+      if (!result.includes(task.id) || result.includes(foreign.id)) throw Error('Unexpected recall scope');
+    }
+    const writes=await Promise.allSettled(Array.from({length:12},(_,i)=>change(task.rev,{next_step:'Check '+i})));
+    expect(writes.filter(w=>w.status==='fulfilled')).toHaveLength(1);
+    expect(writes.filter(w=>w.status==='rejected' && w.reason.message==='PATCH entries 409')).toHaveLength(11);
+    expect((await (await api(entry)).json()).rev).toBe(task.rev+1);
+  });
+});
+
+for (const [plans,size] of [[1,2000],[500,9]]) {
+  test('scale: plan count '+plans+', steps per plan '+size,async({},info)=>{
+    test.skip(process.env.BFG_TEST_ZAM_SCALE !== '1', 'Set BFG_TEST_ZAM_SCALE=1 for the plan run');
+    test.setTimeout(900000);
+    await isolatedMemory(info, async({api,path})=>{
+      const create = async title => (await (await api(path,{kind:'task',title})).json()).id;
+      const roots=[], parents=new Map(), sample=[];
+      for (let p=0;p<plans;p++) {
+        const root=await create('Plan '+p);
+        roots.push(root);
+        for (let i=0;i<size;i++) {
+          const id=await create('Step '+i);
+          parents.set(id,root);
+          if (!p) sample.push(id);
+          await api('edges',{src:'e:'+id,type:'part_of',dst:'e:'+root});
+        }
+      }
+      const rootIds=new Set(roots);
+      for (const filter of ['&parent='+roots[0],'','&top_level=1']) {
+        const ids=[], start=performance.now();
+        let cursor, pages=0;
+        do {
+          const suffix=cursor?'&cursor='+encodeURIComponent(cursor):'';
+          const data=await (await api(path+'?kind=task&limit=100'+filter+suffix)).json();
+          if (++pages>Math.ceil((roots.length+parents.size)/100)+1) throw Error('Cursor loop');
+          for (const row of data.items) {
+            if (rootIds.has(row.id) ? row.subtasks?.total!==size :
+                row.parent?.id!==parents.get(row.id) || row.parent?.subtasks?.total!==size)
+              throw Error('Incomplete task tree');
+            ids.push(row.id);
+          }
+          cursor=data.next_cursor;
+        } while(cursor);
+        console.log({plans,size,view:filter.split('=')[0]||'full',pages,listMs:Math.round(performance.now()-start)});
+        if (filter.startsWith('&parent')) expect(ids).toEqual(sample);
+        else if (filter) expect(ids.sort()).toEqual([...roots].sort());
+        else expect(ids.sort()).toEqual([...roots,...parents.keys()].sort());
+      }
+    });
+  });
+}
