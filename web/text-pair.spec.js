@@ -95,14 +95,16 @@ for(const live of [false,true])test('same log, full and selected via project win
           await expect(page.locator('.badge')).toHaveText('Готов к работе',{timeout:45000});
           await ready();
           expect(sends).toHaveLength(runs.length+1);
-          expect(sends.at(-1).text).toBe(full?source:row);
+          expect(sends.at(-1)).toHaveLength(1);
+          const [attachment]=sends.at(-1);
+          expect(attachment.text).toBe(full?source:row);
           const items=events.all(seq);
           const usage=items.filter(e=>e.kind==='model.usage').map(e=>JSON.parse(e.payload).usage);
           expect(usage.length).toBeGreaterThan(0);
           await expect(page.locator('article.delta').last().locator('div').first()).not.toBeEmpty();
           const exact=(await page.locator('article.delta > div').last().innerText()).trim()===answer;
           const sum=key=>usage.reduce((s,u)=>s+u[key],0);
-          const result={corpus,pair,full,direct,find,line,bytes:Buffer.byteLength(sends.at(-1).text),exact,
+          const result={corpus,pair,full,direct,find,line,bytes:Buffer.byteLength(attachment.text),exact,
             source_sha256:createHash('sha256').update(source).digest('hex'),
             input:sum('input'),cached:sum('cached'),output:sum('output'),calls:usage.length,
             tools:items.filter(e=>e.kind==='tool.started').length,compactions:items.filter(e=>e.kind==='context.compacted').length};

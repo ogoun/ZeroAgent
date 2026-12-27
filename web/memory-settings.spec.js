@@ -349,7 +349,8 @@ test('node chat uses selected memory, writes in this solution and keeps local to
     const invoke=(name,args)=>({index:0,id:'case'+n,type:'function',function:{name,arguments:JSON.stringify(args)}});
     if(last.role==='user'&&last.content.includes('save one reusable result'))
       return invoke('memory_log',{kind:'insight',title:'Проверка консоли',body:'Проверена обработка результата задания.'});
-    if(last.role==='user'&&n<14)
+    // A runtime control after a successful tool is not another assignment.
+    if(last.role==='user' && !last.content.includes('<control from="runtime" action="nudge"') && n<14)
       return invoke('operator_task',mode==='full'?{node:name,action:'command',command:'echo '+marker}:{node:'*',action:'inventory'});
     res.writeHead(200,{'Content-Type':'text/event-stream'});
     for(const [delta,finish_reason] of [[{role:'assistant',content:'Ответ принят '+mode},null],[{},'stop']])
@@ -420,7 +421,11 @@ test('node chat uses selected memory, writes in this solution and keeps local to
         expect(state.entries.map(e=>e.body.kind).sort()).toEqual(['insight','task']);
         expect(state.snapshots.filter(s=>s.body.trigger==='session_end')).toHaveLength(1);
       }
-      expect(reqs[2].messages.at(-1).content).toContain(marker);
+      const afterCommand=reqs[2].messages;
+      expect(afterCommand.filter(m=>m.role==='tool'&&m.content.includes(marker))).toHaveLength(1);
+      expect(afterCommand.at(-1).content).toContain('already tracks this assignment');
+      expect(state.managed.id).toBeTruthy();
+      expect(afterCommand.at(-1).content).toContain('k:'+state.managed.id);
       expect(state.snapshots.some(s=>s.body.trigger==='stop')).toBe(true);
       expect(state.sessions.every(s=>s===srv.solution.agent_solution_id)).toBe(true);
       expect(state.entries[0].solution).toBe(srv.solution.agent_solution_id);
