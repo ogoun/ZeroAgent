@@ -2,7 +2,7 @@ import {test, expect, chromium} from '@playwright/test';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync,realpathSync} from 'node:fs';
 
 test('reopen a closed tab and keep appearance across new ports and restarts',async({page,context,browser},info)=>{
   test.setTimeout(80000);
@@ -14,12 +14,15 @@ test('reopen a closed tab and keep appearance across new ports and restarts',asy
     for(const key of ['ZA_MEMORY_TOKEN','ZAM_TOKEN','ZA_LANG']) delete env[key];
     const args=port ? ['ui','--port',port] : ['ui'];
     const proc=spawn(process.env.BFG_TEST_BIN || 'bfg',args,{cwd,env,windowsHide:true});
+    let consoleText='';
+    proc.stderr.on('data',data=>{consoleText+=data});
     const exit=once(proc,'exit');
     const stop=async()=>{if(proc.exitCode===null && !proc.killed)proc.kill();await exit;};
     servers.push(stop);
     const out=createInterface({input:proc.stdout})[Symbol.asyncIterator]();
     const link=new URL((await out.next()).value);
     const code=(await out.next()).value.match(/\d{8}/)[0];
+    await expect.poll(()=>consoleText).toContain('ZeroAgent  ·  '+realpathSync.native(cwd));
     return {link,code,stop};
   }
   const ready=tab=>expect(tab.locator('.badge')).toHaveText('Готов к работе');

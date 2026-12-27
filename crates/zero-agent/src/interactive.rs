@@ -1332,6 +1332,9 @@ async fn in_project(
     let mut memory_mode = MemoryMode::Off;
     // Distinguish an explicit opt-out from the initial state of a fresh UI.
     let ui = crate::ui::dialog::connected();
+    // Keep the project visible in the launching console, even when the
+    // browser owns the conversation. Leave stdout for the sign-in link.
+    std::eprintln!("ZeroAgent  ·  {}", plain(&project.to_string_lossy()));
     let mut disconnected = ui && projects::disconnected(home, &project).unwrap_or(true);
     let mut without_memory = disconnected;
     // A form can request a prompt, never permission. Both values are scoped to
@@ -1375,8 +1378,7 @@ async fn in_project(
             memory_mode = preferences::restore_memory(home, &project, &cfg).await?;
         }
     }
-    if !crate::ui::dialog::connected() {
-        eprintln!("ZeroAgent  ·  {}", plain(&project.to_string_lossy()));
+    if !ui {
         eprintln!(
             "{}  ·  /mode  ·  /model  ·  /help  ·  /exit",
             show_mode(dialog.mode)
