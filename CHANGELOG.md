@@ -6,6 +6,9 @@
 
 ## [0.0.13] - 2026-12-28
 
+- **Privacy change.** Cloud requests and document uploads to memory no longer filter personal data by format. History, including resumed tasks, can contain personal data. Service names, Git URLs and long IDs stay intact. Checks for credentials and cloud attachments remain.
+- **Изменение конфиденциальности.** bfg больше не фильтрует персональные данные по формату при обращении в облако и отправке документов в память. В историю, в том числе при продолжении задач, могут входить личные данные. Имена служб, Git-адреса и длинные номера сохраняются. Проверки секретов и облачных вложений остаются.
+
 - Tasks without a formal plan also recheck a blocker before stopping. The run journal distinguishes runtime decisions from model reports. Memory retrieval prioritizes matching file names, paths and work item IDs.
 - Агент перепроверяет препятствие и в задачах без плана. Журнал различает решения программы и отчёты модели. При поиске в памяти учитываются точные совпадения имён файлов, путей и номеров задач.
 - Both **Plan and checks** and `/evidence` show the model’s reason for stopping, earlier grounds and Operator receipts, including for previous runs.

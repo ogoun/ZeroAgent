@@ -733,7 +733,7 @@ async fn start_cloud(base: &str, name: &str, o: GatewayOptions) -> Gateway {
 }
 
 #[tokio::test]
-async fn cloud_receives_the_decorator_and_no_contact_values() {
+async fn cloud_preserves_decorators_contacts_and_repository_names() {
     let srv = openrouter_server(vec![Reply::Json(429, json!({"error":{"message":"slow"}}))]).await;
     let g = start_cloud(&srv.base_url, "contacts", opts_no_retry()).await;
     let prompt = "import torch\n@torch.no_grad()\n@pytest.fixture\n\t@pytest.fixture\nКонтакты person@example.invalid телефон +7 (000) 000-00-00";
@@ -750,8 +750,7 @@ async fn cloud_receives_the_decorator_and_no_contact_values() {
     let text = String::from_utf8(sent[0].body.clone()).unwrap();
     assert!(text.contains("@torch.no_grad()"));
     assert_eq!(text.matches("@pytest.fixture").count(), 2);
-    assert_eq!(text.matches("[contact withheld]").count(), 2);
-    assert!(!text.contains("example.invalid") && !text.contains("000-00-00"));
+    assert!(text.contains("person@example.invalid") && text.contains("000-00-00"));
 }
 
 #[tokio::test]
@@ -761,7 +760,7 @@ async fn privacy_stops_before_cloud_request_without_affecting_the_next_call() {
     for text in [
         "password=sample_value",
         "password=person@example.invalid",
-        "0000 0000 0000 0000",
+        "access_token=sample_value",
     ] {
         let err = g
             .stream(call_on("cloud", RunId::new(), text))

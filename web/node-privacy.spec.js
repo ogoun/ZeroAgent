@@ -3,7 +3,7 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {withLocalModel} from './test-model.js';
 
-test('cloud checks keep Operator receipts, withhold risky arguments and never retry a job',async({page},info)=>{
+test('cloud keeps exact Operator identifiers and receipts without retrying jobs and blocks unsafe attachments',async({page},info)=>{
   test.setTimeout(65000);
   const service='example-worker@lab.service';
   const address='synthetic@example.invalid';
@@ -37,7 +37,7 @@ test('cloud checks keep Operator receipts, withhold risky arguments and never re
     const tool={index:0,id:'case'+n,type:'function',function:{name:'operator_task',arguments:JSON.stringify(args)}};
     // A real block outside the paired arguments/results must still explain
     // what happens to previously issued jobs. No data leaves this fixture.
-    if(n===5)return send('0000 0000 0000 0000',tool);
+    if(n===5)return send('data:audio/wav;base64,AA==',tool);
     return tool;
   },async({cwd,ready})=>{
     // The model fixture shares this event loop. A synchronous worker can
@@ -84,37 +84,37 @@ test('cloud checks keep Operator receipts, withhold risky arguments and never re
     await ask('Проверь службу и выполни тест на узле lab');
     await until(2);
     const result=n=>JSON.parse(requests[n].at(-1).content.split('\n').slice(1).join('\n'));
-    expect(JSON.stringify(requests[1])).not.toContain(service);
-    expect(result(1).privacy).toContain('withheld');
+    expect(JSON.stringify(requests[1])).toContain(service);
+    expect(result(1).privacy).toBeUndefined();
     expect(result(1).nodes[0].name).toBe('lab');
     await btn('Да (y)').click();
     await until(3);
     await expect(page.locator('.feed')).toContainText('checks-finished');
     await ready();
-    expect(JSON.stringify(requests[2])).not.toContain(address);
-    expect(result(2).nodes[0].result.command).toMatchObject({code:7,output_withheld:true});
+    expect(JSON.stringify(requests[2])).toContain(address);
+    expect(result(2).nodes[0].result.command).toMatchObject({code:7,stdout:expect.stringContaining(address)});
     const tasks=await (await open())({action:'tasks',name:'lab',binding:lab.binding});
     expect(tasks.history).toHaveLength(2);
     expect(tasks.history[0].job.kind.service).toBe(service);
     expect(tasks.history[1].report.exit.code).toBe(7);
     await page.keyboard.press('Escape');
     // A previous answer comes back as plain text in a new run, without
-    // the original paired calls. Only the outgoing copy should be changed.
+    // the original paired calls. Both instances must remain distinct.
     await ask('Продолжи проверку на узле lab');
     await expect(page.locator('.feed')).toContainText('follow-up received');
     await ready();
     await expect(page.locator('.feed')).toContainText('demo-backup@alpha.service');
     const previous=requests[3].find(m=>m.role==='assistant'&&m.content?.includes('checks-finished'));
     expect(previous.content).toContain('No changes.');
-    expect(previous.content.match(/identifier withheld/g)).toHaveLength(2);
-    expect(JSON.stringify(requests[3])).not.toContain('demo-backup@');
+    expect(previous.content).toContain('demo-backup@alpha.service');
+    expect(previous.content).toContain('demo-backup@beta.service');
     expect(requests[3].at(-1).content).toContain('Продолжи проверку на узле lab');
     expect((await (await open())({action:'tasks',name:'lab',binding:lab.binding})).history).toHaveLength(2);
     await page.keyboard.press('Escape');
     await ask('Проверь инвентарь узла lab');
     await expect(page.locator('.feed')).toContainText('Пауза (privacy)');
     await expect(page.locator('.feed')).toContainText('Узлы → Задания');
-    await expect(page.locator('.feed')).toContainText('номер документа или карты');
+    await expect(page.locator('.feed')).toContainText('вложение');
     expect(requests).toHaveLength(5);
   },{script:true,trusted:null,operatorListen:'127.0.0.1:0',cloudFilter:true});
 });

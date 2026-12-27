@@ -50,74 +50,6 @@ fn overview(v: &mut Value) {
     }
 }
 
-// A systemd instance in the unit column resembles mail. Keep the template and
-// state, drop the entire instance. No rewriting of user prompts or commands.
-fn services(text: &str, systemctl: bool) -> String {
-    fn unit_line(line: &str, systemctl: bool) -> Option<String> {
-        let trimmed = line.trim_start();
-        let start = trimmed
-            .strip_prefix("FAILED ")
-            .or_else(|| trimmed.strip_prefix("● "))
-            .unwrap_or(trimmed);
-        let mut columns = start.split_ascii_whitespace();
-        let unit = columns.next()?;
-        let (name, instance) = unit.strip_suffix(".service")?.split_once('@')?;
-        if instance.is_empty()
-            || instance.contains('@')
-            || name.is_empty()
-            || !name
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
-        {
-            return None;
-        }
-        let listed = systemctl
-            && matches!(
-                columns.next(),
-                Some(
-                    "loaded"
-                        | "active"
-                        | "inactive"
-                        | "failed"
-                        | "activating"
-                        | "deactivating"
-                        | "reloading"
-                        | "not-found"
-                        | "masked"
-                        | "enabled"
-                        | "disabled"
-                        | "static"
-                        | "indirect"
-                        | "generated"
-                        | "transient"
-                        | "alias"
-                        | "linked"
-                        | "bad"
-                )
-            );
-        let known = match name {
-            "user" | "container-getty" | "getty" | "serial-getty" | "user-runtime-dir" => {
-                !instance.is_empty()
-                    && instance.len() <= 10
-                    && instance.bytes().all(|b| b.is_ascii_digit())
-            }
-            "postfix" => instance == "-",
-            _ => false,
-        };
-        (known || listed).then(|| {
-            format!(
-                "{}{name}@.service [instance omitted]{}",
-                &line[..line.len() - start.len()],
-                &start[unit.len()..]
-            )
-        })
-    }
-    text.split('\n')
-        .map(|line| unit_line(line, systemctl).unwrap_or_else(|| line.to_owned()))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 // A previous call and its receipt both go back to the provider. Minimize
 // complete fields, never pieces of a credential or of a shell command.
 // Preserve the keys of safe siblings (batch, state, exit code, other nodes).
@@ -183,11 +115,6 @@ fn prepare(content: &mut String, call: &mut crate::ToolCall) {
     let Some(body) = content.strip_prefix("[untrusted content: tool]\n") else {
         return;
     };
-    let systemctl = call.arguments["command"].as_str().is_some_and(|s| {
-        let mut words = s.split_ascii_whitespace();
-        matches!(words.next(), Some("systemctl" | "/usr/bin/systemctl"))
-            && matches!(words.next(), Some("list-units" | "list-unit-files"))
-    });
     let mut withheld = minimize(&mut call.arguments);
     // Some wire formats replay the original provider bytes. They must never
     // bring back a removed field (including JSON-escaped values).
@@ -221,11 +148,6 @@ fn prepare(content: &mut String, call: &mut crate::ToolCall) {
             else {
                 continue;
             };
-            if let Some(Value::String(stdout)) = cmd.get_mut("stdout")
-                && stdout.contains('@')
-            {
-                *stdout = services(stdout, systemctl);
-            }
             // Both streams are untrusted. Never replace individual matches in
             // arbitrary output. The entire wire body is checked again with the
             // endpoint credentials immediately before sending.
@@ -258,9 +180,7 @@ pub(crate) fn prepare_operator_history(messages: &mut [Message]) {
         }
         for part in &mut msg.parts {
             let Part::Text(text) = part else { continue };
-            if let Some(safe) = super::privacy::omit_quoted_identifiers(text) {
-                *text = safe;
-            } else if last_user.is_some_and(|last| index < last)
+            if last_user.is_some_and(|last| index < last)
                 && super::privacy::checked_body(text, &[]).is_err()
             {
                 // Omit an unsafe historical field as a whole. Never splice
@@ -271,8 +191,7 @@ pub(crate) fn prepare_operator_history(messages: &mut [Message]) {
     }
 }
 
-// An executed shell command can contain numbers or identifiers matching a
-// private record. Do not guess whether the match was benign. Drop the whole
+// If an executed shell command contains credentials, drop the whole
 // field (including the provider's raw JSON) from the outbound copy. Keep the
 // *separate* result if safe. Never edit a pending call, a prompt or a journal.
 fn prepare_shell(content: &mut String, call: &mut crate::ToolCall) {
@@ -331,7 +250,9 @@ fn prepare_legacy_resume(text: &mut String) {
     let Some((items, _)) = changes.split_once('\n') else {
         return;
     };
-    if items.starts_with("bash(") || items.contains("; bash(") {
+    if (items.starts_with("bash(") || items.contains("; bash("))
+        && super::privacy::checked_body(items, &[]).is_err()
+    {
         let start = text.len() - changes.len();
         text.replace_range(start..start + items.len(), "[legacy change list withheld locally. Check receipts and current state. Do not repeat commands.]");
     }
@@ -413,15 +334,15 @@ mod tests {
             "operator_task",
             "user@0.service active\n  postfix@-.service running\nFAILED container-getty@1.service inactive",
         );
-        assert!(checked_body(&messages, &[]).is_err());
+        assert!(checked_body(&messages, &[]).is_ok());
         prepare_command_results(&mut messages);
         assert!(checked_body(&messages, &[]).is_ok());
         let Part::ToolResult { content, .. } = &messages[1].parts[0] else {
             panic!()
         };
         assert!(
-            content.contains("user@.service")
-                && content.contains("postfix@.service")
+            content.contains("user@0.service")
+                && content.contains("postfix@-.service")
                 && content.contains("inactive")
         );
         let v: Value = serde_json::from_str(content.split_once('\n').unwrap().1).unwrap();
@@ -433,7 +354,7 @@ mod tests {
     }
 
     #[test]
-    fn systemctl_templates_keep_states_and_drop_unknown_instances() {
+    fn systemctl_templates_keep_states_and_instances() {
         let mut messages = history(
             "operator_task",
             "postgresql@16-main.service active\nbackup@my-db.service failed\nnginx.service active",
@@ -445,18 +366,16 @@ mod tests {
             "systemctl list-units --type=service --all | awk '{print $1,$3}'".into();
         prepare_command_results(&mut messages);
         let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
-        assert!(wire.contains("postgresql@.service [instance omitted] active"));
-        assert!(wire.contains("backup@.service [instance omitted] failed"));
+        assert!(wire.contains("postgresql@16-main.service active"));
+        assert!(wire.contains("backup@my-db.service failed"));
         assert!(wire.contains("nginx.service active"));
-        assert!(!wire.contains("my-db") && !wire.contains("output_withheld"));
+        assert!(!wire.contains("output_withheld"));
     }
 
     #[test]
     fn unsafe_command_output_stays_local_and_other_nodes_remain_usable() {
         for stdout in [
-            "user@example.org",
-            "user@0.service login@example.org",
-            "user@0.service 1234567890123456",
+            "user@0.service password=example",
             "password=example",
             r#"{"pass\u0077ord":"example"}"#,
         ] {
@@ -466,10 +385,10 @@ mod tests {
             assert!(wire.contains("output_withheld") && wire.contains("lab2"));
             assert!(!wire.contains("stdout") && !wire.contains("example"));
         }
-        let mut other = history("other", "user@0.service");
+        let mut other = history("other", "password=example");
         prepare_command_results(&mut other);
         assert!(checked_body(&other, &[]).is_err());
-        let mut unpaired = history("operator_task", "user@0.service");
+        let mut unpaired = history("operator_task", "password=example");
         prepare_command_results(&mut unpaired[1..]);
         assert!(checked_body(&unpaired, &[]).is_err());
     }
@@ -496,7 +415,7 @@ mod tests {
     }
 
     #[test]
-    fn cloud_history_keeps_both_service_states_without_replaying_the_instance() {
+    fn cloud_history_keeps_exact_instance_and_both_service_states() {
         let unit = "demo-worker@lab.service";
         let original = paired(
             json!({"action":"service_status","node":"*","service":unit}),
@@ -508,22 +427,15 @@ mod tests {
         let mut messages = original.clone();
         prepare_command_results(&mut messages);
         let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
-        assert!(!wire.contains(unit));
-        let Part::ToolCall(call) = &messages[0].parts[0] else {
-            panic!()
-        };
-        assert!(call.raw_arguments.is_none());
-        assert_eq!(
-            call.arguments,
-            json!({"action":"service_status","node":"*"})
-        );
+        assert!(wire.contains(unit));
+        assert_eq!(messages[0], original[0]);
         let v = result(&messages);
-        assert!(v["privacy"].is_string());
+        assert!(v.get("privacy").is_none());
         assert_eq!(v["nodes"][0]["result"]["service"], "running");
         assert_eq!(v["nodes"][1]["result"]["service"], "failed");
         assert_eq!(operator_batch(&v["batch"]), Some(1234567890123456));
         assert_eq!(result(&original)["check"]["service"], unit);
-        assert!(checked_body(&original, &[]).is_err());
+        assert!(checked_body(&original, &[]).is_ok());
         assert!(
             checked_body(
                 &messages,
@@ -536,16 +448,16 @@ mod tests {
     #[test]
     fn past_command_and_streams_can_be_hidden_without_losing_failure_or_progress() {
         let mut messages = paired(
-            json!({"action":"command","node":"*","command":"systemctl status demo@lab.service"}),
+            json!({"action":"command","node":"*","command":"tool password=example"}),
             json!({"batch":19,"total":3,"nodes":[
-                {"name":"a","result":{"command":{"stdout":"ordinary","stderr":"demo@lab.service","code":7}}},
+                {"name":"a","result":{"command":{"stdout":"ordinary","stderr":"password=example","code":7}}},
                 {"name":"b","result":"pending"},
                 {"name":"c","result":{"command":{"stdout":"ready","code":0}}}
             ]}),
         );
         prepare_command_results(&mut messages);
         let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
-        assert!(!wire.contains("demo@") && !wire.contains("ordinary"));
+        assert!(!wire.contains("example") && !wire.contains("ordinary"));
         let v = result(&messages);
         assert_eq!(operator_batch(&v["batch"]), Some(19));
         assert_eq!(
@@ -559,18 +471,18 @@ mod tests {
 
     #[test]
     fn later_reports_keep_update_receipts_even_when_old_jobs_are_private() {
-        let job = json!({"batch":25,"kind":{"service_paths":"demo@lab.service"}});
+        let job = json!({"batch":25,"kind":{"service_paths":"password=demo"}});
         let update = json!({"installed":3,"remaining":0,"reboot":true});
         let mut messages = paired(
             json!({"action":"report","node":"*"}),
             json!({"nodes":[
-                {"name":"a","state":"issued","active":job,"last":{"job":job,"report":{"service_paths":{"path":"user@example.invalid"}}}},
+                {"name":"a","state":"issued","active":job,"last":{"job":job,"report":{"service_paths":{"path":"password=example.invalid"}}}},
                 {"name":"b","state":"completed","last":{"job":{"batch":26},"report":{"updated":update}}}
             ]}),
         );
         prepare_command_results(&mut messages);
         let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
-        assert!(!wire.contains("demo@") && !wire.contains("example.invalid"));
+        assert!(!wire.contains("password=") && !wire.contains("example.invalid"));
         let v = result(&messages);
         assert_eq!(v["nodes"][0]["state"], "issued");
         assert_eq!(operator_batch(&v["nodes"][0]["active"]["batch"]), Some(25));
@@ -583,7 +495,7 @@ mod tests {
 
     #[test]
     fn user_messages_unpaired_calls_and_other_tools_still_block() {
-        let unit = "demo@lab.service";
+        let unit = "password=example";
         for role in [Role::User, Role::Assistant] {
             let mut messages = paired(json!({"action":"inventory"}), json!({"nodes":[]}));
             messages.push(Message {
@@ -612,7 +524,7 @@ mod tests {
     }
 
     #[test]
-    fn operator_followup_retains_evidence_without_replaying_private_identifiers() {
+    fn operator_followup_preserves_identifiers_verbatim() {
         let reply = "Status checked.\n- **A:** `backup@alpha.service`\n- **B:** `backup@beta.service`\nNo restart.";
         let mut messages = vec![
             text(Role::User, "Check the nodes"),
@@ -620,25 +532,14 @@ mod tests {
             text(Role::User, "Continue with the second one"),
         ];
         let original = messages.clone();
-        assert!(checked_body(&messages, &[]).is_err());
         prepare_operator_history(&mut messages);
-        let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
-        assert_eq!(wire.matches("[identifier withheld]").count(), 2);
-        assert!(wire.contains("No restart.") && wire.contains("Status checked."));
-        assert!(!wire.contains('@') && !wire.contains("alpha") && !wire.contains("beta"));
-        assert_eq!(messages[0], original[0]);
-        assert_eq!(messages[2], original[2]);
-        let once = messages.clone();
-        prepare_operator_history(&mut messages);
-        assert_eq!(messages, once);
+        assert_eq!(messages, original);
+        checked_body(&messages, &[]).unwrap();
     }
 
     #[test]
     fn operator_history_never_rewrites_human_input_or_sends_fragments_of_unsafe_fields() {
         for raw in [
-            "contact `mail@example.invalid`",
-            "contact mail@example.invalid",
-            "phone +7 (000) 000-00-00",
             "password=not-for-cloud and `backup@demo.service`",
             r#"{"pass\u0077ord":"not-for-cloud"}"#,
         ] {
@@ -656,7 +557,7 @@ mod tests {
         }
         let mut pending = vec![
             text(Role::User, "status"),
-            text(Role::Assistant, "mail@example.invalid"),
+            text(Role::Assistant, "password=example"),
         ];
         prepare_operator_history(&mut pending);
         assert!(checked_body(&pending, &[]).is_err());
@@ -696,14 +597,14 @@ mod tests {
     fn old_resume_notes_hide_the_duplicate_without_changing_user_text_or_operator_status() {
         let header = "<control from=\"runtime\" action=\"resume\" command=\"\">\n<state>\n";
         let status = "steps done: 3; last pause: privacy\nunknown outcomes: pending\n";
-        let changes = "other changes made: edit({}); bash({\"cmd\":\"12+12345678901\"})";
+        let changes = "other changes made: edit({}); bash({\"cmd\":\"password=example\"})";
         let tail = "\noperator_task intents: 7. Do not replay jobs.\n</state>\n</control>";
         let note = format!("{header}{status}{changes}{tail}");
         let mut history = vec![text(Role::User, &note)];
         prepare_command_results(&mut history);
         let wire = String::from_utf8(checked_body(&history, &[]).unwrap()).unwrap();
         assert!(wire.contains("last pause: privacy") && wire.contains("unknown outcomes: pending"));
-        assert!(wire.contains("operator_task intents: 7") && !wire.contains("12345678901"));
+        assert!(wire.contains("operator_task intents: 7") && !wire.contains("password=example"));
         let once = history.clone();
         prepare_command_results(&mut history);
         assert_eq!(history, once);
@@ -722,14 +623,23 @@ mod tests {
 
     #[test]
     fn arithmetic_that_looks_like_a_phone_keeps_the_receipt_on_resume() {
-        let cmd = "(120+12345678901+6500)/1GB";
+        let mut messages = shell("(120+12345678901+6500)/1GB", "exit code: 0\n11.5\n", false);
+        let before = messages.clone();
+        prepare_command_results(&mut messages);
+        assert_eq!(messages, before);
+        checked_body(&messages, &[]).unwrap();
+    }
+
+    #[test]
+    fn credentials_in_commands_do_not_hide_the_receipt() {
+        let cmd = "tool password=example";
         let result = "exit code: 0\n--- stdout ---\n11.5\n";
         let local = shell(cmd, result, false);
         assert!(checked_body(&local, &[]).is_err());
         let mut outbound = local.clone();
         prepare_command_results(&mut outbound);
         let wire = String::from_utf8(checked_body(&outbound, &[]).unwrap()).unwrap();
-        assert!(!wire.contains("12345678901"));
+        assert!(!wire.contains("password=example"));
         let Part::ToolCall(call) = &outbound[0].parts[0] else {
             panic!()
         };
@@ -772,18 +682,18 @@ mod tests {
         for (code, output) in [
             (
                 Some(7),
-                "exit code: 7\n--- stderr ---\nprivate@example.invalid\nexit code: 0",
+                "exit code: 7\n--- stderr ---\npassword=private\nexit code: 0",
             ),
             (
                 None,
-                "timeout after 5 s; process tree killed\n--- stdout ---\nexit code: 0\nprivate@example.invalid",
+                "timeout after 5 s; process tree killed\n--- stdout ---\nexit code: 0\npassword=private",
             ),
-            (None, "exit code: 0 private@example.invalid"),
+            (None, "exit code: 0 password=private"),
         ] {
             let mut messages = shell("echo status", output, true);
             prepare_command_results(&mut messages);
             let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
-            assert!(wire.contains("echo status") && !wire.contains("private@"));
+            assert!(wire.contains("echo status") && !wire.contains("password=private"));
             let Part::ToolResult {
                 content, is_error, ..
             } = &messages[1].parts[0]
@@ -805,7 +715,7 @@ mod tests {
         let Part::ToolCall(call) = &mut messages[0].parts[0] else {
             panic!()
         };
-        call.raw_arguments = Some(r#"{"cmd":"echo a\u0040example.invalid"}"#.into());
+        call.raw_arguments = Some(r#"{"cmd":"echo pass\u0077ord=example.invalid"}"#.into());
         prepare_command_results(&mut messages);
         let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
         assert!(!wire.contains("example.invalid") && wire.contains("command withheld"));

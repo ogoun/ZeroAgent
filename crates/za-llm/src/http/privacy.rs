@@ -20,147 +20,17 @@ fn detected(category: &'static str) -> ModelError {
 fn blocked() -> ModelError {
     ModelError::new(
         ErrorClass::PrivacyBlocked,
-        "Локальная проверка не разрешила отправить данные облачной модели. Удалите персональные данные, секреты и двоичные вложения или выберите локальную модель.",
+        "Локальная проверка не разрешила отправить данные облачной модели. Удалите секреты и двоичные вложения или выберите локальную модель.",
     )
 }
-
-const EMAIL: &str = r"[\pL\pN._%+\-]+@[\pL\pN\-]+(?:\.[\pL\pN\-]+)+";
-
-const PHONE: &str = r"(?:\+[1-9][0-9]{0,2}|\b[78])[ \x{a0}.-]?\(?[0-9]{3}\)?[ \x{a0}.-]?[0-9]{3}[ \x{a0}.-]?[0-9]{2}[ \x{a0}.-]?[0-9]{2}\b";
-
-const LABELED_PHONE: &str =
-    r"(?i)\b(?:phone|mobile|телефон|моб|тел)\b[^\r\n\pL\pN]{0,10}\+?[0-9](?:[ ().-]?[0-9]){6,14}\b";
 
 fn rules() -> Result<&'static RegexSet, ModelError> {
     static RULES: OnceLock<Result<RegexSet, regex::Error>> = OnceLock::new();
     RULES.get_or_init(|| RegexSet::new([
-        // Email, including internationalized addresses.
-        EMAIL,
-        // An international phone number or a domestic number with an area code.
-        PHONE,
-        LABELED_PHONE,
-        // Identifiers in structured records and their common printed forms.
-        r"(?i)\b(?:ssn|passport|паспорт|снилс|инн|tax_id|card_number|номер карты)\b[^\r\n\pL\pN]{0,10}[0-9](?:[ -]?[0-9]){5,18}\b",
-        r"\b(?:[0-9]{3}-[0-9]{2}-[0-9]{4}|[0-9]{3}-[0-9]{3}-[0-9]{3} [0-9]{2}|[0-9]{4}([ -][0-9]{4}){3}|[0-9]{16})\b",
-        r#"(?i)\b(?:full[_ ]?name|ф\.?и\.?о|home[_ ]?address|адрес проживания|дата рождения|date[_ ]?of[_ ]?birth)\b["']?\s*[:=]\s*["']?[\pL\pN]"#,
         r#"(?i)\b(?:password|passwd|пароль|api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|private[_-]?key)\b["']?\s*[:=]\s*["']?[^\s"'{\[]+"#,
         r"(?i)\b(?:bearer|authorization:\s*basic)\s+[a-z0-9._+/=-]{8,}",
         r"(?i)\bdata:(?:image|audio|video|application)/",
     ])).as_ref().map_err(|_| blocked())
-}
-
-/// A code-formatted identifier in a reply may look exactly like a real
-/// address. Never classify it as public, even if it ends in ".service".
-/// Omit the whole quoted value or leave the field for the normal check.
-#[cfg(feature = "gateway")]
-pub(super) fn omit_quoted_identifiers(text: &str) -> Option<String> {
-    static QUOTED: OnceLock<Result<regex::Regex, regex::Error>> = OnceLock::new();
-    if !text.contains('@') || !text.contains('`') || text.len() > MAX_BYTES {
-        return None;
-    }
-    let pattern = QUOTED
-        .get_or_init(|| regex::Regex::new(&format!("`{EMAIL}`")))
-        .as_ref()
-        .ok()?;
-    if !pattern.is_match(text) || SecretMasker::new(Vec::new()).mask_counted(text).1 > 0 {
-        return None;
-    }
-    let mut result = pattern
-        .replace_all(text, "[identifier withheld]")
-        .into_owned();
-    result.push_str("\nSome quoted identifiers were withheld locally. Do not guess missing values. Verify the target and current status before acting.");
-    checked_body(&result, &[]).ok()?;
-    Some(result)
-}
-
-// A response encoded as JSON must stay parseable, even when the matched
-// text spans a field label and a quoted or numeric phone number.
-#[cfg(feature = "gateway")]
-fn mask_fields(v: &mut Value, pattern: &regex::Regex, rules: &RegexSet) {
-    match v {
-        Value::Array(items) => {
-            for item in items {
-                mask_fields(item, pattern, rules);
-            }
-        }
-        Value::Object(fields) => {
-            for (key, item) in fields {
-                let labelled = |s: &str| {
-                    let s = s.trim_start();
-                    key.len() <= 64
-                        && rules
-                            .matches(&format!("{key}:{}", &s[..s.floor_char_boundary(128)]))
-                            .matched(2)
-                };
-                if item.as_str().is_some_and(labelled)
-                    || item.as_number().is_some_and(|n| labelled(&n.to_string()))
-                {
-                    *item = Value::String("[contact withheld]".into());
-                } else {
-                    mask_fields(item, pattern, rules);
-                }
-            }
-        }
-        Value::String(s) if pattern.is_match(s) => {
-            *s = pattern
-                .replace_all(s.as_str(), "[contact withheld]")
-                .into_owned();
-        }
-        Value::Number(n) if pattern.is_match(&n.to_string()) => {
-            *v = Value::String("[contact withheld]".into());
-        }
-        _ => {}
-    }
-}
-
-/// Only ordinary message text in the cloud copy may be changed. Provider
-/// replay, tool arguments, routing identifiers and the journal stay intact.
-/// The transport still checks the exact bytes with the endpoint credentials.
-#[cfg(feature = "gateway")]
-pub(crate) fn prepare_contacts(messages: &mut [crate::Message]) {
-    use crate::{Part, Role};
-    static CONTACTS: OnceLock<Result<regex::Regex, regex::Error>> = OnceLock::new();
-    let Ok(pattern) = CONTACTS
-        .get_or_init(|| regex::Regex::new(&format!("(?:{EMAIL})|(?:{PHONE})|(?:{LABELED_PHONE})")))
-    else {
-        return;
-    };
-    let Ok(rules) = rules() else { return };
-    let check = Check {
-        rules,
-        secrets: SecretMasker::new(Vec::new()),
-        redact: &[],
-        remaining: MAX_FIELDS,
-    };
-    for msg in messages.iter_mut().filter(|m| m.role != Role::System) {
-        for part in &mut msg.parts {
-            let (Part::Text(text) | Part::ToolResult { content: text, .. }) = part else {
-                continue;
-            };
-            if text.len() > MAX_BYTES
-                || (!pattern.is_match(text) && !text.contains("\\u"))
-                || check.text(text, false).is_err()
-            {
-                continue;
-            }
-            if text.trim_start().starts_with(['{', '['])
-                && let Ok(mut v) = serde_json::from_str::<Value>(text)
-            {
-                if checked_body(&v, &[]).is_err() {
-                    mask_fields(&mut v, pattern, rules);
-                    if let Ok(bytes) = checked_body(&v, &[])
-                        && let Ok(masked) = String::from_utf8(bytes)
-                    {
-                        *text = masked;
-                    }
-                }
-                continue;
-            }
-            *text = pattern
-                .replace_all(text.as_str(), "[contact withheld]")
-                .into_owned();
-        }
-    }
 }
 
 struct Check<'a> {
@@ -171,21 +41,11 @@ struct Check<'a> {
 }
 
 impl Check<'_> {
-    fn text(&self, s: &str, contacts: bool) -> Result<(), ModelError> {
-        if self.rules.is_match(s)
-            && let Some(index) = self
-                .rules
-                .matches(s)
-                .into_iter()
-                .find(|&i| contacts || i >= 3)
-        {
-            let category = match index {
-                0 => "email",
-                1 | 2 => "phone",
-                3 | 4 => "identifier",
-                5 => "personal",
-                6 | 7 => "credential",
-                8 => "attachment",
+    fn text(&self, s: &str) -> Result<(), ModelError> {
+        if self.rules.is_match(s) {
+            let category = match self.rules.matches(s).into_iter().next() {
+                Some(0 | 1) => "credential",
+                Some(2) => "attachment",
                 _ => return Err(blocked()),
             };
             return Err(detected(category));
@@ -210,10 +70,10 @@ impl Check<'_> {
                     && s.trim_start().starts_with(['{', '['])
                     && let Ok(v) = serde_json::from_str::<Value>(s)
                 {
-                    self.text(s, false)?;
+                    self.text(s)?;
                     self.visit(&v, true)?;
                 } else {
-                    self.text(s, true)?;
+                    self.text(s)?;
                 }
             }
             Value::Object(fields) => {
@@ -231,21 +91,15 @@ impl Check<'_> {
                     return Err(detected("attachment"));
                 }
                 for (key, v) in fields {
-                    self.text(key, true)?;
+                    self.text(key)?;
                     // JSON escapes can split the name of a sensitive field.
                     if key.len() <= 64 {
                         match v {
                             Value::String(s) => {
                                 let s = s.trim_start();
-                                // Only labelled phones need the field name. Check all
-                                // other contact patterns on the complete decoded value.
-                                let pair = format!("{key}:{}", &s[..s.floor_char_boundary(128)]);
-                                self.text(&pair, false)?;
-                                if self.rules.matches(&pair).matched(2) {
-                                    return Err(detected("phone"));
-                                }
+                                self.text(&format!("{key}:{}", &s[..s.floor_char_boundary(128)]))?;
                             }
-                            Value::Number(n) => self.text(&format!("{key}:{n}"), true)?,
+                            Value::Number(n) => self.text(&format!("{key}:{n}"))?,
                             _ => {}
                         }
                     }
@@ -283,10 +137,8 @@ pub(super) fn checked_body<B: serde::Serialize + ?Sized>(
         redact,
         remaining: MAX_FIELDS,
     };
-    // A JSON newline before @torch.no_grad becomes \n@torch.no_grad.
-    // The escape's 'n' is not part of an address. Retain the wire-level
-    // credential and record checks, then inspect contacts on decoded fields.
-    check.text(text, false)?;
+    // Check both the serialized request and decoded fields, including nested tool arguments.
+    check.text(text)?;
     let value: Value = serde_json::from_str(text).map_err(|_| blocked())?;
     check.visit(&value, false)?;
     Ok(bytes)
@@ -298,16 +150,26 @@ mod tests {
     use crate::http::{CodexSession, HeaderMap, HttpTransport, SecretSource, Timeouts};
     use serde_json::json;
 
-    #[cfg(feature = "gateway")]
     #[test]
-    fn mask_contacts_keeps_nested_results_parseable() {
-        let mut v = json!({"code":"import torch\n@torch.no_grad()", "rows":[{"phone":"1234567"},{"mobile":1234567}, {"contact":"a@example.invalid"}]});
-        let pattern =
-            regex::Regex::new(&format!("(?:{EMAIL})|(?:{PHONE})|(?:{LABELED_PHONE})")).unwrap();
-        mask_fields(&mut v, &pattern, rules().unwrap());
-        assert_eq!(v["code"], "import torch\n@torch.no_grad()");
-        assert_eq!(v.to_string().matches("[contact withheld]").count(), 3);
-        checked_body(&v, &[]).unwrap();
+    fn contact_and_record_formats_pass_unchanged_in_all_fields() {
+        let mail = "пример@домен.invalid";
+        let entries = json!({
+            "full_name":"sample/project", "ssh_url":"git@host.invalid:sample/project.git",
+            "personal": ["ФИО: Тест", "паспорт 00 00 000000", "123-45-6789",
+                "0000 0000 0000 0000", "card_number: 0000000000000000", "тел. +7 (000) 000-00-00"],
+            "phone":1234567, "mobile":"1234567", "date_of_birth":"2000-01-01",
+            "home_address":"Example street", (mail):true
+        });
+        let result = format!(
+            "[untrusted content: web]\n[{},",
+            entries.to_string().repeat(14)
+        );
+        let body = json!({"model":mail,"messages":[{"content":entries}, {"content":result}],
+            "calls":[{"arguments":r#"{"user":"example\u0040example.invalid"}"#}]});
+        assert_eq!(
+            checked_body(&body, &[]).unwrap(),
+            serde_json::to_vec(&body).unwrap()
+        );
     }
 
     #[test]
@@ -317,22 +179,11 @@ mod tests {
         let mail = ["example", "example.invalid"].join("@");
         let password = ["password", "=sample_value"].concat();
         for body in [
-            json!({"model":"a","input":mail}),
-            json!({"messages":[{"content":"Напишите на адрес пример@домен.invalid"}]}),
-            json!({"data":{"private":"тел. +7 (000) 000-00-00"}}),
-            json!({"a":"123-45-6789"}),
-            json!({"a":"паспорт 00 00 000000"}),
-            json!({"a":"card_number: 0000000000000000"}),
-            json!({"a":"ФИО: Тестовый Пример"}),
-            json!({"user":{"home_address":"Example street"}}),
             json!({"arguments":r#"{"pass\u0077ord":"example"}"#}),
-            json!({"message":"0000000000000000"}),
-            json!({"a":"0000 0000 0000 0000"}),
+            json!({"message": format!("{mail} {password}")}),
             json!({"source":password}),
             json!({"token":format!("Bearer {marker}")}),
             json!({"tools":[{"description":format!("an opaque value {marker}")}]}),
-            json!({"calls":[{"arguments":r#"{"user":"example\u0040example.invalid"}"#}]}),
-            json!({(mail.as_str()):true}),
             json!({"content":[{"type":"input_image","image_url":"somewhere"}]}),
             json!({"content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}]}),
             json!({"content":[{"type":"image","source":{"type":"base64","data":"AA=="}}]}),
@@ -349,11 +200,6 @@ mod tests {
     #[test]
     fn fixed_diagnostics_are_independent_of_the_matching_value() {
         for (v, code) in [
-            (json!("user@example.invalid"), "email"),
-            (json!("телефон +7 (000) 000-00-00"), "phone"),
-            (json!("(120+12345678901+6500)/1GB"), "phone"),
-            (json!("0000 0000 0000 0000"), "identifier"),
-            (json!({"full_name":"Example"}), "personal"),
             (json!({"password":"example"}), "credential"),
             (json!({"type":"input_image"}), "attachment"),
         ] {
@@ -388,7 +234,10 @@ mod tests {
             json!({"id":"n@torch.no"}),
             json!({"arguments":json!({"code":"\nn@torch.no"}).to_string()}),
         ] {
-            assert!(checked_body(&v, &[]).is_err());
+            assert_eq!(
+                checked_body(&v, &[]).unwrap(),
+                serde_json::to_vec(&v).unwrap()
+            );
         }
     }
 
@@ -432,7 +281,7 @@ mod tests {
                 .post_json(
                     &url,
                     HeaderMap::new(),
-                    &json!({"input":"user@example.invalid"}),
+                    &json!({"input":"password=example"}),
                     &[],
                 )
                 .await

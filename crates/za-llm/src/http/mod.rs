@@ -9,8 +9,6 @@ pub use operator::operator_batch;
 #[cfg(feature = "gateway")]
 pub(crate) use operator::{prepare_command_results, prepare_operator_history};
 mod privacy;
-#[cfg(feature = "gateway")]
-pub(crate) use privacy::prepare_contacts;
 mod secret;
 mod sse;
 mod transport;

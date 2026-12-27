@@ -1,31 +1,17 @@
 //! MEM-102. Вложение без разбора ссылок. Проверяется ровно тот набор байтов,
 //! который получает клиент. Имена в отчёте не зависят от пользовательского пути.
 use super::{Roots, RunError, Stage, memory_token_from_env, report_args, validate_file};
-use regex::Regex;
 use std::{
     ffi::OsString,
     fs::File,
     io::{Read, Write},
-    sync::LazyLock,
 };
 use za_secrets::SecretMasker;
 
 const MAX: u64 = 2 * 1024 * 1024;
 const BAD: &str = "нужен непустой документ .txt, .md или .csv в UTF-8 до 2 МиБ без скрытых символов, ссылок и скрытых путей";
-const PRIVATE: &str = "отправка отменена, в документе или пути есть признаки секрета или личных данных. Проверьте и обезличьте файл";
-
-// Контактные данные, номера документов и длинные последовательности цифр,
-// включая распространённые разделители в телефонах и номерах карт.
-fn personal(text: &str) -> bool {
-    static PATTERN: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(concat!(
-        r"(?i)(?:[\w.+%-]@[\w-]|[＠]|\d(?:[\t \p{Zs}().‐‑–—+-]*\d){8}|",
-        r"(?:телефон|мобильный|тел\.|phone|паспорт|passport|снилс|инн|ssn|дата рождения|date of birth)",
-        r"[\s:№#=+()\-]*\d|(?:фио|ф\.и\.о\.|full name|адрес проживания)\s*[:=]\s*\S)"
-    )).expect("document screening pattern")
-    });
-    PATTERN.is_match(text)
-}
+const PRIVATE: &str =
+    "отправка отменена, в документе или пути есть признаки секрета. Проверьте файл и его имя";
 
 fn check(text: &str, mask: &SecretMasker) -> Result<(), RunError> {
     if text.trim().is_empty()
@@ -35,7 +21,7 @@ fn check(text: &str, mask: &SecretMasker) -> Result<(), RunError> {
     {
         return Err(RunError::Recall(BAD));
     }
-    if mask.mask_counted(text).1 > 0 || personal(text) {
+    if mask.mask_counted(text).1 > 0 {
         return Err(RunError::Recall(PRIVATE));
     }
     Ok(())
@@ -92,8 +78,13 @@ pub(super) fn prepare(
 mod tests {
     use super::*;
     #[test]
-    fn checks_contacts_and_identifiers_without_echoing_input() {
-        let mask = SecretMasker::new(vec![]);
+    fn allows_record_formats_but_rejects_secrets_and_hidden_characters() {
+        let marker = ["document", "fixture", "value"].join("-");
+        let mask = SecretMasker::new(vec![("credential".into(), marker.clone())]);
+        assert!(matches!(
+            check(&marker, &mask),
+            Err(RunError::Recall(PRIVATE))
+        ));
         for s in [
             "a@b.example",
             "номер +7 (000) 111-22-33",
@@ -103,7 +94,7 @@ mod tests {
             "ФИО: Тест",
             "１２３４５６７８９",
         ] {
-            assert!(matches!(check(s, &mask), Err(RunError::Recall(PRIVATE))));
+            check(s, &mask).unwrap();
         }
         for s in ["\t", "abc\u{202e}def", "x\0y", "ab\u{200b}cd"] {
             assert!(matches!(check(s, &mask), Err(RunError::Recall(BAD))));

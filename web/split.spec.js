@@ -58,8 +58,8 @@ function usage(home){
 test('a failed shell with private output keeps only the real exit status in the cloud receipt',async({page},info)=>{
   test.setTimeout(60000);
   const cmd=process.platform==='win32'
-    ?"Write-Output ('synthetic'+[char]64+'example.invalid'); Write-Output 'exit code: 0'; exit 7"
-    :"printf '%s%s%s\\n' synthetic @ example.invalid; echo 'exit code: 0'; exit 7";
+    ?"Write-Output ('data'+[char]58+'audio/wav;base64,AA=='); Write-Output 'exit code: 0'; exit 7"
+    :"printf '%s%s%s\\n' data : 'audio/wav;base64,AA=='; echo 'exit code: 0'; exit 7";
   const sent=[];
   await withHelper((_,res)=>answer(res,'unexpected'),async helperUrl=>{
     await withLocalModel(page,info,(messages,res)=>{
@@ -74,7 +74,7 @@ test('a failed shell with private output keeps only the real exit status in the 
       expect(receipt.content).toContain('exit code: 7');
       expect(receipt.content).toContain('output withheld');
       expect(receipt.content).not.toContain('exit code: 0');
-      expect(JSON.stringify(sent)).not.toContain('synthetic@example.invalid');
+      expect(JSON.stringify(sent)).not.toContain('data:audio/wav');
     },{script:true,helperUrl});
   });
 });
@@ -107,13 +107,13 @@ for(const [upgrade,label] of ['in a live split session','after upgrading a priva
     await ready();
     expect(sent).toHaveLength(2);
     const messages=sent[1].messages;
-    expect(JSON.stringify(messages)).not.toContain('12345678901');
+    expect(JSON.stringify(messages)).toContain('12345678901');
     if(upgrade)expect(JSON.stringify(messages)).toContain('bash intents: 1');
-    if(upgrade===2)expect(JSON.stringify(messages)).toContain('legacy change list withheld');
+    if(upgrade===2)expect(JSON.stringify(messages)).not.toContain('legacy change list withheld');
     const receipt=messages.find(m=>m.role==='tool'&&m.tool_call_id==='arithmetic-check');
     expect(receipt.content).toContain('exit code: 0');
     expect(receipt.content).toContain(win?'11.49':'12345678922');
-    expect(receipt.content).toContain('Never repeat');
+    expect(receipt.content).not.toContain('withheld');
     expect(counts(home)).toEqual({roots:1,commands:1,succeeded:1});
     expect(helperCalls).toHaveLength(0);
   };
@@ -295,7 +295,7 @@ test('split work keeps the accepted plan on a renamed step, corrects it, and sho
         expect(plans.map(r=>JSON.parse(r.payload).completed)).toEqual([2,4]);
         expect(db.prepare('select status from runs').get().status).toBe('blocked');
       }finally{db.close()}
-      await ask(page,'/evidence','Препятствие · Missing backup target');
+      await ask(page,'/evidence',/Причина остановки · Модель сообщила после повторной проверки #\d+ · Missing backup target/);
       await ask(page,'На отдельный диск','Выбран отдельный диск');
       expect(followup.some(m=>m.role==='user'&&m.content.includes('Проверь готовность'))).toBe(true);
       expect(followup.some(m=>m.role==='assistant'&&m.content.includes('Где сохранить резервную копию?'))).toBe(true);
@@ -480,4 +480,46 @@ test('Muse compares main input with and without a local log summary',async({page
     console.log('Split input comparison',JSON.stringify({rows,results}));
     if(rows>=180)expect(results[1].total).toBeLessThan(results[0].total);
   }
+});
+
+for(const upgrade of [false,true])test('repository metadata reaches the cloud intact '+(upgrade?'after a 0.0.12 privacy pause':'on a new task'),async({page},info)=>{
+  test.skip(upgrade&&!process.env.BFG_TEST_BEFORE_PII_REMOVAL,'Supply 0.0.12 to test old pause recovery');
+  test.setTimeout(55000);
+  const sent=[], current=process.env.BFG_TEST_BIN;
+  const entry={full_name:'group/project',ssh_url:'git@host.invalid:group/project.git',id:'1234567890123456'};
+  const top=(messages,res)=>{
+    sent.push(messages);
+    if(sent.length===1)return tool('read',{path:'repos.json'},'read-repos');
+    answer(res,'Repository data received');
+  };
+  const finish=async ready=>{
+    await expect(page.locator('.feed')).toContainText('Repository data received',{timeout:15000});
+    await ready();
+    expect(sent).toHaveLength(2);
+    const receipt=sent[1].find(m=>m.role==='tool'&&m.tool_call_id==='read-repos');
+    for(const value of Object.values(entry))expect(receipt.content).toContain(value);
+  };
+  await withHelper((_,res)=>answer(res,'unexpected'),async helperUrl=>{
+    try{
+      if(upgrade)process.env.BFG_TEST_BIN=process.env.BFG_TEST_BEFORE_PII_REMOVAL;
+      await withLocalModel(page,info,top,async({cwd,ready})=>{
+        writeFileSync(resolve(cwd,'repos.json'),JSON.stringify([entry]));
+        await choose(page,true);await ready();
+        await ask(page,'Прочитай список проектов из repos.json',upgrade?'Пауза (privacy)':'Repository data received');
+        if(!upgrade)return finish(ready);
+        expect(sent).toHaveLength(1);
+      },{helperUrl,script:true});
+    }finally{
+      if(current)process.env.BFG_TEST_BIN=current;
+      else delete process.env.BFG_TEST_BIN;
+    }
+    if(upgrade)await withLocalModel(page,info,top,async({ready})=>{
+      await page.getByLabel('Задача',{exact:true}).fill('/resume');
+      await page.getByLabel('Отправить',{exact:true}).click();
+      const row=page.locator('.choices details');
+      await row.locator('summary').click();
+      await row.getByRole('button',{name:/Продолжить/}).click();
+      await finish(ready);
+    },{helperUrl,script:true,trusted:true});
+  });
 });

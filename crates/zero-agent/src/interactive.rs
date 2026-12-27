@@ -2140,7 +2140,7 @@ async fn in_project(
                         )
                     };
                     match crate::memory::upload_document(home, &project, path, index, || {
-                        Ok(confirm(&message!("Send the entire file “{}” {dest}? Screening can miss personal data.", "Отправить «{}» целиком {dest}? Проверка может пропустить личные данные.",
+                        Ok(confirm(&message!("Send the entire file “{}” {dest}? Personal data will be included.", "Отправить «{}» целиком {dest}? Личные данные будут переданы вместе с файлом.",
                             plain(path)
                         ))? == Some(true))
                     }).await {

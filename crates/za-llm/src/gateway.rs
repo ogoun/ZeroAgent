@@ -1900,7 +1900,6 @@ fn endpoint_request(ep: &Endpoint, req: &ChatRequest) -> ChatRequest {
             crate::http::prepare_operator_history(&mut req.messages);
         }
         crate::http::prepare_command_results(&mut req.messages);
-        crate::http::prepare_contacts(&mut req.messages);
     }
     if req.reasoning == ReasoningMode::Default
         && let Some(r) = &ep.cfg.reasoning
