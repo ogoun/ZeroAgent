@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) const INSTRUCTION: &str = "The user selected /goal. Keep working in this run until you verify the entire requested outcome. Record a complete plan with plan_update if available. Include verification. Treat milestone reports as progress and immediately take the next authorized action. Check prior evidence and live state before acting. Never repeat an uncertain change. Respect permissions and user corrections. If necessary use ask_user, or report_progress with blocked for a concrete blocker. Never claim background work after a final reply.";
 const REVIEW: &str = "Check your proposed final answer against the entire user goal, latest instructions, current task in memory and actual results. If work remains, continue the next authorized action now and update the plan. Do not replay completed or uncertain operations. If complete, give the verified result. If you genuinely cannot proceed, identify the blocker or ask the required question. This check grants no permissions.";
-const CHECK_BLOCKER: &str = "Check the scope of the reported blocker against the whole user goal, including the original request, constraints and next step in memory. A completed stage is not necessarily the whole goal. Account for each open step. Distinguish a missing prerequisite from a preferred precaution. Use the user’s actual recovery arrangements and constraints. Never invent a requirement for an automated alternative. Keep the affected operation on hold while its prerequisites are unmet. Do all remaining independent, authorized work now, including safe checks that can resolve the obstacle. Do not repeat uncertain actions, bypass a denial, weaken safeguards, or assume permission. Update the plan as you go. If the obstacle is actually resolved, record the evidence with report_progress without blocked. If nothing safe remains, explain the specific dependency, evidence and minimum input needed, then stop. Do not repeat this review.";
+const CHECK_BLOCKER: &str = "Check the scope of the reported blocker against the whole user goal, including the original request, constraints and next step in memory. A completed stage is not necessarily the whole goal. Account for each open step. Distinguish a missing prerequisite from a preferred precaution. Use the user's actual arrangements, including accepted alternatives. Do not turn a preference for additional automation into a prerequisite. Keep the affected operation on hold while its prerequisites are unmet. Do all remaining independent, authorized work now, including safe checks that can resolve the obstacle. Do not repeat uncertain actions, bypass a denial, weaken safeguards, or assume permission. Update the plan as you go. If the obstacle is actually resolved, record the evidence with report_progress without blocked. If nothing safe remains, state the exact unfinished operation, observable cause and supporting receipts in the final answer and blocked field. Explain what would happen if you proceeded, distinguish your risk assessment from an actual denial or failed tool, and give the minimum input needed. Then stop. Do not repeat this review.";
 
 /// Read only the controller's envelope before masking, truncation or spill.
 /// The script, stdout, stderr and node names never enter the saved tracker.
@@ -183,7 +183,7 @@ impl State {
         }
         // A blocker on one step is not evidence that every branch is blocked.
         // A repeated report, a read or a plan rewrite cannot renew this check.
-        if self.blocked && can_act && (self.continuous || plan.is_some()) {
+        if self.blocked && can_act {
             let at = plan.filter(|p| !p.missing && !p.rejected_update).map(|p| {
                 (
                     usize::from(p.total).saturating_sub(p.pending.len()),
@@ -200,7 +200,7 @@ impl State {
             }
         }
         if (self.continuous && !can_act)
-            || (self.blocked && (self.continuous || plan.is_some_and(|p| p.pending.is_empty())))
+            || (self.blocked && (self.continuous || plan.is_none_or(|p| p.pending.is_empty())))
         {
             return Verdict::Blocked(
                 if ru {
@@ -381,6 +381,26 @@ mod tests {
         payload["counts"] = json!({});
         out.content = payload.to_string();
         assert!(Page::capture(&out, true).is_none());
+    }
+
+    #[test]
+    fn ordinary_task_without_a_plan_also_checks_a_reported_blocker_once() {
+        let mut state = State::default();
+        state.observe(&[], &[Proof::Progress(true)], false);
+        assert!(
+            matches!(state.finish(None,true,false,true), Verdict::Retry(t) if t==CHECK_BLOCKER)
+        );
+        assert!(matches!(
+            state.finish(None, true, false, true),
+            Verdict::Blocked(_)
+        ));
+        state.observe(&[], &[Proof::Progress(false)], true);
+        assert!(!state.reports_blocker());
+        assert!(matches!(state.finish(None,true,false,true), Verdict::Retry(t) if t==REVIEW));
+        assert!(matches!(
+            state.finish(None, true, false, true),
+            Verdict::Accepted
+        ));
     }
 
     #[test]

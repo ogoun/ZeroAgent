@@ -315,6 +315,7 @@ for(const scenario of ['continue','blocked','stalled','milestone','pause','corre
       }
       if(scenario==='blocked'){
         if(turns===2)return call('report_progress',{done:'Checked',next:'Wait',blocked:'Missing backup'});
+        if(turns===4)return call('report_progress',{done:'Verified staging',next:'Restore the backup',blocked:'Recovery unavailable'});
         return reply('Missing backup');
       }
       if(turns===2)return reply('Промежуточный отчёт. Общая задача не завершена.');
@@ -352,9 +353,22 @@ for(const scenario of ['continue','blocked','stalled','milestone','pause','corre
       await ready();
       const feed=page.locator('.feed');
       if(scenario==='blocked'){
-        expect(turns).toBe(4);
+        expect(turns).toBe(5);
         expect(prompts[3]).toContain('Keep the affected operation on hold');
         await expect(feed).toContainText('Missing backup');
+        await send('/evidence');
+        await ready();
+        const evidence=feed.locator('article').filter({hasText:'Проверки · запуск'}).last();
+        await expect(evidence).toContainText('Причина остановки · Модель сообщила');
+        await expect(evidence).toContainText('Recovery unavailable');
+        await expect(evidence).toContainText(/Ранее модель указала #\d+ · Missing backup/);
+        await expect(evidence).toContainText('Предложение модели · Restore the backup');
+        await page.setViewportSize({width:390,height:844});
+        await page.getByLabel('Меню',{exact:true}).click();
+        await page.locator('nav button[title="/evidence"]').click();
+        const panel=page.getByRole('dialog',{name:'План и проверки'});
+        await expect(panel.getByText(/Ранее модель указала/)).toBeVisible();
+        await page.keyboard.press('Escape');
       }else if(scenario==='stalled'){
         expect(turns).toBe(3);
         await expect(feed).toContainText('Цель не подтверждена');

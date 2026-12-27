@@ -588,7 +588,9 @@ key_ref = "openai"
 
 Select a model in `bfg ui` and confirm memory access once. The UI restores these choices the next time you open that folder. If the saved model profile has changed or disappeared, select a model again. After upgrading from a version that kept choices only until exit, make both choices once in the new UI.
 
-If a task stops with steps still open, check `/evidence` for the plan, the model's latest progress report and any blocker it reported. A partial result leaves the task unfinished. Check the outcome of previous commands before repeating them. For protected maintenance the node must report `maintenance=true`. The protection switch restricts commands. A node with `console=confirm` and no recovery support needs an Operator update and a fresh inventory check.
+Use `/evidence` or **Plan and checks** to see why work stopped. Use `/evidence <run-id>` to inspect an earlier run without repeating any actions. A recorded runtime decision takes precedence. For a blocker reported by the model, bfg shows the latest explanation, distinct earlier reasons from up to five consecutive reports and the proposed next step. A report that clears the blocker ends the chain. For older journals the model's assessment may be the only available explanation.
+
+The last 100 tool calls are checked for shell commands and Operator requests. Operator entries show the operation, selection, outcome and receipt number when available. They omit the remote script and output. A receipt confirms the recorded result of the call. Verify the actual outcome of the task separately. A partial result leaves the task unfinished. Check the outcome of previous commands before repeating them. For protected maintenance the node must report `maintenance=true`. The protection switch restricts commands. A node with `console=confirm` and no recovery support needs an Operator update and a fresh inventory check.
 
 ### Share work with a local model
 

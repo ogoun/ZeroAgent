@@ -106,7 +106,21 @@ fn key(word: &str) -> &str {
 }
 
 fn terms(text: &str) -> BTreeSet<String> {
-    words(text).map(|w| key(&w).to_owned()).collect()
+    let mut keys: BTreeSet<_> = words(text).map(|w| key(&w).to_owned()).collect();
+    // Exact, local-only keys for paths, file names, versioned labels and
+    // ticket numbers. Never forward a key derived from the model's draft.
+    let identifiers = text
+        .split(|c: char| !c.is_alphanumeric() && !matches!(c, '#' | '/' | '\\' | '.' | '_' | '-'))
+        .map(|w| w.trim_matches(['.', '-', '/', '\\']))
+        .filter(|w| (4..=256).contains(&w.len()))
+        .filter(|w| {
+            w.strip_prefix('#')
+                .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+                || (w.contains(['/', '\\', '.', '_', '-']) && w.chars().any(char::is_alphabetic))
+        })
+        .take(128);
+    keys.extend(identifiers.map(|s| format!("={}", s.replace('\\', "/").to_lowercase())));
+    keys
 }
 
 // Parse whole address tokens, including ports in tables or links. Numeric
@@ -175,6 +189,10 @@ fn relevance(
     let direct = a.intersection(wanted).count();
     // A long question can share incidental names with many other tasks.
     // Prefer the actual user's words. Allow a short, specific label too.
+    let identifier = a
+        .intersection(wanted)
+        .chain(q.intersection(wanted))
+        .any(|w| w.starts_with('='));
     let relevant = if ordinary {
         direct >= 2
             || a.intersection(wanted)
@@ -182,12 +200,14 @@ fn relevance(
     } else {
         direct > 0 || overlap >= 2 || (overlap == 1 && (q.len() <= 6 || wanted.len() == 1))
     };
-    if !exact && !relevant {
+    if !exact && !identifier && !relevant {
         return None;
     }
     // A newer correction for the same address outranks an older, longer match.
     let score = if exact {
         50
+    } else if identifier {
+        40
     } else {
         direct.min(4) * 5 + overlap.min(8) + usize::from(q == *wanted) * 8
     };
@@ -430,6 +450,24 @@ mod tests {
         v["partial"] = json!(true);
         assert!(matched.pair(&v).is_none());
         assert!(find(&step(), "", "физический доступ").is_none());
+    }
+
+    #[test]
+    fn exact_identifiers_work_across_domains_and_prefer_the_actual_item() {
+        let mut v = step();
+        v["calls"] = json!([]);
+        for (msg, draft) in [
+            ("Вёрстка утверждена для hero.ai.", "hero.ai"),
+            ("Keep A-roll.mov untouched.", "A-roll.mov"),
+            ("Skip ticket #7351", "#7351"),
+            ("Do not include Q2_ledger.csv", "Q2_ledger.csv"),
+            ("Пропустить PR-17.", "PR-17"),
+        ] {
+            v["prompt"] = json!(msg);
+            assert_eq!(find(&v, "", draft).unwrap().score, 40);
+        }
+        assert!(find(&v, "", "PR-171").is_none());
+        assert!(find(&v, "", "17").is_none());
     }
 
     #[test]

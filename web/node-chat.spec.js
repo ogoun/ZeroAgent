@@ -82,6 +82,12 @@ test('route by tag from an untrusted folder without SSH or local tools',async({p
     expect(turns[1]).toContain('Ответ принят');
     expect(results[1]).toContain('"ports"');
     await ready();
+    await ask('/evidence');
+    await ready();
+    const evidence=page.locator('.feed article').filter({hasText:'Проверки · запуск'}).last();
+    await expect(evidence).toContainText('Оператор · Проверка слушающих TCP-портов');
+    await expect(evidence).toContainText(name);
+    await expect(evidence).not.toContainText('Среди последних 100 вызовов команд и изменений не найдено');
     const refresh=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
     await button(page,'Узлы').click();
     id=(await refresh).postDataJSON().id;

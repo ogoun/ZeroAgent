@@ -672,6 +672,7 @@ async fn restore(
         answer: None,
         finish: None,
         exit: None,
+        stop_cause: None,
         stopping: None,
         at_boundary: AtBoundary::default(),
         meter: snap.meter,

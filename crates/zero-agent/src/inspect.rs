@@ -13,6 +13,8 @@
 
 mod memory;
 mod outputs;
+mod reports;
+use crate::interactive::copy;
 pub(crate) use memory::{describe as describe_memory, l0_label, memory_page};
 pub use memory::{memory_activity, memory_session};
 pub(crate) use outputs::resolve_media;
@@ -470,6 +472,7 @@ pub(crate) enum Summary {
 /// Сводка и разделы для браузера и команды /evidence. Не содержит вывода команд.
 #[derive(serde::Serialize)]
 pub(crate) struct Evidence {
+    reason: String,
     review: String,
     plan: String,
     activity: String,
@@ -482,13 +485,22 @@ pub(crate) struct Evidence {
 impl Evidence {
     fn terminal(self, run: RunId) -> String {
         format!(
-            "Проверки · запуск {run}\n{}{}{}",
-            self.review, self.plan, self.activity
+            "{} {run}\n{}{}{}{}",
+            copy("Evidence · run", "Проверки · запуск"),
+            self.reason,
+            self.review,
+            self.plan,
+            self.activity
         )
     }
 
     pub(crate) fn bounded(mut self) -> Self {
-        for part in [&mut self.review, &mut self.plan, &mut self.activity] {
+        for part in [
+            &mut self.reason,
+            &mut self.review,
+            &mut self.plan,
+            &mut self.activity,
+        ] {
             if let Some((i, _)) = part.char_indices().nth(32_768) {
                 part.truncate(i);
                 part.push_str("\n… Полный отчёт доступен через /evidence");
@@ -574,13 +586,18 @@ pub(crate) async fn evidence(store: &ProjectStore, run: RunId) -> Result<Evidenc
             .map(|steps| za_agent::quality::plan_sha256(&steps));
         let _ = writeln!(
             text,
-            "План · версия #{} · {}/{}",
+            "{} #{} · {}/{}",
+            copy("Plan · version", "План · версия"),
             plan.seq.0,
             plan.payload["completed"],
             items.len()
         );
         if let Some(hash) = &current {
-            let _ = writeln!(text, "Состав плана · SHA-256 {hash}");
+            let _ = writeln!(
+                text,
+                "{} · SHA-256 {hash}",
+                copy("Plan steps", "Состав плана")
+            );
         }
         let mask =
             za_memory::process_mask(crate::config::memory_token_from_env().as_ref()).current();
@@ -611,9 +628,9 @@ pub(crate) async fn evidence(store: &ProjectStore, run: RunId) -> Result<Evidenc
                 let _ = writeln!(text, "{}", mask.mask(heading));
             }
             let status = match item["status"].as_str() {
-                Some("completed") => "выполнено",
-                Some("in_progress") => "в работе",
-                _ => "ожидает",
+                Some("completed") => copy("completed", "выполнено"),
+                Some("in_progress") => copy("in progress", "в работе"),
+                _ => copy("pending", "ожидает"),
             };
             let _ = writeln!(
                 text,
@@ -622,30 +639,25 @@ pub(crate) async fn evidence(store: &ProjectStore, run: RunId) -> Result<Evidenc
             );
         }
     } else {
-        text.push_str("План не записан.\n");
+        text.push_str(copy("No plan recorded.\n", "План не записан.\n"));
     }
-    if let Some(update) = store.latest_event(run, EventKind::ProgressReported).await?
-        && update.actor == za_protocol::Actor::Model
+    let mask = za_memory::process_mask(crate::config::memory_token_from_env().as_ref()).current();
+    let reports = store
+        .recent_by_kind(run, EventKind::ProgressReported, 5)
+        .await?;
+    let status = store.latest_event(run, EventKind::RunStatus).await?;
+    let mut reason = reports::render(&mut text, &reports, status.as_ref(), &mask);
+    if reason.is_empty()
+        && status.as_ref().is_some_and(|s| {
+            s.actor == za_protocol::Actor::Runtime && !s.tainted && s.payload["to"] == "blocked"
+        })
     {
-        let mask =
-            za_memory::process_mask(crate::config::memory_token_from_env().as_ref()).current();
-        let _ = writeln!(text, "Отчёт модели · #{}", update.seq.0);
-        for (field, title) in [
-            ("done", "Сделано"),
-            ("blocked", "Препятствие"),
-            ("next", "Далее"),
-        ] {
-            if let Some(value) = update.payload[field]
-                .as_str()
-                .filter(|v| !v.trim().is_empty())
-            {
-                let _ = writeln!(
-                    text,
-                    "  {title} · {}",
-                    za_core::text::escape_untrusted(&mask.mask(value))
-                );
-            }
-        }
+        let _ = writeln!(
+            reason,
+            "{} · {}",
+            copy("Task stopped", "Задача остановлена"),
+            crate::run::blocked_reason(store, run).await
+        );
     }
     let plan = std::mem::take(&mut text);
     let starts = store
@@ -659,7 +671,9 @@ pub(crate) async fn evidence(store: &ProjectStore, run: RunId) -> Result<Evidenc
         .await?;
     let mut rows = Vec::new();
     for event in starts.iter().filter(|e| {
-        e.actor == za_protocol::Actor::Runtime && !e.tainted && e.payload["name"] == "bash"
+        e.actor == za_protocol::Actor::Runtime
+            && !e.tainted
+            && matches!(e.payload["name"].as_str(), Some("bash" | "operator_task"))
     }) {
         let p = &event.payload;
         let end = ends.iter().find(|e| {
@@ -668,6 +682,21 @@ pub(crate) async fn evidence(store: &ProjectStore, run: RunId) -> Result<Evidenc
                 && p["effect_key"].is_string()
                 && e.payload["effect_key"] == p["effect_key"]
         });
+        if p["name"] == "operator_task" {
+            let receipt = end.filter(|e| {
+                e.payload["name"] == "operator_task" && e.payload["call_id"] == p["call_id"]
+            });
+            let mut line = crate::ui::activity::operator_evidence(
+                &mask,
+                &p["arguments"],
+                receipt.map(|e| &e.payload),
+            );
+            if let Some(r) = receipt {
+                let _ = write!(line, " · #{}", r.seq.0);
+            }
+            rows.push((event.seq.0, za_core::text::escape_untrusted(&line)));
+            continue;
+        }
         let label = match end.map(|e| &e.payload) {
             Some(r) if r["command_ok"] == true && r["is_error"] == false => "код 0".to_owned(),
             Some(r) if r["command_ok"] == false || r["is_error"] == true => r["exit_code"]
@@ -712,12 +741,11 @@ pub(crate) async fn evidence(store: &ProjectStore, run: RunId) -> Result<Evidenc
     }
     rows.sort_unstable_by_key(|r| r.0);
     if rows.is_empty() {
-        text.push_str("Среди последних 100 вызовов команд и изменений не найдено.\n");
+        text.push_str(copy("No shell or Operator calls among the last 100 tool calls. No local file changes recorded.\n","Среди последних 100 вызовов команд и изменений не найдено.\n"));
     }
     for (seq, row) in rows {
         let _ = writeln!(text, "#{seq} · {}", row.replace(['\n', '\r'], " "));
     }
-    let mask = za_memory::process_mask(crate::config::memory_token_from_env().as_ref()).current();
     let clean = |s: &str| {
         mask.mask(s)
             .chars()
@@ -734,6 +762,7 @@ pub(crate) async fn evidence(store: &ProjectStore, run: RunId) -> Result<Evidenc
         _ => None,
     };
     Ok(Evidence {
+        reason: clean(&reason),
         review: clean(&review),
         plan: clean(&plan),
         activity: clean(&text),

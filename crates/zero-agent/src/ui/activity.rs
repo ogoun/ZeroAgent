@@ -354,35 +354,8 @@ pub(crate) async fn observe(store: &ProjectStore, ev: &AgentEvent, mask: &Secret
         }
         output("tool", format_args!("{row}"));
     } else {
-        let failed = p["is_error"] != false || p["command_ok"] == false;
         let ms = p["duration_ms"].as_u64();
-        let pending = name == "operator_task" && p["operator_notice"] == "pending" && !failed;
-        let page = operator::page(mask, p);
-        let mut summary = if page.as_ref().is_some_and(|r| r.partial) {
-            crate::interactive::copy("Partial", "Частично")
-        } else if pending {
-            crate::interactive::copy("Pending", "Ожидание")
-        } else if failed {
-            crate::interactive::copy("Error", "Ошибка")
-        } else {
-            crate::interactive::copy("Completed", "Завершено")
-        }
-        .to_owned();
-        if let Some(duration) = ms {
-            summary.push_str(&format!(
-                " · {duration} {}",
-                crate::interactive::copy("ms", "мс")
-            ));
-        }
-        let mut issues = Vec::new();
-        if let Some(page) = page {
-            summary.push_str(" · ");
-            summary.push_str(&page.summary);
-            issues = page.details;
-        } else if let Some(notice) = plan_notice(p).or_else(|| operator_notice(p)) {
-            summary.push_str(" · ");
-            summary.push_str(notice);
-        }
+        let (failed, summary, issues) = outcome(mask, &name, p);
         let issues = if issues.is_empty() {
             String::new()
         } else {
@@ -395,4 +368,80 @@ pub(crate) async fn observe(store: &ProjectStore, ev: &AgentEvent, mask: &Secret
             plan(store, run, mask).await;
         }
     }
+}
+
+// Both live activity and /evidence use the same receipt and page semantics.
+fn outcome(mask: &SecretMasker, name: &str, p: &Value) -> (bool, String, Vec<String>) {
+    let failed = p["is_error"] != false || p["command_ok"] == false;
+    let ms = p["duration_ms"].as_u64();
+    let pending = name == "operator_task" && p["operator_notice"] == "pending" && !failed;
+    let page = operator::page(mask, p);
+    let mut summary = if page.as_ref().is_some_and(|r| r.partial) {
+        crate::interactive::copy("Partial", "Частично")
+    } else if pending {
+        crate::interactive::copy("Pending", "Ожидание")
+    } else if failed {
+        crate::interactive::copy("Error", "Ошибка")
+    } else {
+        crate::interactive::copy("Completed", "Завершено")
+    }
+    .to_owned();
+    if let Some(duration) = ms {
+        summary.push_str(&format!(
+            " · {duration} {}",
+            crate::interactive::copy("ms", "мс")
+        ));
+    }
+    let mut issues = Vec::new();
+    if let Some(page) = page {
+        summary.push_str(" · ");
+        summary.push_str(&page.summary);
+        issues = page.details;
+    } else if let Some(notice) = plan_notice(p).or_else(|| operator_notice(p)) {
+        summary.push_str(" · ");
+        summary.push_str(notice);
+    }
+    (failed, summary, issues)
+}
+
+/// No command body, worker output, transport address or credentials in /evidence.
+pub(crate) fn operator_evidence(
+    mask: &SecretMasker,
+    args: &Value,
+    result: Option<&Value>,
+) -> String {
+    use crate::interactive::copy;
+    let operation = operator::description(mask, args);
+    let status = match result {
+        Some(p)
+            if p["is_error"].is_boolean()
+                && (p["operator_summary"].is_null() || operator::page(mask, p).is_some()) =>
+        {
+            outcome(mask, "operator_task", p).1
+        }
+        _ => copy("No confirmed result", "Нет подтверждённого результата").to_owned(),
+    };
+    format!("{} · {operation} · {status}", copy("Operator", "Оператор"))
+}
+
+#[test]
+fn operator_receipts_hide_payload_and_distinguish_partial_and_missing_results() {
+    super::dialog::with_language(false, || {
+        let mask = SecretMasker::default();
+        let args = json!({"action":"command","node":"*","command":"hidden-script"});
+        let show = |r: Option<&Value>| operator_evidence(&mask, &args, r);
+        let mut receipt = json!({"name":"operator_task","is_error":false,"output":"hidden-result",
+            "operator_summary":{"received":2,"total":2,"issues":[]}});
+        let complete = show(Some(&receipt));
+        assert!(complete.contains("2/2") && !complete.contains("hidden"));
+        assert!(show(None).contains("No confirmed result"));
+        receipt["operator_summary"]["issues"] = json!([{"code":"offline","node":"test"}]);
+        let partial = show(Some(&receipt));
+        assert!(partial.contains("Partial") && partial.contains("1/2"));
+        receipt["operator_summary"]["received"] = json!(0);
+        assert!(show(Some(&receipt)).contains("No confirmed result"));
+        receipt["operator_summary"] = Value::Null;
+        receipt["operator_notice"] = json!("pending");
+        assert!(show(Some(&receipt)).contains("Pending"));
+    });
 }

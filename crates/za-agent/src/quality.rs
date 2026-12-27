@@ -432,7 +432,7 @@ impl OpenPlan {
                 } else if self.missing {
                     "Из плана исчезли незакрытые шаги. "
                 } else if self.reported_blocker {
-                    "В последнем отчёте указано препятствие. "
+                    "Модель сообщила о препятствии и после повторной проверки оставила его открытым. "
                 } else if !can_act {
                     "Сейчас агент не может выполнять действия. "
                 } else {
@@ -454,7 +454,7 @@ impl OpenPlan {
         } else if self.missing {
             " The last revision omitted unfinished steps."
         } else if self.reported_blocker {
-            " The last progress report identified a blocker."
+            " The model reported a blocker and left it open after review."
         } else if !can_act {
             " Actions are currently unavailable."
         } else {
@@ -465,6 +465,16 @@ impl OpenPlan {
             self.pending.len(),
             self.total
         )
+    }
+
+    pub(crate) fn stop_cause(&self) -> &'static str {
+        if self.rejected_update || self.missing {
+            "plan_revision"
+        } else if self.reported_blocker {
+            "progress_blocker"
+        } else {
+            "plan_stalled"
+        }
     }
 
     pub(crate) fn has_report(&self) -> bool {

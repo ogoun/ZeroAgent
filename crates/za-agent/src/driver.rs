@@ -1157,6 +1157,7 @@ async fn step_zero(
         answer: None,
         finish: None,
         exit: None,
+        stop_cause: None,
         stopping: None,
         at_boundary: AtBoundary::default(),
         meter: crate::ContextMeter {
@@ -1497,7 +1498,9 @@ async fn apply_exit(
                     context_alert(j, run, json!({"kind": alert_kind::IMAGE_NUMBER_MISMATCH}))
                         .await?;
             }
-            st.generation = j.set_status(run, status, st.generation, None).await?;
+            st.generation = j
+                .set_status(run, status, st.generation, st.stop_cause)
+                .await?;
             final_snapshot(deps, st).await?;
             deps.model.finish_run(run);
             LoopOutcome::Finished {
@@ -3970,7 +3973,7 @@ async fn model_output(
         } else {
             "После правки модель повторно попыталась изменить задачу. Вызов отклонён, итоговый ответ не получен."
         }.into());
-        return finish_with(st, RunStatus::Blocked);
+        return stop_blocked(st, "unexpected_action");
     }
     // Поставщик может проигнорировать обязательный выбор инструмента.
     // Отбрасываем весь пакет до первого эффекта, включая смешанные вызовы.
@@ -3982,7 +3985,7 @@ async fn model_output(
     {
         turn_finished(deps, st, "refusal", None).await?;
         st.answer = Some("После изменения задачи нужен отдельный обновлённый план со всеми оставшимися шагами. Действия по прежнему плану остановлены.".into());
-        return finish_with(st, RunStatus::Blocked);
+        return stop_blocked(st, "replan");
     }
     report_parse_errors(deps.model.as_ref(), st.run, call, rev.parse_errors);
     // D61: порча JSON подряд. Пауза — до фиксации хода: испорченный ответ в историю не
@@ -4017,7 +4020,7 @@ async fn model_output(
             st.answer = Some(
                 "Исходный ответ недоступен после сжатия. Дополнительные действия отклонены.".into(),
             );
-            return finish_with(st, RunStatus::Blocked);
+            return stop_blocked(st, "lost_answer");
         };
         if let Some(next) = goal_gate(deps, st, Some(&text)).await? {
             return Ok(next);
@@ -4140,7 +4143,7 @@ async fn model_output(
                 } else {
                     "The model cited local permissions again. They do not control node files. Access on the node remains unverified. Check prior actions in Nodes → Tasks before continuing."
                 }.into());
-                return finish_with(st, RunStatus::Blocked);
+                return stop_blocked(st, "node_access");
             }
             st.counters.operator_access_reminded = true;
             push_nudges(st, &[OPERATOR_ACCESS.to_owned()])?;
@@ -4170,7 +4173,7 @@ async fn model_output(
     st.counters.empty_turns += 1;
     if st.counters.empty_turns >= EMPTY_TURNS_LIMIT {
         tracing::warn!(run = %st.run, "пустые ходы подряд: run blocked");
-        return finish_with(st, RunStatus::Blocked);
+        return stop_blocked(st, "empty_turns");
     }
     // Обрезанный вызов в тексте уже получил `LENGTH_CUT_NUDGE` от разбора: он точнее
     // (вызов не выполнен из-за обрезки), второй nudge про обрезку не нужен.
@@ -4211,7 +4214,7 @@ async fn tools_node(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopE
     {
         st.conv.close_interrupted();
         st.answer = Some(reason.into());
-        return finish_with(st, RunStatus::Blocked);
+        return stop_blocked(st, "protected_goal");
     }
     // Предупреждение должно попасть к модели до побочных эффектов пакета.
     // Отложенный пакет не участвует в детекторе повтора и не расходует гранты.
@@ -4222,7 +4225,7 @@ async fn tools_node(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopE
         tracing::warn!(run = %st.run, turn = st.turn, detector = d, "детектор повтора: run blocked");
         loop_detected(deps, st, d, detector_action::BLOCK).await?;
         st.conv.close_interrupted();
-        return finish_with(st, RunStatus::Blocked);
+        return stop_blocked(st, "loop");
     }
     let env = ToolEnv {
         replay_operator: deps
@@ -4610,6 +4613,9 @@ async fn tools_node(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopE
                 st.answer = Some(f.result.clone());
                 st.finish = Some(f);
             }
+            if status == RunStatus::Blocked {
+                return stop_blocked(st, "model_finish");
+            }
             finish_with(st, status)
         }
         ToolsVerdict::Cancel => {
@@ -4626,7 +4632,7 @@ async fn tools_node(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopE
                 st.conv.close_interrupted();
             } else if st.counters.replan {
                 st.answer = Some("Обновлённый план не удалось сохранить. Действия по прежнему плану остановлены.".into());
-                return finish_with(st, RunStatus::Blocked);
+                return stop_blocked(st, "replan");
             }
             // Подсказка памяти к ошибке — сразу после результатов пакета (D142).
             if let Some(text) = &before_hint {
@@ -4878,7 +4884,7 @@ async fn apply_detected(
         Reaction::Block(d) => {
             tracing::warn!(run = %st.run, turn = st.turn, detector = d, "детектор: run blocked");
             loop_detected(deps, st, d, detector_action::BLOCK).await?;
-            finish_with(st, RunStatus::Blocked).map(Some)
+            stop_blocked(st, "loop").map(Some)
         }
         other => {
             tracing::error!(run = %st.run, reaction = ?other,
@@ -5261,7 +5267,7 @@ async fn audit_gate(deps: &LoopDeps, st: &mut LoopState) -> Result<Option<Transi
         }
     };
     st.answer = Some(reason.into());
-    finish_with(st, RunStatus::Blocked).map(Some)
+    stop_blocked(st, "audit").map(Some)
 }
 
 async fn goal_gate(
@@ -5308,7 +5314,19 @@ async fn goal_gate(
                     }
                     None => message,
                 });
-                return finish_with(st, RunStatus::Blocked).map(Some);
+                return stop_blocked(
+                    st,
+                    if st.counters.continuation.pending_results() {
+                        "pending_results"
+                    } else if !can_act {
+                        "actions_unavailable"
+                    } else if st.counters.continuation.reports_blocker() {
+                        "progress_blocker"
+                    } else {
+                        "plan_stalled"
+                    },
+                )
+                .map(Some);
             }
         }
     }
@@ -5319,7 +5337,7 @@ async fn goal_gate(
                 .await
         {
             st.answer = Some(reason.into());
-            return finish_with(st, RunStatus::Blocked).map(Some);
+            return stop_blocked(st, "protected_goal").map(Some);
         }
         goal.finish()
     } else if let Some(plan) = &mut st.counters.open_plan
@@ -5375,9 +5393,26 @@ async fn goal_gate(
                     message
                 },
             );
-            finish_with(st, RunStatus::Blocked).map(Some)
+            stop_blocked(
+                st,
+                if st.counters.goal.is_some() {
+                    "goal_unverified"
+                } else if !can_act {
+                    "actions_unavailable"
+                } else if let Some(plan) = st.counters.open_plan.as_ref() {
+                    plan.stop_cause()
+                } else {
+                    "plan_stalled"
+                },
+            )
+            .map(Some)
         }
     }
+}
+
+fn stop_blocked(st: &mut LoopState, cause: &'static str) -> Result<Transition, LoopError> {
+    st.stop_cause = Some(cause);
+    finish_with(st, RunStatus::Blocked)
 }
 
 /// Конечное состояние: только выход. Снимок до статуса не пишется (решение

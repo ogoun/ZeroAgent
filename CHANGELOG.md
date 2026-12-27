@@ -6,6 +6,11 @@
 
 ## [0.0.13] - 2026-12-28
 
+- Tasks without a formal plan also recheck a blocker before stopping. The run journal distinguishes runtime decisions from model reports. Memory retrieval prioritizes matching file names, paths and work item IDs.
+- Агент перепроверяет препятствие и в задачах без плана. Журнал различает решения программы и отчёты модели. При поиске в памяти учитываются точные совпадения имён файлов, путей и номеров задач.
+- Both **Plan and checks** and `/evidence` show the model’s reason for stopping, earlier grounds and Operator receipts, including for previous runs.
+- В окне «План и проверки» и в `/evidence` видны причина остановки по оценке модели, её предыдущие объяснения и результаты обращений к Оператору. Работает и с прежними запусками.
+
 - Before asking again, bfg can recover earlier form replies across restarts, including sessions recorded before 0.0.12. It verifies the current answer and project access in ZeroAIMemory. Each reply enables another check during long tasks.
 - Перед повторным вопросом bfg может найти прежний ответ из формы после перезапуска, в том числе из сеансов до 0.0.12. Он сверяет ответ и доступ к проекту с ZeroAIMemory. После каждого ответа в длинной задаче проверка снова доступна.
 - The pre-stop check also matches ordinary project messages and whole IP addresses in reports without a question. A partial blocker gets another review after confirmed work advances the plan.

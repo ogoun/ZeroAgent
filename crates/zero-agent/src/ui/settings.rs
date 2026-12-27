@@ -536,9 +536,12 @@ pub(super) async fn show(
                             .map_err(|_| Code::SERVICE_UNAVAILABLE)?,
                     };
                     if evidence {
-                        let report = crate::inspect::evidence(&store, root)
-                            .await
-                            .map_err(|_| Code::SERVICE_UNAVAILABLE)?;
+                        let report = super::dialog::in_language(
+                            !english,
+                            crate::inspect::evidence(&store, root),
+                        )
+                        .await
+                        .map_err(|_| Code::SERVICE_UNAVAILABLE)?;
                         serde_json::to_value(report.bounded())
                     } else {
                         let report = za_agent::context_overview(&store, root)

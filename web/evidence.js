@@ -30,6 +30,7 @@ window.evidence=async(id,request,run)=>{
     if(!x){body.textContent='Пока нет задач в журнале этого проекта.';return}
     body.replaceChildren();
     const lines=s=>s.trim().split('\n').filter(Boolean);
+    if(x.reason)el(body,'strong',x.reason);
     const review=lines(x.review);
     const verdict=review.find(t=>t.startsWith('Независимая проверка · '));
     const targets={};
@@ -108,7 +109,7 @@ window.evidence=async(id,request,run)=>{
       }
     }
     show('Снимок и согласования',review.filter(t=>t!==verdict));
-    show('План агента',lines(x.plan),row=>row.match(/^План · версия #([0-9]+) · /)?.[1]);
+    show('План агента',lines(x.plan),row=>row.match(/^(?:План · версия|Plan · version) #([0-9]+) · /)?.[1]);
     show('Команды и изменения',lines(x.activity),row=>row.match(/^#([0-9]+) · код 0 · /)?.[1]);
     el(body,'small','Последние 100 вызовов и 50 изменений. Шаги отмечает агент. Код 0 означает успех команды.');
   }catch{body.textContent='Не удалось прочитать журнал.'}

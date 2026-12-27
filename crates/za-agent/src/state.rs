@@ -501,6 +501,9 @@ pub struct LoopState {
     pub finish: Option<FinishArgs>,
     /// Выход, положенный узлом (D31).
     pub exit: Option<LoopExit>,
+    /// Fixed code set at the decision point, never a model response or tool output.
+    /// Saved on the terminal status event only. A resumed run starts without it.
+    pub(crate) stop_cause: Option<&'static str>,
     /// `Pausing` или `Cancelling`, уже записанный драйвером в момент наблюдения флага
     /// (D26); `None` — run в `running`. Не входит в снимок: resume читает статус run.
     pub stopping: Option<RunStatus>,
