@@ -4,6 +4,49 @@ use super::*;
 
 const FOLDER: &str = "ZeroAgent-Relay";
 const CONFIG: &str = "ZeroAgent-Relay/relay.json";
+const TLS_CACHE: &str = "ZeroAgent-Relay/relay-tls";
+
+fn cache_entry(name: &str) -> bool {
+    matches!(
+        name,
+        "account.json" | "account.lock" | "server.pem" | "server.lock"
+    )
+}
+async fn remove_tls_cache(fs: &SftpSession) -> Result<()> {
+    if !fs
+        .try_exists(TLS_CACHE)
+        .await
+        .map_err(|_| Failure::Directory)?
+    {
+        return Ok(());
+    }
+    if !fs
+        .symlink_metadata(TLS_CACHE)
+        .await
+        .map_err(|_| Failure::Directory)?
+        .is_dir()
+    {
+        return Err(Failure::Directory);
+    }
+    let mut files = Vec::new();
+    for entry in fs
+        .read_dir(TLS_CACHE)
+        .await
+        .map_err(|_| Failure::Directory)?
+    {
+        let name = entry.file_name();
+        if !entry.file_type().is_file() || !cache_entry(&name) {
+            return Err(Failure::Directory);
+        }
+        files.push(entry.path());
+    }
+    for file in files {
+        fs.remove_file(file).await.map_err(|_| Failure::Transfer)?;
+    }
+    fs.remove_dir(TLS_CACHE)
+        .await
+        .map_err(|_| Failure::Directory)
+}
 fn listen(address: SocketAddr) -> SocketAddr {
     if address.is_ipv4() {
         "0.0.0.0:443".parse().unwrap()
@@ -126,6 +169,9 @@ async fn apply(login: Login, key: &str, config: Option<&[u8]>) -> Result<()> {
             return Err(Failure::Input);
         }
         execute(&ssh, os, true).await?;
+        if config.get("auto_tls").and_then(|v| v.as_bool()) == Some(true) {
+            remove_tls_cache(&fs).await?;
+        }
         fs.remove_file(CONFIG)
             .await
             .map_err(|_| Failure::Transfer)?;
@@ -145,4 +191,19 @@ pub async fn uninstall(login: Login, key: &str) -> Result<()> {
     tokio::time::timeout(Duration::from_secs(60), apply(login, key, None))
         .await
         .map_err(|_| Failure::Timeout)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cache_entry;
+
+    #[test]
+    fn relay_uninstall_only_accepts_generated_cache_names() {
+        for file in ["server.pem", "server.lock", "account.json", "account.lock"] {
+            assert!(cache_entry(file));
+            assert!(!cache_entry(&format!("../{file}")));
+            assert!(!cache_entry(&format!("{file}.bak")));
+        }
+        assert!(!cache_entry("relay.json"));
+    }
 }

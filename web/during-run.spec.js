@@ -134,8 +134,8 @@ test('Relay code joins the active desktop, remembers the browser, and resets liv
       const f=page.getByRole('dialog',{name:'Добавить Relay',exact:true});
       await f.locator('[name=action]').selectOption('add');
       await f.locator('[name=alias]').fill('studio');
-      await f.locator('[name=url]').fill(origin);
       await f.locator('[name=key]').fill(key);
+      await f.locator('[name=url]').fill(origin);
       await button(f,'Подключить').click();
       await expect(f).toHaveCount(0);
       await expect(d).toContainText('На связи');

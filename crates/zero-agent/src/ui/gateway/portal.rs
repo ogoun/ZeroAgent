@@ -13,6 +13,9 @@ use serde_json::json;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::net::TcpListener;
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Config {
@@ -25,13 +28,28 @@ pub(super) struct Config {
     pub private_key: Option<String>,
     #[serde(default)]
     pub behind_proxy: bool,
+    #[serde(default)]
+    pub auto_tls: bool,
+    #[serde(default)]
+    pub channel: Option<channel::Identity>,
 }
 impl Config {
     pub fn validate(&self) -> io::Result<()> {
-        let url = origin(&self.origin).ok_or_else(err)?;
         if !valid_key(&self.key) || self.listen.port() == 0 {
             return Err(err());
         }
+        if self.channel.is_some() || self.auto_tls {
+            if self.channel.is_none() || self.cert.is_some() || self.private_key.is_some() {
+                return Err(err());
+            }
+            return match (self.behind_proxy, self.auto_tls) {
+                (true, false) if self.origin.is_empty() => Ok(()),
+                (false, true) => listener::identifier(&self.origin).map(|_| ()),
+                _ => Err(err()),
+            };
+        }
+        // Existing fixed-origin HTTP proxies, manual TLS and local test configs.
+        let url = origin(&self.origin).ok_or_else(err)?;
         match (
             &self.cert,
             &self.private_key,
@@ -47,6 +65,7 @@ impl Config {
 type Hub = Arc<Server>;
 struct Server {
     cfg: Config,
+    certificate: tokio::sync::watch::Sender<Certificate>,
     agents: Mutex<HashMap<String, Arc<Link>>>,
     inflight: tokio::sync::Semaphore,
 }
@@ -102,10 +121,15 @@ async fn attach(
         .on_upgrade(move |socket| bridge(socket, presence, recv)))
 }
 async fn bridge(mut ws: WebSocket, session: Presence, mut rx: mpsc::Receiver<Bytes>) {
+    let mut cert = session.0.certificate.subscribe();
+    cert.mark_changed();
     let mut tick = tokio::time::interval(HEARTBEAT);
     let mut last = Instant::now();
     loop {
         let msg = tokio::select! {
+            Ok(())=cert.changed(), if session.0.cfg.auto_tls => {
+                Message::Binary(Frame::Certificate(*cert.borrow_and_update()).pack(&[]))
+            }
             _=tick.tick()=>{
                 if last.elapsed()>HEARTBEAT*3{break}
                 Message::Ping(Bytes::new())
@@ -160,7 +184,7 @@ async fn portal(State(hub): State<Hub>, req: Request) -> Result<Response, Code> 
     if !post && req.method() != "GET" {
         return Err(Code::METHOD_NOT_ALLOWED);
     }
-    let secure = hub.cfg.origin.starts_with("https:");
+    let secure = hub.cfg.behind_proxy || hub.cfg.origin.starts_with("https:");
     let path = req.uri().path();
     if !post {
         match path {
@@ -299,13 +323,44 @@ async fn portal(State(hub): State<Hub>, req: Request) -> Result<Response, Code> 
         .body(Body::from_stream(stream))
         .map_err(|_| Code::BAD_GATEWAY)
 }
-async fn boundary(State(hub): State<Hub>, request: Request, next: Next) -> Response {
+fn allowed(cfg: &Config, request: &Request) -> bool {
     let h = request.headers();
-    let host = hub.cfg.origin.split_once("://").unwrap().1;
-    if single(h, "host") != Some(host)
-        || (!request.method().is_safe() || h.contains_key("origin"))
-            && single(h, "origin") != Some(hub.cfg.origin.as_str())
+    let Some(host) = single(h, "host") else {
+        return false;
+    };
+    if request
+        .uri()
+        .authority()
+        .is_some_and(|a| a.as_str() != host)
     {
+        return false;
+    }
+    let external;
+    let expected = if cfg.behind_proxy && cfg.origin.is_empty() {
+        // Traefik owns the host allowlist. Check the origin on this request only.
+        // Never learn a route or change the agent endpoint from request headers.
+        if single(h, "x-forwarded-proto") != Some("https")
+            || (h.contains_key("x-forwarded-host") && single(h, "x-forwarded-host") != Some(host))
+            || host.contains(',')
+        {
+            return false;
+        }
+        external = format!("https://{host}");
+        if origin(&external).is_none() {
+            return false;
+        }
+        external.as_str()
+    } else {
+        if cfg.origin.split_once("://").map(|(_, h)| h) != Some(host) {
+            return false;
+        }
+        cfg.origin.as_str()
+    };
+    (request.method().is_safe() && !h.contains_key("origin"))
+        || single(h, "origin") == Some(expected)
+}
+async fn boundary(State(hub): State<Hub>, request: Request, next: Next) -> Response {
+    if !allowed(&hub.cfg, &request) {
         return Code::FORBIDDEN.into_response();
     }
     let mut res = next.run(request).await;
@@ -329,56 +384,32 @@ pub(crate) async fn serve(path: &Path) -> io::Result<()> {
     let cfg: Config = serde_json::from_slice(&std::fs::read(path)?).map_err(|_| err())?;
     cfg.validate()?;
     let tcp = TcpListener::bind(cfg.listen).await?;
-    let tls = if let (Some(cert), Some(key)) = (&cfg.cert, &cfg.private_key) {
-        use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
-        let certs = CertificateDer::pem_file_iter(cert)
-            .map_err(|_| err())?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| err())?;
-        let key = PrivateKeyDer::from_pem_file(key).map_err(|_| err())?;
-        let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .map_err(|_| err())?
-        .with_no_client_auth()
-        .with_single_cert(certs, key)
-        .map_err(|_| err())?;
-        Some(tokio_rustls::TlsAcceptor::from(Arc::new(config)))
-    } else {
-        None
-    };
+    serve_bound(path, tcp, cfg).await
+}
+async fn serve_bound(path: &Path, tcp: TcpListener, cfg: Config) -> io::Result<()> {
     let hub = Arc::new(Server {
         cfg,
+        certificate: tokio::sync::watch::channel(Certificate::Pending).0,
         agents: Mutex::default(),
         inflight: tokio::sync::Semaphore::new(MAX_IN_FLIGHT),
     });
-    let router = Router::new()
-        .route("/_bfg/connect", get(attach))
+    let control = Router::new().route("/_bfg/connect", get(attach));
+    let browser = if hub.cfg.channel.is_none() {
+        control.clone()
+    } else {
+        Router::new()
+    };
+    let browser = browser
         .fallback(portal)
         .layer(middleware::from_fn_with_state(hub.clone(), boundary))
-        .with_state(hub);
-    let Some(acceptor) = tls else {
-        return axum::serve(tcp, router).await;
-    };
-    let slots = Arc::new(tokio::sync::Semaphore::new(256));
-    loop {
-        let (stream, _) = tcp.accept().await?;
-        let Ok(slot) = slots.clone().try_acquire_owned() else {
-            continue;
-        };
-        let accept = acceptor.clone();
-        let svc = hyper_util::service::TowerToHyperService::new(router.clone());
-        tokio::spawn(async move {
-            let _slot = slot;
-            if let Ok(Ok(stream)) = tokio::time::timeout(HEARTBEAT, accept.accept(stream)).await {
-                let _ = hyper::server::conn::http1::Builder::new()
-                    .timer(hyper_util::rt::TokioTimer::new())
-                    .header_read_timeout(HEARTBEAT)
-                    .serve_connection(hyper_util::rt::TokioIo::new(stream), svc)
-                    .with_upgrades()
-                    .await;
-            }
-        });
-    }
+        .with_state(hub.clone());
+    listener::run(
+        tcp,
+        &hub.cfg,
+        path,
+        browser,
+        control.with_state(hub.clone()),
+        &hub.certificate,
+    )
+    .await
 }

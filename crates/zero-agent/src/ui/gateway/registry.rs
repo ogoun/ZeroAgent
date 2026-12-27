@@ -12,6 +12,18 @@ pub(super) struct Target {
     pub key: String,
     #[serde(default)]
     pub ssh: Option<SocketAddr>,
+    #[serde(default)]
+    pub channel: Option<channel::Channel>,
+}
+impl Target {
+    pub fn endpoint(&self) -> String {
+        match &self.channel {
+            Some(c) => format!("https://{}", c.address)
+                .trim_end_matches(":443")
+                .to_owned(),
+            None => self.url.clone(),
+        }
+    }
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Entry {
@@ -45,6 +57,7 @@ struct Invitation {
 }
 #[derive(Default)]
 struct Live {
+    certificate: Option<Certificate>,
     stop: Option<watch::Sender<()>>,
     online: bool,
     invite: Option<Invitation>,
@@ -123,9 +136,15 @@ impl Manager {
         if let Some(live) = self.state.lock().unwrap().live.get_mut(id) {
             live.online = online;
             if !online {
+                live.certificate = None;
                 live.invite = None;
                 live.seen.clear()
             }
+        }
+    }
+    pub(super) fn certificate(&self, id: &str, status: Certificate) {
+        if let Some(live) = self.state.lock().unwrap().live.get_mut(id) {
+            live.certificate = Some(status);
         }
     }
     pub(in crate::ui) fn configured(&self) -> bool {
@@ -146,29 +165,35 @@ pub(in crate::ui) fn start(app: &Shared) {
         connect(app, entry.target, &mut reg)
     }
 }
-fn check_target(url: &str, alias: &str, key: &str) -> Result<(), Code> {
-    if origin(url).is_none() || !valid_name(alias) || !valid_key(key) {
-        return Err(Code::BAD_REQUEST);
-    }
-    Ok(())
-}
 pub(super) fn add(
     app: &Shared,
     url: String,
     alias: String,
     key: String,
     ssh: Option<SocketAddr>,
+    channel: Option<channel::Channel>,
 ) -> Result<String, Code> {
-    check_target(&url, &alias, &key)?;
+    let valid_url = if channel.is_some() {
+        url.is_empty() || origin(&url).is_some_and(|u| u.scheme() == "https")
+    } else {
+        origin(&url).is_some()
+    };
+    if !valid_url || !valid_name(&alias) || !valid_key(&key) {
+        return Err(Code::BAD_REQUEST);
+    }
     let target = Target {
         id: secret()?,
         url,
         alias,
         key,
         ssh,
+        channel,
     };
     let mut reg = app.relay.state.lock().unwrap();
-    if reg.entries.iter().any(|e| e.target.url == target.url) {
+    let endpoint = target.endpoint();
+    if reg.entries.iter().any(|e| {
+        e.target.endpoint() == endpoint || (!target.url.is_empty() && e.target.url == target.url)
+    }) {
         return Err(Code::CONFLICT);
     }
     let mut entries = reg.entries.clone();
@@ -235,7 +260,7 @@ fn hash(raw: &str) -> String {
     blake3::hash(raw.as_bytes()).to_hex().to_string()
 }
 fn issue(target: &Target, challenge: bool, raw: String) -> Response {
-    let secure = target.url.starts_with("https:");
+    let secure = target.channel.is_some() || target.url.starts_with("https:");
     let cookie = format!(
         "{}={raw}; Path=/; Max-Age={}; HttpOnly; SameSite=Strict{}",
         cookie_name(&target.alias, challenge, secure),
@@ -267,7 +292,7 @@ pub(super) fn invite(app: &App, target: &Target) -> Result<Response, Code> {
     let issued = Instant::now();
     eprintln!(
         "Relay · {} · {} · {}  {code}  (5 min)",
-        target.url,
+        target.endpoint(),
         target.alias,
         if super::super::dialog::russian() {
             "Код входа"
@@ -368,6 +393,7 @@ pub(super) fn access(app: &App, target: &Target, raw: &str) -> Result<(String, S
 enum RequestBody {
     Status,
     Add {
+        #[serde(default)]
         url: String,
         alias: String,
         key: String,
@@ -413,7 +439,12 @@ pub(in crate::ui) async fn manage(
     match request {
         RequestBody::Status => (),
         RequestBody::Add { url, alias, key } => {
-            add(&app, url, alias, key, None)?;
+            if url.is_empty() {
+                let i = channel::Invitation::decode(&key)?;
+                add(&app, i.url, alias, i.key, None, Some(i.channel))?;
+            } else {
+                add(&app, url, alias, key, None, None)?;
+            }
         }
         RequestBody::Reset { id, client } => revoke(&app, &id, client.as_deref(), false)?,
         RequestBody::Remove { id, client } => revoke(&app, &id, client.as_deref(), true)?,
@@ -430,7 +461,19 @@ pub(in crate::ui) async fn manage(
         RequestBody::Uninstall { id, credentials } => {
             return install::uninstall(&app, &id, credentials).await;
         }
-        RequestBody::Key { id } => return Ok(response(json!({"key":target(&app,&id)?.key}))),
+        RequestBody::Key { id } => {
+            let t = target(&app, &id)?;
+            let key = match t.channel {
+                Some(channel) => channel::Invitation {
+                    url: t.url,
+                    key: t.key,
+                    channel,
+                }
+                .encode()?,
+                None => t.key,
+            };
+            return Ok(response(json!({"key":key})));
+        }
     }
     let mut reg = app.relay.state.lock().unwrap();
     for l in reg.live.values_mut() {
@@ -464,6 +507,8 @@ pub(in crate::ui) async fn manage(
                 .collect();
             json!({
                 "id":target.id, "url":target.url, "alias":target.alias, "ssh":target.ssh,
+                "channel":target.channel.as_ref().map(|c|c.address),
+                "certificate":live.and_then(|v|v.certificate),
                 "clients":clients, "online":live.is_some_and(|v|v.online),
                 "code":live.and_then(|v|v.invite.as_ref()).map(|i|&i.code)
             })
@@ -511,6 +556,7 @@ mod tests {
             alias: "lab".into(),
             key: token().unwrap(),
             ssh: None,
+            channel: None,
         };
         for (pairing, name, ttl) in [(true, "code", 300), (false, "access", 2592000)] {
             let raw = token().unwrap();

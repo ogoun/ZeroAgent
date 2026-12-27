@@ -489,10 +489,11 @@ Open **☰** for project tools. Tap the project name to browse files. Use the ar
 
 Run `bfg ui` in your project and keep it open. On the computer, choose **Relay → Add Relay**. The agent connects out over WSS. Only publish the Relay HTTPS address. Keep the agent’s UI port private.
 
-1. Choose a trusted Relay host. It can read session traffic. Anyone visiting the address can see agent names. Use a short public alias such as `office-pc`. Enter the public URL, for example `https://relay.example.org`, without a path. Both the browser and the agent need to reach it. Use a publicly trusted certificate.
+1. Choose a trusted Relay host. It can read session traffic. Anyone visiting the address can see agent names. Use a short public alias such as `office-pc`. Each agent must be able to reach the Relay host on the service port. The installer uses the server IP and pins a separate certificate for this connection.
 2. To install, choose SSH, enter the server IP and port, username and password or Ed25519 key. Verify the SSH host fingerprint before confirming. The installer needs a matching x64 build and permission to configure systemd on Linux or a startup task on Windows. The browser only needs HTTPS.
-3. Choose how to publish the service. With **Port forwarding · TLS**, set `0.0.0.0:8443` and provide the paths to the certificate chain and private key on the server. Forward TCP port 443 on the router to port 8443 on that host. Restart the service after replacing its certificate.
-4. For **Traefik · HTTPS**, let Traefik handle TLS. Route the entire host including WebSockets to the private HTTP port, preserving the Host header. Restrict access to that port to the proxy. This example assumes a configured certificate and [Traefik](https://doc.traefik.io/traefik/master/expose/overview/) running on the same host with access to its loopback interface.
+3. Choose one of the two publishing modes below.
+
+**Via Traefik · HTTP on the private network** is the default. Set the public host and HTTPS certificate in Traefik only. Relay listens on `0.0.0.0:8787`. Restrict this port to the proxy and agents. Route the entire host to Relay over HTTP, preserving `Host` and setting `X-Forwarded-Proto: https`. Use a specific host rule. In this example replace `192.0.2.10` with the Relay server’s private IP. When the domain changes, update the route and DNS as needed. The agents stay connected. The browser needs a new sign-in code on the new domain.
 
 ```yaml
 http:
@@ -506,14 +507,16 @@ http:
     bfg:
       loadBalancer:
         servers:
-          - url: http://127.0.0.1:8787
+          - url: http://192.0.2.10:8787
 ```
+
+**Direct port forwarding · automatic HTTPS** uses `0.0.0.0:8443`. Enter the public domain or public IP to put on the certificate. If using a domain, point DNS at your router. Forward external **TCP 443** directly to the Relay server on **8443** and keep the rule for renewal. Relay requests and renews its certificate with [Let’s Encrypt](https://letsencrypt.org/docs/challenge-types/#tls-alpn-01) under its [subscriber agreement](https://letsencrypt.org/repository/). Check certificate status in **Relay**. Open `https://relay.example.org` using your own domain or IP.
 
 **Sign in.** Open the public address on the other device. Pick the agent, name the device and select **Request code**. Read the eight digits in the local UI or console. In the same browser, enter them and choose **Sign in** within five minutes. Five incorrect attempts invalidate the code. The browser can send messages and approve actions. Only share a code with a device you control.
 
 **Return or revoke access.** Open the Relay address again and select a remembered agent. Each sign-in lasts up to 30 days in that browser. Restarting `bfg ui` in the same folder and profile keeps the connection settings. On the computer, **Relay → Reset session** requires a new code. You can also remove one device, reset all sessions or disconnect this agent without stopping the task. **Uninstall service** on the installing computer stops the Relay for every agent and requires SSH again.
 
-**Add a second agent.** On the first computer, select **Key for another agent**. On the second, select **Relay → Add Relay → Connect existing Relay** and enter the same URL, a different alias and the key. Keep this key private. Each agent requires its own first sign-in.
+**Add a second agent.** On the first computer, select **Key for another agent**. On the second, select **Relay → Add Relay → Connect existing Relay**, enter a different alias and paste the key. Keep it private. Only legacy keys require a separate URL. Each agent requires its own first sign-in.
 
 While a task runs, you can review **Settings**, **Nodes** and project memory. **ZeroAIMemory session** opens a verified session in a new tab when a link is available. Under **Resources**, **Connect to nodes · Operator** lists managed hosts. **Models on other agents** lists shared models. **Agents** shows whether the local helper is participating and how many requests and tokens it used. Its usage is already included in the run totals.
 

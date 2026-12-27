@@ -1,7 +1,9 @@
 //! Trusted, self-hosted browser gateway. A UI initiates one outbound connection.
 //! The service never receives an owner ticket or access to a local TCP port.
 mod agent;
+mod channel;
 mod install;
+mod listener;
 mod portal;
 mod registry;
 use super::{
@@ -30,6 +32,7 @@ type Headers = Vec<(String, String)>;
 
 #[derive(Serialize, Deserialize)]
 enum Frame {
+    Certificate(Certificate),
     Request {
         id: u64,
         path: String,
@@ -46,6 +49,14 @@ enum Frame {
     Data(u64),
     End(u64),
     Cancel(u64),
+}
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Certificate {
+    Pending,
+    Loaded,
+    Retrying,
+    CacheError,
 }
 
 impl Frame {
@@ -134,6 +145,8 @@ mod tests {
             cert: None,
             private_key: None,
             behind_proxy: false,
+            auto_tls: false,
+            channel: None,
         };
         assert!(cfg.validate().is_err());
         cfg.behind_proxy = true;

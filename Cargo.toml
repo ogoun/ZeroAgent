@@ -61,6 +61,10 @@ hyper-util = { version = "0.1.21", default-features = false }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
 tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
 webpki-roots = "1.0.11"
+# Direct browser Relay only. ACME TLS-ALPN-01 shares the HTTPS listener.
+instant-acme = { version = "0.8.6", default-features = false, features = ["ring", "rcgen"] }
+hyper-rustls = { version = "0.27.10", default-features = false, features = ["http1", "ring"] }
+x509-parser = { version = "0.18.1", default-features = false }
 yamux = "0.14.1"
 tokio-util = {version = "0.7.17", default-features = false, features = ["compat"]}
 subtle = { version = "2.6.1", default-features = false }

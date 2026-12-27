@@ -26,18 +26,29 @@ pub(super) async fn run(app: Weak<App>, target: Target, mut stop: watch::Receive
         delay = (2 * delay).min(30);
     }
 }
-trait Stream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
+pub(super) trait Stream:
+    tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send
+{
+}
 impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> Stream for T {}
-async fn connect(app: &Weak<App>, target: &Target) -> io::Result<()> {
-    let url = origin(&target.url).ok_or_else(err)?;
+pub(super) async fn open(
+    target: &Target,
+) -> io::Result<tokio_tungstenite::WebSocketStream<Box<dyn Stream>>> {
+    let endpoint = target.endpoint();
+    let url = origin(&endpoint).ok_or_else(err)?;
     let secure = url.scheme() == "https";
     let host = url.host_str().ok_or_else(err)?.trim_matches(['[', ']']);
-    let mut ws = tokio::time::timeout(HEARTBEAT, async {
+    tokio::time::timeout(HEARTBEAT, async {
         let tcp = TcpStream::connect((host, url.port_or_known_default().ok_or_else(err)?)).await?;
         tcp.set_nodelay(true)?;
         let stream: Box<dyn Stream> = if secure {
-            let mut roots = rustls::RootCertStore::empty();
-            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            let (roots, name) = if let Some(channel) = &target.channel {
+                (channel.roots()?, channel::NAME)
+            } else {
+                let mut roots = rustls::RootCertStore::empty();
+                roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+                (roots, host)
+            };
             let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(
                 rustls::crypto::ring::default_provider(),
             ))
@@ -46,7 +57,7 @@ async fn connect(app: &Weak<App>, target: &Target) -> io::Result<()> {
             .with_root_certificates(roots)
             .with_no_client_auth();
             let name =
-                rustls::pki_types::ServerName::try_from(host.to_string()).map_err(|_| err())?;
+                rustls::pki_types::ServerName::try_from(name.to_string()).map_err(|_| err())?;
             Box::new(
                 tokio_rustls::TlsConnector::from(Arc::new(cfg))
                     .connect(name, tcp)
@@ -55,7 +66,7 @@ async fn connect(app: &Weak<App>, target: &Target) -> io::Result<()> {
         } else {
             Box::new(tcp)
         };
-        let mut req = format!("{}/_bfg/connect", target.url.replacen("http", "ws", 1))
+        let mut req = format!("{}/_bfg/connect", endpoint.replacen("http", "ws", 1))
             .into_client_request()
             .map_err(|_| err())?;
         req.headers_mut().insert(
@@ -74,7 +85,10 @@ async fn connect(app: &Weak<App>, target: &Target) -> io::Result<()> {
             .map_err(|_| err())
     })
     .await
-    .map_err(|_| err())??;
+    .map_err(|_| err())?
+}
+async fn connect(app: &Weak<App>, target: &Target) -> io::Result<()> {
+    let mut ws = open(target).await?;
     let active = app.upgrade().ok_or_else(err)?;
     active.relay.status(&target.id, true);
     let router = super::super::routes(active.clone());
@@ -102,6 +116,7 @@ async fn connect(app: &Weak<App>, target: &Target) -> io::Result<()> {
                     Some(Ok(Message::Binary(data)))=>{
                         let (frame,body)=Frame::unpack(data).ok_or_else(err)?;
                         match frame{
+                            Frame::Certificate(cert)=>active.relay.certificate(&target.id,cert),
                             Frame::Cancel(id)=>if let Some(h)=cancel.remove(&id){h.abort()},
                             Frame::Request{id,..}=>{
                                 if cancel.len()>=MAX_IN_FLIGHT||cancel.contains_key(&id){break}

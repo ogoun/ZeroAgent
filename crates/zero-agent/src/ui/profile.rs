@@ -34,6 +34,8 @@ pub(crate) fn protect(input: &[u8], save: bool) -> Result<Vec<u8>, ()> {
 }
 
 pub(super) const RELAYS: ProfileFile = ProfileFile("relays.bin");
+pub(super) const RELAY_ACCOUNT: ProfileFile = ProfileFile("account.json");
+pub(super) const RELAY_CERT: ProfileFile = ProfileFile("server.pem");
 pub(super) const MEMORY: ProfileFile = ProfileFile("ui-memory.bin");
 pub(super) const SETTINGS: ProfileFile = ProfileFile("ui-settings.json");
 pub(super) const TEMPLATES: ProfileFile = ProfileFile("ui-templates.json");

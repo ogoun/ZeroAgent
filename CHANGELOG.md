@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+- New Relay installations use Traefik with a private HTTP backend on `0.0.0.0:8787` by default. The public domain lives in the proxy configuration. Agent connections use a separate pinned TLS connection on the service port. Direct port forwarding supports automatic certificate issuance and renewal on external TCP 443.
+- В новых установках Relay по умолчанию принимает HTTP от Traefik на `0.0.0.0:8787`. Домен задаётся только в Traefik. Агенты подключаются к тому же порту по TLS с проверкой сохранённого сертификата. При прямом пробросе TCP 443 Relay сам получает и продлевает сертификат.
+
 ## [0.0.12] - 2026-12-27
 
 - A new assignment can start after bfg closes a task in ZeroAIMemory. The dialogue checks the final write against the server, including for conversations saved by 0.0.11. If another session advanced an earlier task, a new assignment uses fresh project memory.

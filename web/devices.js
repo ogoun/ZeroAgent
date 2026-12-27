@@ -28,7 +28,7 @@ function draw(services){
   banner.replaceChildren();
   for(const s of services)if(s.code){
     const bar=row(banner);
-    add(bar,'b','Relay · '+s.alias+' · '+s.url);
+    add(bar,'b','Relay · '+s.alias+' · '+(s.url||s.channel));
     add(bar,'strong',s.code);
     add(bar,'span',"Только для вашего устройства. Код даёт управление сеансом.");
     btn(bar,"Отклонить",()=>refresh('dismiss',s.id));
@@ -42,8 +42,17 @@ function draw(services){
     const top=row(card);
     add(top,'b',s.alias);
     add(top,'span',s.online?"На связи":"Нет связи");
-    const link=add(card,'a',s.url);
-    link.href=s.url+'/?agent='+s.alias;link.target='_blank';link.rel='noopener noreferrer';
+    if(s.url){
+      const link=add(card,'a',s.url);
+      link.href=s.url+'/?agent='+s.alias;link.target='_blank';link.rel='noopener noreferrer';
+    }else add(card,'span',"Домен задаётся в Traefik");
+    if(s.channel)add(card,'span',"Подключение агента"+' · '+s.channel);
+    if(s.certificate)add(card,'span',{
+      pending:"Relay получает сертификат HTTPS…",
+      loaded:"Сертификат HTTPS загружен",
+      retrying:"Relay повторит запрос сертификата. Проверьте DNS и проброс TCP 443.",
+      cache_error:"Ошибка сертификата. Проверьте права на relay-tls и место на диске."
+    }[s.certificate]||'');
     if(s.code){
       add(card,'strong',s.code);
       add(card,'p',"Код действует пять минут. Устройство получит доступ к диалогу и подтверждениям.");

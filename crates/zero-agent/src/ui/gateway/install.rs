@@ -5,12 +5,11 @@ use za_operator::install::{Failure, Login, relay};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Setup {
+    #[serde(default)]
     url: String,
     alias: String,
     listen: SocketAddr,
     behind_proxy: bool,
-    cert: Option<String>,
-    private_key: Option<String>,
 }
 fn fail(e: Failure) -> Response {
     let code = match e {
@@ -45,21 +44,40 @@ pub(super) async fn deploy(app: &Shared, setup: Setup, login: Login) -> Result<R
         .try_lock()
         .map_err(|_| Code::CONFLICT)?;
     let address = login.address();
+    let (identity, channel) =
+        channel::provision(address, setup.listen).map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
     let cfg = portal::Config {
         key: token().map_err(|_| Code::INTERNAL_SERVER_ERROR)?,
-        origin: setup.url.clone(),
+        origin: if setup.behind_proxy {
+            String::new()
+        } else {
+            setup.url
+        },
         listen: setup.listen,
-        cert: setup.cert,
-        private_key: setup.private_key,
+        cert: None,
+        private_key: None,
+        auto_tls: !setup.behind_proxy,
+        channel: Some(identity),
         behind_proxy: setup.behind_proxy,
     };
-    cfg.validate().map_err(|_| Code::BAD_REQUEST)?;
+    if cfg.validate().is_err() {
+        return Ok(response(
+            json!({"error":if setup.behind_proxy {"listen"} else {"public"}}),
+        ));
+    }
     if !valid_name(&setup.alias) {
         return Err(Code::BAD_REQUEST);
     }
     pin(app, &login)?;
     // Save before transfer. A lost SSH acknowledgement must not orphan the service.
-    let id = registry::add(app, setup.url, setup.alias, cfg.key.clone(), Some(address))?;
+    let id = registry::add(
+        app,
+        cfg.origin.clone(),
+        setup.alias,
+        cfg.key.clone(),
+        Some(address),
+        Some(channel),
+    )?;
     let data = zeroize::Zeroizing::new(serde_json::to_vec(&cfg).map_err(|_| Code::BAD_REQUEST)?);
     if let Err(e) = relay::deploy(login, &data).await {
         if !matches!(e, Failure::Autostart | Failure::Timeout) {
