@@ -16,9 +16,9 @@ ZeroAgent — агент для работы с проектом в термин
 
 ### Установка агента
 
-Выберите свою ОС и скопируйте блок целиком. Команды скачивают [ZeroAgent 0.0.7](https://github.com/ogoun/ZeroAgent/releases/tag/v0.0.7), сверяют SHA-256, добавляют `bfg` в пользовательский `PATH` и выводят `bfg 0.0.7`. Это первая установка под обычным пользователем. Если уже есть другая версия, сначала проверьте `Get-Command bfg` или `command -v bfg`.
+Выберите свою ОС и скопируйте блок целиком. Команды скачивают [ZeroAgent 0.0.8](https://github.com/ogoun/ZeroAgent/releases/tag/v0.0.8), сверяют SHA-256, добавляют `bfg` в пользовательский `PATH` и выводят `bfg 0.0.8`. Это первая установка под обычным пользователем. Если уже есть другая версия, сначала проверьте `Get-Command bfg` или `command -v bfg`.
 
-Для дополнительной [проверки подписи](https://github.com/ogoun/ZeroAgent/blob/v0.0.7/docs/release.md) уберите строку `bfg --version` из блока и выполните её после проверки.
+Для дополнительной [проверки подписи](https://github.com/ogoun/ZeroAgent/blob/v0.0.8/docs/release.md) уберите строку `bfg --version` из блока и выполните её после проверки.
 
 <details>
 <summary><strong>Windows x64 · PowerShell 5.1 или новее</strong></summary>
@@ -28,15 +28,15 @@ ZeroAgent — агент для работы с проектом в термин
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $pkg = 'ZeroAgent-0.0.7-windows-x86_64'
-  $url = 'https://github.com/ogoun/ZeroAgent/releases/download/v0.0.7'
+  $pkg = 'ZeroAgent-0.0.8-windows-x86_64'
+  $url = 'https://github.com/ogoun/ZeroAgent/releases/download/v0.0.8'
   $root = Join-Path $env:LOCALAPPDATA 'Programs'
   $bin = Join-Path $root $pkg
   $zip = Join-Path $env:TEMP "$pkg.zip"
   if (Test-Path -LiteralPath $bin) { throw 'Already installed' }
   curl.exe -fL --retry 2 "$url/$pkg.zip" -o $zip
   if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
-  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '8386a64a7a2d855004d465938c93b2b2bafc92efbef2e403a3575fa85365898f') { throw 'SHA256' }
+  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '988ebf753a2f3258689b526150de1efdee3e83fa5213736192052f01d83adb22') { throw 'SHA256' }
   Expand-Archive -LiteralPath $zip -DestinationPath $root
   $old = [Environment]::GetEnvironmentVariable('Path', 'User')
   if ($bin -notin ($old -split ';')) {
@@ -58,17 +58,17 @@ ZeroAgent — агент для работы с проектом в термин
 export PATH="$HOME/.local/bin:$PATH"
 (
   set -eu
-  pkg=ZeroAgent-0.0.7-linux-x86_64
-  url=https://github.com/ogoun/ZeroAgent/releases/download/v0.0.7
+  pkg=ZeroAgent-0.0.8-linux-x86_64
+  url=https://github.com/ogoun/ZeroAgent/releases/download/v0.0.8
   mkdir -p "$HOME/.local/opt"
   cd "$HOME/.local/opt"
-  dist="$HOME/.local/bin/versions/0.0.7"
+  dist="$HOME/.local/bin/versions/0.0.8"
   if [ -e "$HOME/.local/bin/bfg" ] || [ -L "$HOME/.local/bin/bfg" ] || [ -e "$dist" ]; then
     echo 'Already installed' >&2
     exit 1
   fi
   curl -fL --retry 2 "$url/$pkg.tar.gz" -o "$pkg.tar.gz"
-  echo "5ab15ea4291536d92b73e43adade06d9977f718055f2a3d3fdcd23dc23f0f40f  $pkg.tar.gz" | sha256sum -c -
+  echo "0e03bbcbb0dd8a1df669e9d85fbd1442e3bdf7dc8340be9cbaa20200fcb47bd0  $pkg.tar.gz" | sha256sum -c -
   mkdir -p "$HOME/.local/bin/versions"
   mkdir -m 755 "$dist"
   tar -xzf "$pkg.tar.gz" --strip-components=1 -C "$dist"
@@ -82,7 +82,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 </details>
 
-Сохраните папку установки в Windows и `~/.local/bin/versions/0.0.7` в Linux. Там находятся подписанные пакеты Оператора для обеих ОС.
+Сохраните папку установки в Windows и `~/.local/bin/versions/0.0.8` в Linux. Там находятся подписанные пакеты Оператора для обеих ОС.
 
 **Первый запуск.** Откройте терминал в папке проекта. Если локальный сервер llama.cpp уже работает на `http://127.0.0.1:8080`, агент использует его по умолчанию. Для диалога нужна модель с поддержкой вызова инструментов. Для настройки узлов и памяти модель можно пока не запускать.
 
@@ -103,7 +103,7 @@ ZeroAgent проверит подписи обоих пакетов Операт
 <details>
 <summary><strong>Как перейти с 0.0.1 или 0.0.2</strong></summary>
 
-Дождитесь окончания работы и закройте экземпляры агента. Сохраните профиль. В Windows выполните блок установки выше. Он добавит новую папку в начало пользовательского PATH. Проверьте путь через `Get-Command bfg`. Если в Linux вы устанавливали агент в `~/.local/bin`, используйте этот блок вместо первой установки. Он сохранит прежний файл в `versions/0.0.7/previous`.
+Дождитесь окончания работы и закройте экземпляры агента. Сохраните профиль. В Windows выполните блок установки выше. Он добавит новую папку в начало пользовательского PATH. Проверьте путь через `Get-Command bfg`. Если в Linux вы устанавливали агент в `~/.local/bin`, используйте этот блок вместо первой установки. Он сохранит прежний файл в `versions/0.0.8/previous`.
 
 ```bash
 (
@@ -114,14 +114,14 @@ ZeroAgent проверит подписи обоих пакетов Операт
     "bfg 0.0.1"|"bfg 0.0.2") ;;
     *) echo 'Check the installed version' >&2; exit 1 ;;
   esac
-  pkg=ZeroAgent-0.0.7-linux-x86_64.tar.gz
-  dist="$bin/versions/0.0.7"
+  pkg=ZeroAgent-0.0.8-linux-x86_64.tar.gz
+  dist="$bin/versions/0.0.8"
   mkdir -p "$bin/versions"
   mkdir -m 755 "$dist"
-  curl -fL --retry 2 "https://github.com/ogoun/ZeroAgent/releases/download/v0.0.7/$pkg" -o "$dist/$pkg"
-  echo "5ab15ea4291536d92b73e43adade06d9977f718055f2a3d3fdcd23dc23f0f40f  $dist/$pkg" | sha256sum -c -
+  curl -fL --retry 2 "https://github.com/ogoun/ZeroAgent/releases/download/v0.0.8/$pkg" -o "$dist/$pkg"
+  echo "0e03bbcbb0dd8a1df669e9d85fbd1442e3bdf7dc8340be9cbaa20200fcb47bd0  $dist/$pkg" | sha256sum -c -
   tar -xzf "$dist/$pkg" --strip-components=1 -C "$dist"
-  test "$("$dist/bfg" --version)" = "bfg 0.0.7"
+  test "$("$dist/bfg" --version)" = "bfg 0.0.8"
   install -Dm755 "$bin/bfg" "$dist/previous/bfg"
   install -m755 "$dist/bfg" "$dist/next"
   mv -T "$dist/next" "$bin/bfg"
