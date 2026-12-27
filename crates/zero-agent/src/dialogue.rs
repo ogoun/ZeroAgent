@@ -105,6 +105,38 @@ pub(crate) async fn assistant_text(
     Ok(answer)
 }
 
+// Read just the indexed pairs, after the same scope, audit and trust checks
+// as the final answer. Never promote a model's question to a user instruction.
+async fn prior_clarifications(store: &ProjectStore, snap: &Snapshot) -> Result<String, RunError> {
+    let mut notes = Vec::new();
+    let mut left = 2048usize;
+    for &pos in snap.memory.clarifications.iter().rev().take(8) {
+        let Some([q, r]) = snap.messages.get(pos..).and_then(|s| s.get(..2)) else {
+            continue;
+        };
+        let (Some(q), Some(r)) = (store.get_blob(q).await?, store.get_blob(r).await?) else {
+            continue;
+        };
+        let (Ok(q), Ok(r)) = (
+            serde_json::from_slice::<Message>(&q),
+            serde_json::from_slice::<Message>(&r),
+        ) else {
+            continue;
+        };
+        if let Some((question, reply)) = za_agent::Conversation::clarification(&q, &r) {
+            let pair = serde_json::json!({"question":question,"user_reply":reply});
+            let line = format!("\n[Past clarification, no authorization] {pair}");
+            if line.len() > left {
+                break;
+            }
+            left -= line.len();
+            notes.push(line);
+        }
+    }
+    notes.reverse();
+    Ok(notes.concat())
+}
+
 async fn snapshot(store: &ProjectStore, id: RunId) -> Result<Option<Snapshot>, RunError> {
     let Some((_, raw)) = store.latest_snapshot(id).await? else {
         return Ok(None);
@@ -432,7 +464,11 @@ impl History {
             let mut answer = if external(&snap) {
                 external_summary(&snap, prev)
             } else {
-                assistant_text(store, &snap).await?
+                let mut text = assistant_text(store, &snap).await?;
+                if full && snap.trusted && snap.memory.full() && !text.trim().is_empty() {
+                    text.push_str(&prior_clarifications(store, &snap).await?);
+                }
+                text
             };
             if status == RunStatus::Blocked {
                 if !published_partial(&snap) {

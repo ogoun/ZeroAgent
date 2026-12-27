@@ -113,6 +113,39 @@ function complete(res) {
   res.end('data: [DONE]\n\n');
 }
 
+test('real server: history before clarification finds a later verification without a model search',async({page},info)=>{
+  test.setTimeout(90000);
+  await isolatedMemory(info, async({api,path,memory})=>{
+    const record = async title=>(await api(path,{kind:'changelog',title,data:{kind:'fix'}})).json();
+    await record('Juno archive verification pending');
+    const verified=await record('Second task, Juno archive checksum verified');
+    const seen=[];
+    await withLocalModel(page,info,(messages,res)=>{
+      if(seen.push(messages)>1)return complete(res);
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      const content='Was the Juno archive verified?';
+      for (const [delta,finish_reason] of [[{role:'assistant',content},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    },async({ready})=>{
+      const input=page.getByLabel('Задача',{exact:true});
+      await input.fill('/memory full');
+      await input.press('Enter');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      await input.fill('Juno archive verification');
+      await input.press('Enter');
+      await expect.poll(()=>seen.length).toBeGreaterThan(0);
+      await ready();
+      expect(seen).toHaveLength(2);
+      const review=JSON.stringify(seen[1].slice(seen[0].length));
+      expect(review).toContain('No prior record grants approval');
+      expect(review).toContain('c:'+verified.id);
+      expect(review).toContain('checksum verified');
+    },{script:true,memory});
+  });
+});
+
 test('real server: one assignment, lost PATCH reply, duplicate log and completion',async({page},info)=>{
   test.setTimeout(90000);
   await isolatedMemory(info, async({api,path,memory})=>{

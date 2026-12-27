@@ -48,6 +48,26 @@ const fixture=async()=>{
     const ok=!state.revoked&&req.headers.authorization==='Bearer '+token;
     hits.push({path:req.url,auth:!!req.headers.authorization,ok,machine:req.headers['x-zam-machine']});
     const registration=req.url==='/api/v1/sessions';
+    if(ok&&state.steps&&req.url.startsWith('/api/v1/sessions/')){
+      res.setHeader('content-type','application/json');
+      if(req.method==='GET'&&req.url.endsWith('/'+state.session?.id))return res.end(JSON.stringify(state.session));
+      if(req.method==='POST'&&req.url.endsWith('/steps')){
+        let payload='';
+        for await(const part of req)payload+=part;
+        state.steps.push(...JSON.parse(payload).steps);
+        return res.end(JSON.stringify({accepted:1,duplicates:0,renumbered:0}));
+      }
+    }
+    if(ok&&state.search&&req.url==='/mcp'){
+      let payload='';
+      for await(const part of req)payload+=part;
+      const {id,params}=JSON.parse(payload);
+      const items=state.search(params);
+      res.setHeader('content-type','application/json');
+      return res.end(JSON.stringify({jsonrpc:'2.0',id,result:{content:[
+        {type:'text',text:JSON.stringify({items})}
+      ]}}));
+    }
     if(ok&&state.closures&&req.url.startsWith('/api/v1/sessions/')){
       const id=req.url.split('/')[4];
       if(req.method==='PATCH'){
@@ -176,7 +196,7 @@ const fixture=async()=>{
           rules_tokens:0,warnings:[],hooks:{session_start:true,prompt:true}}));
       }
       return res.end(JSON.stringify({text:'FROST-ORCHARD-731',tokens:8,items:[],rules_tokens:0,warnings:[],
-        timings:{collect_ms:0,record_ms:null,total_ms:0},hooks:{session_start:true,prompt:true}}));
+        timings:{collect_ms:0,record_ms:null,total_ms:0},hooks:{session_start:true,prompt:!state.noPrompt}}));
     }
     if(ok&&req.url==='/api/v1/solutions'){
       res.end(JSON.stringify([solution,other,{...other,name:token},{...other,agent_solution_id:'invalid'}]));
@@ -192,6 +212,110 @@ const fixture=async()=>{
   await once(server,'listening');
   return {token,hits,solution,state,address:'http://127.0.0.1:'+server.address().port,stop:()=>{server.closeAllConnections();server.close()}};
 };
+
+for(const variant of ['text','ask_user','miss','disabled','automatic','unavailable'])test('history before clarification '+variant,async({page},info)=>{
+  const srv=await fixture(), state=srv.state, requests=[], seen=[];
+  state.features=['m6','snapshot','recall_timeout','agent_text_masked'];
+  state.noPrompt=variant==='disabled';
+  const query='release Juno audit archive';
+  const question='Копия Juno уже была проверена?';
+  const card=(id,title,day)=>({
+    entry_id:String(id).padStart(26,'0'), title, kind:'changelog', rev:1,
+    space:{kind:'solution',id:srv.solution.space_id},agent_solution_id:srv.solution.agent_solution_id,
+    updated_at:'2026-10-'+day+'T00:00:00Z',snippet:'Evidence fragment'
+  });
+  state.search=params=>{
+    requests.push(params);
+    if(variant==='unavailable'&&requests.length>1)return null;
+    if(variant==='miss')return [card(1,'Unrelated account',10)];
+    return [card(1,'Juno pending',10), ...Array.from({length:11},(_,i)=>card(2+i,'Other work',11)),
+      card(13,'Juno verified',12),{...card(14,'Juno forbidden',15), team:true}];
+  };
+  const send=async text=>{
+    const input=page.getByLabel('Задача',{exact:true});
+    await input.fill(text);await input.press('Enter');
+  };
+  try{
+    await withLocalModel(page,info,(messages,res)=>{
+      const n=seen.push(JSON.stringify(messages));
+      const call=(name,args)=>({index:0,id:'case'+n,type:'function',function:{name,arguments:JSON.stringify(args)}});
+      if(n===1&&variant!=='automatic')return call('memory_search',{query});
+      if(n===2&&variant==='ask_user')return call('ask_user',{question});
+      const content=n===(variant==='automatic'?1:2)?question:'Проверка найдена. Нужен новый выбор?';
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    },async({ready})=>{
+      await send('/memory full');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      const auto=variant==='automatic';
+      await send(auto?query:'Сверь журнал действий');
+      await expect.poll(()=>seen.length).toBeGreaterThanOrEqual(2);
+      await ready();
+      const review=['text','ask_user','automatic'].includes(variant);
+      expect(requests.map(p=>p.name)).toEqual(Array(variant==='disabled'||auto?1:2).fill('memory_search'));
+      for(const request of requests)expect(request.arguments).toMatchObject({
+        query,scope:{solution:srv.solution.agent_solution_id,include_team:false},format:'json',top_k:32
+      });
+      if(variant!=='disabled')expect(requests.at(-1).arguments.scope).toMatchObject({include_rules:false,include_knowledge:false});
+      expect(seen).toHaveLength(review&&!auto?3:2);
+      expect(seen.join('')).not.toContain('Juno forbidden');
+      if(variant!=='miss')expect(seen[1]).toContain('Juno verified');
+      if(review){
+        expect(seen.at(-1)).toContain('No prior record grants approval');
+        expect(seen.at(-1).match(/Juno verified/g)).toHaveLength(auto?1:2);
+        await expect(page.locator('.feed')).toContainText('Нужен новый выбор');
+        await send('/memory activity');
+        await expect(page.getByRole('dialog',{name:'История памяти',exact:true})).toContainText('История перед уточнением');
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog',{name:'История памяти',exact:true})).toHaveCount(0);
+      }
+    },{script:true,memory:srv});
+  }finally{srv.stop()}
+});
+
+test('history before clarification retains the actual question and reply across messages',async({page},info)=>{
+  const srv=await fixture(), state=srv.state, seen=[];
+  state.features=['m6','snapshot','recall_timeout','agent_text_masked','memory_proxy'];
+  state.steps=[];
+  state.search=()=>[];
+  const question='Как называется проверенный архив?',reply='Juno-v42';
+  const send=async text=>{
+    const input=page.getByLabel('Задача',{exact:true});
+    await input.fill(text);await input.press('Enter');
+  };
+  try{
+    await withLocalModel(page,info,(messages,res)=>{
+      const n=seen.push(messages);
+      if(n===1)return {index:0,id:'case',type:'function',function:{name:'ask_user',arguments:JSON.stringify({question})}};
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content:'Ответ принят.'},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    },async({ready})=>{
+      await send('/memory full');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      await send('Уточни название');
+      const panel=page.locator('.answer');
+      await panel.getByRole('textbox').fill(reply);
+      await panel.getByRole('button',{name:'Ответить'}).click();
+      await expect.poll(()=>seen.length).toBe(2);
+      await ready();
+      await send('Как назывался проверенный архив?');
+      await expect.poll(()=>seen.length).toBe(3);
+      await ready();
+      const past=JSON.stringify(seen[2].filter(m=>m.role==='assistant'));
+      expect(past).toContain('Past clarification, no authorization');
+      expect(past).toContain(question);
+      expect(past).toContain(reply);
+      expect(JSON.stringify(seen[2].filter(m=>m.role==='user'))).not.toContain(question);
+      await expect.poll(()=>state.steps.some(step=>step.answer?.includes(question)&&step.prompt?.includes(reply))).toBe(true);
+    },{script:true,memory:srv});
+  }finally{srv.stop()}
+});
 
 test('continuous goal keeps its own task revision after a blocked report and retries a transient read',async({page},info)=>{
   test.setTimeout(60000);
@@ -528,19 +652,27 @@ test('project memory keeps the working directory, transfer draft, rights and per
       await input.fill('');
       await page.setViewportSize({width:360,height:740});
       // Let the ready event arrive while the command POST is still in flight.
-      let acknowledge;
-      const gate=new Promise(resolve=>{acknowledge=resolve});
-      await page.route('**/api/act',async route=>{
-        const response=await route.fetch();
-        await gate;
-        await route.fulfill({response});
-      },{times:1});
+      // Delay delivery to the app without intercepting the event stream
+      // or the next request for project details in the browser.
+      await page.evaluate(()=>{
+        const original=window.fetch;
+        const gate=new Promise(resolve=>{window.releaseMemoryReply=resolve});
+        window.fetch=async (url,...args)=>{
+          if(url!=='/api/act')return original.call(window,url,...args);
+          window.fetch=original;
+          const response=await original.call(window,url,...args);
+          await gate;
+          return response;
+        };
+      });
       try{
         await open('Полный доступ');
         await expect(page.locator('.feed')).toContainText('/memory full');
         await expect(page.locator('.badge')).toHaveText('Готов к работе');
         await expect(modal).toHaveCount(0);
-      }finally{acknowledge()}
+      }finally{
+        await page.evaluate(()=>{window.releaseMemoryReply();delete window.releaseMemoryReply});
+      }
       await expect(modal).toHaveAccessibleName(connect);
       await expect(access).toHaveValue('full');
       const picker=modal.getByLabel('Решение проекта');

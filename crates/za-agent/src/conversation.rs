@@ -98,6 +98,35 @@ pub struct Conversation {
 }
 
 impl Conversation {
+    /// Only a standalone question actually answered by the user. Other tool
+    /// results, failed requests and internal reasoning stay in the journal.
+    pub fn clarification<'a>(
+        request: &'a Message,
+        result: &'a Message,
+    ) -> Option<(&'a str, &'a str)> {
+        if request.role != Role::Assistant || result.role != Role::Tool {
+            return None;
+        }
+        let [
+            Part::ToolResult {
+                call_id,
+                content,
+                is_error: false,
+            },
+        ] = result.parts.as_slice()
+        else {
+            return None;
+        };
+        request.parts.iter().find_map(|p| match p {
+            Part::ToolCall(c) if c.name == crate::ASK_USER_TOOL && &c.id == call_id => {
+                let question = c.arguments["question"].as_str()?;
+                (!question.trim().is_empty() && !content.trim().is_empty())
+                    .then_some((question, content.as_str()))
+            }
+            _ => None,
+        })
+    }
+
     /// Сообщения по порядку.
     pub fn messages(&self) -> &[Message] {
         &self.msgs

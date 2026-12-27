@@ -17,7 +17,7 @@ use za_protocol::{EffectClass, RunRole, Tier, run::MemoryRefusal};
 
 const UNAVAILABLE: &str = "memory unavailable";
 mod attachments;
-mod cards;
+pub(crate) mod cards;
 mod code;
 mod planning;
 mod sessions;
@@ -784,11 +784,15 @@ impl Runtime {
         } else {
             "md"
         });
+        let mut request = v.clone();
+        if structured {
+            cards::widen(&mut request);
+        }
         let text = link
             .client()
             .mcp_call(
                 name,
-                v.clone(),
+                request,
                 &self.cx(),
                 Duration::from_secs(if name == READ { 12 } else { 8 }),
             )
@@ -814,6 +818,7 @@ impl Runtime {
                 space,
                 v["budget_tokens"].as_u64().unwrap_or(u64::from(budget)) as usize,
                 n >= 65536,
+                v["query"].as_str().unwrap_or_default(),
             )
             .map_err(Refused::response)?
         } else if name == CODE {

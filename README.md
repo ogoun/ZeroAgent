@@ -689,6 +689,8 @@ With session logging and step storage enabled, bfg sends masked messages, plan u
 
 The active request keeps the original goal and recent replies. In Full mode bfg checks up to 32 earlier exchanges for user corrections. The active dialogue history has a separate limit of 8 KiB or less on small models. If a conversation exceeds it, ask for the relevant steps by session reference.
 
+In a trusted project with Full memory, bfg keeps recent searches and records in the active context when space permits. It pairs your replies with the questions you answered. Before asking for clarification, bfg can check the project's records once per input and give the model a chance to revise its question. Look for **History before clarification** in `/memory activity`. This check requires automatic hints and project search. If the search is unavailable or inconclusive, the agent can still ask you. A dated result only confirms what was actually tested.
+
 The original local journal is required to resume the exact execution. On another computer, use the shared history to reconstruct progress and verify pending operations with **Operator → Tasks**. A snapshot alone cannot establish that an operation finished. Earlier approvals do not transfer to new actions.
 
 ## Permissions

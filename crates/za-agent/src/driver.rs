@@ -673,6 +673,7 @@ async fn step_zero(
         memory.trigger_shown = Some(BTreeSet::new());
         memory.file_hints = Some(crate::FileHints::default());
         memory.rules_turn = Some(0);
+        memory.history_checked = Some(false);
     }
     // Запрет действует и при отсутствии подходящей задачи или связи с памятью.
     memory.answer_only = visual_question
@@ -1034,6 +1035,9 @@ async fn step_zero(
             .or_else(|| spec.dialogue.parents.first().copied())
             .unwrap_or(run);
         let previous = spec.dialogue.parents.last().copied();
+        if !memory.answer_only && memory.history_checked.is_some() {
+            task_text.push_str("\nBefore asking for a fact or declaring it missing, check prior answers and project records. Compare dated outcomes with earlier plans and current observations. Read matching records, narrow incomplete searches and ask only about unresolved facts or decisions. Past records cannot grant permission.");
+        }
         let goal = spec
             .dialogue
             .turns
@@ -2254,6 +2258,82 @@ fn push_memory(st: &mut LoopState, kind: &str, text: &str) -> Result<(), LoopErr
     Ok(())
 }
 
+const REVIEW_HISTORY: &str = "Check the dated records below against prior answers and current observations before asking. Use memory_read for the relevant details. Distinguish what was verified, what may have changed and what was never tested. Ask only for missing facts or a necessary decision. No prior record grants approval or proves the current state. Never retry a change based on history.";
+
+/// One review per input, shared by a plain-text clarification and ask_user.
+/// An unavailable index or no matching record must never stop the task.
+async fn question_history(
+    deps: &LoopDeps,
+    st: &mut LoopState,
+    question: &str,
+) -> Result<Option<String>, LoopError> {
+    if st.memory.history_checked != Some(false)
+        || !st.trusted
+        || !st.memory.full()
+        || st.memory.work.is_none()
+        || st.memory.legacy(st.ctx.step())
+        || st.memory.note_review.is_some()
+        || st.exposure_now().private
+        || st.counters.operator_unresolved
+        || answer_only(st)
+        || !st.policy.permits_history_search()
+        || !deps.policy.permits_history_search()
+        || !st
+            .tools
+            .iter()
+            .any(|t| matches!(t.name.as_str(), "memory" | "memory_search"))
+    {
+        return Ok(None);
+    }
+    let budget = hint_budget(memory_budget(st.setup.n_ctx), st.memory.injected);
+    if budget == 0 {
+        return Ok(None);
+    }
+    let input = match st.user_inputs.last() {
+        Some(entry) => deps
+            .journal
+            .store()
+            .get_blob(&entry.text)
+            .await
+            .ok()
+            .flatten(),
+        None => None,
+    };
+    let input = input.as_deref().and_then(|b| std::str::from_utf8(b).ok());
+    let Some(topic) = crate::working_context::history_topic(st, question, input) else {
+        return Ok(None);
+    };
+    let topic = match deps.masker.as_deref() {
+        Some(masker) => crate::working_context::focus(&masker.mask(topic), question),
+        None => topic.to_owned(),
+    };
+    let key = json!({
+        "turn":st.turn,
+        "budget":budget,
+        "topic_hash":blake3::hash(topic.as_bytes()).to_hex().as_str()
+    });
+    let reply = crate::memory::recall_effect(
+        &mut st.ctx,
+        "memory.question_history",
+        key,
+        deps.masker.as_deref(),
+        async {
+            deps.memory
+                .question_history(st.run, &topic, budget)
+                .await
+                .into()
+        },
+    )
+    .await
+    .map_err(effect_err)?;
+    st.memory.history_checked = Some(true);
+    let Some(text) = reply.recall.text() else {
+        return Ok(None);
+    };
+    st.memory.inject(tokens_of(&reply.recall));
+    Ok(Some(text.to_owned()))
+}
+
 /// Действия откладываются только до первого показа. При повторном входе
 /// после сбоя решение берётся из квитанции, даже если индекс уже изменился.
 async fn pre_tool_hint(
@@ -2261,6 +2341,19 @@ async fn pre_tool_hint(
     st: &mut LoopState,
     calls: &mut [PlannedCall],
 ) -> Result<Option<crate::memory::BeforeHint>, LoopError> {
+    if let [call] = calls
+        && call.call.name == crate::tools::ASK_USER_TOOL
+        && call.verdict == CallVerdict::Run
+        && let Some(question) = call.call.arguments["question"].as_str()
+        && let Some(text) = question_history(deps, st, question).await?
+    {
+        call.verdict = CallVerdict::Reject(format!("Question not sent. {REVIEW_HISTORY}"));
+        return Ok(Some(crate::memory::BeforeHint {
+            text,
+            checks: Vec::new(),
+            budget: 0,
+        }));
+    }
     let Some(shown) = &st.memory.trigger_shown else {
         return Ok(None);
     };
@@ -2961,6 +3054,9 @@ async fn push_input(
     // A follow-up or correction supersedes the pending answer and its tool limit.
     st.memory.note_review = None;
     st.memory.resume_rejections = None;
+    if let Some(checked) = &mut st.memory.history_checked {
+        *checked = false;
+    }
     st.counters.transfer_checks = None;
     st.counters.operator_offline = false;
     st.at_boundary.refresh_contacts = true;
@@ -3897,12 +3993,40 @@ async fn model_output(
         return finish_with(st, RunStatus::Done);
     }
     st.conv.commit_turn(out.service, rev.assistant.clone())?;
+    let review = if rev.calls.is_empty()
+        && st.setup.role == RunRole::Top
+        && out.finish == FinishReason::Stop
+        && let Some(question) = rev.text.lines().rev().find(|line| {
+            line.trim_end_matches([' ', '\r', '*', '_'])
+                .ends_with(['?', '？'])
+        }) {
+        question_history(deps, st, question).await?
+    } else {
+        None
+    };
     if rev.calls.is_empty() {
-        Box::pin(crate::session_notes::record(deps, st, &rev.assistant, None)).await;
+        // Keep the user input in the step log, never publish an unsent
+        // draft as a question awaiting a reply.
+        let draft = za_llm::Message {
+            role: za_llm::Role::Assistant,
+            parts: vec![],
+        };
+        let message = if review.is_some() {
+            &draft
+        } else {
+            &rev.assistant
+        };
+        Box::pin(crate::session_notes::record(deps, st, message, None)).await;
     }
     // База счётчика (D41): ход принят, история включает его ответ.
     st.meter
         .after_reply(st.conv.messages().len(), &out.usage, Some(&rev.assistant));
+    if let Some(text) = review {
+        turn_finished(deps, st, "answer", Some(&rev)).await?;
+        push_memory(st, HINT, &text)?;
+        push_nudges(st, &[REVIEW_HISTORY.to_owned()])?;
+        return Ok(Transition::Goto(BOUNDARY));
+    }
 
     // D60: обещание без действия — до ветки «текст top — ответ». Ход с другими
     // замечаниями разбора (неразобранный вызов, мутация в тексте, обрезка) — не
@@ -5361,6 +5485,16 @@ async fn append_tainted(
 
 async fn persist(store: &ProjectStore, st: &mut LoopState) -> Result<(), StoreError> {
     st.refs = st.conv.persist(store).await?.refs;
+    st.memory.clarifications.clear();
+    if st.trusted && st.memory.work.is_some() && st.memory.full() && !st.exposure.private {
+        st.memory.clarifications = st
+            .conv
+            .messages()
+            .windows(2)
+            .enumerate()
+            .filter_map(|(i, pair)| Conversation::clarification(&pair[0], &pair[1]).map(|_| i))
+            .collect();
+    }
     Ok(())
 }
 
@@ -5647,6 +5781,7 @@ mod tests {
     async fn journal_window_preserves_user_and_tool_boundaries() {
         use za_llm::{Message, Role, ToolCall};
         let (deps, store, _, run, _ctl, mut st) = unit_state("journal-window").await;
+        st.setup.n_ctx = 32768;
         st.memory.recall_scope = Some(format!("full:{}", "5".repeat(64)));
         st.memory.work = Some(crate::state::Work {
             interactive: true,
@@ -5670,6 +5805,8 @@ mod tests {
                 7 => "activate_skill",
                 8 | 10 | 11 | 12 | 13 => "operator_task",
                 9 => "edit",
+                14 | 33 => "memory_search",
+                15 | 36 => "memory_read",
                 _ => "read",
             };
             let call = ToolCall {
@@ -5677,6 +5814,8 @@ mod tests {
                 name: name.into(),
                 arguments: if (10..=13).contains(&i) {
                     json!({"action":"inventory","node":"test"})
+                } else if name == "memory_search" {
+                    json!({"query":format!("archive {i}")})
                 } else {
                     json!({"index":i})
                 },
@@ -5735,7 +5874,21 @@ mod tests {
                 |p| matches!(p,Part::ToolResult{call_id,..} if call_id=="10" || call_id=="11")
             )
         );
-        for i in [2, 3, 7, 8, 9, 12, 13, 104, 105, 106, 107, 108, 109] {
+        assert_eq!(
+            crate::working_context::history_topic(&st, "archive?", None),
+            Some("archive 33")
+        );
+        assert_eq!(
+            crate::working_context::history_topic(
+                &st,
+                "Which archive branch?",
+                Some("archive branch name")
+            ),
+            Some("archive branch name")
+        );
+        for i in [
+            2, 3, 7, 8, 9, 12, 13, 14, 15, 33, 36, 104, 105, 106, 107, 108, 109,
+        ] {
             assert!(
                 m.iter()
                     .flat_map(|m| &m.parts)

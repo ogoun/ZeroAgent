@@ -207,6 +207,10 @@ impl PolicySnapshot {
         self.permits_implicit(&["memory", "memory_update_entry", "memory_log"])
     }
 
+    pub(crate) fn permits_history_search(&self) -> bool {
+        self.permits_implicit(&["memory", "memory_search"])
+    }
+
     pub fn permits_code_sync(&self) -> bool {
         self.permits_implicit(&["memory", "memory_update_entry", "memory_code"])
     }

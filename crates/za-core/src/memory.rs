@@ -428,6 +428,16 @@ pub trait MemoryPort: Send + Sync {
         Box::pin(async { None })
     }
 
+    /// Project records that may already resolve a pending clarification.
+    fn question_history<'a>(
+        &'a self,
+        _run: RunId,
+        _topic: &'a str,
+        _budget: u32,
+    ) -> BoxFuture<'a, Recall> {
+        Box::pin(async { Recall::Empty })
+    }
+
     /// Повтор актуальных правил и ловушек на длинном отрезке без компакции.
     fn reminders<'a>(&'a self, _run: RunId, _task: &'a str, _budget: u32) -> BoxFuture<'a, Recall> {
         Box::pin(async { Recall::Empty })

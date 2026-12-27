@@ -938,6 +938,15 @@ impl ZamMemory {
 }
 
 impl MemoryPort for ZamMemory {
+    fn question_history<'a>(
+        &'a self,
+        run: RunId,
+        topic: &'a str,
+        budget: u32,
+    ) -> BoxFuture<'a, Recall> {
+        Box::pin(worker::question_history(self, run, topic, budget))
+    }
+
     fn work_versions<'a>(
         &'a self,
         versions: &'a BTreeMap<String, u64>,

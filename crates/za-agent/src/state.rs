@@ -96,6 +96,14 @@ pub struct MemoryState {
     /// отсутствует, поэтому у старого run не меняется порядок эффектов.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rules_turn: Option<u32>,
+    /// Old snapshots do not insert a new read during effect replay.
+    /// At most one extra review per user input, shared by both question paths.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history_checked: Option<bool>,
+    /// Positions in this snapshot's message list only. No extra copies of
+    /// user data and no cross-run references.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub clarifications: Vec<usize>,
     /// Повтор того же пакета сразу после подсказки проходит обычную политику,
     /// даже если между ходами потребовалась компакция.
     #[serde(skip_serializing_if = "Option::is_none")]

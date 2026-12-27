@@ -55,6 +55,7 @@ fn label(code: &str) -> &'static str {
         "session_start" => copy("Session start", "Начало сеанса"),
         "prompt" => copy("User request", "Запрос пользователя"),
         "post_tool" => copy("After tool call", "После инструмента"),
+        "question_history" => copy("History before clarification", "История перед уточнением"),
         "recovery" => copy("Recovery", "Восстановление"),
         "brief" => copy("Worker hints", "Подсказки исполнителю"),
         "hits" => copy("Hints received", "Получены подсказки"),

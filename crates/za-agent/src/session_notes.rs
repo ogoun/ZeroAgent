@@ -327,7 +327,7 @@ fn result_label(name: &str, failed: bool, unknown: bool) -> String {
 }
 
 /// Record only model-visible text and observed outcomes. Never serialize the raw
-/// conversation, arguments, grants, tool output, provider replay data or reasoning.
+/// conversation, raw argument objects, grants, tool output, provider replay data or reasoning.
 pub(crate) async fn record(
     deps: &LoopDeps,
     st: &mut LoopState,
@@ -413,6 +413,9 @@ pub(crate) async fn record(
                             })
                         })
                     {
+                        if let Some(question) = c.arguments["question"].as_str() {
+                            answer.push_str(&format!("\n[answered question] {question}"));
+                        }
                         prompts.push(format!("[answer to question] {reply}"));
                     } else if share_plan
                         && c.name == "plan_update"

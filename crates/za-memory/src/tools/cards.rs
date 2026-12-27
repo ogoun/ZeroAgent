@@ -3,7 +3,125 @@
 //! flags and versions. Strip only the two ZAM highlighter marks in snippets.
 use super::OUTSIDE;
 use crate::document::valid_id;
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+// The server budget controls candidate retrieval. The original, smaller
+// budget still bounds everything sent to the model (including notices).
+pub(crate) fn widen(request: &mut Value) {
+    if request["top_k"].is_null() {
+        request["top_k"] = json!(32);
+    }
+    request["budget_tokens"] = json!(request["budget_tokens"].as_u64().unwrap_or(0).max(6000));
+}
+
+fn words(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|s| s.chars().count() >= 3 && s.chars().any(char::is_alphabetic))
+        .map(str::to_lowercase)
+}
+
+fn project_record(row: &Value, solution: &str, space: &str) -> bool {
+    matches!(
+        field(row, "kind"),
+        "changelog" | "insight" | "question" | "release" | "note"
+    ) && row["space"]["kind"] == "solution"
+        && card(row, solution, space).is_some()
+}
+
+// A pending step can rank above the subsequent result, especially when
+// the result was logged under a second subject. Keep the leading semantic
+// hit. Reserve a place for later records sharing a distinctive title word.
+// Compare only eligible project rows, never raw IDs, scores or other spaces.
+fn ranked<'a>(
+    rows: &'a [Value],
+    query: &str,
+    solution: &str,
+    space: &str,
+    history: bool,
+) -> Vec<&'a Value> {
+    let terms: BTreeSet<_> = words(query).take(48).collect();
+    let mut titles = BTreeMap::<String, Vec<usize>>::new();
+    let mut matches = vec![0; rows.len()];
+    let mut order = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        if !history {
+            order.push(i);
+        }
+        if terms.is_empty() || !project_record(row, solution, space) {
+            continue;
+        }
+        let mut hits = BTreeSet::new();
+        for word in words(field(row, "title")).chain(words(field(row, "path"))) {
+            if terms.contains(&word) && hits.insert(word.clone()) {
+                titles.entry(word).or_default().push(i);
+            }
+        }
+        let named = !hits.is_empty();
+        hits.extend(words(field(row, "snippet")).filter(|w| terms.contains(w)));
+        matches[i] = hits.len();
+        if history && (named || hits.len() >= 2) {
+            order.push(i);
+        }
+    }
+    let mut candidates = Vec::new();
+    for group in titles.values().filter(|g| g.len() >= 2) {
+        let Some((latest, when)) = group
+            .iter()
+            .filter_map(|&i| {
+                Some((
+                    i,
+                    field(&rows[i], "updated_at")
+                        .parse::<jiff::Timestamp>()
+                        .ok()?,
+                ))
+            })
+            .max_by_key(|(_, date)| *date)
+        else {
+            continue;
+        };
+        if !group.iter().any(|&i| {
+            i < latest
+                && field(&rows[i], "updated_at")
+                    .parse::<jiff::Timestamp>()
+                    .is_ok_and(|d| d < when)
+        }) {
+            continue;
+        }
+        // Prefer shared, specific subjects over a common project name.
+        // Reserve only one place. Keep the rest in the server's order.
+        let strongest = group.iter().map(|&i| matches[i]).max().unwrap_or_default();
+        let score = strongest * rows.len() / group.len();
+        candidates.push((score, std::cmp::Reverse(latest)));
+    }
+    if let Some((_, std::cmp::Reverse(latest))) = candidates.into_iter().max()
+        && let Some(pos) = order.iter().position(|&i| i == latest)
+    {
+        let slot = usize::from(!history);
+        if pos > slot {
+            order[slot..=pos].rotate_right(1);
+        }
+    }
+    order.into_iter().map(|i| &rows[i]).collect()
+}
+
+pub(crate) fn evidence(
+    text: &str,
+    solution: &str,
+    space: &str,
+    query: &str,
+    budget: usize,
+) -> Option<String> {
+    let data: Value = serde_json::from_str(crate::error::strip_tokens_line(text)).ok()?;
+    let mut result = String::new();
+    for row in ranked(data["items"].as_array()?, query, solution, space, true) {
+        let line = card(row, solution, space)?;
+        if result.len() + line.len() <= budget.saturating_mul(4) {
+            result.push_str(&line);
+        }
+    }
+    Some(result)
+}
 
 fn inline(text: &str) -> String {
     text.replace(['\r', '\n', '\t'], " ")
@@ -127,6 +245,7 @@ pub(super) fn present(
     space: &str,
     budget: usize,
     kinds: bool,
+    query: &str,
 ) -> Result<String, String> {
     let v: Value =
         serde_json::from_str(crate::error::strip_tokens_line(text)).map_err(|_| OUTSIDE)?;
@@ -145,7 +264,7 @@ pub(super) fn present(
     let limit = budget.saturating_mul(4);
     let mut attachment = false;
     let mut ends = vec![result.len()];
-    for item in rows {
+    for item in ranked(rows, query, solution, space, false) {
         let Some(line) = card(item, solution, space) else {
             attachment |= super::attachments::project_hit(item, solution, space).is_some();
             incomplete = true;
@@ -204,6 +323,7 @@ mod tests {
             "space",
             512,
             true,
+            "",
         )
         .unwrap()
     }
@@ -221,6 +341,45 @@ mod tests {
     }
 
     #[test]
+    fn late_result_in_a_mixed_title_survives_the_original_budget() {
+        let record = |id: u32, title: &str, hour: u32| {
+            let mut row = hit();
+            row["entry_id"] = json!(format!("{id:026}"));
+            row["kind"] = json!("changelog");
+            row["title"] = json!(title);
+            row["updated_at"] = json!(format!("2026-10-12T{hour:02}:00:00Z"));
+            row
+        };
+        let mut rows = vec![
+            record(1, "Archive index", 10),
+            record(2, "Atlas: write pending", 11),
+        ];
+        rows.extend((3..=12).map(|i| record(i, "other evidence", 13)));
+        rows.push(record(13, "Other maintenance, Atlas checksum verified", 12));
+        let mut forbidden = record(14, "Atlas untrusted", 14);
+        forbidden["team"] = json!(true);
+        rows.push(forbidden);
+        let text = json!({"items":rows}).to_string();
+        let query = "archive Atlas checksum";
+        let old = present(&text, "project", "space", 141, true, "").unwrap();
+        assert!(old.contains("pending") && !old.contains("verified"));
+        let shown = present(&text, "project", "space", 141, true, query).unwrap();
+        assert!(shown.starts_with("c:00000000000000000000000001"));
+        assert!(
+            shown.len() <= 141 * 4 && shown.contains("verified") && shown.contains("incomplete")
+        );
+        assert!(!shown.contains("untrusted"));
+        let review = evidence(&text, "project", "space", query, 100).unwrap();
+        assert!(review.lines().next().unwrap().contains("verified"));
+        assert!(!review.contains("untrusted"));
+        assert_eq!(evidence(&text, "project", "other", query, 100).unwrap(), "");
+        assert_eq!(
+            evidence(&text, "project", "space", "unrelated", 100).unwrap(),
+            ""
+        );
+    }
+
+    #[test]
     fn project_attachments_request_an_explicit_filter_without_disclosing_content() {
         let row = json!({"kind":"attachment","space":{"kind":"solution","id":"space"},
             "agent_solution_id":"project","id":format!("a:{}", "a".repeat(32)),
@@ -229,11 +388,11 @@ mod tests {
         assert_eq!(full.matches("kinds=[\"attachment\"]").count(), 1);
         assert!(!full.contains("private") && !full.contains("a:"));
         let body = json!({"items":[row]}).to_string();
-        let compact = present(&body, "project", "space", 100, false).unwrap();
+        let compact = present(&body, "project", "space", 100, false, "").unwrap();
         assert!(compact.contains("kind=\"attachment\""));
         let warning = "> warning: incomplete results\n";
         assert_eq!(
-            present(&body, "project", "space", 9, true).unwrap(),
+            present(&body, "project", "space", 9, true, "").unwrap(),
             warning
         );
         for (field, value) in [
@@ -288,9 +447,9 @@ mod tests {
         let s = show(vec![note]);
         assert!(s.contains("status.md r7") && s.contains("stale references"));
         let v = json!({"items":[hit(),hit()],"degraded":true,"warnings":["private warning"],"pending_count":1});
-        let out = present(&v.to_string(), "project", "space", 51, true).unwrap();
+        let out = present(&v.to_string(), "project", "space", 51, true, "").unwrap();
         assert!(out.len() <= 204 && out.contains("degraded") && out.contains("incomplete"));
         assert!(out.contains("indexing pending") && !out.contains("private warning"));
-        assert!(present(&v.to_string(), "project", "space", 2, true).is_err());
+        assert!(present(&v.to_string(), "project", "space", 2, true, "").is_err());
     }
 }

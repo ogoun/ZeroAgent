@@ -196,7 +196,14 @@ fn labels(kind: &str, data: &Value) -> (&'static str, &'static str) {
         "memory.recall" => (
             known(
                 &data["event"],
-                &["session_start", "prompt", "post_tool", "recovery", "brief"],
+                &[
+                    "session_start",
+                    "prompt",
+                    "post_tool",
+                    "recovery",
+                    "brief",
+                    "question_history",
+                ],
             ),
             known(
                 &data["state"],

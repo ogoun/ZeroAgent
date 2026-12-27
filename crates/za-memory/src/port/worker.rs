@@ -110,6 +110,89 @@ fn rules_only(text: &str) -> String {
     out.join("\n")
 }
 
+/// A bounded project search, with the same session and hook checks as a
+/// reminder. Never fall back to global, unmasked or unscoped search.
+pub(super) async fn question_history(
+    port: &ZamMemory,
+    run: RunId,
+    topic: &str,
+    budget: u32,
+) -> Recall {
+    use crate::tools::cards;
+    let p = port.parts();
+    let Some(solution) = p.binding.solution.as_deref() else {
+        return Recall::Empty;
+    };
+    let sid = session_id(&p.binding.project_id, run);
+    if budget == 0
+        || p.store.is_none()
+        || port.current() == super::Level::L0
+        || !port.link.has("agent_text_masked")
+    {
+        return Recall::Empty;
+    }
+    let space = {
+        let st = port.state();
+        let Some((space, _)) = &st.access else {
+            return Recall::Empty;
+        };
+        if st.guarded_session.as_ref() != Some(&sid)
+            || !st.hooks_known
+            || st.disabled("prompt")
+            || st.disabled("session_start")
+            || st.disabled("pre_tool")
+        {
+            return Recall::Empty;
+        }
+        space.clone()
+    };
+    let query = super::prompt_field(&p.masker.current(), topic)
+        .chars()
+        .take(512)
+        .collect::<String>();
+    if query.trim().is_empty() {
+        return Recall::Empty;
+    }
+    let mut args = json!({
+        "query":query, "scope":{"solution":solution,"include_team":false,
+            "include_rules":false,"include_knowledge":false},
+        "filters":{"kinds":["changelog","insight","question","note","release"]},
+        "format":"json","expand":"none"
+    });
+    cards::widen(&mut args);
+    let cx = Ctx {
+        session: Some(&sid),
+        solution: Some(solution),
+        area: p.binding.area.as_deref(),
+    };
+    let start = p.clock.now();
+    let result = match p
+        .client
+        .mcp_call(
+            "memory_search",
+            args,
+            &cx,
+            std::time::Duration::from_secs(2),
+        )
+        .await
+    {
+        Ok(raw) => match cards::evidence(&raw, solution, &space, &query, budget as usize) {
+            Some(text) if text.is_empty() => Recall::Empty,
+            Some(text) => Recall::Hits(p.masker.current().mask(&text).into_owned()),
+            None => Recall::Unavailable,
+        },
+        Err(e) if matches!(e.kind, ErrorKind::Timeout | ErrorKind::RequestTimeout) => {
+            Recall::Timeout
+        }
+        Err(_) => Recall::Unavailable,
+    };
+    let ms = p.clock.now().saturating_duration_since(start).as_millis() as u64;
+    let mut report = RecallReport::new("question_history", result.state(), ms);
+    report.tokens = result.text().map_or(0, crate::fit::approx_tokens);
+    port.report(run, report, None).await;
+    result
+}
+
 pub(super) async fn reminders(port: &ZamMemory, run: RunId, task: &str, budget: u32) -> Recall {
     let p = port.parts();
     let sid = session_id(&p.binding.project_id, run);
