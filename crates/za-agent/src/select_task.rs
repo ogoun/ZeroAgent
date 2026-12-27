@@ -194,7 +194,7 @@ fn unqualified(text: &str) -> bool {
 /// A reference to existing work is not a new assignment. Only the narrower
 /// continuation() can select a paused run. Keep qualifiers and multi-task
 /// requests in the user's own message so neither scope nor constraints vanish.
-pub(crate) fn refers_to_work(task: &str) -> bool {
+pub fn refers_to_work(task: &str) -> bool {
     let text = normalized(task);
     let text = polite(&text);
     if unqualified(text) || answer_only(text) {

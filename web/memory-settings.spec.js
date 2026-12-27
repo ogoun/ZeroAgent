@@ -317,6 +317,51 @@ test('history before clarification retains the actual question and reply across 
   }finally{srv.stop()}
 });
 
+for(const linked of [true,false])test('an earlier task changed outside the dialogue, '+(linked?'explicit card':'new request'),async({page},info)=>{
+  const srv=await fixture(), state=srv.state, seen=[];
+  state.features=['m6','snapshot','recall_timeout'];
+  state.versions=[];
+  state.task={id:'00000000000000000000000001',space_id:srv.solution.space_id,kind:'task',rev:12,
+    status:'in_progress',data:{next_step:'Previous step'}};
+  const send=async text=>{
+    const input=page.getByLabel('Задача',{exact:true});
+    await input.fill(text);
+    await input.press('Enter');
+  };
+  try{
+    await withLocalModel(page,info,(messages,res)=>{
+      const content=seen.push(JSON.stringify(messages))===1?'PREVIOUS ANSWER':'NEW ASSIGNMENT';
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    },async({ready})=>{
+      await send('/memory full');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      const feed=page.locator('.feed');
+      await send('Verify the archive.');
+      await expect(feed).toContainText('PREVIOUS ANSWER');
+      await ready();
+      state.task.rev++;
+      state.task.data.next_step='Step from another session';
+      await send(linked?'Используй прежний шаг k:'+state.task.id:'Установи веса Looped');
+      if(linked){
+        await expect(feed).toContainText('Версия задачи в памяти изменилась');
+        expect(seen).toHaveLength(1);
+      }else{
+        await expect(feed).toContainText('NEW ASSIGNMENT');
+        expect(seen[1]).toContain('Установи веса Looped');
+        expect(seen[1]).toContain('Step from another session');
+        expect(seen[1]).not.toContain('PREVIOUS ANSWER');
+        expect(seen[1]).not.toContain('Previous step');
+      }
+      expect(state.versions).toContain(12);
+      expect(state.task.rev).toBe(13);
+    },{script:true,memory:srv});
+  }finally{srv.stop()}
+});
+
 test('continuous goal keeps its own task revision after a blocked report and retries a transient read',async({page},info)=>{
   test.setTimeout(60000);
   const srv=await fixture(), state=srv.state, seen=[];

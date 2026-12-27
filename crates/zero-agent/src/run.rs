@@ -1951,10 +1951,8 @@ async fn launch(
 
     match args.action {
         RunAction::New(n) => {
-            let resume = n.attachment.is_none()
-                && n.work.is_none()
-                && n.review.is_none()
-                && za_agent::resume_intent(&n.task);
+            let linked = n.work.is_some() || n.review.is_some();
+            let resume = n.attachment.is_none() && !linked && za_agent::resume_intent(&n.task);
             let mut goal = za_agent::quality::Goal::parse(&n.task).map_err(RunError::Dialogue)?;
             let continuous = za_agent::quality::continuous_task(&n.task);
             if continuous.is_some()
@@ -2375,7 +2373,20 @@ async fn launch(
                         alias_candidate,
                     )?
                 } else {
-                    d.history.prepare(run, context, resume).await?
+                    use crate::dialogue::TaskIntent;
+                    let intent = if resume {
+                        TaskIntent::Continue
+                    } else if linked
+                        || za_agent::refers_to_work(continuous.unwrap_or(&n.task))
+                        || za_memory::fit::refs_in(&n.task)
+                            .iter()
+                            .any(|id| id.starts_with("k:"))
+                    {
+                        TaskIntent::Linked
+                    } else {
+                        TaskIntent::Request
+                    };
+                    d.history.prepare(run, context, intent).await?
                 }
             } else {
                 Default::default()

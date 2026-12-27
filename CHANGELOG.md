@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.0.12] - 2026-12-27
+
+- A new assignment can start after bfg closes a task in ZeroAIMemory. The dialogue checks the final write against the server, including for conversations saved by 0.0.11. If another session advanced an earlier task, a new assignment uses fresh project memory.
+- Short follow-ups such as “Continue” and “Доделывай” no longer create task cards named after the command. The agent checks past work before asking for information again.
+- The web interface shows the project directory in the startup console, lets you change the approval mode during a task and explains more reasons for stopping a continuous goal.
+- The Nodes tab replaces Operators. The new Relay tab manages browser access through a self-hosted relay with one-time pairing codes and revocable sessions. It replaces the QR and SSH phone setup.
+
 ## [0.0.11] - 2026-12-27
 
 - ZeroAgent tells the model when full project memory has already created a task. Repeating the assignment in the same run reuses that card. Parallel runs keep separate cards, and recording a subtask keeps the parent in sync.

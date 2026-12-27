@@ -180,6 +180,52 @@ test('real server: follow-ups preserve a recalled task instead of creating comma
   });
 });
 
+test('real server: a final task receipt keeps history for the next independent assignment',async({page},info)=>{
+  test.setTimeout(90000);
+  await isolatedMemory(info, async({api,path,memory})=>{
+    const tasks=async()=> (await (await api(path+'?kind=task')).json()).items;
+    const seen=[], title='Verify the Juno archive', next='Установи веса Looped';
+    let id;
+    await withLocalModel(page,info,(messages,res)=>{
+      const n=seen.push(JSON.stringify(messages));
+      const call=(name,args)=>({index:0,id:'case'+n,type:'function',function:{name,arguments:JSON.stringify(args)}});
+      const plan=status=>call('plan_update',{items:[{step:'Verify',status}]});
+      if(n===1)return plan('in_progress');
+      if(n===2){
+        id=seen[1].match(/k:[0-9A-Z]{26}/)?.[0];
+        return call('memory_search',{query:'Juno',kinds:['task']});
+      }
+      if(n===3)return call('memory_read',{id});
+      if(n===4)return plan('completed');
+      if(n===6)return plan('in_progress');
+      if(n===7)return plan('completed');
+      complete(res);
+    },async({ready})=>{
+      const input=page.getByLabel('Задача',{exact:true});
+      const send=async text=>{await input.fill(text);await input.press('Enter')};
+      await send('/memory full');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      await send(title);
+      await expect.poll(()=>seen.length,{timeout:15000}).toBe(5);
+      await ready();
+      const [first]=await tasks();
+      expect(first).toMatchObject({title,status:'done',rev:3});
+      expect(id).toBe('k:'+first.id);
+      expect(JSON.parse(seen[3]).at(-1).content).toContain(title);
+      await send(next);
+      await expect.poll(()=>seen.length,{timeout:8000}).toBe(8);
+      await ready();
+      expect(seen[5]).toContain(next);
+      expect(seen[5]).toContain('Checked both examples.');
+      const rows=await tasks();
+      expect(rows).toHaveLength(2);
+      expect(rows.find(t=>t.id===first.id)).toMatchObject({title,status:'done',rev:3});
+      expect(rows.find(t=>t.id!==first.id)).toMatchObject({title:next,status:'done'});
+    },{script:true,memory});
+  });
+});
+
 test('real server: one assignment, lost PATCH reply, duplicate log and completion',async({page},info)=>{
   test.setTimeout(90000);
   await isolatedMemory(info, async({api,path,memory})=>{

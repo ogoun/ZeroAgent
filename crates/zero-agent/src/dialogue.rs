@@ -9,7 +9,7 @@ use za_agent::{PriorDialogue, SNAPSHOT_V, Snapshot};
 use za_core::text::{Clean, clean_invisible, escape_untrusted};
 use za_llm::{Message, Part, Role, config::EndpointConfig};
 use za_memory::ZamMemory;
-use za_protocol::{RunId, RunStatus, audit_action, taint_origin};
+use za_protocol::{Actor, Event, EventKind, RunId, RunStatus, Seq, audit_action, taint_origin};
 use za_secrets::SecretMasker;
 use za_store::{AuditEntry, AuditNew, ProjectStore};
 
@@ -137,8 +137,31 @@ async fn prior_clarifications(store: &ProjectStore, snap: &Snapshot) -> Result<S
     Ok(notes.concat())
 }
 
-async fn snapshot(store: &ProjectStore, id: RunId) -> Result<Option<Snapshot>, RunError> {
-    let Some((_, raw)) = store.latest_snapshot(id).await? else {
+// The immutable snapshot precedes the final status and the conditional task
+// PATCH. Read its receipt from the same run, including journals from 0.0.11.
+// This is only the expected revision. The server still has to confirm it.
+fn final_revision(events: &[Event], status: RunStatus, key: &str, rev: u64) -> Option<u64> {
+    let [end, write] = events else { return None };
+    let next = rev.checked_add(1)?;
+    let p = &write.payload;
+    (rev != 0
+        && end.kind == EventKind::RunStatus
+        && end.payload["to"] == json!(status)
+        && write.kind == EventKind::MemoryWrite
+        && events
+            .iter()
+            .all(|e| e.actor == Actor::Runtime && !e.tainted)
+        && p["op"] == "work_task"
+        && p["kind"] == "task"
+        && p["reference"] == key
+        && p["outcome"] == "written"
+        && p["rev"].as_u64() == Some(next)
+        && (p["status"] == "blocked" || (status == RunStatus::Done && p["status"] == "done")))
+        .then_some(next)
+}
+
+async fn snapshot(store: &ProjectStore, id: RunId) -> Result<Option<(Seq, Snapshot)>, RunError> {
+    let Some((seq, raw)) = store.latest_snapshot(id).await? else {
         return Ok(None);
     };
     let Ok(snap) = serde_json::from_value::<Snapshot>(raw) else {
@@ -160,7 +183,7 @@ async fn snapshot(store: &ProjectStore, id: RunId) -> Result<Option<Snapshot>, R
         return Ok(None);
     };
     run::verify_head(store, anchor).await?;
-    Ok(Some(snap))
+    Ok(Some((seq, snap)))
 }
 
 fn external(snap: &Snapshot) -> bool {
@@ -226,7 +249,7 @@ pub(crate) async fn choices(
         let Some(row) = context_record(store, id, trust_seq).await? else {
             continue;
         };
-        let Some(snap) = snapshot(store, id).await? else {
+        let Some((_, snap)) = snapshot(store, id).await? else {
             continue;
         };
         if store.get_run(id).await?.is_none_or(|r| {
@@ -350,6 +373,13 @@ fn pack(turns: &mut [(String, String)], budget: usize, gap: bool) {
     turns[0].1.insert_str(0, note);
 }
 
+#[derive(PartialEq)]
+pub(crate) enum TaskIntent {
+    Continue,
+    Linked,
+    Request,
+}
+
 impl History {
     pub fn clear(&mut self) {
         *self = Self::default();
@@ -400,7 +430,7 @@ impl History {
         &mut self,
         id: RunId,
         cx: Context<'_>,
-        mut allow_refresh: bool,
+        intent: TaskIntent,
     ) -> Result<PriorDialogue, RunError> {
         self.operator = None;
         let mut prior = PriorDialogue::default();
@@ -408,6 +438,7 @@ impl History {
         let scope = cx.scope(true);
         let budget = (cx.window as usize / 4).min(8192);
         let mut gap = false;
+        let mut allow_refresh = intent != TaskIntent::Linked;
         // last_audit проверяет хэш-цепочку до чтения ссылок.
         let trust_seq = if self.recent.is_empty() {
             0
@@ -428,7 +459,7 @@ impl History {
             if !matches!(status, RunStatus::Done | RunStatus::Blocked) {
                 return Err(CHANGED);
             }
-            let Some(snap) = snapshot(store, prev).await? else {
+            let Some((seq, mut snap)) = snapshot(store, prev).await? else {
                 eprintln!(
                     "{}",
                     crate::interactive::copy(
@@ -504,6 +535,18 @@ impl History {
             allow_refresh &= !snap.counters.operator_unresolved
                 && !snap.counters.continuation.pending_results()
                 && snap.memory.hashes.is_empty();
+            let m = &mut snap.memory;
+            if full
+                && !m.explicit_task
+                && !m.work_version_conflict
+                && let Some((key, owned, _)) = &m.managed_task
+                && let Some(expected) = m.task_revs.get_mut(key)
+                && *expected == *owned
+                && let Some(next) =
+                    final_revision(&store.read_run(prev, seq, 2).await?, status, key, *owned)
+            {
+                *expected = next;
+            }
             for (key, rev) in snap.memory.task_revs {
                 // Traversal is newest first. An older legitimate revision
                 // of a task must not invalidate its own subsequent update.
@@ -526,22 +569,29 @@ impl History {
                             .iter()
                             .all(|(k, rev)| now.get(k).is_some_and(|v| v >= rev))
                 }) {
-                    // A plain Continue may switch to current memory. Never
-                    // combine old conversation turns with the new task.
-                    prior = PriorDialogue {
-                        refresh_tasks: revs.clone(),
-                        continue_goal: prior.continue_goal,
-                        ..Default::default()
+                    // An independent request has no obligation to resume
+                    // a previously recalled task. Rebuild context from fresh
+                    // memory without reusing stale answers or a previous goal.
+                    let notice = if intent == TaskIntent::Continue {
+                        prior = PriorDialogue {
+                            refresh_tasks: revs.clone(),
+                            continue_goal: prior.continue_goal,
+                            ..Default::default()
+                        };
+                        crate::interactive::copy(
+                            "The task has advanced. Checking the current step in ZeroAIMemory.",
+                            "Задача обновилась. Сверяю текущий шаг в ZeroAIMemory.",
+                        )
+                    } else {
+                        prior = PriorDialogue::default();
+                        crate::interactive::copy(
+                            "An earlier task changed. Using current project memory for this request.",
+                            "Предыдущая задача изменилась. Для нового запроса использую актуальную память проекта.",
+                        )
                     };
                     used.clear();
                     gap = false;
-                    eprintln!(
-                        "{}",
-                        crate::interactive::copy(
-                            "The task has advanced. Checking the current step in ZeroAIMemory.",
-                            "Задача обновилась. Сверяю текущий шаг в ZeroAIMemory."
-                        )
-                    );
+                    eprintln!("{notice}");
                 } else if current.is_none() {
                     return Err(RunError::Dialogue(crate::interactive::copy(
                         "Could not verify the task in memory. The conversation was kept. Check the connection and retry.",
@@ -576,6 +626,67 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_confirmed_terminal_write_advances_the_expected_revision() {
+        let run_id = RunId::new();
+        let event = |seq, kind, payload| Event {
+            run_id,
+            seq: Seq(seq),
+            kind,
+            payload,
+            schema_v: za_protocol::SCHEMA_V,
+            id: za_protocol::EventId::new(),
+            ts: jiff::Timestamp::now(),
+            actor: Actor::Runtime,
+            parent_seq: None,
+            blob_ref: None,
+            tainted: false,
+        };
+        let mut events = [
+            event(12, EventKind::RunStatus, json!({"to":"done"})),
+            event(
+                14,
+                EventKind::MemoryWrite,
+                json!({
+                    "op":"work_task","kind":"task","reference":"k:owned","outcome":"written","status":"done","rev":9
+                }),
+            ),
+        ];
+        let check = |events: &[Event]| final_revision(events, RunStatus::Done, "k:owned", 8);
+        assert_eq!(check(&events), Some(9));
+        assert_eq!(check(&events[..1]), None);
+        assert_eq!(final_revision(&events, RunStatus::Done, "k:other", 8), None);
+        assert_eq!(final_revision(&events, RunStatus::Done, "k:owned", 7), None);
+        assert_eq!(
+            final_revision(&events, RunStatus::Done, "k:owned", u64::MAX),
+            None
+        );
+        for (field, invalid) in [
+            ("op", "checkpoint"),
+            ("outcome", "failed"),
+            ("status", "in_progress"),
+            ("kind", "insight"),
+        ] {
+            let mut other = events.clone();
+            other[1].payload[field] = json!(invalid);
+            assert_eq!(check(&other), None);
+        }
+        events[0].payload["to"] = json!("blocked");
+        assert_eq!(check(&events), None);
+        assert_eq!(
+            final_revision(&events, RunStatus::Blocked, "k:owned", 8),
+            None
+        );
+        events[1].payload["status"] = json!("blocked");
+        let blocked = |events: &[Event]| final_revision(events, RunStatus::Blocked, "k:owned", 8);
+        assert_eq!(blocked(&events), Some(9));
+        events[1].actor = Actor::Model;
+        assert_eq!(blocked(&events), None);
+        events[1].actor = Actor::Runtime;
+        events[0].tainted = true;
+        assert_eq!(blocked(&events), None);
+    }
 
     #[test]
     fn corrections_survive_eviction_without_reclassifying_prior_answers() {
