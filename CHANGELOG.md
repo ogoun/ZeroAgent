@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Before asking again, bfg can recover earlier form replies across restarts, including sessions recorded before 0.0.12. It verifies the current answer and project access in ZeroAIMemory. Each reply enables another check during long tasks.
+- Перед повторным вопросом bfg может найти прежний ответ из формы после перезапуска, в том числе из сеансов до 0.0.12. Он сверяет ответ и доступ к проекту с ZeroAIMemory. После каждого ответа в длинной задаче проверка снова доступна.
 - New Relay installations use Traefik with a private HTTP backend on `0.0.0.0:8787` by default. The public domain lives in the proxy configuration. Agent connections use a separate pinned TLS connection on the service port. Direct port forwarding supports automatic certificate issuance and renewal on external TCP 443.
 - В новых установках Relay по умолчанию принимает HTTP от Traefik на `0.0.0.0:8787`. Домен задаётся только в Traefik. Агенты подключаются к тому же порту по TLS с проверкой сохранённого сертификата. При прямом пробросе TCP 443 Relay сам получает и продлевает сертификат.
 

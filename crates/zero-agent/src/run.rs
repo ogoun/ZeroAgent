@@ -2485,7 +2485,9 @@ async fn launch(
                     .on_delta_committed(turn, || std::process::abort());
             }
             if route.is_some() {
-                direct::restrict(&mut deps, memory_cap);
+                let questions =
+                    dialog.is_some() && args.memory_mode == MemoryMode::Full && spec.trusted;
+                direct::restrict(&mut deps, memory_cap, questions);
                 if deps.capabilities.is_empty()
                     && (spec.dialogue.continue_goal
                         || za_agent::quality::continuous_task(&spec.task).is_some())
@@ -2890,7 +2892,11 @@ async fn launch(
             change.explicit = r.explicit;
             change.secrets_revealed = revealed;
             if route.is_some() {
-                direct::restrict(&mut deps, memory_cap);
+                direct::restrict(
+                    &mut deps,
+                    memory_cap,
+                    frozen_tools(&snap).contains(za_agent::ASK_USER_TOOL),
+                );
                 if deps.capabilities.is_empty() && frozen_tools(&snap).contains("plan_update") {
                     deps.capabilities.push(za_memory::tools::local_planning(
                         store.clone(),

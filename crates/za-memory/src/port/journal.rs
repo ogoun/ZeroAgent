@@ -14,7 +14,7 @@ use za_core::{
 };
 use za_protocol::{Event, EventKind, RunId};
 
-fn scope(value: &str) -> Option<String> {
+pub(super) fn scope(value: &str) -> Option<String> {
     let hash = value.strip_prefix("full:")?;
     (hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
         .then(|| format!("history:{hash}"))

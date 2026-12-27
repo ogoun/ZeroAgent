@@ -64,6 +64,7 @@ use crate::recall::{
 use crate::session::{RunBinding, WARN_SESSION_NOT_REGISTERED, register, session_id};
 use crate::transport::{Ctx, Method, ZamClient};
 
+mod answers;
 mod impact;
 mod worker;
 
@@ -942,9 +943,10 @@ impl MemoryPort for ZamMemory {
         &'a self,
         run: RunId,
         topic: &'a str,
+        local: Option<(&'a str, &'a str)>,
         budget: u32,
     ) -> BoxFuture<'a, Recall> {
-        Box::pin(worker::question_history(self, run, topic, budget))
+        Box::pin(worker::question_history(self, run, topic, local, budget))
     }
 
     fn work_versions<'a>(

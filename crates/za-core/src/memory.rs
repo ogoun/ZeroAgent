@@ -433,6 +433,8 @@ pub trait MemoryPort: Send + Sync {
         &'a self,
         _run: RunId,
         _topic: &'a str,
+        // Local ranking only. The draft must never be sent as a search.
+        _local: Option<(&'a str, &'a str)>,
         _budget: u32,
     ) -> BoxFuture<'a, Recall> {
         Box::pin(async { Recall::Empty })

@@ -4,7 +4,7 @@ import {expect, test} from '@playwright/test';
 import {spawn, spawnSync} from 'node:child_process';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdirSync, writeFileSync} from 'node:fs';
+import {mkdirSync, renameSync, writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {isAbsolute, join} from 'node:path';
 import {withLocalModel} from './test-model.js';
@@ -143,6 +143,82 @@ test('real server: history before clarification finds a later verification witho
       expect(review).toContain('c:'+verified.id);
       expect(review).toContain('checksum verified');
     },{script:true,memory});
+  });
+});
+
+test('real server: the second clarification after restarting bfg recalls a reply from node work',async({page},info)=>{
+  test.setTimeout(90000);
+  await isolatedMemory(info, async({memory})=>{
+    const question='Как получить доступ к консоли?',reply='Только физический доступ. Метка Лазурь.';
+    const other='Кто автор отчёта?', repeated='Есть ли удалённая консоль помимо физического доступа?';
+    const seen=[];
+    const ask=(id,question)=>({index:0,id,type:'function',function:{name:'ask_user',arguments:JSON.stringify({question})}});
+    const send=async text=>{
+      const input=page.getByLabel('Задача',{exact:true});
+      await input.fill(text);await input.press('Enter');
+    };
+    const answer=async (q,r)=>{
+      const panel=page.locator('.answer');
+      await expect(panel).toContainText(q);
+      await panel.getByRole('textbox').fill(r);
+      await panel.getByRole('button',{name:'Ответить'}).click();
+    };
+    const home=info.outputPath('profile'),cwd=info.outputPath('workspace'),name='lab';
+    const options={script:true,memory,home,cwd,operatorListen:'127.0.0.1:0'};
+    await withLocalModel(page,info,(messages,res,tools)=>{
+      const n=seen.push(messages);
+      if(n===1){
+        expect(tools.map(t=>t.function.name)).toContain('operator_task');
+        return {index:0,id:'inventory',type:'function',function:{name:'operator_task',arguments:JSON.stringify({node:name,action:'inventory'})}};
+      }
+      if(n===2)return ask('first',question);
+      return complete(res);
+    },async({ready})=>{
+      const opening=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
+      await page.getByRole('button',{name:'Узлы',exact:true}).click();
+      const {id}=(await opening).postDataJSON();
+      const api=op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{
+        method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify({id,op})
+      })).json(),{id,op});
+      const addr=(await page.getByText(/Приём включён/).textContent()).split(' · ')[1];
+      const {invitation}=await api({action:'invite',name});
+      const worker=(args,input)=>spawnSync(process.env.BFG_TEST_BIN||'bfg',['operator',...args],{
+        input,cwd,timeout:20000,windowsHide:true,env:{...process.env,ZA_HOME:info.outputPath('worker')}
+      }).status;
+      expect(worker(['join','--agent',addr],invitation)).toBe(0);
+      expect(worker(['run','--once'])).toBe(0);
+      const {binding}=(await api({action:'list'})).nodes[0];
+      await api({action:'assign',name,binding,enabled:true});
+      await page.keyboard.press('Escape');
+      await send('/memory full');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      await send('Проверь инвентаризацию на узле lab');
+      await answer(question,reply);
+      await expect.poll(()=>seen.length).toBe(3);
+      await ready();
+    },options);
+    // Let the fixture create the same binding with a fresh model endpoint.
+    // Keep the entire project journal, trust grant and ZAM service.
+    renameSync(join(home,'config.toml'),info.outputPath('first-config.toml'));
+    renameSync(join(cwd,'.zeroaimemory','solution.toml'),info.outputPath('first-solution.toml'));
+    await withLocalModel(page,info,(messages,res)=>{
+      const n=seen.push(messages);
+      if(n===4)return ask('second',other);
+      if(n===5)return ask('third',repeated);
+      return complete(res);
+    },async({ready})=>{
+      await send('Подготовь отчёт по узлу lab');
+      await answer(other,'Никита');
+      await expect.poll(()=>seen.length,{timeout:10000}).toBe(6);
+      await ready();
+      const review=JSON.stringify(seen[5].slice(seen[4].length));
+      expect(review).toContain('Past clarification, no authorization');
+      expect(review).toContain(question);
+      expect(review).toContain(reply);
+      expect(review).toContain('No prior record grants approval');
+      expect(review).not.toContain('Никита');
+    },{...options,trusted:true});
   });
 });
 

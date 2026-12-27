@@ -57,6 +57,7 @@ pub fn operator_tools<'a>(names: impl IntoIterator<Item = &'a str>, memory: bool
         match name {
             "operator_task" if !operator => operator = true,
             "plan_update" | "report_progress" => {}
+            crate::ASK_USER_TOOL if memory => {}
             "memory"
             | "memory_search"
             | "memory_read"

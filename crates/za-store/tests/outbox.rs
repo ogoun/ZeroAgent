@@ -3,6 +3,92 @@ use za_store::ProjectStore;
 mod unique_dir;
 
 #[tokio::test]
+async fn old_question_is_bound_to_the_delivered_request_and_scope() {
+    use serde_json::json;
+    use za_protocol::{Actor, EventKind, NewEvent, RunId, RunRole};
+
+    let dir = unique_dir::unique_dir("za-store", "question-scope");
+    let db = ProjectStore::open(&dir).unwrap();
+    let (run, parallel) = (RunId::new(), RunId::new());
+    for id in [run, parallel] {
+        db.create_run(za_store::NewRun {
+            id,
+            parent_id: None,
+            role: RunRole::Top,
+            project_id: "proj".into(),
+            model_profile: None,
+        })
+        .await
+        .unwrap();
+    }
+    let event = |run_id, kind, payload| NewEvent {
+        run_id,
+        parent_seq: None,
+        actor: Actor::Runtime,
+        kind,
+        payload,
+        tainted: false,
+    };
+    let question = |run_id, kind: &str, question: &str| {
+        event(
+            run_id,
+            EventKind::InterruptOpened,
+            json!({"kind":kind,"payload":{"question":question}}),
+        )
+    };
+    db.append(event(run, EventKind::ModelRequest, json!({})))
+        .await
+        .unwrap();
+    let req = db
+        .latest_event(run, EventKind::ModelRequest)
+        .await
+        .unwrap()
+        .unwrap();
+    let payload =
+        serde_json::to_vec(&(run, json!({"seq":req.seq.0,"calls":[{"name":"ask_user"}]}))).unwrap();
+    let row = db
+        .outbox_put(
+            "history:a".into(),
+            format!("history:{}", req.id.0.simple()),
+            payload.clone(),
+        )
+        .await
+        .unwrap();
+    db.append(question(run, "approval", "Permission"))
+        .await
+        .unwrap();
+    db.append(question(parallel, "input", "Parallel task"))
+        .await
+        .unwrap();
+    db.append(question(run, "input", "Original question"))
+        .await
+        .unwrap();
+    db.append(event(run, EventKind::ModelRequest, json!({})))
+        .await
+        .unwrap();
+    db.append(question(run, "input", "Next question"))
+        .await
+        .unwrap();
+    assert!(
+        db.delivered_questions("history:a".into())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    db.outbox_mark(row.id, "sent", None, None).await.unwrap();
+    assert!(
+        db.delivered_questions("history:b".into())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        db.delivered_questions("history:a".into()).await.unwrap(),
+        vec![(payload, "Original question".to_string())]
+    );
+}
+
+#[tokio::test]
 async fn backlog_counts_only_pending_and_never_discards_old_entries() {
     let dir = unique_dir::unique_dir("za-store", "outbox-warning");
     let db = ProjectStore::open(&dir).unwrap();

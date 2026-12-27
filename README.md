@@ -717,7 +717,9 @@ With session logging and step storage enabled, bfg sends masked messages, plan u
 
 The active request keeps the original goal and recent replies. In Full mode bfg checks up to 32 earlier exchanges for user corrections. The active dialogue history has a separate limit of 8 KiB or less on small models. If a conversation exceeds it, ask for the relevant steps by session reference.
 
-In a trusted project with Full memory, bfg keeps recent searches and records in the active context when space permits. It pairs your replies with the questions you answered. Before asking for clarification, bfg can check the project's records once per input and give the model a chance to revise its question. Look for **History before clarification** in `/memory activity`. This check requires automatic hints and project search. If the search is unavailable or inconclusive, the agent can still ask you. A dated result only confirms what was actually tested.
+In a trusted project with Full memory, bfg keeps recent searches and records in context when space permits. Before asking for clarification, bfg checks project records and can show the model your earlier answers. Each new message or reply in the question form enables another check. Look for **History before clarification** in `/memory activity`. Keep automatic hints, project search and reading enabled.
+
+The question form is also available in interactive node chats with Full memory. After a restart, bfg can match a question against the last 512 delivered form replies in this project's local journal and check up to four matches in ZeroAIMemory. It reads the current answer from the original session. For older versions the journal can supply the missing question. If the record is unavailable or the facts have changed, the agent may still ask. A previous reply never approves a new action.
 
 The original local journal is required to resume the exact execution. On another computer, use the shared history to reconstruct progress and verify pending operations with **Nodes → Tasks**. A snapshot alone cannot establish that an operation finished. Earlier approvals do not transfer to new actions.
 

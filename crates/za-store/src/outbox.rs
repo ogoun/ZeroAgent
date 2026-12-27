@@ -46,6 +46,39 @@ pub struct Summary {
 }
 
 impl ProjectStore {
+    /// Locate answered prompts in the delivery journal. A step is tied to
+    /// the exact model request (not just a timestamp or a turn number).
+    /// Older bfg versions sent the reply but omitted the question. Recover
+    /// only the question from that request's input, never a permission
+    /// prompt, raw response, tool output or the next model request.
+    pub async fn delivered_questions(
+        &self,
+        scope: String,
+    ) -> Result<Vec<(Vec<u8>, String)>, StoreError> {
+        self.read(move |db| {
+            let mut query = db.prepare(
+                "SELECT o.request, json_extract(i.payload,'$.payload.question')
+                 FROM memory_outbox o
+                 JOIN events e ON e.seq=json_extract(CAST(o.request AS TEXT),'$[1].seq')
+                 JOIN events i ON i.run_id=e.run_id AND i.seq>e.seq
+                   AND i.seq<COALESCE((SELECT min(m.seq) FROM events m WHERE m.run_id=e.run_id
+                       AND m.kind='model.request' AND m.seq>e.seq),9223372036854775807)
+                 WHERE o.scope=?1 AND o.state='sent'
+                   AND instr(o.request,CAST('\"ask_user\"' AS BLOB))>0
+                   AND o.idem_key='history:'||lower(hex(e.id)) AND e.kind='model.request'
+                   AND replace(json_extract(CAST(o.request AS TEXT),'$[0]'),'-','')=lower(hex(e.run_id))
+                   AND i.kind='interrupt.opened' AND i.actor='runtime'
+                   AND json_type(i.payload,'$.payload.question')='text'
+                   AND json_extract(i.payload,'$.kind')='input'
+                 ORDER BY o.id DESC LIMIT 512",
+            )?;
+            Ok(query
+                .query_map([scope], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<Vec<_>, _>>()?)
+        })
+        .await
+    }
+
     pub async fn outbox_put(
         &self,
         scope: String,

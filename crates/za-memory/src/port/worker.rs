@@ -116,9 +116,9 @@ pub(super) async fn question_history(
     port: &ZamMemory,
     run: RunId,
     topic: &str,
+    local: Option<(&str, &str)>,
     budget: u32,
 ) -> Recall {
-    use crate::tools::cards;
     let p = port.parts();
     let Some(solution) = p.binding.solution.as_deref() else {
         return Recall::Empty;
@@ -146,6 +146,46 @@ pub(super) async fn question_history(
         }
         space.clone()
     };
+    let start = p.clock.now();
+    let review = match local {
+        // Keep at least a quarter of the byte budget for project records.
+        Some((scope, question)) => {
+            super::answers::review(port, scope, question, budget as usize * 3)
+                .await
+                .unwrap_or_default()
+        }
+        None => super::answers::Review::default(),
+    };
+    let left = budget.saturating_sub(crate::fit::approx_tokens(&review.text));
+    let primary = if review.topic.is_empty() {
+        topic
+    } else {
+        &review.topic
+    };
+    let mut result = search(port, &sid, solution, &space, primary, left).await;
+    if matches!(result, Recall::Empty) && primary != topic && !topic.is_empty() {
+        result = search(port, &sid, solution, &space, topic, left).await;
+    }
+    if !review.text.is_empty() {
+        result = Recall::Hits(review.text + result.text().unwrap_or_default());
+    }
+    let ms = p.clock.now().saturating_duration_since(start).as_millis() as u64;
+    let mut report = RecallReport::new("question_history", result.state(), ms);
+    report.tokens = result.text().map_or(0, crate::fit::approx_tokens);
+    port.report(run, report, None).await;
+    result
+}
+
+async fn search(
+    port: &ZamMemory,
+    sid: &str,
+    solution: &str,
+    space: &str,
+    topic: &str,
+    budget: u32,
+) -> Recall {
+    use crate::tools::cards;
+    let p = port.parts();
     let query = super::prompt_field(&p.masker.current(), topic)
         .chars()
         .take(512)
@@ -161,12 +201,11 @@ pub(super) async fn question_history(
     });
     cards::widen(&mut args);
     let cx = Ctx {
-        session: Some(&sid),
+        session: Some(sid),
         solution: Some(solution),
         area: p.binding.area.as_deref(),
     };
-    let start = p.clock.now();
-    let result = match p
+    match p
         .client
         .mcp_call(
             "memory_search",
@@ -176,7 +215,7 @@ pub(super) async fn question_history(
         )
         .await
     {
-        Ok(raw) => match cards::evidence(&raw, solution, &space, &query, budget as usize) {
+        Ok(raw) => match cards::evidence(&raw, solution, space, &query, budget as usize) {
             Some(text) if text.is_empty() => Recall::Empty,
             Some(text) => Recall::Hits(p.masker.current().mask(&text).into_owned()),
             None => Recall::Unavailable,
@@ -185,12 +224,7 @@ pub(super) async fn question_history(
             Recall::Timeout
         }
         Err(_) => Recall::Unavailable,
-    };
-    let ms = p.clock.now().saturating_duration_since(start).as_millis() as u64;
-    let mut report = RecallReport::new("question_history", result.state(), ms);
-    report.tokens = result.text().map_or(0, crate::fit::approx_tokens);
-    port.report(run, report, None).await;
-    result
+    }
 }
 
 pub(super) async fn reminders(port: &ZamMemory, run: RunId, task: &str, budget: u32) -> Recall {

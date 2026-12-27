@@ -100,6 +100,9 @@ pub struct MemoryState {
     /// At most one extra review per user input, shared by both question paths.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history_checked: Option<bool>,
+    /// Old snapshots must replay the original search budget and effect keys.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub review_answers: bool,
     /// Positions in this snapshot's message list only. No extra copies of
     /// user data and no cross-run references.
     #[serde(skip_serializing_if = "Vec::is_empty")]

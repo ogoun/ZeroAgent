@@ -50,7 +50,16 @@ const fixture=async()=>{
     const registration=req.url==='/api/v1/sessions';
     if(ok&&state.steps&&req.url.startsWith('/api/v1/sessions/')){
       res.setHeader('content-type','application/json');
-      if(req.method==='GET'&&req.url.endsWith('/'+state.session?.id))return res.end(JSON.stringify(state.session));
+      if(state.readPast&&req.method==='GET'&&req.url.includes('/steps?')){
+        const query=new URL(req.url,'http://fixture').searchParams;
+        const row=state.steps.find(s=>s.seq>Number(query.get('since_seq')));
+        return res.end(JSON.stringify({items:state.readPast(row)}));
+      }
+      if(req.method==='GET'&&req.url.endsWith('/'+state.session?.id)){
+        const session=state.nextSessionRead||state.session;
+        state.nextSessionRead=null;
+        return res.end(JSON.stringify(session));
+      }
       if(req.method==='POST'&&req.url.endsWith('/steps')){
         let payload='';
         for await(const part of req)payload+=part;
@@ -313,6 +322,62 @@ test('history before clarification retains the actual question and reply across 
       expect(past).toContain(reply);
       expect(JSON.stringify(seen[2].filter(m=>m.role==='user'))).not.toContain(question);
       await expect.poll(()=>state.steps.some(step=>step.answer?.includes(question)&&step.prompt?.includes(reply))).toBe(true);
+    },{script:true,memory:srv});
+  }finally{srv.stop()}
+});
+
+for(const variant of ['deleted','rebound','replaced','edited'])test('prior reply is checked against the session '+variant,async({page},info)=>{
+  const srv=await fixture(), state=srv.state, seen=[], reads=[], searches=[];
+  state.features=['m6','snapshot','recall_timeout','agent_text_masked','memory_proxy'];
+  state.steps=[];
+  state.search=params=>{searches.push(params.arguments?.query);return []};
+  const question='Каков срок хранения архива Juno?',reply='Для архива Juno семь дней.';
+  const repeated='Как долго хранить архив Juno? Черновик Zulu.';
+  state.readPast=row=>{
+    reads.push(row?.seq);
+    if(!row||variant==='deleted')return [];
+    if(variant==='replaced')return [{...row,step_id:randomUUID()}];
+    // Change the binding at the post-read check only. Subsequent writes
+    // to the current session are independent of this rejected lookup.
+    if(variant==='rebound')state.nextSessionRead={...state.session,solution:randomUUID()};
+    return [{...row,prompt:'[answer to question] Для архива Juno пять дней.'}];
+  };
+  const send=async text=>{
+    const input=page.getByLabel('Задача',{exact:true});
+    await input.fill(text);await input.press('Enter');
+  };
+  const answer=async (q,r)=>{
+    const panel=page.locator('.answer');
+    await expect(panel).toContainText(q);
+    await panel.getByRole('textbox').fill(r);
+    await panel.getByRole('button',{name:'Ответить'}).click();
+  };
+  try{
+    await withLocalModel(page,info,(messages,res)=>{
+      const n=seen.push(messages);
+      if(n<3)return {index:0,id:'case'+n,type:'function',function:{name:'ask_user',arguments:JSON.stringify({question:n===1?question:repeated})}};
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content:'Ответ принят.'},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    },async({ready})=>{
+      await send('/memory full');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      await send('Собери требования');
+      await answer(question,reply);
+      await expect.poll(()=>reads.length).toBe(1);
+      expect(reads[0]).toBe(state.steps.find(step=>step.prompt?.includes(reply)).seq);
+      if(variant!=='edited')await answer(repeated,'Уточнение получено');
+      await expect.poll(()=>seen.length).toBe(3);
+      await ready();
+      const review=JSON.stringify(seen[2].slice(seen[1].length));
+      expect(review).not.toContain('семь дней');
+      if(variant==='edited'){
+        expect(review).toContain('пять дней');
+        expect(searches.some(q=>q?.includes('juno'))).toBe(true);
+      }else expect(review).not.toContain('Past clarification, no authorization');
+      expect(JSON.stringify(searches).toLowerCase()).not.toContain('zulu');
     },{script:true,memory:srv});
   }finally{srv.stop()}
 });
@@ -582,7 +647,8 @@ test('node chat uses selected memory, writes in this solution and keeps local to
         await ready();
         const {messages,names}=reqs.find(r=>r.mode===mode);
         expect(names).toContain('operator_task');
-        expect(names.filter(n=>!n.startsWith('memory_')&&!['operator_task','plan_update','report_progress'].includes(n))).toEqual([]);
+        expect(names.filter(n=>!n.startsWith('memory_')&&!['operator_task','plan_update','report_progress','ask_user'].includes(n))).toEqual([]);
+        expect(names.includes('ask_user')).toBe(mode==='full');
         expect(names.includes('memory_search')).toBe(['full','read'].includes(mode));
         expect(names.includes('memory_log')).toBe(mode==='full');
         expect(JSON.stringify(messages).includes('FROST-ORCHARD-731')).toBe(mode!=='off');
