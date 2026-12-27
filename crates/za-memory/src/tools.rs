@@ -98,7 +98,7 @@ fn spec(name: &str, n_ctx: u32) -> ToolSpec {
         ),
         SEARCH => ("", "query kinds filters budget_tokens", "query", 10, 16),
         READ => (
-            "items[{id}]. Include at most one session (s:recent or s:...).",
+            "items[{id}]. One session max. s:recent",
             "id items budget_tokens",
             "",
             15,
