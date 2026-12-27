@@ -7,6 +7,8 @@ use serde::Deserialize;
 use serde_json::json;
 
 pub(super) struct Devices {
+    // Invalid cookies must not consume the owner's or the phone's login budget.
+    pub anonymous: super::FailureWindow,
     pub owner: Auth,
     pub phone: Option<Auth>,
 }
@@ -32,7 +34,13 @@ impl Devices {
         headers: &HeaderMap,
         method: Credential<'_>,
     ) -> Result<&mut Auth, Code> {
-        let auth = self.by_cookie(headers).ok_or(Code::UNAUTHORIZED)?;
+        let auth = if self.owner.has_cookie(headers) {
+            &mut self.owner
+        } else if let Some(phone) = self.phone.as_mut().filter(|p| p.has_cookie(headers)) {
+            phone
+        } else {
+            return Err(self.anonymous.reject());
+        };
         auth.authenticate(headers, method)?;
         Ok(auth)
     }
@@ -149,6 +157,7 @@ mod tests {
         phone_headers.insert("x-zeroagent", phone.proof.parse().unwrap());
         let stream = phone.viewers.subscribe();
         let mut d = Devices {
+            anonymous: Default::default(),
             owner,
             phone: Some(phone),
         };
@@ -166,11 +175,39 @@ mod tests {
         assert!(d.authorize(&headers, Credential::Tab).is_ok());
     }
     #[test]
+    fn unrelated_guests_cannot_consume_the_pairing_budget() {
+        let mut d = Devices {
+            owner: Auth::new(0).unwrap(),
+            phone: None,
+            anonymous: Default::default(),
+        };
+        let empty = HeaderMap::new();
+        for _ in 0..6 {
+            assert_eq!(
+                d.authorize(&empty, Credential::Tab).err(),
+                Some(Code::UNAUTHORIZED)
+            );
+        }
+        assert_eq!(
+            d.authorize(&empty, Credential::Tab).err(),
+            Some(Code::TOO_MANY_REQUESTS)
+        );
+        let launch = d.owner.launch.clone().unwrap();
+        assert!(d.pair(&empty, &launch).is_ok());
+        d.anonymous.since = Some(std::time::Instant::now() - std::time::Duration::from_secs(31));
+        assert_eq!(
+            d.authorize(&empty, Credential::Tab).err(),
+            Some(Code::UNAUTHORIZED)
+        );
+    }
+
+    #[test]
     fn expired_invitation_does_not_consume_the_owner_ticket() {
         let mut phone = Auth::new(0).unwrap();
         phone.created -= TTL;
         let launch = format!("phone-{}", phone.launch.as_ref().unwrap());
         let mut d = Devices {
+            anonymous: Default::default(),
             owner: Auth::new(0).unwrap(),
             phone: Some(phone),
         };

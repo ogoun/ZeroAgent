@@ -12,6 +12,7 @@ use za_llm::{Message, Part, Role, normalize::CallSource};
 use za_protocol::{Actor, EventKind, Seq, Tier, snapshot_trigger};
 
 mod work;
+pub(crate) use work::reuse_task;
 
 fn active(st: &LoopState) -> bool {
     st.trusted && st.memory.full() && !st.memory.legacy(st.ctx.step())
@@ -840,6 +841,62 @@ mod tests {
             parts: vec![Part::Text("one".into())],
         });
         assert_eq!(review.original(&history).as_deref(), Some("one"));
+    }
+
+    #[test]
+    fn reuse_only_this_runs_own_assignment() {
+        let task = "Test  Project";
+        let mut m = crate::MemoryState {
+            recall_scope: Some("full:project".into()),
+            managed_task: Some(("k:parent".into(), 2, "step".into())),
+            ..Default::default()
+        };
+        let mut batch = [
+            call("memory_log", json!({"kind":"task","title":"Test Project"})),
+            call(
+                "memory",
+                json!({"action":"log","kind":"task","title":"Test Project"}),
+            ),
+            call("memory_log", json!({"kind":"task","title":"Test project"})),
+            call(
+                "memory_log",
+                json!({"kind":"task","title":"Test Project","scope":"global"}),
+            ),
+            call(
+                "memory_log",
+                json!({"kind":"insight","title":"Test Project"}),
+            ),
+            call(
+                "memory_log",
+                json!({"kind":"task","title":"Test Project suite"}),
+            ),
+            call("memory_log", json!({"kind":"task","title":"Test Project"})),
+        ];
+        batch[6].verdict = CallVerdict::Reject("policy".into());
+        reuse_task(task, &m, &mut batch);
+        assert!(
+            batch[..2]
+                .iter()
+                .all(|c| matches!(&c.verdict, CallVerdict::Reuse(s) if s.contains("k:parent")))
+        );
+        assert!(batch[2..6].iter().all(|c| c.verdict == CallVerdict::Run));
+        assert!(matches!(batch[6].verdict, CallVerdict::Reject(_)));
+        let mut e = za_core::memory::MemoryEffect {
+            write: true,
+            op: "log".into(),
+            kind: Some("task".into()),
+            reference: Some("k:other".into()),
+            outcome: "written".into(),
+            ..Default::default()
+        };
+        let mut another = crate::MemoryState::default();
+        another.effect(&e);
+        assert!(another.explicit_task);
+        m.effect(&e);
+        assert!(!m.explicit_task);
+        e.reference = Some("k:parent".into());
+        m.effect(&e);
+        assert!(m.explicit_task);
     }
 
     #[test]

@@ -76,6 +76,11 @@ const fixture=async()=>{
         state.managed.rev++;
         state.managed.status=patch.status;
         state.managed.data.next_step=patch.next_step;
+        if(state.lostResponse && state.managed.rev===2){
+          state.managed.data.claimed_by={session:state.managed.body.split('s:').at(-1)};
+          res.writeHead(503);
+          return res.end('{}');
+        }
       }
       return res.end(JSON.stringify(state.managed));
     }
@@ -86,7 +91,7 @@ const fixture=async()=>{
       (entry?state.entries:state.snapshots).push({path:req.url,solution:req.headers['x-zam-solution'],body:JSON.parse(payload)});
       res.writeHead(entry?201:200,{'content-type':'application/json'});
       if(entry&&state.entries.at(-1).body.kind==='task'){
-        state.managed={kind:'task',space_id:solution.space_id,id:'01JQABTTS87A8Z47YSHH2GH57T',rev:1,status:'open',data:{}};
+        state.managed={...state.entries.at(-1).body,kind:'task',space_id:solution.space_id,id:'01JQABTTS87A8Z47YSHH2GH57T',rev:1,status:'open',data:{}};
         return res.end(JSON.stringify(state.managed));
       }
       return res.end(JSON.stringify(entry?{kind:'insight',id:'01JQABTTS87A8Z47YSHH2GH57S',rev:1}:{}));
@@ -1114,10 +1119,11 @@ test('address edited in the UI, protected token, restart, no command or echo',as
 });
 
 
-test('full memory publishes an unlinked plan before the next reply and resumes the same card',async({page},info)=>{
+for(const lostResponse of [false,true])test('full memory publishes an unlinked plan before the next reply and resumes the same card, lost response '+lostResponse,async({page},info)=>{
   test.setTimeout(50000);
   const srv=await fixture(), state=srv.state;
   state.features=['m6','snapshot','recall_timeout'];
+  state.lostResponse=lostResponse;
   const prompt='Проверь оба примера и сообщи результат';
   const step='Check both examples';
   const send=async text=>{
@@ -1129,17 +1135,19 @@ test('full memory publishes an unlinked plan before the next reply and resumes t
   try {
     await withLocalModel(page,info,(_,res)=>{
       ++n;
-      if(n===1||n===3)return {index:0,id:'case'+n,type:'function',function:{name:'plan_update',
+      if(lostResponse && n===2)return {index:0,id:'case'+n,type:'function',function:{name:'memory_log',
+        arguments:JSON.stringify({kind:'task',title:prompt,body:'Inspect both examples.'})}};
+      if(n===1||n===(lostResponse?4:3))return {index:0,id:'case'+n,type:'function',function:{name:'plan_update',
         arguments:JSON.stringify({items:[{step,status:n===1?'in_progress':'completed'}]})}};
       res.writeHead(200,{'Content-Type':'text/event-stream'});
-      if(n===2){res.write(': pending\n\n');return;}
+      if(n===(lostResponse?3:2)){res.write(': pending\n\n');return;}
       for(const [delta,finish_reason] of [[{role:'assistant',content:'VERIFIED'},null],[{},'stop']])
         res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
       res.end('data: [DONE]\n\n');
     },async({ready})=>{
       await send('/memory full');await button('Да (y)').click();await ready();
       await send(prompt);
-      await expect.poll(()=>n,{timeout:15000}).toBe(2);
+      await expect.poll(()=>n,{timeout:15000}).toBe(lostResponse?3:2);
       expect(state.managed).toMatchObject({status:'in_progress',rev:2,data:{next_step:step}});
       expect(state.entries[0].body.title).toBe(prompt);
       const id=state.managed.id;

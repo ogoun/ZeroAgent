@@ -237,6 +237,7 @@ impl Snapshot {
     }
     pub fn devices(&self) -> io::Result<devices::Devices> {
         Ok(devices::Devices {
+            anonymous: Default::default(),
             owner: self.owner.clone().restore(self.port)?,
             phone: self
                 .phone

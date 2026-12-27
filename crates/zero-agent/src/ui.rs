@@ -71,8 +71,34 @@ struct Auth {
     proof: String,
     instance: String,
     reopen: String,
-    window: Instant,
-    failures: u8,
+    failures: FailureWindow,
+}
+
+#[derive(Default)]
+struct FailureWindow {
+    since: Option<Instant>,
+    count: u8,
+}
+
+impl FailureWindow {
+    fn limited(&mut self) -> bool {
+        if self
+            .since
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(30))
+        {
+            self.since = Some(Instant::now());
+            self.count = 0;
+        }
+        self.count >= 6
+    }
+
+    fn reject(&mut self) -> Code {
+        if self.limited() {
+            return Code::TOO_MANY_REQUESTS;
+        }
+        self.count += 1;
+        Code::UNAUTHORIZED
+    }
 }
 
 impl Auth {
@@ -86,8 +112,7 @@ impl Auth {
             instance: token()?,
             reopen: token()?,
             created: Instant::now(),
-            window: Instant::now(),
-            failures: 0,
+            failures: FailureWindow::default(),
         })
     }
 
@@ -96,14 +121,9 @@ impl Auth {
         headers: &HeaderMap,
         credential: Credential<'_>,
     ) -> Result<(), Code> {
-        if self.window.elapsed() >= Duration::from_secs(30) {
-            self.window = Instant::now();
-            self.failures = 0;
-        }
-        let limit = self.failures >= 6;
         let (header, expected) = match credential {
             Credential::Invitation(raw) => {
-                if limit {
+                if self.failures.limited() {
                     return Err(Code::TOO_MANY_REQUESTS);
                 }
                 if self.created.elapsed() < TTL
@@ -112,8 +132,7 @@ impl Auth {
                     self.launch = None;
                     return Ok(());
                 }
-                self.failures += 1;
-                return Err(Code::UNAUTHORIZED);
+                return Err(self.failures.reject());
             }
             Credential::Tab => ("x-zeroagent", &self.proof),
             Credential::Reopen => ("x-zeroagent-reopen", &self.reopen),
@@ -125,11 +144,7 @@ impl Auth {
         {
             return Ok(());
         }
-        if limit {
-            return Err(Code::TOO_MANY_REQUESTS);
-        }
-        self.failures += 1;
-        Err(Code::UNAUTHORIZED)
+        Err(self.failures.reject())
     }
 
     fn signed_in(&self) -> Response {
@@ -1133,6 +1148,7 @@ async fn serve_with(
 
         (
             devices::Devices {
+                anonymous: FailureWindow::default(),
                 owner: auth,
                 phone: None,
             },

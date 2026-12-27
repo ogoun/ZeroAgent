@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.0.11] - 2026-12-27
+
+- ZeroAgent tells the model when full project memory has already created a task. Repeating the assignment in the same run reuses that card. Parallel runs keep separate cards, and recording a subtask keeps the parent in sync.
+- If the reply to a task update is lost, the agent can verify the exact saved revision, step and session within the original timeout. It does not retry the write against a newer revision.
+- Browser sign-in counts failed attempts separately for guests, the owner and the paired phone.
+- The web interface is built with Vite 8.3.8.
+
 ## [0.0.10] - 2026-12-27
 
 - Full project memory creates a task for new work, records the current step and keeps the same card across a pause. Updates check the known revision and respect explicit task selection.

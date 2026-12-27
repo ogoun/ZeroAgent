@@ -1,8 +1,40 @@
 //! One card per concrete assignment. Explicit work and claims keep their own lifecycle.
 use super::{LoopDeps, LoopState, Message, Part, ToolsOutcome, append};
+use crate::{
+    state::MemoryState,
+    turn::{CallVerdict, PlannedCall},
+};
 use serde_json::{Value, json};
 use za_core::memory::WorkTask;
 use za_protocol::{Actor, EventKind, RunMode, snapshot_trigger};
+
+/// Only a receipt from this run can stand in for the same assignment.
+/// Never search the project by title. Parallel runs may share a prompt.
+pub(crate) fn reuse_task(task: &str, m: &MemoryState, calls: &mut [PlannedCall]) {
+    let Some((id, _, _)) = &m.managed_task else {
+        return;
+    };
+    if m.explicit_task || !m.full() || m.work_version_conflict {
+        return;
+    }
+    for planned in calls {
+        let c = &planned.call;
+        let args = &c.arguments;
+        if planned.verdict == CallVerdict::Run
+            && (c.name == "memory_log" || (c.name == "memory" && args["action"] == "log"))
+            && args["kind"] == "task"
+            && args.get("scope").is_none()
+            && args.get("space").is_none()
+            && args["title"]
+                .as_str()
+                .is_some_and(|s| s.split_whitespace().eq(task.split_whitespace()))
+        {
+            planned.verdict = CallVerdict::Reuse(format!(
+                "Already tracked in this run as {id}. No new task or additional fields saved. Continue the work. Save any distinct findings separately."
+            ));
+        }
+    }
+}
 
 fn step(items: &Value) -> Option<&str> {
     let rows = items.as_array()?;
@@ -103,7 +135,7 @@ async fn sync(deps: &LoopDeps, st: &mut LoopState, status: &'static str, next: S
     if st.exposure.private
         || m.answer_only
         || m.explicit_task
-        || !m.claimed.is_empty()
+        || (m.managed_task.is_none() && !m.claimed.is_empty())
         || m.work_version_conflict
         || work.task_context.is_some()
         || matches!(st.setup.run_mode, RunMode::ReadOnly | RunMode::Plan)

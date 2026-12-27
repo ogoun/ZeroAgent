@@ -253,8 +253,56 @@ async fn write_work(
             rev: new,
             ..
         }) if target == reference && new == rev.saturating_add(1) => Ok((reference, new as u64)),
+        // An intermediary may lose the response after a committed PATCH.
+        // Confirm only this exact step within the original time budget. Never
+        // advance If-Match, replay the change or adopt another session's card.
+        Err(e)
+            if matches!(
+                e.kind,
+                crate::ErrorKind::Server
+                    | crate::ErrorKind::Interrupted
+                    | crate::ErrorKind::Timeout
+            ) =>
+        {
+            let Some(limit) = cx
+                .deadline
+                .and_then(|d| d.checked_duration_since(std::time::Instant::now()))
+            else {
+                return Err("task_update_failed");
+            };
+            let v = p
+                .client
+                .get_json(&format!("/api/v1/entries/{id}"), &context(m, &sid), limit)
+                .await
+                .map_err(|_| "task_update_failed")?;
+            let v = v.get("entry").unwrap_or(&v);
+            let Some((space, true)) = m.access() else {
+                return Err("task_invalid");
+            };
+            let expected = rev as u64 + 1;
+            if v["id"] == id
+                && v["space_id"] == space
+                && v["body"] == format!("ZeroAgent · s:{sid}")
+                && v["title"] == title
+                && confirmed_step(v, &sid, expected, card.status, &next)
+            {
+                Ok((reference, expected))
+            } else {
+                Err("task_update_failed")
+            }
+        }
         _ => Err("task_update_failed"),
     }
+}
+
+fn confirmed_step(v: &Value, sid: &str, rev: u64, status: &str, next: &str) -> bool {
+    v["kind"] == "task"
+        && v["rev"].as_u64() == Some(rev)
+        && v["deleted_at"].is_null()
+        && v["status"] == status
+        && (v["data"]["next_step"] == next
+            || (status == "done" && next.is_empty() && v["data"]["next_step"].is_null()))
+        && (status != "in_progress" || v["data"]["claimed_by"]["session"] == sid)
 }
 
 async fn checkpoint(
@@ -411,6 +459,19 @@ mod tests {
             assert!(!eligible(&other, "k", "p", "s", 4, now), "{pointer}");
         }
     }
+    #[test]
+    fn lost_reply_needs_the_exact_receipt() {
+        let v = json!({"kind":"task","rev":2,"status":"in_progress",
+            "data":{"next_step":"inspect","claimed_by":{"session":"ours"}}});
+        assert!(confirmed_step(&v, "ours", 2, "in_progress", "inspect"));
+        assert!(!confirmed_step(&v, "other", 2, "in_progress", "inspect"));
+        assert!(!confirmed_step(&v, "ours", 1, "in_progress", "inspect"));
+        assert!(!confirmed_step(&v, "ours", 2, "in_progress", "changed"));
+        assert!(!confirmed_step(&v, "ours", 2, "blocked", "inspect"));
+        let done = json!({"kind":"task","rev":3,"status":"done","data":{}});
+        assert!(confirmed_step(&done, "ours", 3, "done", ""));
+    }
+
     #[test]
     fn limited_masked_and_relative() {
         let key = ["example", "private", "value"].join("-");

@@ -992,6 +992,14 @@ fn satisfied(op: &WriteOp, body: &Value, cur: &Value, cx: &WriteCx) -> bool {
         .and_then(Value::as_str);
     match op {
         WriteOp::Patch { .. } => body.as_object().is_some_and(|m| {
+            // A second session can publish the very same step. Its claim
+            // cannot serve as our receipt after a lost response or conflict.
+            if body["status"] == "in_progress"
+                && m.contains_key("next_step")
+                && claimed != Some(cx.session.as_str())
+            {
+                return false;
+            }
             m.iter().all(|(k, v)| match k.as_str() {
                 "status" | "title" | "body" | "certainty" | "area" => {
                     cur.get(k).unwrap_or(&Value::Null) == v

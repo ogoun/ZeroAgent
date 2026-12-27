@@ -118,6 +118,14 @@ test('active tab keeps its session and a fresh profile cannot reopen it',async({
         });
         expect(result).toEqual({status:[401,401,401],noProof:true,privateCookie:true});
         expect(outgoing).toBe(0);
+        // Each profile has its own budget. Three failures above, three
+        // remaining. Anonymous traffic cannot lock out a paired device.
+        const remaining=await other.evaluate(async()=>{
+          const statuses=[];
+          for(let i=0;i<4;i++) statuses.push((await fetch('/api/tree',{method:'POST'})).status);
+          return statuses;
+        });
+        expect(remaining).toEqual([401,401,401,429]);
         await other.close();
       }
       // The public error limit never disables the original paired tab.

@@ -3902,6 +3902,7 @@ async fn model_output(
                 &mut st.memory,
                 &mut rev.calls,
             ));
+        crate::session_notes::reuse_task(&st.task, &st.memory, &mut rev.calls);
         guard_plan_updates(deps, st, &mut rev).await?;
         st.counters.empty_turns = 0;
         st.counters.forced_required = false;
@@ -4185,6 +4186,7 @@ async fn tools_node(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopE
             )
             .await?;
         }
+        let first_card = st.memory.managed_task.is_none();
         crate::session_notes::observe(deps, st, &out);
         Box::pin(crate::session_notes::record(
             deps,
@@ -4193,6 +4195,11 @@ async fn tools_node(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopE
             Some(&out),
         ))
         .await;
+        if first_card && let Some((id, _, _)) = &st.memory.managed_task {
+            rev.nudges.push(format!(
+                "ZeroAIMemory already tracks this assignment as {id}. Progress and completion sync automatically. Do not log a duplicate task."
+            ));
+        }
         if st.setup.role == RunRole::Top && st.setup.run_mode != RunMode::Plan {
             let action = rev.calls.iter().any(|c| {
                 !matches!(c.call.name.as_str(), "plan_update" | "report_progress" | FINISH_TOOL)
