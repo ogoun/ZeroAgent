@@ -1407,6 +1407,17 @@ pub(crate) fn snapshot_route(snap: &Value) -> Result<Option<Route>, RunError> {
                 .and_then(|names| names.last())
                 .and_then(Value::as_str)
                 .map(|name| Route::One(name.to_owned()))
+        } else if let Some(selected) = scope.strip_prefix("group:counted:") {
+            let mut parts = selected.splitn(3, ':');
+            let count = parts
+                .next()
+                .and_then(|n| n.parse::<usize>().ok())
+                .filter(|n| *n >= 2);
+            let label = parts.next().filter(|s| za_operator::label(s));
+            count.zip(label).map(|(count, label)| Route::Counted {
+                count,
+                label: label.to_owned(),
+            })
         } else if scope.starts_with("lookup:") {
             Some(Route::Lookup)
         } else {
@@ -2188,6 +2199,12 @@ async fn launch(
                             "Нет зарегистрированных узлов. Проверьте «Настройки → Узлы».",
                         ))
                     })?;
+                }
+                Some(Route::Counted { .. }) => {
+                    operator_scope.as_ref().ok_or_else(||RunError::Operator(crate::interactive::copy(
+                        "The number of accessible nodes with this name, tag or group differs from your request. Check the selection and project access in Operator.",
+                        "Число доступных узлов с таким именем, меткой или группой не совпало с запросом. Проверьте выбор и доступ проекта в разделе «Оператор».",
+                    )))?;
                 }
                 Some(Route::Project) => {
                     operator_scope.as_ref().ok_or_else(|| {

@@ -77,6 +77,11 @@ pub struct Work {
 pub struct MemoryState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work: Option<Work>,
+    /// Only the card created by this run, with its last acknowledged revision and step.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub managed_task: Option<(String, u64, String)>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub explicit_task: bool,
     /// Непрозрачный отпечаток области явно включённых подсказок. Старые запуски без него.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recall_scope: Option<String>,
@@ -168,6 +173,10 @@ impl MemoryState {
         if !e.write || !matches!(e.outcome.as_str(), "written" | "unchanged" | "queued") {
             return;
         }
+        self.explicit_task |= e.kind.as_deref() == Some("task")
+            || e.reference
+                .as_deref()
+                .is_some_and(|id| id.starts_with("k:"));
         self.wrote = self.wrote.saturating_add(1);
         self.outcomes |= matches!(e.kind.as_deref(), Some("insight" | "changelog"));
         if let Some(id) = e.reference.as_ref().filter(|s| s.starts_with("k:")) {

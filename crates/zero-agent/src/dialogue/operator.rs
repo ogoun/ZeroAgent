@@ -64,7 +64,11 @@ impl History {
             (None, Some(t)) => Some(t.route.clone()),
             // A service question in a project conversation stays within
             // the project. Global discovery has a different audience.
-            (Some(Route::Lookup), Some(t)) if t.route == Route::Project => Some(Route::Project),
+            (Some(Route::Lookup), Some(t))
+                if matches!(t.route, Route::Project | Route::Counted { .. }) =>
+            {
+                Some(t.route.clone())
+            }
             (Some(Route::Missing), Some(t))
                 if matches!(t.route, Route::One(_)) && !direct::replacement(task) =>
             {
@@ -121,7 +125,7 @@ impl History {
     ) -> Result<PriorDialogue, RunError> {
         self.recent.clear();
         // Never relax model, trust or memory isolation when the roster grows.
-        let project = matches!(route, Route::Project);
+        let project = matches!(route, Route::Project | Route::Counted { .. });
         let scope = cx.scope(project);
         let previous_scope = cx.scope_for(self.source(&cx)?, project);
         // A name and a unique tag can identify the same enrollment. Carry
@@ -131,7 +135,7 @@ impl History {
             .map(|t| (t.turns, t.parents, t.gap, t.root));
         let explicit = matches!(
             direct::route(task),
-            Some(Route::One(_) | Route::Project | Route::Lookup)
+            Some(Route::One(_) | Route::Project | Route::Counted { .. } | Route::Lookup)
         );
         if self.operator.as_ref().is_some_and(|t| {
             t.scope != previous_scope || &t.route != route || !binding.continues(&t.binding)
@@ -184,7 +188,7 @@ impl History {
         task: &str,
         root: Option<RunId>,
     ) {
-        let scope = cx.scope(matches!(route, Route::Project));
+        let scope = cx.scope(matches!(route, Route::Project | Route::Counted { .. }));
         if let Some(thread) = self.operator.as_mut()
             && thread.scope == scope
             && &thread.route == route

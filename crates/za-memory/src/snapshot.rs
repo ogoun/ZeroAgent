@@ -148,6 +148,115 @@ fn eligible(v: &Value, id: &str, space: &str, sid: &str, rev: u64, now: jiff::Ti
             .is_some_and(|until| until > now)
 }
 
+fn direct_gateway(m: &ZamMemory) -> WriteGateway {
+    let p = m.parts();
+    WriteGateway::new(GatewayParts {
+        link: m.link(),
+        binding: p.binding.clone(),
+        masker: p.masker.clone(),
+        queue: Arc::new(crate::gateway::DirectQueue::new(m.link())),
+        store: p.store.clone(),
+    })
+}
+
+pub(crate) async fn sync_work(m: &ZamMemory, card: za_core::memory::WorkTask) -> NoteOutcome {
+    let mut out = NoteOutcome::default();
+    let Some((_, true)) = m.access() else {
+        return out;
+    };
+    if m.parts().binding.solution.is_none() || m.note_permissions() != (true, true) {
+        return out;
+    }
+    match write_work(m, card).await {
+        Ok((id, rev)) => {
+            out.revisions.insert(id, rev);
+            out.sent = true;
+        }
+        Err(reason) => out.warnings.push(reason.into()),
+    }
+    out
+}
+
+async fn write_work(
+    m: &ZamMemory,
+    card: za_core::memory::WorkTask,
+) -> Result<(String, u64), &'static str> {
+    if !m.link().available().await {
+        return Err("task_unavailable");
+    }
+    let p = m.parts();
+    let run = card.run;
+    let sid = session_id(&p.binding.project_id, run);
+    let gateway = direct_gateway(m);
+    let mut cx = WriteCx {
+        run,
+        session: sid.clone(),
+        key: EffectKey(format!("za-work-{run}")),
+        untrusted: true,
+        origins: Vec::new(),
+        area: p.binding.area.clone(),
+        deadline: Some(std::time::Instant::now() + SESSION_LIMIT),
+        scope_global: false,
+    };
+    let mask = p.masker.current();
+    let title = mask
+        .mask(&card.title)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(144)
+        .collect::<String>();
+    let next = mask
+        .mask(card.next.trim())
+        .chars()
+        .take(500)
+        .collect::<String>();
+    if title.is_empty() || !matches!(card.status, "in_progress" | "blocked" | "done") {
+        return Err("task_invalid");
+    }
+    let (reference, rev) = if let Some(current) = card.current {
+        current
+    } else {
+        // Stable key and payload across a crash between creation and checkpoint.
+        // Never adopt a revision somebody else has edited on the server.
+        let op = WriteOp::Log(
+            json!({"kind":"task","title":title,"body":format!("ZeroAgent · s:{sid}"),"data":{}}),
+        );
+        match gateway.write(op, &cx).await {
+            Ok(
+                WriteOutcome::Written {
+                    reference, rev: 1, ..
+                }
+                | WriteOutcome::Unchanged { reference, .. },
+            ) => (reference, 1),
+            _ => return Err("task_create_failed"),
+        }
+    };
+    let id = reference
+        .strip_prefix("k:")
+        .filter(|s| s.len() == 26 && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .ok_or("task_invalid")?;
+    let rev = i64::try_from(rev)
+        .ok()
+        .filter(|v| *v > 0)
+        .ok_or("task_invalid")?;
+    cx.key = EffectKey(format!("za-work-{run}-{id}-{rev}"));
+    let op = WriteOp::Patch {
+        id: id.to_owned(),
+        rev,
+        body: json!({"next_step":next,"status":card.status}),
+    };
+    match gateway.write(op, &cx).await {
+        Ok(WriteOutcome::Written {
+            reference: target,
+            rev: new,
+            ..
+        }) if target == reference && new == rev.saturating_add(1) => Ok((reference, new as u64)),
+        _ => Err("task_update_failed"),
+    }
+}
+
 async fn checkpoint(
     m: &ZamMemory,
     run: RunId,
@@ -189,13 +298,7 @@ async fn checkpoint(
     if v["data"]["next_step"].as_str() == Some(next.as_ref()) {
         return Ok(None);
     }
-    let gateway = WriteGateway::new(GatewayParts {
-        link: m.link(),
-        binding: p.binding.clone(),
-        masker: p.masker.clone(),
-        queue: Arc::new(crate::gateway::DirectQueue::new(m.link())),
-        store: p.store.clone(),
-    });
+    let gateway = direct_gateway(m);
     let w = WriteCx {
         run,
         session: sid.to_owned(),

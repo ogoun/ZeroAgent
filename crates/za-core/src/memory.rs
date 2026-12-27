@@ -319,6 +319,15 @@ pub struct CommandNote {
     pub failed: bool,
 }
 
+/// A runtime-owned card, never a task inferred from search results.
+pub struct WorkTask {
+    pub run: RunId,
+    pub title: String,
+    pub next: String,
+    pub current: Option<(String, u64)>,
+    pub status: &'static str,
+}
+
 /// A model turn in the project journal. No reasoning, shell arguments or raw tool output.
 pub struct JournalTurn {
     pub run: RunId,
@@ -568,6 +577,9 @@ pub trait MemoryPort: Send + Sync {
     /// Persist the safe projection separately from the execution journal.
     fn journal_turn(&self, _turn: JournalTurn) -> BoxFuture<'_, ()> {
         Box::pin(async {})
+    }
+    fn sync_work(&self, _card: WorkTask) -> BoxFuture<'_, NoteOutcome> {
+        Box::pin(async { NoteOutcome::default() })
     }
 
     /// Снимок сессии (D149).

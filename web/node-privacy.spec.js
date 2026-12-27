@@ -37,7 +37,7 @@ test('cloud checks keep Operator receipts, withhold risky arguments and never re
     const tool={index:0,id:'case'+n,type:'function',function:{name:'operator_task',arguments:JSON.stringify(args)}};
     // A real block outside the paired arguments/results must still explain
     // what happens to previously issued jobs. No data leaves this fixture.
-    if(n===5)return send(address,tool);
+    if(n===5)return send('0000 0000 0000 0000',tool);
     return tool;
   },async({cwd,ready})=>{
     // The model fixture shares this event loop. A synchronous worker can
@@ -114,7 +114,7 @@ test('cloud checks keep Operator receipts, withhold risky arguments and never re
     await ask('Проверь инвентарь узла lab');
     await expect(page.locator('.feed')).toContainText('Пауза (privacy)');
     await expect(page.locator('.feed')).toContainText('Оператор → Задания');
-    await expect(page.locator('.feed')).toContainText('адрес электронной почты');
+    await expect(page.locator('.feed')).toContainText('номер документа или карты');
     expect(requests).toHaveLength(5);
   },{script:true,trusted:null,operatorListen:'127.0.0.1:0',cloudFilter:true});
 });

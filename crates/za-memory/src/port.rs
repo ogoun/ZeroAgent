@@ -1041,6 +1041,13 @@ impl MemoryPort for ZamMemory {
         Box::pin(self.queue_turn(turn))
     }
 
+    fn sync_work(
+        &self,
+        card: za_core::memory::WorkTask,
+    ) -> BoxFuture<'_, za_core::memory::NoteOutcome> {
+        Box::pin(crate::snapshot::sync_work(self, card))
+    }
+
     fn session_note(
         &self,
         run: RunId,

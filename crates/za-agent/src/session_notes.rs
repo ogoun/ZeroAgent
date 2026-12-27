@@ -11,6 +11,8 @@ use za_core::memory::{MemoryLevel, SessionNote, TaskStep};
 use za_llm::{Message, Part, Role, normalize::CallSource};
 use za_protocol::{Actor, EventKind, Seq, Tier, snapshot_trigger};
 
+mod work;
+
 fn active(st: &LoopState) -> bool {
     st.trusted && st.memory.full() && !st.memory.legacy(st.ctx.step())
 }
@@ -458,6 +460,9 @@ pub(crate) async fn record(
         partial,
     };
     deps.memory.journal_turn(turn).await;
+    if let Some(out) = out {
+        work::observe(deps, st, msg, out).await;
+    }
 }
 
 async fn handoff(deps: &LoopDeps, st: &LoopState, trigger: &str) -> Option<String> {
@@ -530,6 +535,9 @@ async fn handoff(deps: &LoopDeps, st: &LoopState, trigger: &str) -> Option<Strin
         field("reason"),
         st.turn
     ));
+    if let Some((id, _, _)) = &st.memory.managed_task {
+        lines.push(format!("Work task {id}"));
+    }
     if !st.memory.task_revs.is_empty() {
         lines.push(format!(
             "Tasks {}",
@@ -572,6 +580,12 @@ pub(crate) async fn send_status(
             close(deps, st.run).await;
         }
         return;
+    }
+    if matches!(
+        trigger,
+        snapshot_trigger::STOP | snapshot_trigger::SESSION_END
+    ) {
+        work::finish(deps, st, trigger, complete).await;
     }
     let candidate = candidate(deps, st, trigger).await;
     if trigger == snapshot_trigger::MANUAL && candidate.is_none() {

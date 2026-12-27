@@ -21,6 +21,17 @@ impl SavedRoster {
             .strip_prefix("group:")
             .or_else(|| scope.strip_prefix("lookup:"))
             .unwrap_or(scope);
+        let group = if let Some(selected) = group.strip_prefix("counted:") {
+            let Some((_, rest)) = selected.split_once(':') else {
+                return Ok(None);
+            };
+            let Some((_, group)) = rest.split_once(':') else {
+                return Ok(None);
+            };
+            group
+        } else {
+            group
+        };
         let (digest, aliases) = if let Some((digest, hash)) = group.split_once(':') {
             if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
                 return Ok(None);
@@ -92,6 +103,12 @@ impl Roster {
         let hash = store.put_blob(aliases.as_bytes()).await?;
         let prefix = match route {
             Some(super::super::direct::Route::Lookup) => "lookup:",
+            Some(super::super::direct::Route::Counted { count, label }) => {
+                return Ok(format!(
+                    "group:counted:{count}:{label}:{version}:{}",
+                    hash.0
+                ));
+            }
             Some(super::super::direct::Route::Project) => "group:",
             _ => "",
         };
@@ -169,6 +186,60 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[tokio::test]
+    async fn quantified_request_restricts_every_wildcard_and_survives_resume() {
+        use crate::operator::direct::{Route, route};
+        let expected = Route::Counted {
+            count: 2,
+            label: "proxmox".into(),
+        };
+        for prompt in [
+            "Оба узла proxmox полностью обновлены и настроены?",
+            "Проверь на обоих узлах с меткой Proxmox",
+            "Check both Proxmox nodes",
+            "Check 2 nodes tagged proxmox",
+        ] {
+            assert_eq!(route(prompt), Some(expected.clone()), "{prompt}");
+        }
+        assert_eq!(
+            route("Проверь статус узла proxmox"),
+            Some(Route::One("proxmox".into()))
+        );
+        for n in [1, 2, 3] {
+            let mut rows = nodes(n + 1);
+            for item in rows.values_mut().take(n) {
+                item.details.tags.push("Proxmox".into());
+            }
+            let allowed = super::super::restrict_label(&mut rows, "proxmox", 2);
+            assert_eq!(allowed.is_some(), n == 2);
+            if n != 2 {
+                continue;
+            }
+            let dir = std::env::temp_dir().join(format!("roster-{}", za_protocol::RunId::new()));
+            std::fs::create_dir(&dir).unwrap();
+            {
+                let store = ProjectStore::open(&dir).unwrap();
+                let hash = digest("same-project", "trust", &rows).unwrap();
+                let scope = roster(rows)
+                    .scope(&store, hash.clone(), Some(&expected))
+                    .await
+                    .unwrap();
+                let snap = serde_json::json!({"operator_scope":scope,"frozen":{"tools":[{"name":"operator_task"}]}});
+                assert_eq!(
+                    crate::run::snapshot_route(&snap).unwrap(),
+                    Some(expected.clone())
+                );
+                let saved = SavedRoster::load(&store, &snap).await.unwrap().unwrap();
+                assert_eq!(saved.digest, hash);
+                let mut live = nodes(4);
+                saved.restrict(&mut live);
+                assert_eq!(live.len(), 2);
+                assert!(!live.contains_key("node-03"));
+            }
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 
     fn roster(nodes: Members) -> Roster {

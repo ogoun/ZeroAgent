@@ -271,6 +271,10 @@ impl OpenPlan {
             })
     }
 
+    pub(crate) fn completed(&self) -> bool {
+        self.pending.is_empty() && !self.missing && !self.partial_answer
+    }
+
     pub(crate) fn accepts_revision(&self, arguments: &serde_json::Value) -> bool {
         let Some(items) = arguments["items"]
             .as_array()

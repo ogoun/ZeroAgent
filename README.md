@@ -438,6 +438,8 @@ After an external file read, the task continues. Subsequent step text and the fi
 
 For a fleet, give the project access to the intended nodes. In **Operator**, verify the group, node overrides and **No confirmation** setting before leaving. An individual confirmation rule takes priority. Test a small group first. Ask the agent to check each result, continue independent work if one node fails and list unresolved nodes. Critical actions, explicit rules, changed access, missing information and budgets can still require intervention. The agent can try direct tools when it cannot verify shell syntax. Keep bfg and its model available.
 
+**Select a specific number of nodes.** For example, “Check both nodes tagged lab” targets the two accessible nodes that share this label. With one or three matches, bfg asks you to check the selection before it sends work. The group stays within project permissions. A singular request still requires a unique name or tag.
+
 For independent group commands, explicitly allow partial progress. The model can set `independent: true` on `operator_task`. The controller then queues work on eligible nodes and records busy or offline nodes as skipped. A skipped node stays skipped if it reconnects. Ask for a separate follow-up on those nodes. A missing receipt is an unknown outcome. Never retry a change on that basis. By default a group command is queued for the whole selection or for none of it. This guarantees atomic scheduling only. For changes that require downtime, handle one node at a time with a recovery plan.
 
 Package, service, service path and TCP listener checks already report a result for each selected node. They ignore a redundant `independent: true`. If ZeroAgent reports invalid arguments before dispatch, the agent can correct that call within the original scope. For a job that was already submitted, check its receipt before taking further action.
@@ -668,6 +670,8 @@ Inspect recorded activity with `bfg memory activity --project . --json`. Review 
 Open **Memory history** or run `/memory activity` to check a tool failure. The reason next to **Declined** can indicate invalid arguments, a missing attachment search, a connection issue or an access problem. Missing and inaccessible references share a single message. Later successful retries have their own rows. In JSON, the optional `refusal` field contains a code. Older events may have no code.
 
 ### Continue work across restarts
+
+**Task cards in ZeroAIMemory.** With full access in a trusted linked project, bfg creates a task for a new assignment when the first plan, progress report or work action succeeds. The task shows the current step. Pausing and resuming keeps its ID. A successful run with no outstanding steps or unconfirmed Operator jobs closes it. Each independent run has its own card. A chat answer alone creates no task. The agent respects read-only access, disabled checkpoints, private work and explicit task selection. Session snapshots and task cards are separate.
 
 In a trusted project with **Full memory** enabled (`/memory full`), type **Continue** in a new chat. A single compatible local pause reopens the original run. If several runs match, choose by goal, date and ID. In the terminal, enter `?1` to see the first candidate in detail. A model or mode change, or an unconfirmed Operator action, requires a choice. Use `/resume` for manual selection and `/history` for completed conversations. Use `/new` before an unrelated request.
 
@@ -924,6 +928,8 @@ bfg operator run --recipes C:\ProgramData\bfg\recipes.toml
 #### Reading Operator results
 
 For a group check, the action card shows how many nodes returned a successful result on the current page. Expand it to see the affected names and reasons. If a Debian or Ubuntu worker reports that the built-in APT check is unsupported, ZeroAgent automatically checks the distribution ID, codename and Python APT modules on that node when its console allows the diagnostic. It also tries `apt list --upgradable` against the local index. This count includes all candidates and may include held packages. It cannot establish which security patches can be installed. If no count is available, the result stays unknown.
+
+**Cloud privacy.** In ordinary messages and text results, bfg replaces email addresses and telephone numbers with `[contact withheld]` in the cloud copy. The local original stays intact. A match does not establish whether the address is public. Use a local model if the exact value is needed. The final check still covers credentials, attachments, tool arguments and provider metadata.
 
 The Operator runs commands on the node. A cloud model can receive node names, status and command output. Before sending the next request, ZeroAgent checks both the earlier Operator call and its result. For example, a systemd name like `demo@lab.service` resembles an email address. ZeroAgent can omit the name from both places and still report whether the service is running. If either command output stream fails the check, ZeroAgent withholds both streams for that node. It flags omissions and keeps safe fields such as the exit code, job reference and other nodes’ results. The full request must still pass the final check. Use a local model for tasks whose output must stay local.
 

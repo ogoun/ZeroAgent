@@ -35,7 +35,7 @@ for(const privacy of [false,true])test(privacy
     if(!privacy||requests!==2)return tool;
     // Force a real cloud pause outside the paired arguments and receipt.
     res.writeHead(200,{'Content-Type':'text/event-stream'});
-    for(const delta of [{role:'assistant',content:'synthetic@example.invalid'},{tool_calls:[tool]},{}]){
+    for(const delta of [{role:'assistant',content:'0000 0000 0000 0000'},{tool_calls:[tool]},{}]){
       const finish_reason=Object.keys(delta).length?null:'tool_calls';
       res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
     }

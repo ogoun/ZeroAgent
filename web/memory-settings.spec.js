@@ -63,12 +63,32 @@ const fixture=async()=>{
         return res.end(JSON.stringify(state.first));
       }
     }
+    if(ok&&state.managed&&req.url==='/api/v1/entries/'+state.managed.id){
+      res.setHeader('content-type','application/json');
+      if(req.method==='PATCH'){
+        let payload='';
+        for await(const part of req)payload+=part;
+        const patch=JSON.parse(payload);
+        if(Number(req.headers['if-match']?.replaceAll('"',''))!==state.managed.rev){
+          res.writeHead(409);
+          return res.end('{}');
+        }
+        state.managed.rev++;
+        state.managed.status=patch.status;
+        state.managed.data.next_step=patch.next_step;
+      }
+      return res.end(JSON.stringify(state.managed));
+    }
     const entry=req.method==='POST'&&req.url.endsWith('/entries');
     if(ok&&(entry||req.method==='PUT'&&req.url.endsWith('/snapshot'))){
       let payload='';
       for await(const part of req)payload+=part;
       (entry?state.entries:state.snapshots).push({path:req.url,solution:req.headers['x-zam-solution'],body:JSON.parse(payload)});
       res.writeHead(entry?201:200,{'content-type':'application/json'});
+      if(entry&&state.entries.at(-1).body.kind==='task'){
+        state.managed={kind:'task',space_id:solution.space_id,id:'01JQABTTS87A8Z47YSHH2GH57T',rev:1,status:'open',data:{}};
+        return res.end(JSON.stringify(state.managed));
+      }
       return res.end(JSON.stringify(entry?{kind:'insight',id:'01JQABTTS87A8Z47YSHH2GH57S',rev:1}:{}));
     }
     if(ok&&req.method==='GET'&&req.url.startsWith('/api/v1/sessions/')){
@@ -392,14 +412,15 @@ test('node chat uses selected memory, writes in this solution and keeps local to
         expect(names.includes('memory_log')).toBe(mode==='full');
         expect(JSON.stringify(messages).includes('FROST-ORCHARD-731')).toBe(mode!=='off');
         expect(state.recalls.length>count).toBe(mode!=='off');
-        expect(state.entries).toHaveLength(1);
+        expect(state.entries.map(e=>e.body.kind).sort()).toEqual(['insight','task']);
         expect(state.snapshots.filter(s=>s.body.trigger==='session_end')).toHaveLength(1);
       }
       expect(reqs[2].messages.at(-1).content).toContain(marker);
       expect(state.snapshots.some(s=>s.body.trigger==='stop')).toBe(true);
       expect(state.sessions.every(s=>s===srv.solution.agent_solution_id)).toBe(true);
       expect(state.entries[0].solution).toBe(srv.solution.agent_solution_id);
-      expect(state.entries[0].body.title).toBe('Проверка консоли');
+      expect(state.entries.find(e=>e.body.kind==='insight').body.title).toBe('Проверка консоли');
+      expect(state.managed.status).toBe('done');
       expect(state.snapshots.at(-1).body.data.commands).toEqual([{cmd:'operator_task command',failed:false}]);
       expect(JSON.stringify([state.snapshots,state.entries,state.recalls])).not.toContain(marker);
     },{script:true,memory:srv,operatorListen:'127.0.0.1:0'});
@@ -1090,4 +1111,49 @@ test('address edited in the UI, protected token, restart, no command or echo',as
     expect(leaks).toEqual([]);expect(errors).toEqual([]);
     await close();
   }finally{if(child?.exitCode===null)child.kill();a.stop();b.stop();model.closeAllConnections();model.close()}
+});
+
+
+test('full memory publishes an unlinked plan before the next reply and resumes the same card',async({page},info)=>{
+  test.setTimeout(50000);
+  const srv=await fixture(), state=srv.state;
+  state.features=['m6','snapshot','recall_timeout'];
+  const prompt='Проверь оба примера и сообщи результат';
+  const step='Check both examples';
+  const send=async text=>{
+    const input=page.getByLabel('Задача',{exact:true});
+    await input.fill(text);await input.press('Enter');
+  };
+  const button=name=>page.getByRole('button',{name,exact:true});
+  let n=0;
+  try {
+    await withLocalModel(page,info,(_,res)=>{
+      ++n;
+      if(n===1||n===3)return {index:0,id:'case'+n,type:'function',function:{name:'plan_update',
+        arguments:JSON.stringify({items:[{step,status:n===1?'in_progress':'completed'}]})}};
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      if(n===2){res.write(': pending\n\n');return;}
+      for(const [delta,finish_reason] of [[{role:'assistant',content:'VERIFIED'},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    },async({ready})=>{
+      await send('/memory full');await button('Да (y)').click();await ready();
+      await send(prompt);
+      await expect.poll(()=>n,{timeout:15000}).toBe(2);
+      expect(state.managed).toMatchObject({status:'in_progress',rev:2,data:{next_step:step}});
+      expect(state.entries[0].body.title).toBe(prompt);
+      const id=state.managed.id;
+      await button('Пауза').click();await ready();
+      expect(state.managed.status).toBe('in_progress');
+      expect(state.snapshots.at(-1).body.data.compact_summary).toContain('k:'+id);
+      await send('/resume');
+      const row=page.locator('.choices details');
+      await row.locator('summary').click();
+      await row.getByRole('button',{name:/Продолжить/}).click();
+      await expect(page.locator('.feed')).toContainText('VERIFIED');
+      await ready();
+      expect(state.entries).toHaveLength(1);
+      expect(state.managed).toMatchObject({status:'done',rev:3,id});
+    },{script:true,memory:srv});
+  }finally{srv.stop()}
 });

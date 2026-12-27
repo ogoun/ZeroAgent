@@ -733,11 +733,35 @@ async fn start_cloud(base: &str, name: &str, o: GatewayOptions) -> Gateway {
 }
 
 #[tokio::test]
+async fn cloud_receives_the_decorator_and_no_contact_values() {
+    let srv = openrouter_server(vec![Reply::Json(429, json!({"error":{"message":"slow"}}))]).await;
+    let g = start_cloud(&srv.base_url, "contacts", opts_no_retry()).await;
+    let prompt = "import torch\n@torch.no_grad()\nКонтакты person@example.invalid телефон +7 (000) 000-00-00";
+    let err = g
+        .stream(call_on("cloud", RunId::new(), prompt))
+        .await
+        .unwrap()
+        .collect()
+        .await
+        .unwrap_err();
+    assert_eq!(err.class, ErrorClass::RateLimited);
+    let sent = srv.requests("POST /chat/completions");
+    assert_eq!(sent.len(), 1);
+    let text = String::from_utf8(sent[0].body.clone()).unwrap();
+    assert!(text.contains("@torch.no_grad()"));
+    assert_eq!(text.matches("[contact withheld]").count(), 2);
+    assert!(!text.contains("example.invalid") && !text.contains("000-00-00"));
+}
+
+#[tokio::test]
 async fn privacy_stops_before_cloud_request_without_affecting_the_next_call() {
     let srv = openrouter_server(vec![Reply::Json(429, json!({"error":{"message":"slow"}}))]).await;
     let g = start_cloud(&srv.base_url, "privacy", opts_no_retry()).await;
-    let mail = ["person", "example.invalid"].join("@");
-    for text in [&mail[..], "телефон +7 (000) 000-00-00"] {
+    for text in [
+        "password=sample_value",
+        "password=person@example.invalid",
+        "0000 0000 0000 0000",
+    ] {
         let err = g
             .stream(call_on("cloud", RunId::new(), text))
             .await

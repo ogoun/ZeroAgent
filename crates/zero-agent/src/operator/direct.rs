@@ -25,6 +25,7 @@ pub(crate) use select::{choose, replacement};
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Route {
     One(String),
+    Counted { count: usize, label: String },
     Project,
     Lookup,
     // A reference to a single managed node without a selector. Only an
@@ -69,6 +70,9 @@ pub(crate) fn route(task: &str) -> Option<Route> {
             )\b",
         ).unwrap()
     });
+    if let Some(selected) = select::counted(task) {
+        return Some(selected);
+    }
     let named_group = NAMED_GROUP.is_match(task);
     let group = named_group || GROUP.is_match(task);
     let mut found = ONE.captures_iter(task);

@@ -151,6 +151,30 @@ impl Drop for Candidate {
         }
     }
 }
+// On Windows a reader can briefly pin a newly probed executable's parent
+// directory. Retry only the staging rename, before touching the installed file.
+#[cfg(windows)]
+fn publish_stage(stage: &Path, target: &Path) -> Result<()> {
+    for delay in [0, 50, 100, 200, 400, 800, 800, 800, 800] {
+        if delay > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+        }
+        if target.try_exists().map_err(|_| "storage")? {
+            return Err("changed");
+        }
+        match fs::rename(stage, target) {
+            Ok(()) => return Ok(()),
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => continue,
+            Err(_) => return Err("storage"),
+        }
+    }
+    Err("locked")
+}
+#[cfg(not(windows))]
+fn publish_stage(stage: &Path, target: &Path) -> Result<()> {
+    fs::rename(stage, target).map_err(|_| "storage")
+}
+
 impl Candidate {
     fn binary(&self) -> PathBuf {
         self.stage.join(self.exe.file_name().expect("checked"))
@@ -202,7 +226,15 @@ impl Candidate {
         {
             return Err("changed");
         }
-        fs::rename(&self.stage, &target).map_err(|_| "storage")?;
+        publish_stage(&self.stage, &target)?;
+        #[cfg(windows)]
+        if !program.matches(&target.join("next"))
+            || !program.matches(&target.join(self.exe.file_name().ok_or("storage")?))
+            || fingerprint(&self.exe)? != self.initial
+        {
+            let _ = fs::rename(&target, &self.stage);
+            return Err("changed");
+        }
         if update::switch(&self.exe, &target.join("next"), &backup).is_err() {
             if self.exe.exists() && !backup.exists() {
                 let _ = fs::rename(&target, &self.stage);
@@ -270,6 +302,33 @@ impl Switch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn stage_waits_for_a_short_lived_windows_reader() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("stage-{}", za_protocol::RunId::new()));
+        fs::create_dir(&dir).unwrap();
+        let stage = dir.join("pending");
+        let target = dir.join("installed");
+        fs::create_dir(&stage).unwrap();
+        let reader = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(3)
+            .custom_flags(0x02000000)
+            .open(&stage)
+            .unwrap();
+        assert!(fs::rename(&stage, &target).is_err());
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(140));
+            drop(reader);
+        });
+        publish_stage(&stage, &target).unwrap();
+        release.join().unwrap();
+        assert!(target.is_dir());
+        assert_eq!(publish_stage(&stage, &target), Err("changed"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[cfg(windows)]
     #[test]
     fn windows_sharing_violation_can_be_retried_without_changing_the_exe() {

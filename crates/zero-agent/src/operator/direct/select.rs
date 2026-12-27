@@ -118,3 +118,40 @@ pub(crate) fn choose(home: &Path, task: &str) -> std::io::Result<Option<String>>
         return Ok(Some(selected));
     }
 }
+
+// In Russian "узла" is both singular genitive and the form after "оба".
+// Resolve an explicit quantity before parsing singular selectors.
+pub(super) fn counted(task: &str) -> Option<super::Route> {
+    use super::Route;
+    static PATTERN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"(?ix)\b(оба|обоих|обоим|обоими|два|двух|двум|двумя|три|тр[её]х|both|two|three|[0-9]+)\s+
+            (?:
+                (?:узла|узлов|узлах|узлам|узлами|сервера|серверов|серверах|хоста|хостов|хостах|nodes|hosts|servers)
+                (?:\s+(?:с\s+меткой|по\s+метке|из\s+группы|tagged|with\s+tag))?\s+[«"'“\x60@]?([a-z0-9_-]+)
+                |([a-z0-9_-]+)\s+(?:nodes|hosts|servers)
+            )\b"#).unwrap()
+    });
+    let mut hits = PATTERN.captures_iter(task);
+    let first = hits.next()?;
+    let count = match first[1].to_lowercase().as_str() {
+        "три" | "трех" | "трёх" | "three" => 3,
+        n if n.as_bytes()[0].is_ascii_digit() => n.parse::<usize>().ok()?,
+        _ => 2,
+    };
+    let token = first.get(2).or_else(|| first.get(3))?;
+    let label = token.as_str().to_ascii_lowercase();
+    let tail = &task[token.end()..];
+    if count < 2 {
+        return None;
+    }
+    if !za_operator::label(&label)
+        || hits.next().is_some()
+        || tail.starts_with(['/', '\\'])
+        || tail
+            .strip_prefix('.')
+            .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_alphanumeric()))
+    {
+        return Some(Route::Unclear);
+    }
+    Some(Route::Counted { count, label })
+}

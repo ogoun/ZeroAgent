@@ -26,14 +26,19 @@ fn blocked() -> ModelError {
 
 const EMAIL: &str = r"[\pL\pN._%+\-]+@[\pL\pN\-]+(?:\.[\pL\pN\-]+)+";
 
+const PHONE: &str = r"(?:\+[1-9][0-9]{0,2}|\b[78])[ \x{a0}.-]?\(?[0-9]{3}\)?[ \x{a0}.-]?[0-9]{3}[ \x{a0}.-]?[0-9]{2}[ \x{a0}.-]?[0-9]{2}\b";
+
+const LABELED_PHONE: &str =
+    r"(?i)\b(?:phone|mobile|телефон|моб|тел)\b[^\r\n\pL\pN]{0,10}\+?[0-9](?:[ ().-]?[0-9]){6,14}\b";
+
 fn rules() -> Result<&'static RegexSet, ModelError> {
     static RULES: OnceLock<Result<RegexSet, regex::Error>> = OnceLock::new();
     RULES.get_or_init(|| RegexSet::new([
         // Email, including internationalized addresses.
         EMAIL,
         // An international phone number or a domestic number with an area code.
-        r"(?:\+[1-9][0-9]{0,2}|\b[78])[ \x{a0}.-]?\(?[0-9]{3}\)?[ \x{a0}.-]?[0-9]{3}[ \x{a0}.-]?[0-9]{2}[ \x{a0}.-]?[0-9]{2}\b",
-        r"(?i)\b(?:phone|mobile|телефон|моб|тел)\b[^\r\n\pL\pN]{0,10}\+?[0-9](?:[ ().-]?[0-9]){6,14}\b",
+        PHONE,
+        LABELED_PHONE,
         // Identifiers in structured records and their common printed forms.
         r"(?i)\b(?:ssn|passport|паспорт|снилс|инн|tax_id|card_number|номер карты)\b[^\r\n\pL\pN]{0,10}[0-9](?:[ -]?[0-9]){5,18}\b",
         r"\b(?:[0-9]{3}-[0-9]{2}-[0-9]{4}|[0-9]{3}-[0-9]{3}-[0-9]{3} [0-9]{2}|[0-9]{4}([ -][0-9]{4}){3}|[0-9]{16})\b",
@@ -68,6 +73,96 @@ pub(super) fn omit_quoted_identifiers(text: &str) -> Option<String> {
     Some(result)
 }
 
+// A response encoded as JSON must stay parseable, even when the matched
+// text spans a field label and a quoted or numeric phone number.
+#[cfg(feature = "gateway")]
+fn mask_fields(v: &mut Value, pattern: &regex::Regex, rules: &RegexSet) {
+    match v {
+        Value::Array(items) => {
+            for item in items {
+                mask_fields(item, pattern, rules);
+            }
+        }
+        Value::Object(fields) => {
+            for (key, item) in fields {
+                let labelled = |s: &str| {
+                    let s = s.trim_start();
+                    key.len() <= 64
+                        && rules
+                            .matches(&format!("{key}:{}", &s[..s.floor_char_boundary(128)]))
+                            .matched(2)
+                };
+                if item.as_str().is_some_and(labelled)
+                    || item.as_number().is_some_and(|n| labelled(&n.to_string()))
+                {
+                    *item = Value::String("[contact withheld]".into());
+                } else {
+                    mask_fields(item, pattern, rules);
+                }
+            }
+        }
+        Value::String(s) if pattern.is_match(s) => {
+            *s = pattern
+                .replace_all(s.as_str(), "[contact withheld]")
+                .into_owned();
+        }
+        Value::Number(n) if pattern.is_match(&n.to_string()) => {
+            *v = Value::String("[contact withheld]".into());
+        }
+        _ => {}
+    }
+}
+
+/// Only ordinary message text in the cloud copy may be changed. Provider
+/// replay, tool arguments, routing identifiers and the journal stay intact.
+/// The transport still checks the exact bytes with the endpoint credentials.
+#[cfg(feature = "gateway")]
+pub(crate) fn prepare_contacts(messages: &mut [crate::Message]) {
+    use crate::{Part, Role};
+    static CONTACTS: OnceLock<Result<regex::Regex, regex::Error>> = OnceLock::new();
+    let Ok(pattern) = CONTACTS
+        .get_or_init(|| regex::Regex::new(&format!("(?:{EMAIL})|(?:{PHONE})|(?:{LABELED_PHONE})")))
+    else {
+        return;
+    };
+    let Ok(rules) = rules() else { return };
+    let check = Check {
+        rules,
+        secrets: SecretMasker::new(Vec::new()),
+        redact: &[],
+        remaining: MAX_FIELDS,
+    };
+    for msg in messages.iter_mut().filter(|m| m.role != Role::System) {
+        for part in &mut msg.parts {
+            let (Part::Text(text) | Part::ToolResult { content: text, .. }) = part else {
+                continue;
+            };
+            if text.len() > MAX_BYTES
+                || (!pattern.is_match(text) && !text.contains("\\u"))
+                || check.text(text, false).is_err()
+            {
+                continue;
+            }
+            if text.trim_start().starts_with(['{', '['])
+                && let Ok(mut v) = serde_json::from_str::<Value>(text)
+            {
+                if checked_body(&v, &[]).is_err() {
+                    mask_fields(&mut v, pattern, rules);
+                    if let Ok(bytes) = checked_body(&v, &[])
+                        && let Ok(masked) = String::from_utf8(bytes)
+                    {
+                        *text = masked;
+                    }
+                }
+                continue;
+            }
+            *text = pattern
+                .replace_all(text.as_str(), "[contact withheld]")
+                .into_owned();
+        }
+    }
+}
+
 struct Check<'a> {
     rules: &'static RegexSet,
     secrets: SecretMasker,
@@ -76,15 +171,21 @@ struct Check<'a> {
 }
 
 impl Check<'_> {
-    fn text(&self, s: &str) -> Result<(), ModelError> {
-        if self.rules.is_match(s) {
-            let category = match self.rules.matches(s).into_iter().next() {
-                Some(0) => "email",
-                Some(1 | 2) => "phone",
-                Some(3 | 4) => "identifier",
-                Some(5) => "personal",
-                Some(6 | 7) => "credential",
-                Some(8) => "attachment",
+    fn text(&self, s: &str, contacts: bool) -> Result<(), ModelError> {
+        if self.rules.is_match(s)
+            && let Some(index) = self
+                .rules
+                .matches(s)
+                .into_iter()
+                .find(|&i| contacts || i >= 3)
+        {
+            let category = match index {
+                0 => "email",
+                1 | 2 => "phone",
+                3 | 4 => "identifier",
+                5 => "personal",
+                6 | 7 => "credential",
+                8 => "attachment",
                 _ => return Err(blocked()),
             };
             return Err(detected(category));
@@ -104,13 +205,15 @@ impl Check<'_> {
         self.remaining = self.remaining.checked_sub(1).ok_or_else(blocked)?;
         match value {
             Value::String(s) => {
-                self.text(s)?;
                 // Tool arguments can themselves be serialized JSON in a string.
                 if !nested
                     && s.trim_start().starts_with(['{', '['])
                     && let Ok(v) = serde_json::from_str::<Value>(s)
                 {
+                    self.text(s, false)?;
                     self.visit(&v, true)?;
+                } else {
+                    self.text(s, true)?;
                 }
             }
             Value::Object(fields) => {
@@ -128,15 +231,21 @@ impl Check<'_> {
                     return Err(detected("attachment"));
                 }
                 for (key, v) in fields {
-                    self.text(key)?;
+                    self.text(key, true)?;
                     // JSON escapes can split the name of a sensitive field.
                     if key.len() <= 64 {
                         match v {
                             Value::String(s) => {
                                 let s = s.trim_start();
-                                self.text(&format!("{key}:{}", &s[..s.floor_char_boundary(128)]))?;
+                                // Only labelled phones need the field name. Check all
+                                // other contact patterns on the complete decoded value.
+                                let pair = format!("{key}:{}", &s[..s.floor_char_boundary(128)]);
+                                self.text(&pair, false)?;
+                                if self.rules.matches(&pair).matched(2) {
+                                    return Err(detected("phone"));
+                                }
                             }
-                            Value::Number(n) => self.text(&format!("{key}:{n}"))?,
+                            Value::Number(n) => self.text(&format!("{key}:{n}"), true)?,
                             _ => {}
                         }
                     }
@@ -174,7 +283,10 @@ pub(super) fn checked_body<B: serde::Serialize + ?Sized>(
         redact,
         remaining: MAX_FIELDS,
     };
-    check.text(text)?;
+    // A JSON newline before @torch.no_grad becomes \n@torch.no_grad.
+    // The escape's 'n' is not part of an address. Retain the wire-level
+    // credential and record checks, then inspect contacts on decoded fields.
+    check.text(text, false)?;
     let value: Value = serde_json::from_str(text).map_err(|_| blocked())?;
     check.visit(&value, false)?;
     Ok(bytes)
@@ -185,6 +297,18 @@ mod tests {
     use super::*;
     use crate::http::{CodexSession, HeaderMap, HttpTransport, SecretSource, Timeouts};
     use serde_json::json;
+
+    #[cfg(feature = "gateway")]
+    #[test]
+    fn mask_contacts_keeps_nested_results_parseable() {
+        let mut v = json!({"code":"import torch\n@torch.no_grad()", "rows":[{"phone":"1234567"},{"mobile":1234567}, {"contact":"a@example.invalid"}]});
+        let pattern =
+            regex::Regex::new(&format!("(?:{EMAIL})|(?:{PHONE})|(?:{LABELED_PHONE})")).unwrap();
+        mask_fields(&mut v, &pattern, rules().unwrap());
+        assert_eq!(v["code"], "import torch\n@torch.no_grad()");
+        assert_eq!(v.to_string().matches("[contact withheld]").count(), 3);
+        checked_body(&v, &[]).unwrap();
+    }
 
     #[test]
     fn text_tools_and_metadata_are_checked_before_serialized_bytes_leave() {
@@ -248,6 +372,24 @@ mod tests {
         assert!(checked_body(&vec![0; MAX_FIELDS], &[]).is_err());
         let invalid = std::collections::BTreeMap::from([((3, 4), "not a JSON key")]);
         assert!(checked_body(&invalid, &[]).is_err());
+    }
+
+    #[test]
+    fn escaped_line_breaks_do_not_create_contacts() {
+        let code = "import torch\n@torch.no_grad()\ndef f(): pass\r\n@torch.compile()";
+        let nested = json!({"code":code}).to_string();
+        let body = json!({"messages":[{"content":code},{"arguments":nested}]});
+        assert_eq!(
+            checked_body(&body, &[]).unwrap(),
+            serde_json::to_vec(&body).unwrap()
+        );
+        for v in [
+            json!({"phone":"1234567890"}),
+            json!({"id":"n@torch.no"}),
+            json!({"arguments":json!({"code":"\nn@torch.no"}).to_string()}),
+        ] {
+            assert!(checked_body(&v, &[]).is_err());
+        }
     }
 
     #[test]

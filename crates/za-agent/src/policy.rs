@@ -203,6 +203,10 @@ impl PolicySnapshot {
         self.permits_implicit(&["memory", "memory_update_entry"])
     }
 
+    pub(crate) fn permits_task_sync(&self) -> bool {
+        self.permits_implicit(&["memory", "memory_update_entry", "memory_log"])
+    }
+
     pub fn permits_code_sync(&self) -> bool {
         self.permits_implicit(&["memory", "memory_update_entry", "memory_code"])
     }

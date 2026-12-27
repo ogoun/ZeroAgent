@@ -422,6 +422,24 @@ fn alias_schema(nodes: &Members) -> Value {
     json!({"type":"string","description":format!("Exact name, comma-separated names, or * for all authorized nodes (with optional os and tags). Known names: {names}")})
 }
 
+// Keep even a wildcard inside the exact set authorized for this project.
+// Do not guess by prefix or silently accept fewer members than requested.
+fn restrict_label(nodes: &mut Members, label: &str, count: usize) -> Option<()> {
+    nodes.retain(|name, m| {
+        name.eq_ignore_ascii_case(label)
+            || m.details
+                .tags
+                .iter()
+                .any(|tag| tag.eq_ignore_ascii_case(label))
+            || m.details
+                .management
+                .group
+                .as_deref()
+                .is_some_and(|g| g.eq_ignore_ascii_case(label))
+    });
+    (nodes.len() == count).then_some(())
+}
+
 pub(crate) struct Registration {
     pub version: String,
     pub roster: Roster,
@@ -440,11 +458,14 @@ pub(crate) fn register(
     let id = crate::home::project_id(project).ok()?;
     let db = Registry::open(home, false).ok()?;
     let lookup = route == Some(&super::direct::Route::Lookup);
-    let nodes = if lookup {
+    let mut nodes = if lookup {
         super::probe::registered(&db.enrolled().ok()?)
     } else {
         members(&db.project(&id).ok()?, &id, &trust)
     };
+    if let Some(super::direct::Route::Counted { count, label }) = route {
+        restrict_label(&mut nodes, label, *count)?;
+    }
     if nodes.is_empty() {
         return None;
     }

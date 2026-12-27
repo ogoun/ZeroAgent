@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.0.10] - 2026-12-27
+
+- Full project memory creates a task for new work, records the current step and keeps the same card across a pause. Updates check the known revision and respect explicit task selection.
+- Cloud requests check decoded contact fields. A Python decorator after a newline no longer looks like an email address. Ordinary messages and text results mask contacts in the outbound copy.
+- Counted requests such as “both nodes tagged lab” run within the exact matching project roster. The selection survives resume. An ambiguous singular target still needs clarification.
+- Windows updates retry temporary directory locks after verifying a staged build and before switching the installed executable.
+
 ## [0.0.9] - 2026-12-27
 
 - Package, service, service path and TCP listener checks accept a redundant `independent` flag. Each selected node retains its own result, including busy and offline nodes.
