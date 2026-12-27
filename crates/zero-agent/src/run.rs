@@ -2384,7 +2384,7 @@ async fn launch(
                     {
                         TaskIntent::Linked
                     } else {
-                        TaskIntent::Request
+                        TaskIntent::Request(n.attachment.is_none().then_some(n.task.as_str()))
                     };
                     d.history.prepare(run, context, intent).await?
                 }

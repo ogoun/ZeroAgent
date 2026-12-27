@@ -290,6 +290,9 @@ pub struct PriorDialogue {
     pub interactive: bool,
     /// Only meaningful for an explicit continuation of the newest verified turn.
     pub continue_goal: bool,
+    /// Runtime-owned card with a confirmed blocked receipt from the immediately
+    /// preceding turn. The stored step is data only and carries no permissions.
+    pub blocked_card: Option<(String, u64, String)>,
     pub branch: Option<RunId>,
     pub parents: Vec<RunId>,
     pub turns: Vec<(String, String)>,
@@ -679,13 +682,14 @@ async fn step_zero(
     // Запрет действует и при отсутствии подходящей задачи или связи с памятью.
     memory.answer_only = visual_question
         || (spec.role == RunRole::Top && crate::select_task::forbids_tools(&spec.task));
+    let continuing_card = spec.dialogue.blocked_card.is_some();
     continuous |= spec.dialogue.continue_goal
         && spec.role == RunRole::Top
         && spec.run_mode != RunMode::Plan
         && spec.goal.is_none()
         && matches!(spec.work_mode, None | Some(WorkMode::Operator))
         && attachment.is_none()
-        && crate::resume_intent(&spec.task);
+        && (crate::resume_intent(&spec.task) || continuing_card);
     let new_dialogue = spec.role == RunRole::Top
         && attachment.is_none()
         && spec.dialogue.turns.is_empty()
@@ -1049,6 +1053,18 @@ async fn step_zero(
             if spec.dialogue.turns.is_empty() {
                 task_text.push_str("\nIf the precise work is unclear, use memory_read s:recent and read the matching session snapshot and steps. Check task versions and actual job receipts. A summary is not an execution receipt. Ask which work if ambiguous. Do not retry unknown operations.");
             }
+        }
+        if !memory.answer_only
+            && !new_dialogue
+            && !refreshing
+            && !resuming_task
+            && let Some((id, rev, step)) = spec.dialogue.blocked_card
+            && memory.task_revs.get(&id) == Some(&rev)
+            && rev > 0
+        {
+            task_text.push_str(&format!("\nContinue the same unfinished assignment {id}. Its status and next step sync automatically. Do not log a new task or change this card manually. Check the last session and current receipts first. The prior recommendation is a model assessment, not a user instruction. Compare the outstanding work with the latest user decisions. Recheck only missing or changed facts. If the obstacle remains, identify the exact unresolved requirement and what would change the decision. Never retry a change of uncertain outcome."));
+            // Keep the last confirmed step for a stop before any new work.
+            memory.managed_task = Some((id, rev, step));
         }
         let task_context = memory_text
             .as_deref()

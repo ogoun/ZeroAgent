@@ -386,6 +386,53 @@ test('real server: one assignment, lost PATCH reply, duplicate log and completio
   });
 });
 
+test('real server: repeated blocked work keeps a single card and reads the session with it',async({page},info)=>{
+  test.setTimeout(90000);
+  await isolatedMemory(info, async({api,path,memory})=>{
+    const tasks=async()=> (await (await api(path+'?kind=task')).json()).items;
+    const title='Verify the source archive. Publish the release.';
+    let card,stage=0,turn=0,receipt;
+    const first=[];
+    await withLocalModel(page,info,(messages,res)=>{
+      const n=++turn;
+      if(n===1)first.push(JSON.stringify(messages));
+      const call=(name,args)=>({index:0,id:'case'+stage+'_'+n,type:'function',function:{name,arguments:JSON.stringify(args)}});
+      const plan=status=>call('plan_update',{items:[{step:'Publish the release',status}]});
+      if(stage===2) {
+        if(n===1)return call('memory_read',{items:[{id:'k:'+card.id},{id:'s:recent'}],budget_tokens:1900});
+        if(n===2){receipt=messages.at(-1)?.content;return plan('completed')}
+      }else{
+        if(n===1)return plan('in_progress');
+        if(n===2)return call('report_progress',{done:'Checked',next:'Verify the archive',blocked:'Missing archive'});
+      }
+      complete(res);
+    }, async({ready})=>{
+      const input=page.getByLabel('Задача',{exact:true});
+      const send=async text=>{await input.fill(text);await input.press('Enter')};
+      await send('/memory full');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      for(const text of [title,'Publish the release!','Доделывай план!!!!!!!!']){
+        turn=0;
+        await send(text);
+        await expect.poll(()=>turn,{timeout:15000}).toBeGreaterThanOrEqual(3);
+        await ready();
+        const rows=await tasks();
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({title,status:stage===2?'done':'blocked'});
+        if(card){
+          expect(rows[0].id).toBe(card.id);
+          expect(rows[0].rev).toBeGreaterThan(card.rev);
+          expect(first[stage]).toContain('Continue the same unfinished assignment k:'+card.id);
+        }
+        card=rows[0];stage++;
+      }
+      expect(receipt).toContain(title);
+      expect(receipt).toContain('[memory data: session history');
+    },{script:true,memory});
+  });
+});
+
 // All four clients share one solution but have independent workflows and profiles.
 test('real server: identical assignments in four concurrent runs stay distinct',async({context},info)=>{
   test.setTimeout(120000);

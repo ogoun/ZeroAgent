@@ -374,10 +374,37 @@ fn pack(turns: &mut [(String, String)], budget: usize, gap: bool) {
 }
 
 #[derive(PartialEq)]
-pub(crate) enum TaskIntent {
+pub(crate) enum TaskIntent<'a> {
     Continue,
     Linked,
-    Request,
+    Request(Option<&'a str>),
+}
+
+impl TaskIntent<'_> {
+    /// A retry must identify the previous incomplete assignment, without
+    /// treating a similar title, a quote or a different target as a continuation.
+    fn follows(&self, previous: &str) -> bool {
+        match self {
+            Self::Continue => true,
+            Self::Request(Some(text)) => {
+                let trim = |s: &str| {
+                    s.trim()
+                        .trim_end_matches(['.', '!', '…'])
+                        .trim_end()
+                        .to_owned()
+                };
+                let text = trim(text);
+                let before = trim(previous);
+                !text.is_empty()
+                    && (text == before
+                        || (text.split_whitespace().count() >= 2
+                            && before
+                                .rsplit_once(['.', '!', '?', '\n'])
+                                .is_some_and(|(_, last)| last.trim() == text)))
+            }
+            _ => false,
+        }
+    }
 }
 
 impl History {
@@ -430,7 +457,7 @@ impl History {
         &mut self,
         id: RunId,
         cx: Context<'_>,
-        intent: TaskIntent,
+        intent: TaskIntent<'_>,
     ) -> Result<PriorDialogue, RunError> {
         self.operator = None;
         let mut prior = PriorDialogue::default();
@@ -539,13 +566,24 @@ impl History {
             if full
                 && !m.explicit_task
                 && !m.work_version_conflict
-                && let Some((key, owned, _)) = &m.managed_task
-                && let Some(expected) = m.task_revs.get_mut(key)
-                && *expected == *owned
+                && let Some((key, owned, step)) = &m.managed_task
+                && m.task_revs.get(key).is_none_or(|rev| rev == owned)
                 && let Some(next) =
                     final_revision(&store.read_run(prev, seq, 2).await?, status, key, *owned)
             {
-                *expected = next;
+                if used.is_empty()
+                    && status == RunStatus::Blocked
+                    && intent.follows(&snap.task)
+                    && !snap.counters.operator_unresolved
+                    && !snap.counters.continuation.pending_results()
+                    && m.claimed.is_empty()
+                    && m.work.as_ref().is_some_and(|w| w.task_context.is_none())
+                {
+                    prior.blocked_card = Some((key.clone(), next, step.clone()));
+                    m.task_revs.insert(key.clone(), next);
+                } else if let Some(expected) = m.task_revs.get_mut(key) {
+                    *expected = next;
+                }
             }
             for (key, rev) in snap.memory.task_revs {
                 // Traversal is newest first. An older legitimate revision
@@ -626,6 +664,34 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_repeated_requests_and_continuations_follow_an_incomplete_assignment() {
+        let old = "Verify source. Publish the release.";
+        for s in [
+            old,
+            "Publish the release!",
+            "Verify source. Publish the release",
+        ] {
+            assert!(TaskIntent::Request(Some(s)).follows(old));
+        }
+        for s in [
+            "Publish the release candidate",
+            "Verify source.",
+            "the release",
+            "Publish the release?",
+            "",
+        ] {
+            assert!(!TaskIntent::Request(Some(s)).follows(old));
+        }
+        assert!(TaskIntent::Continue.follows(old));
+        assert!(!TaskIntent::Linked.follows(old));
+        assert!(!TaskIntent::Request(None).follows(old));
+        assert!(
+            TaskIntent::Request(Some("Проводи обновление."))
+                .follows("Проверили. Проводи обновление.")
+        );
+    }
 
     #[test]
     fn only_a_confirmed_terminal_write_advances_the_expected_revision() {

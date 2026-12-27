@@ -77,7 +77,7 @@ pub struct Work {
 pub struct MemoryState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work: Option<Work>,
-    /// Only the card created by this run, with its last acknowledged revision and step.
+    /// Runtime card owned by this assignment, with its last acknowledged revision and step.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub managed_task: Option<(String, u64, String)>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
