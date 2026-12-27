@@ -736,7 +736,7 @@ async fn start_cloud(base: &str, name: &str, o: GatewayOptions) -> Gateway {
 async fn cloud_receives_the_decorator_and_no_contact_values() {
     let srv = openrouter_server(vec![Reply::Json(429, json!({"error":{"message":"slow"}}))]).await;
     let g = start_cloud(&srv.base_url, "contacts", opts_no_retry()).await;
-    let prompt = "import torch\n@torch.no_grad()\nКонтакты person@example.invalid телефон +7 (000) 000-00-00";
+    let prompt = "import torch\n@torch.no_grad()\n@pytest.fixture\n\t@pytest.fixture\nКонтакты person@example.invalid телефон +7 (000) 000-00-00";
     let err = g
         .stream(call_on("cloud", RunId::new(), prompt))
         .await
@@ -749,6 +749,7 @@ async fn cloud_receives_the_decorator_and_no_contact_values() {
     assert_eq!(sent.len(), 1);
     let text = String::from_utf8(sent[0].body.clone()).unwrap();
     assert!(text.contains("@torch.no_grad()"));
+    assert_eq!(text.matches("@pytest.fixture").count(), 2);
     assert_eq!(text.matches("[contact withheld]").count(), 2);
     assert!(!text.contains("example.invalid") && !text.contains("000-00-00"));
 }

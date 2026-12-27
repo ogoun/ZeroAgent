@@ -469,7 +469,7 @@ fn killed_while_waiting_creates_no_run() {
 }
 
 #[test]
-fn cloud_filter_stops_personal_data_but_allows_normal_tasks() {
+fn cloud_filter_blocks_identifiers_masks_contacts_and_allows_code() {
     let c = Case::new("cloud-filter", "готово", false);
     let cfg = models_config(&c.model.base).replacen(
         "id = \"cloud-demo\"",
@@ -484,16 +484,29 @@ fn cloud_filter_stops_personal_data_but_allows_normal_tasks() {
             &[("ZA_SECRET_DEMO_KEY", &env)],
         )
     };
-    let mail = ["personal", "example.invalid"].join("@");
-    let out = run(&format!("Проверь адрес {mail}"));
+    let identifier = ["0000"; 4].join(" ");
+    let out = run(&format!("Проверь номер карты {identifier}"));
     assert_eq!(out.code(), Some(4), "{out:?}");
     assert!(out.stderr.contains("privacy") && out.stderr.contains("Локальная проверка"));
     assert!(!out.stderr.contains("--resume"));
     assert!(c.model.chats().is_empty());
-    assert!(!out.stderr.contains(&mail));
+    assert!(!out.stderr.contains(&identifier));
+
+    let mail = ["personal", "example.invalid"].join("@");
+    let out = run(&format!(
+        "Проверь адрес {mail} и телефон +7 (000) 000-00-00"
+    ));
+    assert_eq!(out.code(), Some(0), "{out:?}");
+    let chats = c.model.chats();
+    assert_eq!(chats.len(), 1);
+    let sent = chats[0].body.to_string();
+    assert!(!sent.contains(&mail) && !out.stderr.contains(&mail));
+    assert!(!sent.contains("000-00-00"));
+    assert_eq!(sent.matches("[contact withheld]").count(), 2);
+
     let out = run("Напиши краткий ответ");
     assert_eq!(out.code(), Some(0), "{out:?}");
-    assert_eq!(c.model.chats().len(), 1);
+    assert_eq!(c.model.chats().len(), 2);
 }
 
 #[test]
