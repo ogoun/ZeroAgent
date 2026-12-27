@@ -859,6 +859,13 @@ async fn prepare(
         tool
     };
     if let Some(reason) = tool.scope_denial(&call.arguments) {
+        if let Some(issue) = tool.rejected_arguments(&call.arguments) {
+            let message = format!(
+                "invalid arguments for \"{}\": {issue} This call was not dispatched. Correct only this call within the original scope. Continue other authorized work. Never repeat submitted operations.",
+                escape_untrusted(&call.name)
+            );
+            return Ok(Prep::Done(result(call, message, true)));
+        }
         return Ok(Prep::Done(result(call, denied_text(reason), true)));
     }
     match call.name.as_str() {

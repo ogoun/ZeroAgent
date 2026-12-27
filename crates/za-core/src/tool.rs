@@ -362,6 +362,12 @@ pub trait Tool: Send + Sync {
         None
     }
 
+    /// Describe a local argument error on an already rejected call. This
+    /// changes only the diagnostic, never the decision to reject the call.
+    fn rejected_arguments(&self, _args: &Value) -> Option<&'static str> {
+        None
+    }
+
     fn max_tier(&self) -> Option<Tier> {
         None
     }

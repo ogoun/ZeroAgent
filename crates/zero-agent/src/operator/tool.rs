@@ -38,7 +38,16 @@ pub(super) const COMMAND_HELP: &str = "Local project file grants apply only on t
     For upgrades, check deployment and migration path. Stage outside user data before downtime. Verify a fresh consistent backup at cutover and plan rollback of data, config and runtimes. Check each exit code and logs. Compare record counts and representative files before and after without exposing contents. Verify local and user-facing versions. State gaps. Health alone cannot prove data preservation. \
     Disruptive changes require inventory maintenance=true and ONE action command with maintenance on one node. maintenance is a worker capability. If false with console=confirm, update the node Operator and recheck inventory. The UI switch maintenance_required only restricts allowed jobs. It cannot enable recovery. The command must also leave maintenance mode within 900s. Never fall back to unprotected changes. Never split a service stop and its recovery across model turns. Before downtime arrange bounded node-local execution including verification and safe failure recovery within the approved scope. If unavailable, stop before disruption. For unknown outcomes or withheld output use report or read-only checks, never blindly repeat a change. ";
 pub(super) const PATH_HELP: &str = "Use service_paths for systemd units (name.service for an exact match). For other deployments, inspect the relevant service configuration, mounts or storage with a targeted command. Never dump credentials or entire environments. Distinguish application code from data. Partial or empty results do not prove absence. ";
-const DENIED: &str = "Operator unavailable or access changed. Check project permissions in Settings. Do not retry automatically.";
+const SELECTION: &str = "No request sent. The selection does not match the available nodes, filters or actions in this task. Check exact names and filters against inventory within the original scope. Do not assume an outage or changed permissions. Continue independent authorized work.";
+
+pub(super) fn rejected_arguments(value: &Value) -> Option<&'static str> {
+    match serde_json::from_value::<Args>(value.clone()) {
+        Ok(args) => args.argument_error(),
+        Err(_) => Some(
+            "Check field types, exact action, node, service id and batch against the tool schema. Preserve any maintenance plan.",
+        ),
+    }
+}
 
 pub(super) fn denial(args: &Value, fallback: &'static str) -> &'static str {
     if args.get("maintenance").is_some() {
@@ -327,7 +336,10 @@ impl Tool for Task {
         self.scope
             .parse(args)
             .is_none()
-            .then(|| denial(args, DENIED))
+            .then(|| denial(args, SELECTION))
+    }
+    fn rejected_arguments(&self, args: &Value) -> Option<&'static str> {
+        rejected_arguments(args)
     }
     fn call(&self, args: Value, cx: ToolCx) -> BoxFuture<'static, ToolOutput> {
         self.call_in_run(args, cx, None, za_core::RunFacts::default())
@@ -342,7 +354,9 @@ impl Tool for Task {
         let scope = self.scope.clone();
         Box::pin(async move {
             let Some(args) = scope.parse(&args) else {
-                return ToolOutput::error(DENIED);
+                return ToolOutput::error(
+                    rejected_arguments(&args).unwrap_or_else(|| denial(&args, SELECTION)),
+                );
             };
             // Wait before the final trust check. The wait never enqueues a
             // job or carries an old authorization into a new transaction.
@@ -350,7 +364,7 @@ impl Tool for Task {
                 return outcome(Ok(Err(e)));
             }
             if !scope.lookup && (scope.dir != cx.project_dir || !scope.trusted().await) {
-                return ToolOutput::error(DENIED);
+                return outcome(Ok(Err(super::Error::Changed)));
             }
             outcome(
                 tokio::task::spawn_blocking(move || {
@@ -481,7 +495,7 @@ pub(crate) fn register(
             "group":{"type":"string","description":"Exact owner group from inventory. Match within authorized nodes."},
             "tags":{"type":"array","items":{"type":"string"},"description":"Match ALL owner tags"},
             "command":{"type":"string","description":"Exact command for action command only. Select one OS family."},
-            "independent":{"type":"boolean","description":"Group command only. For independent tasks where the user allows partial progress, set true to skip unavailable or busy nodes. Report skipped nodes separately. Omit for coordinated changes and reports."},
+            "independent":{"type":"boolean","description":"Only group action command can skip busy or offline nodes with true, when the user allows partial progress. Report skipped nodes. Omit for checks (already per node), reports, maintenance and coordinated changes."},
             "maintenance":maintenance_schema(),
             "service":{"type":"string","description":"Service name for service_status or service_paths only"},
             "recipe":{"type":"string","description":"Exact advertised local name for recipe_* only"},
@@ -640,6 +654,57 @@ fn operator_summary_collects_all_nodes_without_command_output() {
             .get("operator_summary")
             .is_none()
     );
+}
+
+#[test]
+fn independent_probe_preserves_filters_and_never_relaxes_changes() {
+    let mut nodes = Members::new();
+    nodes.entry("one".into()).or_default().details.tags = vec!["blue".into()];
+    nodes.entry("two".into()).or_default();
+    for action in [
+        "packages_check",
+        "service_paths",
+        "service_status",
+        "listeners_once",
+    ] {
+        let mut value = json!({"action":action,"node":"*","tags":["blue"],"independent":true});
+        if action.starts_with("service_") {
+            value["service"] = json!("example");
+        }
+        let args: Args = serde_json::from_value(value.clone()).unwrap();
+        assert!(args.approval(&nodes).is_some());
+        let selected = args.selected(&nodes).unwrap();
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].0, "one");
+        value["command"] = json!("pwd");
+        assert!(rejected_arguments(&value).unwrap().contains("command"));
+        assert!(
+            serde_json::from_value::<Args>(value)
+                .unwrap()
+                .approval(&nodes)
+                .is_none()
+        );
+    }
+    for action in [
+        "packages_update_once",
+        "listeners_weekly",
+        "security_updates_once",
+        "security_updates_daily",
+        "recipe_once",
+        "cancel_batch",
+    ] {
+        let mut value = json!({"action":action,"node":"*","independent":true});
+        if action == "recipe_once" {
+            value["recipe"] = json!("demo");
+        }
+        if action == "cancel_batch" {
+            value["batch"] = json!(7);
+        }
+        let args: Args = serde_json::from_value(value.clone()).unwrap();
+        assert!(rejected_arguments(&value).unwrap().contains("independent"));
+        assert!(args.selected(&nodes).is_err());
+        assert!(!args.preapproved(&nodes));
+    }
 }
 
 #[test]

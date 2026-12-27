@@ -440,6 +440,8 @@ For a fleet, give the project access to the intended nodes. In **Operator**, ver
 
 For independent group commands, explicitly allow partial progress. The model can set `independent: true` on `operator_task`. The controller then queues work on eligible nodes and records busy or offline nodes as skipped. A skipped node stays skipped if it reconnects. Ask for a separate follow-up on those nodes. A missing receipt is an unknown outcome. Never retry a change on that basis. By default a group command is queued for the whole selection or for none of it. This guarantees atomic scheduling only. For changes that require downtime, handle one node at a time with a recovery plan.
 
+Package, service, service path and TCP listener checks already report a result for each selected node. They ignore a redundant `independent: true`. If ZeroAgent reports invalid arguments before dispatch, the agent can correct that call within the original scope. For a job that was already submitted, check its receipt before taking further action.
+
 Start a message in `bfg` or `bfg ui` with `/goal`. Describe the outcome and how to verify it. Use one of these examples per message.
 
 ```text

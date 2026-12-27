@@ -87,6 +87,14 @@ struct TestTool {
 }
 
 impl Tool for TestTool {
+    fn scope_denial(&self, args: &Value) -> Option<&'static str> {
+        args.get("test_rejection").map(|_| "scope restricted")
+    }
+
+    fn rejected_arguments(&self, args: &Value) -> Option<&'static str> {
+        (args["test_rejection"] == "shape").then_some("Check the service field.")
+    }
+
     fn spec(&self) -> &ToolSpec {
         &self.spec
     }
@@ -458,6 +466,49 @@ async fn cancel_drops_running_tools() {
         .unwrap()
         .expect("намерение r1");
     assert!(row.receipt_seq.is_none());
+}
+
+#[tokio::test]
+async fn invalid_arguments_are_distinct_from_denials_and_other_calls_proceed_once() {
+    let (s, j, run) = setup("argument_rejection").await;
+    let log = SharedLog::default();
+    let reg = registry(vec![
+        tool("operator_task", ToolKind::Remote, 0, &log),
+        tool("read", ToolKind::Read, 0, &log),
+    ]);
+    let calls = [
+        planned("bad", "operator_task", json!({"test_rejection":"shape"})),
+        planned("ok", "read", json!({})),
+        planned(
+            "forbidden",
+            "operator_task",
+            json!({"test_rejection":"scope"}),
+        ),
+    ];
+    let (_tx, mut sig) = signal_channel();
+    let mut ctx = RunCtx::new(s.clone(), run);
+    let out = run_tools(
+        &mut ctx,
+        &j,
+        &reg,
+        &env(run, RunMode::Ask, true),
+        &calls,
+        &mut sig,
+    )
+    .await
+    .unwrap();
+    let (id, text, failed) = result_of(&out.results[0]);
+    assert_eq!(id, "bad");
+    assert!(failed && text.starts_with("invalid arguments") && text.contains("service field"));
+    assert!(text.contains("not dispatched") && !text.contains("denied"));
+    assert!(!result_of(&out.results[1]).2);
+    assert_eq!(
+        result_of(&out.results[2]),
+        ("forbidden", "denied: scope restricted", true)
+    );
+    let log = log.lock().unwrap();
+    assert_eq!(log.starts.len(), 1);
+    assert_eq!(log.starts[0].0, "ok");
 }
 
 #[tokio::test]

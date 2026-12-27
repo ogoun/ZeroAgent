@@ -407,24 +407,67 @@ impl Args {
         }
     }
 
-    pub(super) fn selected<'a>(&self, nodes: &'a Members) -> Result<Vec<(&'a String, &'a Member)>> {
+    // Validate the request shape without consulting grants or contacting a node.
+    // These fixed messages can be sent to a model even for untrusted arguments.
+    pub(super) fn argument_error(&self) -> Option<&'static str> {
         let recipe = matches!(self.action, RecipeOnce | RecipeDaily | RecipeWeekly);
-        if self.recipe.is_some() != recipe
-            || self.command.is_some() != (self.action == Command)
-            || (self.independent
-                && (self.action != Command || self.single() || self.maintenance.is_some()))
-            || self.maintenance.is_some() && (self.action != Command || !self.single())
-            || self.service.is_some() != matches!(self.action, ServiceStatus | ServicePaths)
-            || self.recipe.as_ref().is_some_and(|s| !za_operator::label(s))
-            || self.tags.iter().any(|t| !za_operator::label(t))
-            || (!self.read() && self.probe().is_none() && self.offset != 0)
-            || (self.batch.is_some() && !matches!(self.action, Report | CancelBatch))
-            || (self.action == CancelBatch && self.batch.is_none())
-            || (self.legacy() && self.offset != 0)
+        if self.maintenance.is_some()
+            && (self.action != Command || !self.single() || self.independent)
         {
-            return Err(Error::Job);
+            return Some(
+                "Maintenance requires action command, one exact node and no independent flag. Keep the full maintenance plan.",
+            );
         }
-        if self.node.trim() != self.node || self.node.is_empty() {
+        if self.command.is_some() != (self.action == Command) {
+            return Some(
+                "Only action command takes a command field and it is required. Keep the intended action.",
+            );
+        }
+        // Probes already return a receipt per node, including busy/offline
+        // nodes. A redundant hint cannot change selection or skip a receipt.
+        // Only a group console command can opt into partial dispatch.
+        if self.independent && self.probe().is_none() && (self.action != Command || self.single()) {
+            return Some(
+                "Omit independent. Only a group command can skip busy or offline nodes. Keep the original action and targets.",
+            );
+        }
+        if self.service.is_some() != matches!(self.action, ServiceStatus | ServicePaths) {
+            return Some(
+                "Supply an exact service id only for service_status or service_paths. Both require service.",
+            );
+        }
+        if self.recipe.is_some() != recipe
+            || self.recipe.as_ref().is_some_and(|s| !za_operator::label(s))
+        {
+            return Some(
+                "Supply an advertised recipe name only for recipe_* actions. Do not substitute a command.",
+            );
+        }
+        if self.tags.iter().any(|t| !za_operator::label(t)) {
+            return Some("Use valid tag labels from inventory. Preserve the requested filter.");
+        }
+        if self.offset != 0 && ((!self.read() && self.probe().is_none()) || self.legacy()) {
+            return Some(
+                "Offset is unsupported for this selection. Use next_offset only when returned for the same query.",
+            );
+        }
+        if (self.batch.is_some() && !matches!(self.action, Report | CancelBatch))
+            || (self.action == CancelBatch && self.batch.is_none())
+        {
+            return Some(
+                "Batch is required for cancel_batch, optional for report and invalid for other actions. Never reissue a pending change.",
+            );
+        }
+        if self.node.trim() != self.node || self.node.split(',').any(|n| n.trim().is_empty()) {
+            return Some(
+                "Supply exact node names separated by commas without empty entries. Do not broaden the selection.",
+            );
+        }
+        None
+    }
+
+    pub(super) fn selected<'a>(&self, nodes: &'a Members) -> Result<Vec<(&'a String, &'a Member)>> {
+        if self.argument_error().is_some() {
             return Err(Error::Job);
         }
         let names: BTreeSet<_> = self.node.split(',').map(str::trim).collect();

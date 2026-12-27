@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.0.9] - 2026-12-27
+
+- Package, service, service path and TCP listener checks accept a redundant `independent` flag. Each selected node retains its own result, including busy and offline nodes.
+- ZeroAgent identifies malformed Operator arguments before requesting approval or sending a job. The model receives a correction for that call and can continue independent work. Changes still require matching grants, valid scope and the original approval policy.
+
 ## [0.0.8] - 2026-12-27
 
 - ZeroAgent now keeps the latest ZeroAIMemory task revision after a partial goal report. A short follow-up can continue that goal without replaying a command or carrying an approval into a new run.

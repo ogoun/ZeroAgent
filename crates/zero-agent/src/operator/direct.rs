@@ -266,6 +266,9 @@ impl Tool for Direct {
     fn scope_denial(&self, args: &Value) -> Option<&'static str> {
         self.selection.parse(args).is_none().then(|| super::tool::denial(args, "Outside the selected node or its allowed actions. Explain the limitation. Never switch to SSH."))
     }
+    fn rejected_arguments(&self, args: &Value) -> Option<&'static str> {
+        super::tool::rejected_arguments(args)
+    }
     fn call(&self, args: Value, cx: ToolCx) -> BoxFuture<'static, ToolOutput> {
         self.call_in_run(args, cx, None, za_core::RunFacts::default())
     }

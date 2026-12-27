@@ -1407,6 +1407,134 @@ async fn package_check_diagnoses_a_legacy_debian_worker_and_recovers_the_cached_
     let _ = server.await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn redundant_independent_hint_checks_only_the_requested_workers_once() {
+    use super::super::{direct, fleet, listener, probe, tool};
+    use serde_json::json;
+    use za_operator::{Inventory, Platform, Report};
+
+    let temp = Home::new();
+    let dir = &temp.0;
+    let mut db = Registry::open(dir, true).unwrap();
+    let server = listener::start(dir, "127.0.0.1:0".parse().unwrap()).unwrap();
+    let project = crate::home::project_id(dir).unwrap();
+    let info = Inventory {
+        platform: Platform::Debian,
+        packages: true,
+        ..Default::default()
+    };
+    let mut workers = Vec::new();
+    let names = (0..20)
+        .map(|i| format!("worker-{i:02}"))
+        .collect::<Vec<_>>();
+    for name in &names {
+        let at = now().unwrap();
+        let token = db.issue(name, at).unwrap().0;
+        let mut op = Operator::from_invite(server.address, &token, at).unwrap();
+        op.check_in(at, info.clone()).await.unwrap();
+        db.change(name, |hub| {
+            hub.assign(name, &project, Some(("trust", "grant")))
+        })
+        .unwrap();
+        workers.push(op);
+    }
+    let mut reg = za_core::ToolRegistry::default();
+    let store = za_store::ProjectStore::open(&dir.join("journal")).unwrap();
+    tool::register(
+        &mut reg,
+        dir,
+        dir,
+        &store,
+        "trust".into(),
+        None,
+        Some(&direct::Route::Project),
+    )
+    .unwrap();
+    let task = reg.get("operator_task").unwrap();
+    let targets = names[..18].join(",");
+    let value = json!({"action":"packages_check","node":targets,"independent":true});
+    assert_eq!(task.scope_denial(&value), None);
+    assert!(task.remote_observation(&value));
+    let mut bad = value.clone();
+    bad["service"] = json!("unrelated");
+    assert!(task.scope_denial(&bad).is_some());
+    assert!(task.rejected_arguments(&bad).unwrap().contains("service"));
+    assert!(!task.remote_observation(&bad));
+    bad = value.clone();
+    bad["node"] = json!(format!("{targets},unknown"));
+    assert!(task.scope_denial(&bad).unwrap().contains("selection"));
+    assert_eq!(task.rejected_arguments(&bad), None);
+    assert!(!task.remote_observation(&bad));
+
+    let args: fleet::Args = serde_json::from_value(value).unwrap();
+    let nodes = fleet::members(&db.project(&project).unwrap(), &project, "trust");
+    let request = tokio::task::spawn_blocking({
+        let dir = dir.clone();
+        let project = project.clone();
+        let nodes = nodes.clone();
+        let args = args.clone();
+        move || {
+            probe::query(
+                &Registry::open(&dir, false).unwrap(),
+                &args,
+                &nodes,
+                Some((&project, "trust")),
+                Kind::PackageCheck,
+            )
+        }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(25), async {
+        for (i, op) in workers.iter_mut().take(18).enumerate() {
+            let job = loop {
+                if let Some(job) = op.check_in(now().unwrap(), info.clone()).await.unwrap() {
+                    break job;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            };
+            assert_eq!(job.kind, Kind::PackageCheck);
+            op.complete(
+                job,
+                Report::Packages {
+                    available: i as u32,
+                },
+            )
+            .unwrap();
+            op.deliver().await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+    let result = request.await.unwrap().unwrap();
+    assert_eq!(result["total"], 18);
+    assert_eq!(result["nodes"].as_array().unwrap().len(), 18);
+    for (i, name) in names.iter().enumerate() {
+        if i < 18 {
+            assert_eq!(result["nodes"][i]["name"], *name);
+            assert_eq!(result["nodes"][i]["result"]["packages"]["available"], i);
+        }
+        let hub = db.node(name).unwrap();
+        let status = hub.overview(name).unwrap();
+        assert_eq!(status.history.len(), usize::from(i < 18));
+        assert!(status.active.is_none() && status.schedules.is_empty());
+    }
+    // A real grant change must still stop dispatch, even with the hint.
+    db.change(&names[0], |hub| {
+        hub.assign(&names[0], &project, Some(("trust", "different")))
+    })
+    .unwrap();
+    assert_eq!(
+        probe::query(
+            &db,
+            &args,
+            &nodes,
+            Some((&project, "trust")),
+            Kind::PackageCheck
+        ),
+        Err(Error::Changed)
+    );
+    drop(server);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn group_checks_wait_for_selected_workers_and_never_resubmit() {
     use super::super::{directory, fleet, listener, probe, tool};
@@ -1512,7 +1640,9 @@ async fn group_checks_wait_for_selected_workers_and_never_resubmit() {
     let single: fleet::Args =
         serde_json::from_value(json!({"node":"later","action":"report"})).unwrap();
     assert_eq!(single.report(&hub, &members).unwrap()["online"], false);
-    let args = serde_json::from_value(json!({"node":pair,"action":"packages_check"})).unwrap();
+    let args =
+        serde_json::from_value(json!({"node":pair,"action":"packages_check","independent":true}))
+            .unwrap();
     let cmd =
         serde_json::from_value(json!({"node":pair,"action":"command","command":"pwd"})).unwrap();
     // Simulate expiry of the wait. Atomic command rollback must retain the
