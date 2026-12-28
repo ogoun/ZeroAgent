@@ -5,16 +5,42 @@ use tokio::{net::TcpStream, sync::watch};
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 use tower_service::Service;
 
+// Never pass a peer's HTTP body, headers, TLS error or connection key to the UI.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Problem {
+    Refused,
+    Timeout,
+    Network,
+    Tls,
+    Key,
+    Alias,
+    Protocol,
+    Disconnected,
+}
+
+impl From<io::Error> for Problem {
+    fn from(error: io::Error) -> Self {
+        match error.kind() {
+            io::ErrorKind::ConnectionRefused => Self::Refused,
+            io::ErrorKind::TimedOut => Self::Timeout,
+            _ => Self::Network,
+        }
+    }
+}
+
+type Socket = tokio_tungstenite::WebSocketStream<Box<dyn Stream>>;
+
 pub(super) async fn run(app: Weak<App>, target: Target, mut stop: watch::Receiver<()>) {
     let mut delay = 1;
     loop {
         let at = Instant::now();
-        tokio::select! {
+        let problem = tokio::select! {
             _=stop.changed()=>return,
-            _=connect(&app,&target)=>()
-        }
+            problem=attempt(&app,&target)=>problem
+        };
         let Some(app) = app.upgrade() else { return };
-        app.relay.status(&target.id, false);
+        app.relay.status(&target.id, Some(problem));
         drop(app);
         if at.elapsed() > HEARTBEAT {
             delay = 1
@@ -31,19 +57,21 @@ pub(super) trait Stream:
 {
 }
 impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> Stream for T {}
-pub(super) async fn open(
-    target: &Target,
-) -> io::Result<tokio_tungstenite::WebSocketStream<Box<dyn Stream>>> {
+pub(super) async fn open(target: &Target) -> Result<Socket, Problem> {
     let endpoint = target.endpoint();
-    let url = origin(&endpoint).ok_or_else(err)?;
+    let url = origin(&endpoint).ok_or(Problem::Protocol)?;
     let secure = url.scheme() == "https";
-    let host = url.host_str().ok_or_else(err)?.trim_matches(['[', ']']);
+    let host = url
+        .host_str()
+        .ok_or(Problem::Protocol)?
+        .trim_matches(['[', ']']);
     tokio::time::timeout(HEARTBEAT, async {
-        let tcp = TcpStream::connect((host, url.port_or_known_default().ok_or_else(err)?)).await?;
+        let tcp = TcpStream::connect((host, url.port_or_known_default().ok_or(Problem::Protocol)?))
+            .await?;
         tcp.set_nodelay(true)?;
         let stream: Box<dyn Stream> = if secure {
             let (roots, name) = if let Some(channel) = &target.channel {
-                (channel.roots()?, channel::NAME)
+                (channel.roots().map_err(|_| Problem::Tls)?, channel::NAME)
             } else {
                 let mut roots = rustls::RootCertStore::empty();
                 roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
@@ -53,44 +81,62 @@ pub(super) async fn open(
                 rustls::crypto::ring::default_provider(),
             ))
             .with_safe_default_protocol_versions()
-            .map_err(|_| err())?
+            .map_err(|_| Problem::Tls)?
             .with_root_certificates(roots)
             .with_no_client_auth();
-            let name =
-                rustls::pki_types::ServerName::try_from(name.to_string()).map_err(|_| err())?;
+            let name = rustls::pki_types::ServerName::try_from(name.to_string())
+                .map_err(|_| Problem::Tls)?;
             Box::new(
                 tokio_rustls::TlsConnector::from(Arc::new(cfg))
                     .connect(name, tcp)
-                    .await?,
+                    .await
+                    .map_err(|_| Problem::Tls)?,
             )
         } else {
             Box::new(tcp)
         };
         let mut req = format!("{}/_bfg/connect", endpoint.replacen("http", "ws", 1))
             .into_client_request()
-            .map_err(|_| err())?;
+            .map_err(|_| Problem::Protocol)?;
         req.headers_mut().insert(
             "authorization",
             format!("Bearer {}", target.key)
                 .parse()
-                .map_err(|_| err())?,
+                .map_err(|_| Problem::Key)?,
         );
-        req.headers_mut()
-            .insert("x-bfg-agent", target.alias.parse().map_err(|_| err())?);
+        req.headers_mut().insert(
+            "x-bfg-agent",
+            target.alias.parse().map_err(|_| Problem::Protocol)?,
+        );
         let config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
             .max_message_size(Some(LIMIT + 16384));
         tokio_tungstenite::client_async_with_config(req, stream, Some(config))
             .await
             .map(|p| p.0)
-            .map_err(|_| err())
+            .map_err(|e| match e {
+                tokio_tungstenite::tungstenite::Error::Http(r) => match r.status().as_u16() {
+                    401 | 403 => Problem::Key,
+                    409 => Problem::Alias,
+                    _ => Problem::Protocol,
+                },
+                _ => Problem::Protocol,
+            })
     })
     .await
-    .map_err(|_| err())?
+    .map_err(|_| Problem::Timeout)?
 }
-async fn connect(app: &Weak<App>, target: &Target) -> io::Result<()> {
-    let mut ws = open(target).await?;
+async fn attempt(app: &Weak<App>, target: &Target) -> Problem {
+    match open(target).await {
+        Err(problem) => problem,
+        Ok(ws) => {
+            let _ = connected(app, target, ws).await;
+            Problem::Disconnected
+        }
+    }
+}
+async fn connected(app: &Weak<App>, target: &Target, mut ws: Socket) -> io::Result<()> {
     let active = app.upgrade().ok_or_else(err)?;
-    active.relay.status(&target.id, true);
+    active.relay.status(&target.id, None);
     let router = super::super::routes(active.clone());
     let (tx, mut rx) = mpsc::channel::<Bytes>(32);
     let mut jobs = tokio::task::JoinSet::new();

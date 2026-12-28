@@ -16,10 +16,16 @@ async function refresh(op='status',id,client){
   try{
     const data=await request({op,id,client},null,'relay');
     if(n===seq)draw(data.services);
-  }catch{if(dialog)dialog.querySelector('[role=status]').textContent="Не удалось обновить Relay. Проверьте подключение."}
+  }catch{
+    if(n!==seq)return;
+    if(dialog)dialog.querySelector(':scope > [role=status]').textContent="Не удалось обновить Relay. Проверьте подключение.";
+    clearTimeout(timer);
+    if(dialog||last)timer=setTimeout(()=>refresh(),3000);
+  }
 }
 function draw(services){
   clearTimeout(timer);
+  if(dialog)dialog.querySelector(':scope > [role=status]').textContent='';
   if(dialog||services.length)timer=setTimeout(()=>refresh(),3000);
   const state=JSON.stringify(services);
   if(state===last)return;
@@ -41,12 +47,19 @@ function draw(services){
     const card=add(box,'article');
     const top=row(card);
     add(top,'b',s.alias);
-    add(top,'span',s.online?"На связи":"Нет связи");
+    add(top,'span',s.online?"На связи":s.problem?"Нет связи":"Подключение к Relay…");
     if(s.url){
       const link=add(card,'a',s.url);
       link.href=s.url+'/?agent='+s.alias;link.target='_blank';link.rel='noopener noreferrer';
     }else add(card,'span',"Домен задаётся в Traefik");
     if(s.channel)add(card,'span',"Подключение агента"+' · '+s.channel);
+    if(!s.online&&s.problem){
+      const note=add(card,'p',"bfg повторит подключение автоматически.");
+      note.setAttribute('role','status');
+      load('relaySetup').then(module=>{
+        if(note.isConnected)note.textContent=module.problem(s.problem)+' '+note.textContent;
+      }).catch(()=>{});
+    }
     if(s.certificate)add(card,'span',{
       pending:"Relay получает сертификат HTTPS…",
       loaded:"Сертификат HTTPS загружен",

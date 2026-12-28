@@ -1327,7 +1327,7 @@ async fn dispatch(cmd: Cmd) -> Result<ExitCode, AppError> {
             );
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Relay { action } => Ok(Box::pin(action.run(&home::za_home()?)).await),
+        Cmd::Relay { action } => Ok(Box::pin(action.run()).await),
         Cmd::Acp {
             project,
             memory_read,

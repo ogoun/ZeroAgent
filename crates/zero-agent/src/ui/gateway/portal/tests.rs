@@ -47,6 +47,13 @@ async fn traefik_can_move_two_live_agents_to_another_domain() {
     };
     let checks = async {
         let _one = agent::open(&target).await.unwrap();
+        assert!(matches!(
+            agent::open(&target).await,
+            Err(agent::Problem::Alias)
+        ));
+        let mut bad = target.clone();
+        bad.key = token().unwrap();
+        assert!(matches!(agent::open(&bad).await, Err(agent::Problem::Key)));
         target.alias = "office".into();
         let _two = agent::open(&target).await.unwrap();
         let proto = "X-Forwarded-Proto: https\r\n";
@@ -91,7 +98,10 @@ async fn traefik_can_move_two_live_agents_to_another_domain() {
         );
         target.alias = "other".into();
         target.channel = Some(channel::provision(addr, addr).unwrap().1);
-        assert!(agent::open(&target).await.is_err());
+        assert!(matches!(
+            agent::open(&target).await,
+            Err(agent::Problem::Tls)
+        ));
     };
     tokio::select! {
         result=tokio::time::timeout(Duration::from_secs(8), checks)=>result.unwrap(),

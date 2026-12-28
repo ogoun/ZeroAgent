@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+- Browser Relay can start under systemd without a user profile. The Relay card explains connection failures and clears the warning on reconnection.
+- Служба Relay теперь запускается через systemd без профиля пользователя. Карточка Relay показывает причину сбоя подключения и убирает предупреждение после восстановления связи.
+
 ## [0.0.14] - 2026-12-28
 
 - Continue unfinished work on the same verified task card. A combined read can return both project entries and a page from one session. Operator guidance separates recovery during a change from the recovery arrangements for a later restart.

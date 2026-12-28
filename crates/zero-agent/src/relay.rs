@@ -1,4 +1,4 @@
-//! Команды подключения без входящих портов. Конфигурация берётся только из ZA_HOME.
+//! Peer connections use ZA_HOME. The standalone browser Relay uses only --config.
 use crate::{
     config::load_config,
     memory::{KeyPlan, command_memory, reveal_once},
@@ -183,23 +183,28 @@ fn delay_ms(attempt: u32, random: u32) -> u64 {
 }
 
 impl Command {
-    pub async fn run(self, home: &Path) -> ExitCode {
+    pub async fn run(self) -> ExitCode {
         tokio::select! {
-            result=self.execute(home)=>match result{
+            result=self.execute()=>match result{
                 Ok(())=>ExitCode::SUCCESS,
-                Err(err)=>{eprintln!("bfg relay: {}",message(err));ExitCode::FAILURE}
+                Err(err)=>{eprintln!("bfg relay: {err}");ExitCode::FAILURE}
             },
             result=tokio::signal::ctrl_c()=>if result.is_ok(){ExitCode::SUCCESS}else{ExitCode::FAILURE}
         }
     }
 
-    async fn execute(&self, home: &Path) -> Result<(), Failure> {
+    async fn execute(&self) -> Result<(), String> {
+        // A system service can legitimately have no HOME or user profile.
         if let Self::ServeUi { config } = self {
-            return crate::ui::gateway::serve(config).await.map_err(|err| {
-                eprintln!("bfg relay: {err}");
-                Failure::Connection
-            });
+            return crate::ui::gateway::serve(config)
+                .await
+                .map_err(|e| e.to_string());
         }
+        let home = crate::home::za_home().map_err(|e| e.to_string())?;
+        self.peer(&home).await.map_err(|e| message(e).to_owned())
+    }
+
+    async fn peer(&self, home: &Path) -> Result<(), Failure> {
         let (cfg, endpoint) = Settings::load(home)?;
         if !matches!(self, Self::List | Self::Connect) {
             return project::client(self, home, &cfg, &endpoint).await;

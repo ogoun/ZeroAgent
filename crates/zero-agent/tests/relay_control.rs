@@ -1,4 +1,4 @@
-//! Lost control reply over real TLS, WebSocket and yamux, with disposable Vault credentials.
+//! Browser Relay service startup and lost control reply over TLS, WebSocket and yamux.
 #[path = "../../../test-support/fake_zam.rs"]
 mod fake_zam;
 mod support;
@@ -27,6 +27,50 @@ impl Drop for Service {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+#[test]
+fn browser_relay_starts_without_a_user_profile() {
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::time::Instant;
+
+    let e = env_in("relay-control", "system-service", "");
+    let bind = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = bind.local_addr().unwrap();
+    let path = e.project.join("relay.json");
+    let cfg = json!({
+        "key": blake3::hash(uuid::Uuid::now_v7().as_bytes()).to_hex().to_string(),
+        "origin": "https://relay.example.org",
+        "listen": addr,
+        "behind_proxy": true,
+    });
+    fs::write(&path, cfg.to_string()).unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bfg"));
+    strip_private_env(&mut cmd)
+        .args(["relay", "serve-ui", "--config"])
+        .arg(&path)
+        .current_dir(&e.project)
+        .stdin(Stdio::null());
+    for key in ["ZA_HOME", "HOME", "XDG_DATA_HOME", "LOCALAPPDATA"] {
+        cmd.env_remove(key);
+    }
+    drop(bind);
+    let mut service = Service(cmd.spawn().unwrap());
+    let end = Instant::now() + Duration::from_secs(10);
+    let mut tcp = loop {
+        assert_eq!(service.0.try_wait().unwrap(), None, "Relay exited early");
+        if let Ok(tcp) = TcpStream::connect_timeout(&addr, Duration::from_millis(100)) {
+            break tcp;
+        }
+        assert!(Instant::now() < end, "Relay never listened");
+        std::thread::sleep(Duration::from_millis(30));
+    };
+    tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    tcp.write_all(b"GET /agents HTTP/1.1\r\nHost: relay.example.org\r\nX-Forwarded-Proto: https\r\nConnection: close\r\n\r\n").unwrap();
+    let mut reply = String::new();
+    tcp.read_to_string(&mut reply).unwrap();
+    assert!(reply.starts_with("HTTP/1.1 200") && reply.ends_with("[]"));
 }
 
 fn relay(dir: &Path, program: &Path) -> (Service, String, String, Vec<u8>) {

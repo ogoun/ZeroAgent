@@ -518,6 +518,8 @@ http:
 
 **Add a second agent.** On the first computer, select **Key for another agent**. On the second, select **Relay → Add Relay → Connect existing Relay**, enter a different alias and paste the key. Keep it private. Only legacy keys require a separate URL. Each agent requires its own first sign-in.
 
+**Check the connection.** **Online** means that this agent has connected to Relay. To check the public route through Traefik, open the HTTPS address on the other device. If the card says **Offline**, read the reason below the address. The agent retries automatically. On Linux, check the service with `systemctl status zeroagent-relay.service` and its log with `journalctl -u zeroagent-relay.service -n 20 --no-pager`. For a user installation, add `--user` after each command name and run both commands as the account that installed Relay.
+
 While a task runs, you can review **Settings**, **Nodes** and project memory. **ZeroAIMemory session** opens a verified session in a new tab when a link is available. Under **Resources**, **Connect to nodes · Operator** lists managed hosts. **Models on other agents** lists shared models. **Agents** shows whether the local helper is participating and how many requests and tokens it used. Its usage is already included in the run totals.
 
 ## Connect a model

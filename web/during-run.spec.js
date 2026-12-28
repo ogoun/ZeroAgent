@@ -97,7 +97,7 @@ test('view settings, project memory and the actual operator directory while a ta
   },{operatorListen:'127.0.0.1:0'});
 });
 
-async function startRelay(info,run){
+async function startRelay(info,run,beforeStart){
   const sock=createServer();
   sock.listen(0,'127.0.0.1');
   await once(sock,'listening');
@@ -106,6 +106,7 @@ async function startRelay(info,run){
   const origin='http://'+listen;
   const config=info.outputPath('relay.json');
   const key=randomBytes(32).toString('hex');
+  if(beforeStart)await beforeStart({origin,key});
   writeFileSync(config,JSON.stringify({origin,listen,key}),{mode:0o600});
   const proc=spawn(process.env.BFG_TEST_BIN||'bfg',['relay','serve-ui','--config',config],{
     env:{...process.env,ZA_HOME:info.outputPath('relay-home')},windowsHide:true
@@ -120,6 +121,38 @@ async function startRelay(info,run){
     await run({origin,key});
   }finally{if(proc.exitCode===null){proc.kill();await once(proc,'exit')}}
 }
+
+test('Relay explains a refused port and clears the warning after automatic reconnection',async({page},info)=>{
+  test.setTimeout(60000);
+  await withLocalModel(page,info,()=>{},async()=>{
+    await menu(page,'Relay');
+    const dialog=page.getByRole('dialog',{name:'Relay',exact:true});
+    const card=dialog.locator('article');
+    await startRelay(info,async()=>{
+      await expect(card).toContainText('На связи',{timeout:15000});
+      await expect(card).not.toContainText('отклонил соединение');
+      await expect(card).not.toContainText('повторит подключение');
+    },async({origin,key})=>{
+      await button(dialog,'Добавить Relay').click();
+      const form=page.getByRole('dialog',{name:'Добавить Relay',exact:true});
+      await form.locator('[name=action]').selectOption('add');
+      await form.locator('[name=alias]').fill('studio');
+      await form.locator('[name=key]').fill(key);
+      await form.locator('[name=url]').fill(origin);
+      await button(form,'Подключить').click();
+      await expect(card).toContainText('Сервер отклонил соединение',{timeout:15000});
+      await expect(card).toContainText('повторит подключение автоматически');
+      expect((await card.textContent()).includes(key)).toBe(false);
+      // A missed UI refresh must not replace the connection diagnosis or stop polling.
+      await page.route('**/api/relay',route=>route.fulfill({status:503}),{times:1});
+      const notice=dialog.locator(':scope > [role=status]');
+      await expect(notice).toContainText('Не удалось обновить Relay',{timeout:10000});
+      await expect(notice).toBeEmpty({timeout:10000});
+      await expect(card).toContainText('Сервер отклонил соединение');
+    });
+    await closeDialog(page);
+  });
+});
 
 test('Relay code joins the active desktop, remembers the browser, and resets live access',async({page,browser},info)=>{
   test.setTimeout(80000);

@@ -60,6 +60,7 @@ struct Live {
     certificate: Option<Certificate>,
     stop: Option<watch::Sender<()>>,
     online: bool,
+    problem: Option<agent::Problem>,
     invite: Option<Invitation>,
     last: Option<Instant>,
     seen: HashMap<String, Instant>,
@@ -132,10 +133,11 @@ impl Manager {
         state.entries = entries;
         Ok(())
     }
-    pub(super) fn status(&self, id: &str, online: bool) {
+    pub(super) fn status(&self, id: &str, problem: Option<agent::Problem>) {
         if let Some(live) = self.state.lock().unwrap().live.get_mut(id) {
-            live.online = online;
-            if !online {
+            live.problem = problem;
+            live.online = problem.is_none();
+            if problem.is_some() {
                 live.certificate = None;
                 live.invite = None;
                 live.seen.clear()
@@ -152,10 +154,20 @@ impl Manager {
     }
 }
 fn connect(app: &Shared, target: Target, reg: &mut Registry) {
-    let (tx, rx) = watch::channel(());
+    let (tx, mut rx) = watch::channel(());
     reg.live.entry(target.id.clone()).or_default().stop = Some(tx);
     let weak = Arc::downgrade(app);
     tokio::spawn(async move {
+        // The entry is saved before SSH transfer. Do not accumulate connection
+        // failures or backoff while the installer is still uploading bfg.
+        if target.ssh.is_some() {
+            let Some(app) = weak.upgrade() else { return };
+            tokio::select! {
+                biased;
+                _ = rx.changed() => return,
+                _guard = app.relay.installing.lock() => (),
+            }
+        }
         agent::run(weak, target, rx).await;
     });
 }
@@ -510,6 +522,7 @@ pub(in crate::ui) async fn manage(
                 "channel":target.channel.as_ref().map(|c|c.address),
                 "certificate":live.and_then(|v|v.certificate),
                 "clients":clients, "online":live.is_some_and(|v|v.online),
+                "problem":live.and_then(|v|v.problem),
                 "code":live.and_then(|v|v.invite.as_ref()).map(|i|&i.code)
             })
         })
