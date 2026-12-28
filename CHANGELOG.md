@@ -4,11 +4,12 @@
 
 ## [Unreleased]
 
+## [0.0.15] - 2026-12-28
+
 - **All projects** opens a collapsible tree. Switch between parallel conversations with independent models, drafts and attention indicators. Reopening a folder restores compatible conversation history.
 - **Все проекты** раскрывает дерево папок. Диалоги работают параллельно, у каждого свой выбор модели, черновик и индикатор ожидания решения. При открытии папки восстанавливается совместимая история.
 - ZeroAgent can inspect its components, propose Relay device actions and manage scheduled checks from chat. HTTP watches stop at the first successful response.
 - ZeroAgent проверяет состояние собственных компонентов, предлагает действия с устройствами Relay и управляет расписанием из диалога. Проверки HTTP завершаются после первого успешного ответа.
-
 - Browser Relay can start under systemd without a user profile. The Relay card explains connection failures and clears the warning on reconnection.
 - Служба Relay теперь запускается через systemd без профиля пользователя. Карточка Relay показывает причину сбоя подключения и убирает предупреждение после восстановления связи.
 
