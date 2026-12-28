@@ -124,11 +124,20 @@ test('390 px: project menu, palette and command acknowledgements', async ({page}
     const fits=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
     const menu=page.getByLabel('Меню',{exact:true});
     await menu.click();
-    const buttons=page.locator('aside button');
-    const commands=await page.locator('nav button[title]').evaluateAll(items=>items.map(b=>b.title));
+    const tree=page.locator('.catalog>button');
+    await expect(tree).toHaveAttribute('aria-expanded','false');
+    await tree.click();
+    await expect(tree).toHaveAttribute('aria-expanded','true');
+    await expect(page.locator('.catalog [aria-current=page]')).toBeVisible();
+    await expect(page.locator('.catalog button[title="/project open"]')).toBeVisible();
+    await expect(page.getByRole('dialog',{name:'Проекты',exact:true})).toHaveCount(0);
+    const buttons=page.locator('aside button:visible');
+    const commands=await page.locator('nav > button[title]').evaluateAll(items=>items.map(b=>b.title));
     expect(new Set(commands).size).toBeGreaterThanOrEqual(31);
     await reachable(buttons);
     await fits();
+    await tree.click();
+    await expect(page.locator('.catalog [aria-current=page]')).toBeHidden();
     await page.getByLabel('Закрыть меню').click({position:{x:370,y:50}});
     await page.getByLabel('Палитра команд').click();
     const palette=page.getByRole('dialog',{name:'Команды'});
@@ -142,7 +151,7 @@ test('390 px: project menu, palette and command acknowledgements', async ({page}
     await expect(files.getByLabel('Найти в папке')).toBeVisible();
     await expect(files.locator('.fx-bar')).toBeInViewport({ratio:0.99});
     await files.getByLabel('Закрыть окно (Esc)').click();
-    for (const command of ['/projects','/history','/journal','/progress','/cost',
+    for (const command of ['/history','/journal','/progress','/cost',
       '/files','/checkpoints','/skills','/inspect','/evidence','/stats','/network',
       '/resources','/schedule','/schedule history','/memory status','/memory activity','/memory outbox']) {
       await menu.click();
@@ -150,7 +159,7 @@ test('390 px: project menu, palette and command acknowledgements', async ({page}
       await expect(page.locator('aside')).toBeHidden();
       const tab={'/stats':'Время','/cost':'Расход','/network':'Сеть'}[command];
       const name={'/files':'Проект','/checkpoints':'Проект','/memory activity':'История памяти','/memory outbox':'Очередь памяти',
-        '/projects':'Проекты','/inspect':'Состав контекста','/evidence':'План и проверки','/progress':'Ход работы',
+        '/inspect':'Состав контекста','/evidence':'План и проверки','/progress':'Ход работы',
         '/resources':'Ресурсы','/skills':'Навыки и MCP','/schedule':'Расписание','/schedule history':'Расписание'}[command];
       if(tab||name){
         const dialog=page.getByRole('dialog',{name:tab?'Детали задачи':name,exact:true});

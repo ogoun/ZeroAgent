@@ -115,3 +115,57 @@ test('two projects run together, keep models and drafts, and route attention and
     expect(failures).toEqual([]);
   },{script:true,twoModels:true});
 });
+
+test('reopen child from tree after full bfg restart',async({page},info)=>{
+  test.setTimeout(80000);
+  await page.setViewportSize({width:1400,height:950});
+  const tree=page.locator('.catalog>button'),row=n=>page.locator('.catalog [data-project="'+n+'"]');
+  const label=page.locator('.path strong');
+  let modelPort;
+  const requests=[];
+  const answer=(messages,res)=>{requests.push(messages);finish(res,'Memory of second project, verification 7825')};
+  await withLocalModel(page,info,answer,async({home,ready,endpointUrl})=>{
+    // Keep the endpoint identity stable across the two bfg processes.
+    modelPort=Number(new URL(endpointUrl).port);
+    const second=info.outputPath('other');
+    mkdirSync(second,{recursive:true});
+    const db=new DatabaseSync(join(home,'projects.db'));
+    try{
+      db.exec('CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY AUTOINCREMENT,path TEXT UNIQUE NOT NULL)');
+      db.prepare('INSERT INTO projects(id,path) VALUES(2,?)').run(second);
+    }finally{db.close()}
+    await tree.click();
+    await row(2).click();
+    await expect(label).toHaveText('other');
+    await ready();
+    await send(page,'/trust');
+    await page.getByText('Да (y)').click();
+    await ready();
+    await send(page,'/model second');
+    await expect(page.locator('.feed')).toContainText('second');
+    await ready();
+    await send(page,'Расскажи о протоколе HTTP, Bravo');
+    await expect(page.locator('.feed')).toContainText('verification 7825');
+    await ready();
+    await row(0).click();
+    await expect(label).toHaveText('workspace');
+    await ready();
+  },{script:true,twoModels:true});
+  await withLocalModel(page,info,answer,async({ready})=>{
+    await expect(label).toHaveText('workspace');
+    await expect(page.locator('.workspace')).not.toContainText('verification 7825');
+    await tree.click();
+    await row(2).click();
+    await expect(label).toHaveText('other');
+    await ready();
+    await expect(row(2)).toContainText('second');
+    await expect(page.locator('.feed')).toContainText('verification 7825');
+    await send(page,'Продолжи прошлый ответ');
+    await expect.poll(()=>requests.length).toBe(2);
+    expect(JSON.stringify(requests[1])).toContain('verification 7825');
+    await ready();
+    await row(0).click();
+    await expect(label).toHaveText('workspace');
+    await ready();
+  },{script:true,trusted:null,modelPort});
+});

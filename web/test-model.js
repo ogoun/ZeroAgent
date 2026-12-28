@@ -6,7 +6,7 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
 
-export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,operatorListen='off',home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits,memory,cloudFilter=false,twoModels=false,helperUrl}={}) {
+export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,operatorListen='off',home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits,memory,cloudFilter=false,twoModels=false,helperUrl,modelPort=0}={}) {
   await page.context().addInitScript(() => {
     if (window === window.top && !localStorage.getItem('zero.appearance.v1'))
       localStorage.setItem('zero.appearance.v1', JSON.stringify({language:'ru'}));
@@ -49,7 +49,7 @@ export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,o
     }
     res.end('data: [DONE]\n\n');
   });
-  endpoint.listen(0,'127.0.0.1');
+  endpoint.listen(modelPort,'127.0.0.1');
   await once(endpoint,'listening');
   const env={...process.env, ZA_HOME:home,ZA_OPERATOR_LISTEN:operatorListen,LLAMA_URL:live?process.env.BFG_TEST_LLAMA:'http://127.0.0.1:'+endpoint.address().port};
   delete env.ZA_MEMORY_TOKEN;

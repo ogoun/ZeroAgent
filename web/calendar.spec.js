@@ -78,9 +78,10 @@ test('calendar and draft dates never schedule work or call a model on mobile',as
     expect(cli(...args)).toContain('Задание 1 добавлено');
     const before=readFileSync(db);
     async function projects(){
-      await page.getByRole('button',{name:'Меню',exact:true}).click();
+      const field=page.getByLabel('Задача',{exact:true});
       const request=page.waitForResponse(r=>r.url().endsWith('/api/settings')&&r.request().postDataJSON().projects===0);
-      await page.locator('nav button[title="/projects"]').click();
+      await field.fill('/projects');
+      await field.press('Enter');
       const response=await request;
       expect(response.status()).toBe(200);
       expect(await response.text()).not.toContain('private task');
