@@ -144,6 +144,11 @@ fn unqualified(text: &str) -> bool {
             | "finish it"
             | "finish the task"
             | "finish the current task"
+            | "finish the plan"
+            | "finish the current plan"
+            | "continue the plan"
+            | "continue with the plan"
+            | "resume the plan"
             | "далее"
             | "дальше"
             | "делай"
@@ -171,6 +176,10 @@ fn unqualified(text: &str) -> bool {
                     | "выполнение"
                     | "задачу"
                     | "начатое"
+                    | "план"
+                    | "текущий план"
+                    | "по плану"
+                    | "выполнение плана"
                     | "выполнение задачи"
                     | "по текущему заданию"
                     | "по текущему заданию из памяти"
@@ -180,8 +189,16 @@ fn unqualified(text: &str) -> bool {
             )
         }
         "доделай" | "доделывай" | "закончи" | "заверши" => {
-            matches!(rest, "начатое" | "работу" | "задачу" | "текущую задачу")
-                || (rest.is_empty() && matches!(verb, "доделай" | "доделывай"))
+            matches!(
+                rest,
+                "начатое"
+                    | "работу"
+                    | "задачу"
+                    | "текущую задачу"
+                    | "план"
+                    | "текущий план"
+                    | "выполнение плана"
+            ) || (rest.is_empty() && matches!(verb, "доделай" | "доделывай"))
         }
         "доведи" => matches!(
             rest,
@@ -583,8 +600,16 @@ mod tests {
 
     #[test]
     fn only_a_bare_follow_up_may_resume_a_pause() {
-        for s in ["Доделывай", "Доделай", "Продолжай!", "Finish it", "Далее"]
-        {
+        for s in [
+            "Доделывай",
+            "Доделай",
+            "Продолжай!",
+            "Finish it",
+            "Далее",
+            "Доделывай план!!!!!!!!",
+            "Finish the current plan",
+            "Продолжай по плану",
+        ] {
             assert!(resume_intent(s) && resume_intent(&format!("/goal {s}")));
             assert!(continuation(s) && refers_to_work(s));
         }
@@ -602,6 +627,8 @@ mod tests {
         }
         for s in [
             "Доделай экспорт таблиц",
+            "Доделай план презентации",
+            "Finish the plan for the new team",
             "Не продолжай",
             "Объясни слово «доделывай»",
             "Доделай тесты для открытых задач",

@@ -44,6 +44,37 @@ pub(super) fn parse(id: &str) -> Result<Page<'_>, String> {
     Ok(Page { sid, after, offset })
 }
 
+/// Partition an already validated read. Do not double the caller's budget
+/// when cards and history are requested together.
+pub(super) fn take(v: &mut Value) -> Result<Option<(String, usize)>, String> {
+    let budget = v["budget_tokens"].as_u64().ok_or(OUTSIDE)? as usize;
+    let items = v["items"].as_array_mut().ok_or(OUTSIDE)?;
+    let mut sessions = items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item["id"].as_str().is_some_and(|id| id.starts_with("s:")));
+    let Some((index, _)) = sessions.next() else {
+        return Ok(None);
+    };
+    if sessions.next().is_some() {
+        return Err("read one session at a time".into());
+    }
+    let id = items.remove(index)["id"]
+        .as_str()
+        .ok_or(OUTSIDE)?
+        .to_owned();
+    let share = if items.is_empty() {
+        budget
+    } else {
+        if budget < 2 {
+            return Err("increase budget_tokens for a combined read".into());
+        }
+        v["budget_tokens"] = json!(budget - budget / 2);
+        budget / 2
+    };
+    Ok(Some((id, share)))
+}
+
 fn page_text(
     reference: &str,
     text: &str,
@@ -167,6 +198,21 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mixed_reads_keep_order_and_share_one_budget() {
+        let mut combined = json!({"items":[{"id":"a"},{"id":SID},{"id":"b"}],"budget_tokens":1901});
+        assert_eq!(take(&mut combined).unwrap(), Some((SID.into(), 950)));
+        assert_eq!(
+            combined,
+            json!({"items":[{"id":"a"},{"id":"b"}],"budget_tokens":951})
+        );
+        assert_eq!(take(&mut combined).unwrap(), None);
+        let mut page = json!({"items":[{"id":"s:recent"}],"budget_tokens":98});
+        assert_eq!(take(&mut page).unwrap(), Some(("s:recent".into(), 98)));
+        let mut many = json!({"items":[{"id":SID},{"id":"s:recent"}],"budget_tokens":128});
+        assert!(take(&mut many).is_err());
+    }
+
     const SID: &str = "s:za-0123456789abcdef-019b37bf-250b-7518-be12-0ec2c480221b";
     #[test]
     fn strict_read_only_session_references() {

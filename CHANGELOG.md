@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.0.14] - 2026-12-28
+
+- Continue unfinished work on the same verified task card. A combined read can return both project entries and a page from one session. Operator guidance separates recovery during a change from the recovery arrangements for a later restart.
+- Продолжение незавершённого плана сохраняет проверенную карточку задачи. Один запрос может вернуть и записи проекта, и страницу истории сеанса. В инструкции Оператора разделены откат во время работ и восстановление после перезапуска.
+
 ## [0.0.13] - 2026-12-28
 
 - **Privacy change.** Cloud requests and document uploads to memory no longer filter personal data by format. History, including resumed tasks, can contain personal data. Service names, Git URLs and long IDs stay intact. Checks for credentials and cloud attachments remain.
