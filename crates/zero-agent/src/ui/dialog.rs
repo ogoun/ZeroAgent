@@ -756,13 +756,13 @@ impl Session {
         (log.ready_for(id) && log.active.is_none()).then_some(id)
     }
 
-    pub(super) fn room_status(&self) -> (&'static str, Option<String>, u64) {
+    pub(super) fn room_status(&self) -> (&'static str, Option<String>, u64, Option<&'static str>) {
         let log = self.lock();
         let state = if log.closed {
             "closed"
         } else if let Some((id, _)) = &log.waiting {
             match log.current_prompt(*id) {
-                Some("ready") if log.pending.is_some() => "deferred",
+                Some("ready") if log.pending.is_some() => "paused",
                 Some("ready") => "ready",
                 Some("confirm") => "approval",
                 _ => "input",
@@ -777,7 +777,12 @@ impl Session {
             .find(|e| e.kind == "state")
             .and_then(|e| serde_json::from_str::<serde_json::Value>(&e.text).ok())
             .and_then(|v| v["model"].as_str().map(str::to_owned));
-        (state, model, log.id)
+        (
+            state,
+            model,
+            log.id,
+            if state == "paused" { log.pending } else { None },
+        )
     }
 
     pub(super) fn root(&self) -> Option<PathBuf> {
@@ -1054,13 +1059,17 @@ pub(crate) fn save_conversation(make: impl FnOnce() -> Option<Vec<u8>>) {
     let _ = CURRENT.try_with(|s| s.lock().conversation = make());
 }
 
-/// Refresh at a turn boundary, not on every browser poll. A previous task
-/// can still need input when the current conversation is already idle.
-pub(crate) fn refresh_attention(home: &std::path::Path, project: &std::path::Path) {
+/// At turn boundaries attach a saved prompt only to its own conversation.
+pub(crate) fn refresh_attention(
+    home: &std::path::Path,
+    project: Option<&std::path::Path>,
+    current: Option<za_protocol::RunId>,
+) {
     let _ = CURRENT.try_with(|s| {
-        let pending = crate::run::existing_journal(home, project)
-            .ok()
+        let pending = project
+            .and_then(|path| crate::run::existing_journal(home, path).ok())
             .and_then(|dir| za_store::progress::project_status(&dir).ok().flatten())
+            .filter(|status| current.is_none_or(|id| id == status.root))
             .and_then(|status| status.attention);
         s.lock().pending = pending;
     });

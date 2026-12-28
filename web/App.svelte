@@ -458,9 +458,9 @@
       <button disabled={!viewId} onclick={()=>panel('settings',navigate)}><span aria-hidden="true">⚙</span>Настройки</button>
       {#if remote}<a href="/">← Relay</a>{:else}<button disabled={!online} onclick={()=>panel('devices')}><span aria-hidden="true">⇄</span>Relay</button>{/if}
       <button id="operators-panel" disabled={!viewId} onclick={()=>panel('settings',null)}><span aria-hidden="true">▣</span>Узлы</button>
-      {#if navigation}<div class="catalog" {@attach node=>navigation.tree(node,activeTree,room,choose,()=>navigate('/project open'))}></div>{/if}
-      {#each groups as [group,items]}
+      {#each groups as [group,items], i}
         <h3>{group}</h3>
+        {#if !i}<div class="catalog" {@attach node=>navigation.tree(node,activeTree,room,choose,()=>navigate('/project open'))}></div>{/if}
         {#each items as [icon,label,command]}
           <button disabled={!available(command)} title={command} onclick={()=>navigate(command)}><span aria-hidden="true">{icon}</span>{label}</button>
         {/each}

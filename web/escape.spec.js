@@ -72,7 +72,8 @@ test('defer an unanswered question from a phone, find it in projects and resume 
     const tree=page.locator('.catalog>button');
     await expect(tree.locator('small')).toContainText('1');
     await tree.click();
-    await expect(page.locator('.catalog [aria-current]')).toContainText('Нужен ответ · /resume');
+    await expect(page.locator('.catalog [aria-current]')).toContainText('На паузе · Нужен ответ');
+    await expect(page.locator('.catalog [aria-current]')).not.toContainText('/resume');
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
     await page.screenshot({path:info.outputPath('mobile.png')});
     await page.keyboard.press('Escape');

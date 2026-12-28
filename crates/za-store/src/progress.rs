@@ -598,8 +598,9 @@ pub fn task_root(dir: &Path, run: Option<RunId>) -> Result<Option<RunId>, StoreE
     snapshot(dir, run, |_, root, _| Ok(root))
 }
 
-/// Состояние последнего дерева и один открытый запрос из списка продолжения.
+/// Состояние последнего дерева и открытый запрос именно этого запуска.
 pub struct ProjectStatus {
+    pub root: RunId,
     pub latest: RunStatus,
     pub attention: Option<&'static str>,
 }
@@ -611,20 +612,19 @@ pub fn project_status(dir: &Path) -> Result<Option<ProjectStatus>, StoreError> {
             r.get(0)
         })?;
         let latest = parse_name(value, "status")?;
-        // Mirror paused_runs. A newer completed task does not dismiss an older question.
-        let attention = tx.query_row(
-            "WITH recent AS (
-                SELECT id, status, updated_at FROM runs WHERE parent_id IS NULL AND role='top'
-                AND status IN ('paused','blocked_on_budget') ORDER BY updated_at DESC,id DESC LIMIT 10
-             )
-             SELECT i.kind FROM recent r JOIN interrupts i ON i.run_id=r.id
-             WHERE r.status='paused' AND i.status=?1
+        // Historical pauses stay in /resume, but cannot speak for the current conversation.
+        let attention = tx
+            .query_row(
+                "SELECT i.kind FROM runs r JOIN interrupts i ON i.run_id=r.id
+             WHERE r.id=?2 AND r.parent_id IS NULL AND r.role='top'
+               AND r.status='paused' AND i.status=?1
                AND i.kind IN ('input','approval','trust','unknown_outcome')
                AND EXISTS(SELECT 1 FROM snapshots WHERE run_id=r.id)
-             ORDER BY r.updated_at DESC, r.id DESC, i.rowid LIMIT 1",
-            [crate::INTERRUPT_OPEN],
-            |row| row.get::<_,String>(0)
-        ).optional()?;
+             ORDER BY i.rowid LIMIT 1",
+                params![crate::INTERRUPT_OPEN, id_sql(root)],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
         let attention = match attention.as_deref() {
             Some("input") => Some("input"),
             Some("approval") => Some("approval"),
@@ -632,7 +632,11 @@ pub fn project_status(dir: &Path) -> Result<Option<ProjectStatus>, StoreError> {
             Some("unknown_outcome") => Some("unknown_outcome"),
             _ => None,
         };
-        Ok(ProjectStatus { latest, attention })
+        Ok(ProjectStatus {
+            root,
+            latest,
+            attention,
+        })
     })
 }
 

@@ -13,7 +13,7 @@ pub const ZA_HOME_ENV: &str = "ZA_HOME";
 /// Имя каталога агента внутри платформенного каталога данных.
 const APP_DIR: &str = "zero-agent";
 /// Длина `project_id` в hex-символах.
-const PROJECT_ID_LEN: usize = 16;
+pub(crate) const PROJECT_ID_LEN: usize = 16;
 
 /// Каталог данных не определён.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

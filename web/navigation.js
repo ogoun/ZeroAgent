@@ -28,7 +28,7 @@ function tree(root,request,current,choose,addProject){
   const error=element(branch,'small');error.role='alert';
   let alive=true,busy=false,page=0,rows=[],sessions=[],timer,last='',versionId=0;
   const post=body=>request(body,undefined,'rooms');
-  const waiting=r=>r.state==='input'||r.state==='approval'||r.state==='deferred'||r.room==null&&!!r.attention;
+  const waiting=r=>r.state==='input'||r.state==='approval'||!!r.attention;
   function draw(){
     const need=sessions.filter(waiting).length;
     badge.textContent=need?'● '+need:'';
@@ -51,8 +51,8 @@ function tree(root,request,current,choose,addProject){
       const duplicate=r.label&&items.some(other=>other!==r&&other.label===r.label);
       element(b,'div',duplicate?r.path:r.label||r.path);
       const state=({input:'Нужен ответ',approval:'Нужно разрешение',running:'В работе',ready:'Готов к работе',paused:'На паузе',blocked:'Заблокировано',failed:'Ошибка'})[r.state];
-      const hint=r.state==='deferred'||r.attention&&r.room==null?'Нужен ответ · /resume':state;
-      const label=[!r.available?'Папка недоступна':hint,r.model].filter(Boolean).join(' · ');
+      const need=({input:'Нужен ответ',approval:'Нужно разрешение',trust:'Нужно доверие',unknown_outcome:'Проверьте результат'})[r.attention];
+      const label=[!r.available?'Папка недоступна':state,need,r.model].filter(Boolean).join(' · ');
       if(label)element(b,'small',label);
       if(waiting(r))b.className='attention';
       b.onclick=async()=>{

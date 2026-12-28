@@ -844,6 +844,18 @@ async fn load_mode(home: &Path, project: &Path) -> Result<Option<(RunMode, u64)>
 }
 
 impl Dialog {
+    fn start_current_step(&mut self, fresh: sessions::Refresh) {
+        notice!(
+            "The task has advanced. Checking its current step in ZeroAIMemory without replaying previous actions.",
+            "Задача обновилась. Сверяю текущий шаг в ZeroAIMemory. Действия из старой паузы не повторяю."
+        );
+        self.history.clear();
+        self.fresh = false;
+        self.paused = None;
+        self.limit = None;
+        self.refresh = Some(fresh);
+    }
+
     pub(crate) fn for_editor() -> Self {
         Self {
             targeted: true,
@@ -1133,6 +1145,7 @@ pub(crate) async fn start_selected(
     home: &Path,
     selection: Option<Selection>,
 ) -> Result<ExitCode, RunError> {
+    let launch = selection.is_none() && !crate::ui::dialog::opened_from_tree();
     let mut project = if let Some(next) = selection {
         let path = run::canonical_project(&next.path)?;
         if path != next.path {
@@ -1152,6 +1165,12 @@ pub(crate) async fn start_selected(
     } else {
         run::canonical_project(Path::new("."))?
     };
+    if launch && let Err(e) = projects::register_launch(home, &project) {
+        notice!(
+            "Could not update the list of projects. {e}",
+            "Не удалось обновить список проектов. {e}"
+        );
+    }
     // The browser's Panel already owns the listener. The embedded chat
     // must not bind a second port or outlive the UI's Stop action.
     let _operators =
@@ -1532,9 +1551,11 @@ async fn in_project(
                     );
                 }
             }
-            if !general {
-                crate::ui::dialog::refresh_attention(home, &project);
-            }
+            crate::ui::dialog::refresh_attention(
+                home,
+                (!general && !dialog.fresh).then_some(&project),
+                dialog.paused.or(next.0),
+            );
             crate::ui::dialog::save_conversation(|| {
                 serde_json::to_vec(&serde_json::json!({
                     "general":general,"chat":chat,"history":dialog.history,
@@ -2947,31 +2968,48 @@ async fn in_project(
                 continue;
             }
             "/resume" => {
-                let request = match sessions::pick_pause(
+                match sessions::pick_pause(
                     home,
                     &project,
                     &cfg,
                     model.as_deref(),
                     None,
+                    memory_mode == MemoryMode::Full && !disconnected,
                 )
                 .await
                 {
-                    Ok(sessions::Pick::Ready(request, _)) => request,
+                    Ok(sessions::Pick::Ready(request, at)) => {
+                        let run = request.run;
+                        if dialog.paused == Some(run)
+                            && let Some(kind) = dialog.limit
+                        {
+                            let Some(b) = budget(kind)? else { continue };
+                            limits = b;
+                        }
+                        dialog.selected_status = at.map(|seq| (run, seq));
+                        dialog.history.resume(run);
+                        RunAction::Resume(request)
+                    }
+                    Ok(sessions::Pick::Current(fresh)) => {
+                        dialog.start_current_step(fresh);
+                        RunAction::New(NewRunArgs {
+                            task: copy("Continue", "Продолжай").into(),
+                            model: model.clone(),
+                            run_mode: dialog.mode,
+                            attachment: None,
+                            work: None,
+                            review: None,
+                            work_mode: None,
+                            tier: None,
+                            max_wait: None,
+                        })
+                    }
                     Ok(_) => continue,
                     Err(e) => {
                         notice!("Cannot resume. {e}", "Не удалось продолжить. {e}");
                         continue;
                     }
-                };
-                let run = request.run;
-                if dialog.paused == Some(run)
-                    && let Some(kind) = dialog.limit
-                {
-                    let Some(b) = budget(kind)? else { continue };
-                    limits = b;
                 }
-                dialog.history.resume(run);
-                RunAction::Resume(request)
             }
             _ => {
                 if model.is_none() {
@@ -3171,6 +3209,13 @@ async fn in_project(
                 );
             }
         }
+        if dialog.refresh.is_some() && (memory_mode != MemoryMode::Full || disconnected) {
+            notice!(
+                "Memory access changed. Reconnect and reopen /resume.",
+                "Доступ к памяти изменился. Подключите память и откройте /resume заново."
+            );
+            continue;
+        }
         if dialog.fresh
             && memory_mode == MemoryMode::Full
             && matches!(&action,RunAction::New(n)
@@ -3185,6 +3230,7 @@ async fn in_project(
         if memory_mode == MemoryMode::Full
             && !disconnected
             && !dialog.fresh
+            && dialog.refresh.is_none()
             && (dialog.paused.is_some() || !dialog.history.transferable())
             && let RunAction::New(n) = &action
             && n.attachment.is_none()
@@ -3196,7 +3242,9 @@ async fn in_project(
                 current: dialog.paused,
                 mode: dialog.mode,
             };
-            match sessions::pick_pause(home, &project, &cfg, model.as_deref(), Some(intent)).await {
+            match sessions::pick_pause(home, &project, &cfg, model.as_deref(), Some(intent), true)
+                .await
+            {
                 Ok(sessions::Pick::Ready(mut request, at)) => {
                     if za_agent::quality::continuous_task(&n.task).is_some()
                         && request.input.is_none()
@@ -3214,14 +3262,7 @@ async fn in_project(
                     action = RunAction::Resume(request);
                 }
                 Ok(sessions::Pick::Current(fresh)) => {
-                    notice!(
-                        "The task has advanced. Checking its current step in ZeroAIMemory without replaying previous actions.",
-                        "Задача обновилась. Сверяю текущий шаг в ZeroAIMemory. Действия из старой паузы не повторяю."
-                    );
-                    dialog.history.clear();
-                    dialog.paused = None;
-                    dialog.limit = None;
-                    dialog.refresh = Some(fresh);
+                    dialog.start_current_step(fresh);
                 }
                 Ok(sessions::Pick::Cancelled) => continue,
                 Ok(sessions::Pick::Empty) if dialog.paused.is_some() => {

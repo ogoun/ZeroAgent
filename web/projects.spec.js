@@ -12,7 +12,7 @@ test('projects keep drafts private and use stable numbers for namesakes in gener
     try{
       db.exec('CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY AUTOINCREMENT,path TEXT UNIQUE NOT NULL); CREATE TABLE IF NOT EXISTS project_names(project INTEGER PRIMARY KEY,label TEXT NOT NULL)');
       const add=db.prepare('INSERT INTO projects(id,path) VALUES(?,?)');
-      add.run(1,cwd);
+      expect(db.prepare('SELECT path FROM projects WHERE id=1').get().path).toBe(cwd);
       for(let n=2;n<17;n++){
         const path=info.outputPath('group'+n,'Проект');
         if(n!==4)mkdirSync(path,{recursive:true});

@@ -98,6 +98,55 @@ test('S3 approve a new project, test it and publish into an isolated local direc
   },{script:true});
 });
 
+test('an old pending question does not mark the latest finished conversation after restart',async({page},info)=>{
+  test.setTimeout(60000);
+  await page.setViewportSize({width:1400,height:950});
+  const tree=page.locator('.catalog>button');
+  const item=page.locator('.catalog [aria-current]');
+  const rows=page.locator('.choices details');
+  const old='Спроси меня о проекте ALPHA';
+  const latest='Объясни что такое HTTP для BRAVO';
+  const done='BRAVO ответ готов.';
+  let modelPort,calls=0;
+  const model=(_,res)=>{
+    if(++calls===1)return action(1,'ask_user',{question:'Куда сохранить отчёт ALPHA?'});
+    finish(res,done);
+  };
+  await withLocalModel(page,info,model,async({ready,endpointUrl})=>{
+    modelPort=Number(new URL(endpointUrl).port);
+    await send(page,old);
+    await page.locator('#answer').press('Escape');
+    await ready();
+    await tree.click();
+    await expect(item).toContainText('Нужен ответ');
+    await send(page,'/new');
+    await ready();
+    await expect(item).not.toContainText('Нужен ответ');
+    await send(page,latest);
+    await expect(page.locator('.feed')).toContainText(done);
+    await ready();
+    await expect(item).toContainText('Готов к работе');
+  },{script:true});
+  await withLocalModel(page,info,model,async({ready})=>{
+    await expect(page.locator('.feed')).toContainText(done);
+    await tree.click();
+    await expect(item).toContainText('Готов к работе');
+    await expect(item).not.toHaveClass(/attention/);
+    await send(page,'/resume');
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('ALPHA');
+    await expect(page.locator('.feed')).toContainText('Последний запуск завершён.');
+    await page.keyboard.press('Escape');
+    await ready();
+    await send(page,'/history');
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('BRAVO');
+    expect(calls).toBe(2);
+    await page.keyboard.press('Escape');
+    await ready();
+  },{script:true,modelPort,trusted:null});
+});
+
 test('compare similar paused tasks on a phone and resume only the selected run',async({page},info)=>{
   test.setTimeout(60000);
   const calls=[];

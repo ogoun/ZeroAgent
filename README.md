@@ -799,9 +799,13 @@ Memory returns the page text. To check colors, diagram labels or layout, attach 
 
 ## Work with a project
 
-Expand **All projects** in the sidebar and select a folder. The tree starts collapsed. Use **+ Add folder** to register an existing folder. Each open project has its own conversation, model selection, draft and running task. Switching projects leaves the others running. The counter shows how many open projects need attention. Expand the tree to see which ones need an answer or approval. A deferred question is marked **Response needed · /resume**.
+Open **Projects → All projects** in the sidebar and choose a folder. The tree starts collapsed. Starting `bfg` or `bfg ui` in a folder adds it to the current profile. On upgrade, ZeroAgent recovers available folders from local journals with matching project IDs. Choose **+ Add folder** to register another folder. Registration alone grants no trust or memory access.
+
+Each open project has its own conversation, model selection, draft and running task. Other projects keep working when you switch. The counter shows how many open projects need attention. Expand the tree to see which ones need an answer, approval or a result check. Old pauses do not change the status of the latest conversation.
 
 After reopening a project, ZeroAgent restores the last compatible conversation from its local journal. The project, trust, memory access and model settings must still allow reuse. Private turns and restricted node sessions stay separate. Use `/new` to clear the conversation or `/resume` to review interrupted tasks. Drafts are held in the current tab while you switch projects. Use `/projects` for the detailed overview.
+
+Use `/history` to choose a completed conversation. If a paused task has changed in ZeroAIMemory and full memory access is enabled, review its current step in `/resume` and choose **Continue from memory**. This starts a new run at the current step without replaying old commands. Use `/project forget 2` to remove project 2 from the list while keeping its files and journal.
 
 Try “Check my Relay connection” or “Show the scheduler and active model for this project”. The agent can inspect its [built-in component guide](docs/en/components.md) and current state. The local owner confirms device removal and session resets.
 

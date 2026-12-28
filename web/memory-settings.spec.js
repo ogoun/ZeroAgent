@@ -419,6 +419,51 @@ for(const variant of ['deleted','rebound','replaced','edited'])test('prior reply
   }finally{srv.stop()}
 });
 
+test('explicit resume offers the current memory step before replaying a stale pause',async({page},info)=>{
+  test.setTimeout(50000);
+  const srv=await fixture(), state=srv.state, seen=[];
+  state.features=['m6','snapshot','recall_timeout'];
+  state.versions=[];
+  state.task={id:'00000000000000000000000001',space_id:srv.solution.space_id,kind:'task',rev:12,
+    status:'in_progress',data:{next_step:'Previous step 1968'}};
+  const send=async text=>{
+    const input=page.getByLabel('Задача',{exact:true});
+    await input.fill(text);await input.press('Enter');
+  };
+  try{
+    await withLocalModel(page,info,(messages,res)=>{
+      seen.push(JSON.stringify(messages));
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      if(seen.length===1){res.write(': pending\n\n');return}
+      for(const [delta,finish_reason] of [[{role:'assistant',content:'FRESH CHECK COMPLETE'},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    },async({ready})=>{
+      await send('/memory full');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      await send('Continue');
+      await expect.poll(()=>seen.length).toBe(1);
+      await page.getByRole('button',{name:'Пауза',exact:true}).click();await ready();
+      state.task.rev++;
+      state.task.data.next_step='Changed elsewhere 7923';
+      await send('/resume');
+      const row=page.locator('.choices details');
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText('Текущий шаг в ZeroAIMemory');
+      await row.locator('summary').click();
+      await expect(row.locator('code')).toHaveCount(1);
+      expect(seen).toHaveLength(1);
+      await row.getByRole('button',{name:/Продолжить из памяти/}).click();
+      await expect(page.locator('.feed')).toContainText('FRESH CHECK COMPLETE');
+      await ready();
+      expect(seen[1]).toContain('Changed elsewhere 7923');
+      expect(seen[1]).not.toContain('Previous step 1968');
+      await expect(page.locator('.feed')).not.toContainText('Версия задачи в паузе не совпадает');
+    },{script:true,memory:srv});
+  }finally{srv.stop()}
+});
+
 for(const linked of [true,false])test('an earlier task changed outside the dialogue, '+(linked?'explicit card':'new request'),async({page},info)=>{
   const srv=await fixture(), state=srv.state, seen=[];
   state.features=['m6','snapshot','recall_timeout'];

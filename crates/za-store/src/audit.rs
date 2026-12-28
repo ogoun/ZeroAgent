@@ -197,6 +197,30 @@ impl ProjectStore {
         Self::verified_latest(&tx, "trust.")
     }
 
+    /// Path recorded by a local controller before automatic project registration.
+    /// This is a discovery hint only. The caller must match the directory id
+    /// and perform normal access checks before opening the project.
+    pub fn project_hint(dir: &std::path::Path) -> Result<Option<String>, StoreError> {
+        let mut c = crate::backup::open_report(dir, std::time::Duration::from_millis(250))?;
+        let tx = c.transaction()?;
+        let found = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        let supported = crate::migrate::latest();
+        if found > supported {
+            return Err(StoreError::SchemaTooNew { found, supported });
+        }
+        let path = tx.query_row(
+            "SELECT target FROM audit
+             WHERE action IN ('ui.primary','ui.memory_access','ui.conversation','policy.loaded','trust.granted')
+             ORDER BY seq DESC LIMIT 1", [], |row| row.get::<_, String>(0)
+        ).optional()?;
+        if path.is_some()
+            && let Err(b) = verify(&tx)?
+        {
+            return Err(StoreError::Corrupt(b.to_string()));
+        }
+        Ok(path)
+    }
+
     fn verified_latest(
         tx: &rusqlite::Connection,
         prefix: &str,

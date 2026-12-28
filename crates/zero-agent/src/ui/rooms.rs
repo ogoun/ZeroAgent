@@ -31,8 +31,8 @@ struct Room {
 type Saved = Vec<(String, dialog::Restart)>;
 
 fn status(session: &dialog::Session, room: &str, path: &Path) -> Value {
-    let (state, model, cursor) = session.room_status();
-    json!({"room":room,"path":crate::interactive::plain(&path.to_string_lossy()),"state":state,"model":model,"cursor":cursor})
+    let (state, model, cursor, attention) = session.room_status();
+    json!({"room":room,"path":crate::interactive::plain(&path.to_string_lossy()),"state":state,"model":model,"cursor":cursor,"attention":attention})
 }
 
 impl Rooms {

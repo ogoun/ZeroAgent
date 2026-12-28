@@ -53,10 +53,6 @@ async fn project_needs_a_reply_only_for_paused_resumable_open_human_requests() {
         .await
         .unwrap();
     assert_eq!(attention(), Some("input"));
-    let newer = run(&db, None).await;
-    db.set_status(newer, RunStatus::Running, 0).await.unwrap();
-    db.set_status(newer, RunStatus::Done, 1).await.unwrap();
-    assert_eq!(attention(), Some("input"));
     db.resolve_interrupt_as("choice", json!({}), Actor::User)
         .await
         .unwrap();
@@ -71,6 +67,16 @@ async fn project_needs_a_reply_only_for_paused_resumable_open_human_requests() {
             .unwrap();
         assert_eq!(attention(), None);
     }
+    db.open_interrupt("old", root, "approval", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(attention(), Some("approval"));
+    let newer = run(&db, None).await;
+    db.set_status(newer, RunStatus::Running, 0).await.unwrap();
+    assert_eq!(attention(), None);
+    db.set_status(newer, RunStatus::Done, 1).await.unwrap();
+    assert_eq!(attention(), None);
+    assert_eq!(db.paused_runs().await.unwrap(), vec![root]);
 }
 
 #[tokio::test]

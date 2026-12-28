@@ -1,6 +1,8 @@
-//! Реестр явных переходов между проектами. Папка процесса не меняется.
+//! Реестр интерактивных проектов. Папка процесса не меняется.
 //! Доверие не переносится. Список хранит пути и названия проектов.
+mod discovery;
 mod draft;
+pub(super) use discovery::register_launch;
 #[cfg(test)]
 mod tests;
 use super::copy;
@@ -68,11 +70,16 @@ fn catalog(home: &Path) -> Result<Connection> {
 // A veto, never an access grant. Keep it outside the repository so the
 // switch does not affect other agents that share solution.toml.
 pub(super) fn disconnected(home: &Path, path: &Path) -> Result<bool> {
-    if !home.join("projects.db").try_exists()? {
+    let file = home.join("projects.db");
+    if !file.try_exists()? {
+        return Ok(false);
+    }
+    let db = Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    if !db.table_exists(None, "memory_disabled")? {
         return Ok(false);
     }
     let path = path.to_str().ok_or("invalid project path")?;
-    Ok(catalog(home)?.query_row(
+    Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM memory_disabled WHERE path=?1)",
         [path],
         |r| r.get(0),
@@ -331,10 +338,7 @@ pub(super) fn select(home: &Path, current: &Path, command: &str) -> Result<Optio
                 "Убрать из списка? Файлы и журнал сохранятся.",
             ))? == Some(true)
         {
-            catalog(home)?.execute(
-                "DELETE FROM projects WHERE id=?1 AND path=?2",
-                rusqlite::params![id, path.to_str()],
-            )?;
+            discovery::forget(home, id, &path)?;
         }
         return Ok(None);
     }

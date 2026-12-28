@@ -169,3 +169,48 @@ test('reopen child from tree after full bfg restart',async({page},info)=>{
     await ready();
   },{script:true,trusted:null,modelPort});
 });
+
+for (const legacy of [false,true]) test('direct launches share the tree and respect forget, legacy='+legacy,async({page},info)=>{
+  test.setTimeout(80000);
+  await page.setViewportSize({width:1400,height:950});
+  const first=info.outputPath('First project'), second=info.outputPath('Second project');
+  const tree=page.locator('.catalog>button');
+  const rows=page.locator('.catalog [data-project]');
+  const answer=(_,res)=>finish(res,'Only in the first project 1462');
+  let modelPort,profile;
+  await withLocalModel(page,info,answer,async({home,ready,endpointUrl})=>{
+    profile=home;
+    modelPort=Number(new URL(endpointUrl).port);
+    await send(page,'Расскажи о протоколе HTTP');
+    await expect(page.locator('.feed')).toContainText('first project 1462');
+    await ready();
+  },{script:true,cwd:first});
+  if(legacy){
+    // Simulate the pre-registration catalogue, keeping the real project journal.
+    const db=new DatabaseSync(join(profile,'projects.db'));
+    try {db.exec('DELETE FROM projects; DROP TABLE seen_journals')} finally {db.close()}
+  }
+  await withLocalModel(page,info,answer,async({ready})=>{
+    await expect(page.locator('nav h3:text-is("Проекты") + .catalog')).toHaveCount(1);
+    await expect(tree).toHaveAttribute('aria-expanded','false');
+    await tree.click();
+    await expect(rows).toHaveCount(2);
+    const other=rows.filter({hasText:'First project'});
+    const number=await other.getAttribute('data-project');
+    await other.click();
+    await expect(page.locator('.path strong')).toHaveText('First project');
+    await expect(page.locator('.feed')).toContainText('first project 1462');
+    await ready();
+    await rows.filter({hasText:'Second project'}).click();
+    await expect(page.locator('.path strong')).toHaveText('Second project');
+    await ready();
+    await send(page,'/project forget '+number);
+    await page.getByText('Да (y)').click();
+    await ready();
+  },{script:true,cwd:second,modelPort});
+  await withLocalModel(page,info,answer,async()=>{
+    await tree.click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('Second project');
+  },{script:true,cwd:second,modelPort,trusted:true});
+});

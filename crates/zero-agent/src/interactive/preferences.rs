@@ -43,7 +43,7 @@ pub(super) async fn reopen_chat(
         }
         // A project from an earlier version has no cursor. Only consider
         // the latest task, never fall back to an older, unrelated one.
-        None if crate::ui::dialog::opened_from_tree() => za_store::progress::task_root(&dir, None)?,
+        None => za_store::progress::task_root(&dir, None)?,
         _ => None,
     };
     if let Some(id) = id {
