@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [0.0.16] - 2026-12-28
+
+- **Projects → All projects** includes folders opened directly with `bfg` or `bfg ui`. The first launch recovers available projects from the local profile’s journals and checks each folder against its project ID.
+- **Проекты → Все проекты** показывает папки, в которых запускали `bfg` или `bfg ui`. При первом запуске агент восстанавливает доступные проекты по локальным журналам профиля и сверяет папки с идентификаторами.
+- The tree distinguishes questions, approvals and pending checks. An older pause no longer marks the latest completed conversation as waiting.
+- Дерево различает вопросы, разрешения и проверки результата. Старые паузы больше не помечают завершённый диалог как ожидающий ответа.
+- Use `/history` for completed conversations. With full ZeroAIMemory access, `/resume` checks linked pauses before selection and offers **Continue from memory** for a newer verified step without replaying old actions.
+- Завершённые диалоги доступны в `/history`. При полном доступе к ZeroAIMemory команда `/resume` сверяет связанные с памятью задачи до выбора и предлагает **Продолжить из памяти**, если удалось подтвердить новый шаг. Старые действия не повторяются.
+
 ## [0.0.15] - 2026-12-28
 
 - **All projects** opens a collapsible tree. Switch between parallel conversations with independent models, drafts and attention indicators. Reopening a folder restores compatible conversation history.
