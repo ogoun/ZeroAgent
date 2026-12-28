@@ -159,7 +159,7 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
         expect(calls[7].messages.at(-1).content).toContain('"later"');
         await ask('А кто в списке?');
         await expect(feed).toContainText('Список проверен.');
-        expect(calls[8].tools.map(t=>t.function.name)).toEqual(['operator_task']);
+        expect(calls[8].tools.map(t=>t.function.name)).toEqual(['operator_task','zeroagent']);
         expect(calls[8].tools[0].function.parameters.properties.node.description).toContain('later');
         expect(calls[9].messages.at(-1).content).toContain('"name":"lab"');
         expect(calls[9].messages.at(-1).content).toContain('"later"');
@@ -169,12 +169,12 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
         return;
       }
       await ready();
-      expect(calls[5].tools.map(t=>t.function.name)).toEqual(['operator_task']);
+      expect(calls[5].tools.map(t=>t.function.name)).toEqual(['operator_task','zeroagent']);
       expect(calls[5].messages.some(m=>m.role==='tool' && m.content.includes('"code":0'))).toBe(true);
       await ask('А какой был результат?');
       await expect(feed).toContainText('Каталог проверен ранее.');
       await ready();
-      expect(calls[6].tools.map(t=>t.function.name)).toEqual(['operator_task']);
+      expect(calls[6].tools.map(t=>t.function.name)).toEqual(['operator_task','zeroagent']);
       expect(JSON.stringify(calls[6].messages)).toContain('Current Operator contacts: 1/1');
       expect(JSON.stringify(calls[6].messages)).toContain('Результат сохранённой команды подтверждён.');
       expect(readFileSync(path+'/probe','utf8')).toBe('ok');
@@ -182,7 +182,7 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
     }
     await finish(4);
     await expect(feed).toContainText('Запись проверена');
-    expect(calls[1].tools.map(t=>t.function.name)).toEqual(['operator_task']);
+    expect(calls[1].tools.map(t=>t.function.name)).toEqual(['operator_task','zeroagent']);
     const history=JSON.stringify(calls[1].messages);
     expect(history).toContain(goal);
     expect(history).toContain(followup);

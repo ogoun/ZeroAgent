@@ -5,6 +5,7 @@ window.upgrade=async (post,ready,attached,save,restore,error,lock)=>{
   const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   let version,waiting=false,busy=false,sequence=0;
   const messages={
+    projects:'Дождитесь завершения задач и ответьте на запросы в других проектах.',
     network:'Загрузка не удалась. Проверьте подключение к GitHub.',
     invalid:'Не удалось подтвердить подпись, версию или целостность пакета.',
     locked:'Файл bfg.exe занят другой программой. В Мониторе ресурсов Windows (resmon) откройте «ЦП → Связанные дескрипторы» и найдите bfg.exe. Закройте программу, которая держит файл, и повторите обновление.',

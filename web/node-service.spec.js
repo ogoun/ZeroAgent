@@ -79,7 +79,7 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     await page.keyboard.press('Escape');
     await ask('На каких узлах работает служба '+service+'?');
     await expect.poll(()=>calls.length).toBe(1);
-    expect(calls[0].map(t=>t.name)).toEqual(['operator_task']);
+    expect(calls[0].map(t=>t.name)).toEqual(['operator_task','zeroagent']);
     expect(calls[0][0].parameters.properties.action.enum).toEqual(['service_status']);
     await expect.poll(()=>{
       if(!results.length)for(const name of names) expect(tick(name)).toBe(0);
@@ -203,7 +203,7 @@ test('ask which nodes have a service without project trust, but confirm a recipe
     await btn('lab').click();
     await finish(8);
     expect(requests[7]).toContain(reinstall);
-    expect(calls[7].map(t=>t.name)).toEqual(['operator_task']);
+    expect(calls[7].map(t=>t.name)).toEqual(['operator_task','zeroagent']);
     expect(calls[7][0].parameters.properties.node.enum).toEqual(['lab']);
     const executed=feed.locator('article.tool details').last();
     await executed.locator('summary').click();

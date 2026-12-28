@@ -177,30 +177,51 @@ impl ProjectStore {
         self.read(move |c| {
             // Проверка и выборка — в одном снимке чтения.
             let tx = c.unchecked_transaction()?;
-            if let Err(b) = verify(&tx)? {
-                return Err(StoreError::Corrupt(b.to_string()));
-            }
-            let raw = tx
-                .query_row(
-                    &format!(
-                        "{COLS} WHERE substr(action, 1, length(?1)) = ?1 \
-                         ORDER BY seq DESC LIMIT 1"
-                    ),
-                    [&prefix],
-                    raw_entry,
-                )
-                .optional()?;
-            let out = match raw {
-                None => None,
-                Some(raw) => {
-                    let seq = raw.seq;
-                    Some(entry_from(raw).ok_or_else(|| corrupt(&format!("запись аудита {seq}")))?)
-                }
-            };
+            let out = Self::verified_latest(&tx, &prefix)?;
             tx.finish()?;
             Ok(out)
         })
         .await
+    }
+
+    /// Read only the latest verified trust decision without contending with
+    /// an active run for the journal writer lock.
+    pub fn trust_snapshot(dir: &std::path::Path) -> Result<Option<AuditEntry>, StoreError> {
+        let mut c = crate::backup::open_report(dir, crate::BUSY_TIMEOUT)?;
+        let tx = c.transaction()?;
+        let found: u32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        let supported = crate::migrate::latest();
+        if found > supported {
+            return Err(StoreError::SchemaTooNew { found, supported });
+        }
+        Self::verified_latest(&tx, "trust.")
+    }
+
+    fn verified_latest(
+        tx: &rusqlite::Connection,
+        prefix: &str,
+    ) -> Result<Option<AuditEntry>, StoreError> {
+        if let Err(b) = verify(tx)? {
+            return Err(StoreError::Corrupt(b.to_string()));
+        }
+        let raw = tx
+            .query_row(
+                &format!(
+                    "{COLS} WHERE substr(action, 1, length(?1)) = ?1 \
+                         ORDER BY seq DESC LIMIT 1"
+                ),
+                [&prefix],
+                raw_entry,
+            )
+            .optional()?;
+        let out = match raw {
+            None => None,
+            Some(raw) => {
+                let seq = raw.seq;
+                Some(entry_from(raw).ok_or_else(|| corrupt(&format!("запись аудита {seq}")))?)
+            }
+        };
+        Ok(out)
     }
 
     /// Голова цепочки: `(seq, hash)` последней записи; `None` у пустого аудита. Цепочка

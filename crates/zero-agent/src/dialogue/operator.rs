@@ -23,7 +23,7 @@ pub(crate) struct Thread {
     pending: Option<(RunId, String)>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Binding {
     Direct(String),
     Group(Roster),

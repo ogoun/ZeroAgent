@@ -64,7 +64,7 @@ test('route by tag from an untrusted folder without SSH or local tools',async({p
     await ask(goal);
     await expect.poll(()=>results.length,{timeout:12000}).toBe(1);
     await expect(button(page,'Нет (N)')).toHaveCount(0);
-    expect(calls[0].map(t=>t.name)).toEqual(['operator_task']);
+    expect(calls[0].map(t=>t.name)).toEqual(['operator_task','zeroagent']);
     const {properties}=calls[0][0].parameters;
     expect(properties.node.enum).toEqual([name,'photos']);
     expect(properties.action.enum).toEqual(['inventory','report','service_status',...(node.details.inventory.service_paths?['service_paths']:[]),'listeners_once']);
@@ -77,7 +77,7 @@ test('route by tag from an untrusted folder without SSH or local tools',async({p
       return results.length;
     },{timeout:13000,intervals:[500,1000]}).toBe(2);
     await expect(button(page,'Нет (N)')).toHaveCount(0);
-    expect(calls[1].map(t=>t.name)).toEqual(['operator_task']);
+    expect(calls[1].map(t=>t.name)).toEqual(['operator_task','zeroagent']);
     expect(turns[1]).toContain(goal);
     expect(turns[1]).toContain('Ответ принят');
     expect(results[1]).toContain('"ports"');
@@ -112,7 +112,7 @@ test('route by tag from an untrusted folder without SSH or local tools',async({p
     await ask('Проверь статус на узле photos');
     await expect.poll(()=>results.length).toBe(3);
     await ready();
-    expect(calls[2].map(t=>t.name)).toEqual(['operator_task']);
+    expect(calls[2].map(t=>t.name)).toEqual(['operator_task','zeroagent']);
     expect(turns[2]).not.toContain(goal);
     expect(results[2]).toContain('unknown tool');
     expect(results[2]).not.toContain('unexpected-local-execution');
@@ -121,7 +121,7 @@ test('route by tag from an untrusted folder without SSH or local tools',async({p
     await expect(page.locator('.feed')).toContainText('NODE VERIFIED',{timeout:15000});
     await ready();
     expect(goalTurns).toHaveLength(6);
-    for(const tools of goalTools)expect(tools).toEqual(['operator_task','plan_update','report_progress']);
+    for(const tools of goalTools)expect(tools).toEqual(['operator_task','plan_update','report_progress','zeroagent']);
     expect(goalTurns[2]).toContain(name);
     expect(goalTurns[3]).toContain('Continue the next unfinished step');
     expect(goalTurns[5]).toContain('Check your proposed final answer');
@@ -129,7 +129,7 @@ test('route by tag from an untrusted folder without SSH or local tools',async({p
     await ask('Далее');
     await expect.poll(()=>goalTurns.length,{timeout:15000}).toBe(12);
     await ready();
-    for(const tools of goalTools.slice(6))expect(tools).toEqual(['operator_task','plan_update','report_progress']);
+    for(const tools of goalTools.slice(6))expect(tools).toEqual(['operator_task','plan_update','report_progress','zeroagent']);
     expect(goalTurns[9]).toContain('Continue the next unfinished step');
     expect(goalTurns[11]).toContain('Check your proposed final answer');
     await expect(page.locator('.feed')).not.toContainText('STILL OPEN');

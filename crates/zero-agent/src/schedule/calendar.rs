@@ -255,6 +255,10 @@ fn overview_at(db: &Connection, now: i64) -> Result<serde_json::Value, Error> {
         let rule = match &job.rule {
             Rule::At(_) => copy("Once", "Однократно").to_owned(),
             Rule::Every(n) => message!("Every {n} s", "Каждые {n} с"),
+            Rule::Monitor(n) => message!(
+                "Every {n} s until HTTP 2xx",
+                "Каждые {n} с до ответа HTTP 2xx"
+            ),
             Rule::Cron(expr)
                 if expr.len() <= 100
                     && expr
@@ -278,7 +282,7 @@ fn overview_at(db: &Connection, now: i64) -> Result<serde_json::Value, Error> {
             _ => None,
         };
         jobs.push(
-            json!({"id":id, "state":state, "rule":rule, "next":next, "runs":job.mandate.max_runs,
+            json!({"id":id, "state":state, "rule":rule, "next":next, "runs":(!matches!(job.rule,Rule::Monitor(_))).then_some(job.mandate.max_runs),
             "tokens":job.mandate.daily_limit().to_string(), "web":job.mandate.web, "ready":ready}),
         );
     }
@@ -306,6 +310,8 @@ fn overview_at(db: &Connection, now: i64) -> Result<serde_json::Value, Error> {
             "watch-expired" => copy("Watch ended", "Наблюдение завершено"),
             "watch-file" => copy("File unavailable", "Файл недоступен"),
             "watch-config" => copy("Check settings", "Проверьте настройки"),
+            "http-available" => copy("Available", "Доступен"),
+            "http-waiting" => copy("Waiting", "Ожидание"),
             "watch-refused" | "refused" | "wrong-project" | "approval-required" => {
                 copy("Run declined", "Запуск отклонён")
             }

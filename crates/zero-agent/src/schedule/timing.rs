@@ -110,10 +110,13 @@ impl Rule {
     pub(super) fn next(&self, after: i64, tz: &TimeZone) -> Result<Option<i64>, Error> {
         let t = match self {
             Self::Change(change) => return Ok(change.next(after)),
-            Self::Every(seconds) if *seconds >= 60 => after.checked_add(*seconds).ok_or(
-                Error::Invalid(copy("Interval too long", "слишком большой интервал")),
-            )?,
-            Self::Every(_) => {
+            Self::Every(seconds) | Self::Monitor(seconds) if *seconds >= 60 => {
+                after.checked_add(*seconds).ok_or(Error::Invalid(copy(
+                    "Interval too long",
+                    "слишком большой интервал",
+                )))?
+            }
+            Self::Every(_) | Self::Monitor(_) => {
                 return Err(Error::Invalid(copy(
                     "Minimum interval is 60 seconds",
                     "минимальный интервал 60 секунд",
@@ -140,7 +143,7 @@ pub(super) fn due(
         first
     } else {
         match rule {
-            Rule::Every(s) if *s >= 60 => now - (now - first) % s,
+            Rule::Every(s) | Rule::Monitor(s) if *s >= 60 => now - (now - first) % s,
             Rule::Cron(expr) => cron(expr, now, tz, true)?,
             _ => first,
         }

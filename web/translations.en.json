@@ -1,4 +1,8 @@
 {
+  "+ Добавить папку": "+ Add folder",
+  "Не удалось открыть проект.": "Could not open project.",
+  "Дождитесь завершения задач и ответьте на запросы в других проектах.": "Wait for tasks to finish and answer any prompts in the other projects.",
+  "Удалить устройство": "Remove device",
   "Проверьте название группы и обновите список. Состав или настройки могли измениться.": "Check the group name and refresh the list. Membership or settings may have changed.",
   "Проект увидит узел и метки. Для команд действует режим узла.": "The project will see the node and its tags. Commands follow the node’s approval mode.",
   "Без подтверждений": "No confirmation",
@@ -875,6 +879,7 @@
   "Номер, время, тип, ID": "Number, time, type, ID",
   "Нужен CSV с запятыми, строкой заголовков и одинаковым числом полей. Допустимо от 2 до 32 столбцов.": "A CSV with commas, a header row, and a consistent number of fields is required. 2 to 32 columns allowed.",
   "Нужен ответ": "Answer needed",
+  "Нужен ответ · /resume": "Response needed · /resume",
   "Нужен языковой пакет. Браузер скачает его из интернета.": "A language pack is required. The browser will download it from the internet.",
   "Нужно доверие": "Trust needed",
   "Нужно разрешение": "Permission needed",

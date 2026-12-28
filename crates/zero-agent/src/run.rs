@@ -2342,6 +2342,37 @@ async fn launch(
                     wiring.tracker.clone(),
                 )
             });
+            if expected_trust.is_none()
+                && peer.is_none()
+                && !linked
+                && dialog
+                    .as_deref()
+                    .is_some_and(|d| !d.targeted && d.editor.is_none())
+            {
+                crate::ui::components::Runtime {
+                    gateway: gateway.clone(),
+                    primary: Some(endpoint.clone()),
+                    helper: helper.as_ref().map(|h| h.id.clone()),
+                    memory: recall
+                        .as_ref()
+                        .map(|r| (MemoryMode::from_scope(Some(&r.scope)), r.port.clone())),
+                    trusted: prep.trusted,
+                    project: prep.project_id.clone(),
+                    trust: prep.set.hash(),
+                    nodes: operator_binding
+                        .clone()
+                        .filter(|_| route != Some(Route::Lookup)),
+                    isolated: route.is_some(),
+                }
+                .register(
+                    &mut tools,
+                    home,
+                    &project,
+                    &store,
+                    crate::web::web_disabled(&cfg, prep.project_cfg.as_ref()).is_none(),
+                    true,
+                );
+            }
             let mut dialogue = if let Some(d) = dialog.as_deref_mut() {
                 let ep = cfg
                     .models
@@ -2834,6 +2865,31 @@ async fn launch(
                     wiring.tracker.clone(),
                 )
             });
+            if frozen_tools(&snap).contains(crate::ui::components::NAME) {
+                crate::ui::components::Runtime {
+                    gateway: gateway.clone(),
+                    primary: endpoint.as_ref().or(saved_endpoint.as_ref()).cloned(),
+                    helper: helper.as_ref().map(|h| h.id.clone()),
+                    memory: recall
+                        .as_ref()
+                        .map(|r| (MemoryMode::from_scope(Some(&r.scope)), r.port.clone())),
+                    trusted: prep.trusted,
+                    project: prep.project_id.clone(),
+                    trust: prep.set.hash(),
+                    nodes: resumed_binding
+                        .clone()
+                        .filter(|_| route != Some(Route::Lookup)),
+                    isolated: route.is_some(),
+                }
+                .register(
+                    &mut tools,
+                    home,
+                    &project,
+                    &store,
+                    crate::web::web_disabled(&cfg, prep.project_cfg.as_ref()).is_none(),
+                    frozen_tools(&snap).contains(crate::schedule::assistant::NAME),
+                );
+            }
             let window = endpoint
                 .as_ref()
                 .and_then(|ep| za_llm::ModelPort::context_tokens(gateway.as_ref(), ep));

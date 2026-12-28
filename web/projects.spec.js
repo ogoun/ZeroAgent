@@ -31,7 +31,7 @@ test('projects keep drafts private and use stable numbers for namesakes in gener
     await ready();
     await field.fill('Что запланировано?');
     const before=await page.locator('.feed').innerText();
-    await menu('/projects');
+    await page.locator('header .path').click();
     await expect(dialog).toContainText('Личный <b>проект</b>');
     await expect(dialog.locator('b')).toHaveCount(0);
     await expect(dialog.getByRole('button',{name:'Спросить @4',exact:true})).toBeDisabled();
@@ -51,7 +51,7 @@ test('projects keep drafts private and use stable numbers for namesakes in gener
     expect(draft).not.toContain(cwd);
     expect(requests).toBe(0);
     await field.fill('Что запланировано?');
-    await menu('/projects');
+    await page.locator('header .path').click();
     await dialog.getByRole('button',{name:'Дальше'}).click();
     await dialog.getByRole('button',{name:'Спросить @16',exact:true}).click();
     await expect(dialog).toHaveCount(0);
@@ -60,16 +60,24 @@ test('projects keep drafts private and use stable numbers for namesakes in gener
     await page.locator('header .path').click();
     await dialog.getByRole('button',{name:'Спросить @2',exact:true}).click();
     await expect(field).toHaveValue('@2 Что запланировано?');
-    await menu('/project');
+    await page.locator('header .path').click();
     await expect(dialog).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     expect(await page.locator('.feed').innerText()).toBe(before);
     await expect(field).toHaveValue('@2 Что запланировано?');
     await field.clear();
-    await menu('/project');
-    await dialog.getByRole('button',{name:'Открыть @2',exact:true}).click();
+    await menu('/projects');
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator('.catalog [data-project="3"]')).toContainText('group3');
+    await expect(page.locator('.catalog [data-project="4"]')).toBeDisabled();
+    await page.locator('.catalog [data-project="2"]').click();
     await expect(page.locator('.path strong')).toHaveText('Проект');
+    await ready();
+    await page.getByLabel('Меню',{exact:true}).click();
+    await page.locator('.catalog [data-project="0"]').click();
+    // The tree always opens the project conversation, even from general chat.
+    await expect(page.locator('.path strong')).toHaveText('workspace');
     await ready();
     expect(requests).toBe(0);
   });
@@ -137,7 +145,11 @@ test('read-only @ answers never link into the working directory',async({page},in
       db.prepare('INSERT INTO projects(id,path) VALUES(2,?)').run(other);
     }finally{db.close()}
     const field=page.getByLabel('Задача',{exact:true});
-    await page.locator('nav button[title="/projects"]').click();
+    const showProjects=async()=>{
+      await field.fill('/projects');
+      await field.press('Enter');
+    };
+    await showProjects();
     const projects=page.getByRole('dialog',{name:'Проекты',exact:true});
     await expect(projects).toContainText('second');
     await page.keyboard.press('Escape');
@@ -154,7 +166,7 @@ test('read-only @ answers never link into the working directory',async({page},in
     await expect(page.locator('article.brief summary')).toBeVisible();
     await expect(answer.locator('button.source')).toHaveCount(0);
     await expect(page.locator('article.brief button')).toHaveCount(0);
-    await page.locator('nav button[title="/projects"]').click();
+    await showProjects();
     await expect(projects.locator('article').filter({hasText:'second'})).toContainText('@2 · Готово');
     await page.keyboard.press('Escape');
     await page.reload();await ready();

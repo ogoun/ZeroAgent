@@ -74,7 +74,7 @@ impl SavedRoster {
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Roster {
     project: String,
     nodes: Arc<Members>,
@@ -87,6 +87,14 @@ pub(crate) struct Growth {
 }
 
 impl Roster {
+    // Diagnostic hints must stay inside the run's selection, even after a
+    // rename, re-enrollment, group edit or revocation in another UI.
+    pub(crate) fn matches_node(&self, name: &str, binding: &str, grant: &str) -> bool {
+        self.nodes
+            .get(name)
+            .is_some_and(|m| m.binding == binding && m.grant == grant)
+    }
+
     pub(super) fn new(project: String, nodes: Arc<Members>) -> Self {
         Self { project, nodes }
     }

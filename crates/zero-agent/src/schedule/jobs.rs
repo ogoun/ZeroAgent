@@ -16,7 +16,7 @@ fn absent_error() -> Error {
     ))
 }
 
-fn init(db: &Connection) -> Result<(), Error> {
+pub(super) fn init(db: &Connection) -> Result<(), Error> {
     db.busy_timeout(Duration::from_secs(3))?;
     db.execute_batch(
         "PRAGMA foreign_keys=ON;
@@ -26,6 +26,11 @@ fn init(db: &Connection) -> Result<(), Error> {
             state TEXT NOT NULL,
             due INTEGER
         );
+        CREATE TABLE IF NOT EXISTS chat_jobs(
+            effect TEXT PRIMARY KEY NOT NULL,
+            job INTEGER NOT NULL REFERENCES jobs(id)
+        );
+        CREATE INDEX IF NOT EXISTS chat_jobs_by_job ON chat_jobs(job);
         CREATE TABLE IF NOT EXISTS history(
             job INTEGER NOT NULL REFERENCES jobs(id),
             scheduled INTEGER NOT NULL,
@@ -143,7 +148,7 @@ pub(super) fn resume(
         )))?;
     // У наблюдения ближайшая проверка возможна сразу. Не повторяем уже
     // занятую секунду history даже при быстром resume или переводе часов.
-    let watch = matches!(job.rule, Rule::Change(_));
+    let watch = matches!(job.rule, Rule::Change(_) | Rule::Monitor(_));
     if db.execute(
         "UPDATE jobs SET state='active',body=?4,
             due=CASE WHEN ?5 THEN max(?1,coalesce(
@@ -232,6 +237,14 @@ pub(super) fn list(db: &Connection) -> Result<(), Error> {
 
 pub(super) fn history_reason(outcome: &str, scheduled: i64, actual: i64) -> &'static str {
     match outcome {
+        "http-available" => copy(
+            "HTTP 2xx received. Monitoring finished",
+            "Получен HTTP 2xx. Наблюдение завершено",
+        ),
+        "http-waiting" => copy(
+            "No HTTP 2xx yet. Will retry",
+            "Пока нет HTTP 2xx. Проверка повторится",
+        ),
         "skipped" if actual.saturating_sub(scheduled) > 7 * 86400 => copy(
             "missed by more than seven days",
             "срок пропущен более семи дней назад",
@@ -392,6 +405,9 @@ fn claim_for(
         return Err(absent_error());
     }
     let mut job: Job = serde_json::from_str(&raw)?;
+    if matches!(job.rule, super::Rule::Monitor(_)) {
+        return Ok(None);
+    }
     // Проверяем привязку в той же транзакции до догона, списания лимитов и выделения run.
     if job.mandate.project_id.as_deref() != Some(project) {
         let reason = if job.mandate.project_id.is_some() {
@@ -560,15 +576,16 @@ fn complete(
 // Журнал запуска и расписание находятся в разных файлах. Если между
 // транзакциями произошёл сбой, восстанавливаем только подтверждённый итог.
 // Блокировка schedule.lock исключает активный tick на время проверки.
-fn reconcile(db: &mut Connection, dir: &Path) -> Result<(), Error> {
+fn reconcile(db: &mut Connection, dir: &Path, chat: bool) -> Result<(), Error> {
     let pending = {
         let mut stmt = db.prepare(
             "SELECT h.job,h.scheduled,h.actual,h.run,j.body,j.due IS NOT NULL
                 FROM history h JOIN jobs j ON j.id=h.job WHERE h.outcome='running'
+                AND (NOT ?1 OR h.job IN (SELECT job FROM chat_jobs))
                 AND h.run IS NOT NULL AND NOT EXISTS(
                     SELECT 1 FROM history other WHERE other.run=h.run AND other.rowid<>h.rowid)",
         )?;
-        stmt.query_map([], |r| {
+        stmt.query_map([chat], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
                 r.get::<_, i64>(1)?,
@@ -614,12 +631,16 @@ fn reconcile(db: &mut Connection, dir: &Path) -> Result<(), Error> {
 }
 
 fn recover(db: &mut Connection, dir: &Path) -> Result<(), Error> {
-    reconcile(db, dir)?;
+    recover_scope(db, dir, false)
+}
+
+fn recover_scope(db: &mut Connection, dir: &Path, chat: bool) -> Result<(), Error> {
+    reconcile(db, dir, chat)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    tx.execute("UPDATE jobs SET state='paused' WHERE state='active' AND id IN (SELECT job FROM history WHERE outcome='running')",[])?;
+    tx.execute("UPDATE jobs SET state='paused' WHERE state='active' AND id IN (SELECT job FROM history WHERE outcome='running') AND (NOT ?1 OR id IN (SELECT job FROM chat_jobs))",[chat])?;
     let changed = tx.execute(
-        "UPDATE history SET outcome='unknown' WHERE outcome='running'",
-        [],
+        "UPDATE history SET outcome='unknown' WHERE outcome='running' AND (NOT ?1 OR job IN (SELECT job FROM chat_jobs))",
+        [chat],
     )?;
     tx.commit()?;
     if changed > 0 {
@@ -639,7 +660,15 @@ pub(super) enum Tick {
 }
 
 pub(super) async fn tick(db: &mut Connection, home: &Path, project: &Path) -> Result<Tick, Error> {
-    tick_inner(db, home, project, None).await
+    tick_inner(db, home, project, None, false).await
+}
+
+pub(super) async fn tick_chat(
+    db: &mut Connection,
+    home: &Path,
+    project: &Path,
+) -> Result<Tick, Error> {
+    tick_inner(db, home, project, None, true).await
 }
 
 /// Never hold the scheduler lock while waiting for the user. Revalidate the
@@ -681,7 +710,7 @@ pub(super) async fn run_due(
         "Проверить срок и запустить задание {id} по его правилам?"
     ))? == Some(true)
     {
-        Box::pin(tick_inner(db, home, project, Some((id, body, due)))).await?;
+        Box::pin(tick_inner(db, home, project, Some((id, body, due)), false)).await?;
     }
     Ok(())
 }
@@ -691,6 +720,7 @@ async fn tick_inner(
     home: &Path,
     project: &Path,
     selected: Option<(i64, String, i64)>,
+    chat: bool,
 ) -> Result<Tick, Error> {
     let dir = checked_dir(home, project)?;
     let path = dir.join("schedule.lock");
@@ -716,9 +746,13 @@ async fn tick_inner(
     let ids = if let Some((id, raw, due)) = selected {
         vec![(id, raw, Some(due))]
     } else {
-        recover(db, &dir)?;
-        db.prepare("SELECT id,body FROM jobs WHERE state='active' AND due<=?1 ORDER BY due,id")?
-            .query_map([now()], |row| {
+        if chat {
+            recover_scope(db, &dir, true)?;
+        } else {
+            recover(db, &dir)?;
+        }
+        db.prepare("SELECT id,body FROM jobs WHERE state='active' AND due<=?1 AND (NOT ?2 OR id IN (SELECT job FROM chat_jobs)) ORDER BY due,id")?
+            .query_map(params![now(),chat], |row| {
                 Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, None))
             })?
             .collect::<Result<Vec<_>, _>>()?
@@ -726,6 +760,20 @@ async fn tick_inner(
     for (id, raw, approved) in ids {
         if super::daemon::stopping() {
             return Ok(Tick::Stopped);
+        }
+        let job: Job = serde_json::from_str(&raw)?;
+        if matches!(job.rule, Rule::Monitor(_)) {
+            super::monitor::check(db, home, project, id, &raw, &job, approved).await?;
+            continue;
+        }
+        // Never charge a model job or consume its slot while chat owns the journal.
+        if chat
+            && matches!(
+                za_store::ProjectStore::open_read_only(&dir),
+                Err(za_store::StoreError::Locked)
+            )
+        {
+            continue;
         }
         let observation = observe(&raw, home, project).await?;
         let actual = now();
@@ -778,6 +826,9 @@ async fn tick_inner(
             None
         };
         complete(db, &c, outcome, tokens)?;
+        if chat {
+            super::daemon::notify(message!("Job {id} · {outcome}", "Задание {id} · {outcome}"));
+        }
         if let Some(n) = tokens {
             notice!(
                 "Used {n} tokens this run. Remaining today · {}.",

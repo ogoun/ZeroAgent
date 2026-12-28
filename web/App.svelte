@@ -3,7 +3,7 @@
   let treeModule;
   const treeView=()=>treeModule??=import('./Tree.svelte');
   import { confirmCorrection, finishRequests, stopEvent } from './receipts.js';
-  import { act, activeTree, hasLink, pair, paired, listen, remote } from './session.js';
+  import { act, activeTree, hasLink, pair, paired, listen, remote,room,selectRoom } from './session.js';
   import { composerHistory } from './composerHistory.js';
   const history=composerHistory();
 
@@ -71,14 +71,9 @@
   let status = $derived(connection === 'exit' ? 'Завершено' : !online ? 'Восстановление связи' :
     ready ? 'Готов к работе' : question ? 'Нужен ответ' : 'В работе');
 
-  const groups = $derived([
-    ['Проекты', [['◫','Все проекты','/projects'],['⇄','Перейти','/project'],['▱','Открыть папку','/project open'],['✓','Настроить текущую папку','/project here'],['+','Создать проект','/project draft'],['+','Пустая папка','/project new']]],
-    ['Разговор', [['+','Новый диалог','/new'],['✓','Составить план','/plan'],['◷','История','/history'],['↻','Продолжить','/resume'],['≡','Ход работы','/progress'],['▤','Журнал событий','/journal'],['◴','Расходы','/cost']]],
-    ['Проект', [['⌁',session.entry,'/memory project'],['▤','Файлы','/files'],['▥','Проверить обновления базы','/migrations'],['◷','Контрольные точки','/checkpoints'],['✓','Команды проекта','/checks'],['◇','Доверие','/trust'],['▱','Навыки','/skills'],['▤','Утилиты','/utilities'],['◎','Модель','/model'],['✓','Сохранить режим','/mode save']]],
-    ['Модель', [['≡','Состав контекста','/inspect'],['✓','План и проверки','/evidence'],['◴','Метрики ответа','/stats'],['↗','Сетевые запросы','/network'],['▥','Ресурсы','/resources']]],
-    ['Расписание', [['◷','Задания','/schedule'],['◉','Планировщик','/schedule status'],['▦','Календарь','/schedule calendar'],['◇','Проверить даты','/schedule preview'],['+','Добавить задание','/schedule add'],['≡','Журнал запусков','/schedule history']]],
-    ['ZeroAIMemory', [['◉','Состояние','/memory status'],['⌁','Подключить','/memory setup'],['◇','Решение проекта','/memory bind'],['↓','Только чтение','/memory read'],['⇅','Полный доступ','/memory full'],['◴','Расход памяти','/cost memory'],['◷','История памяти','/memory activity'],['↗','Сеанс в ZeroAIMemory','/memory session'],['≡','Очередь памяти','/memory outbox'],['↑','Отправить очередь','/memory retry'],['○','Выключить','/memory off']]]
-  ]);
+  let navigation=$state.raw();
+  const groups=$derived(navigation?.groups(session)??[]);
+  loadModule('projectNav').then(m=>navigation=m);
   function modeSelect(node,mode){
     loadModule('taskMode').then(render=>{
       if(node.isConnected)render(node,!!active,()=>mode,send);
@@ -117,12 +112,13 @@
     else loadModule('feedCard').then(render=>render(node,{kind,text}),()=>node.textContent='Не удалось открыть сведения');
   }
   async function panel(name,view){
-    const id=viewId||question?.id||active, root=project;
+    const id=viewId||question?.id||active, root=project,key=room();
     sheet('palette');
     if(name==='models'||name==='settings')sheet('settings');
     menu=false;
     try{
       const open=await loadModule(name);
+      if(key!==room())return;
       if(name==='workspace'){
         if(browserId && root===project)open(()=>browserId,activeTree,view,ready && act,loadModule,
           allowed && (data=>{if(allowed && question.id===id){if(typeof data==='string')draft+=draft?'\n'+data:data;else file=[data];field?.focus()}}),()=>[active,feed,root]);
@@ -196,14 +192,38 @@
     }
   });
 
+  const buffers=new Map();
+  let loaded,opening=false,cursor=0,replay=0;
+  function choose(key){
+    if(reading||sending&&!opening)return;
+    menu=false;
+    if(key===room())return;
+    buffers.set(room(),{draft,file,cursor});
+    replay=cursor=buffers.get(key)?.cursor||0;
+    selectRoom(key);
+    feed=[];active=0;question=choices=latestPlan=stopRequest=null;
+    session={};project=reply=reason=impact=error=liveMode='';
+    showTree=general=correction=approval=acceptsInput=opening=sending=false;
+    focusInput=followTail=true;
+    history.select();
+    draft=buffers.get(key)?.draft||'';file=buffers.get(key)?.file;
+    buffers.delete(key);
+    begin();
+  }
+  function shortcutPanel(topic,q){
+    if(topic==='relay'||topic==='devices')panel('devices',q);
+    else if(topic==='nodes')panel('settings',null);
+    else if(topic==='permissions')panel('settings',navigate);
+    else if(topic==='memory')projectMemory();
+    else navigate(topic==='models'?'/model':'/schedule');
+  }
   function begin() {
     connection='connecting';
-    let loaded;
     listen(receive, v=>{
       connection=v;
       if(!remote&&v==='online'&&!loaded)loaded=loadModule('upgrade').then(start=>start(
-        activeTree,()=>taskReady&&question.id,()=>reading||file,
-        ()=>({draft,drafts}),saved=>{draft=saved.draft;drafts=saved.drafts},
+        activeTree,()=>taskReady&&question.id,()=>reading||file||[...buffers.values()].some(b=>b.file),
+        ()=>({draft,drafts,room:room(),buffers:[...buffers]}),saved=>{if(saved.room)choose(saved.room);for(const [k,v] of saved.buffers||[])buffers.set(k,v);draft=saved.draft;drafts=saved.drafts},
         text=>updateError=text,lock=>sending=lock
       )).catch(()=>{});
     },()=>loadModule('operatorAlerts').then(show=>show(activeTree)).catch(()=>{}),loadModule,()=>loadModule('devices').then(open=>open(null,activeTree,true,null,loadModule)));
@@ -220,10 +240,19 @@
   function receive(item) {
     let change;
     const {id,kind,text}=item;
+    if(id)cursor=Math.max(cursor,id);
+    if(kind==='closedRoom'){
+      const old=room();
+      reading=sending=false;
+      choose('');
+      buffers.delete(old);
+      return;
+    }
+    if(kind==='room'){if(opening)choose(text);return}
     if (kind==='state') {
       const row=JSON.parse(text);
       if(import.meta.env.MODE!=='ru')row.entry=row.entry_en;
-      if (project && (row.project!==project || row.general!==general)) {
+      if (id>replay && project && (row.project!==project || row.general!==general)) {
         find('.explorer,.projects,.knowledge,.agenda')?.close();
         if (draft.trim() && drafts.length<20 && draft.length<=32768) drafts.push({project,general,text:draft});
         draft='';
@@ -237,6 +266,7 @@
       item.hold=kind==='confirm' && field && (document.activeElement===field || !!draft);
       reply=''; question=item;
       if(kind==='ready'){
+        opening=false;
         if(session.picker)pendingPicker=id;
         else if(focusInput)tick().then(()=>field?.focus());
       }
@@ -286,7 +316,7 @@
       if (['accepted','gap','exit'].includes(kind)) {choices=null; approval=false; reason=''; reply='';}
       if (kind==='accepted') {
         if(item.recall)history.record(text.slice(0,item.recall));
-        question=null; menu=false; error=''; impact='';file=null;
+        question=null; menu=false; error=''; impact='';
       }
       if (kind==='impact') impact=text;
       if (kind==='gap' || kind==='exit') {history.select();finishRequests(feed,active); acceptsInput=false;}
@@ -338,6 +368,7 @@
   }
   async function send(text,kind='reply',clear=false,attachment) {
     if (busy) return;
+    if(ready&&clear&&text==='/projects'){draft='';return panel('projects',field)}
     if(!clear){
       if(text==='/resources'&&(ready||viewId))return panel('resources',viewId?()=>panel('settings',null):null);
       if(ready||viewId){
@@ -358,12 +389,16 @@
     const id=kind==='reply'||kind==='dismiss' ? question?.id : active;
     if (!id) return;
     error='';sending=kind;
+    if(kind==='reply'&&(!ready||/^\/project\b/.test(text)))opening=true;
+    const origin=room();
     try {
       await act(id,kind,text,attachment,undefined,clear && kind==='reply' && text===draft);
+      if(origin!==room())return;
+      if(attachment)file=null;
       if (clear && draft===text) {draft='';correction=false;}
       focusInput=true;
-    } catch(e) {error=e.message;}
-    finally {sending=false;}
+    } catch(e) {if(origin===room())error=e.message;}
+    finally {if(origin===room())sending=false;}
   }
   function reject() {
     send(approval && reason.trim() ? 'n '+reason.trim() : 'n');
@@ -423,6 +458,7 @@
       <button disabled={!viewId} onclick={()=>panel('settings',navigate)}><span aria-hidden="true">⚙</span>Настройки</button>
       {#if remote}<a href="/">← Relay</a>{:else}<button disabled={!online} onclick={()=>panel('devices')}><span aria-hidden="true">⇄</span>Relay</button>{/if}
       <button id="operators-panel" disabled={!viewId} onclick={()=>panel('settings',null)}><span aria-hidden="true">▣</span>Узлы</button>
+      {#if navigation}<div class="catalog" {@attach node=>navigation.tree(node,activeTree,room,choose,()=>navigate('/project open'))}></div>{/if}
       {#each groups as [group,items]}
         <h3>{group}</h3>
         {#each items as [icon,label,command]}
@@ -470,6 +506,8 @@
               {#if item.kind==='delta'}
                 <strong>ZeroAgent</strong>
                 <div {@attach node=>renderItem(node,item)}></div>
+              {:else if item.kind==='component'&&navigation}
+                <button disabled={!online} {@attach n=>navigation.component(n,item.text,shortcutPanel,remote)}></button>
               {:else if item.kind==='memory_session'}
                 <div {@attach node=>renderItem(node,item)}></div>
               {:else if item.kind==='calendar'||item.kind==='brief'}

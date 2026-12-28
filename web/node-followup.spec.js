@@ -77,7 +77,7 @@ test('a project grant and a short follow-up preserve the original node goal only
     expect(messages.some(m=>m.role==='assistant'&&m.content.includes(reply))).toBe(true);
     expect(messages.at(-1).content).toContain(grant);
     expect(messages.some(m=>m.role==='tool'||m.tool_calls?.length)).toBe(false);
-    expect(tools.map(t=>t.name)).toEqual(['operator_task']);
+    expect(tools.map(t=>t.name)).toEqual(['operator_task','zeroagent']);
     const {properties}=tools[0].parameters;
     expect(properties.node.enum).toEqual(['node-original','photos']);
     expect(properties.action.enum).toEqual(['inventory','report','service_status',...(assigned.nodes[0].details.inventory.service_paths?['service_paths']:[]),'listeners_once']);
@@ -118,7 +118,7 @@ test('a project grant and a short follow-up preserve the original node goal only
     await button(page,'Ответить').click();
     await expect(feed).toContainText('done-5');
     await ready();
-    expect(calls[4].tools.map(t=>t.name)).toEqual(['operator_task']);
+    expect(calls[4].tools.map(t=>t.name)).toEqual(['operator_task','zeroagent']);
     expect(calls[4].tools[0].parameters.properties.node.enum).toEqual(['node-replacement']);
     expect(calls[4].messages.at(-1).content).toContain(followup);
     expect(JSON.stringify(calls[4].messages)).not.toContain('Расскажи о проекте');
@@ -126,7 +126,7 @@ test('a project grant and a short follow-up preserve the original node goal only
     await ask('А что с пакетами на этом узле?');
     await expect(feed).toContainText('done-6');
     await ready();
-    expect(calls[5].tools.map(t=>t.name)).toEqual(['operator_task']);
+    expect(calls[5].tools.map(t=>t.name)).toEqual(['operator_task','zeroagent']);
     expect(calls[5].tools[0].parameters.properties.node.enum).toEqual(['node-replacement']);
   },{script:true,trusted:null,operatorListen:'127.0.0.1:0',home:info.outputPath('workspace','profile')});
 });
@@ -192,7 +192,7 @@ test('adding two project nodes preserves the group goal, replacing a grant does 
     await expect(feed).toContainText('answered-2',{timeout:12000});
     await ready();
     const {messages,tools}=calls[1];
-    expect(tools.map(t=>t.name)).toEqual(['operator_task']);
+    expect(tools.map(t=>t.name)).toEqual(['operator_task','zeroagent']);
     expect(messages.some(m=>m.role==='user'&&m.content.includes(goal))).toBe(true);
     expect(messages.some(m=>m.role==='assistant'&&m.content.includes('Не вижу ещё два узла.'))).toBe(true);
     expect(messages.some(m=>m.role==='tool'||m.tool_calls?.length)).toBe(false);

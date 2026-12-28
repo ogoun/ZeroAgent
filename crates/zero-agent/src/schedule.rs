@@ -1,7 +1,9 @@
 //! Локальные периодические задания. Независимый журнал привязан к пути проекта.
 //! Разрешение действует только для проверенного набора инструкций и подключения.
 use crate::interactive::{copy, message, notice};
+pub(crate) mod assistant;
 mod calendar;
+mod monitor;
 pub(crate) use calendar::{dates, nearest, overview};
 mod change;
 pub(crate) mod daemon;
@@ -50,6 +52,7 @@ pub enum Catchup {
 enum Rule {
     At(i64),
     Every(i64),
+    Monitor(i64),
     Cron(String),
     Change(change::Change),
 }
@@ -326,6 +329,13 @@ impl Mandate {
 impl Job {
     fn show(&self) -> String {
         let when = match &self.rule {
+            Rule::Monitor(n) => {
+                return message!(
+                    "HTTP GET {} every {n} s until 2xx",
+                    "HTTP GET {} каждые {n} с до ответа 2xx",
+                    self.task
+                );
+            }
             Rule::Change(change) => change.describe(),
             Rule::Cron(expr) => format!("cron {expr}"),
             Rule::Every(seconds) => message!("every {seconds} s", "каждые {seconds} с"),
@@ -797,6 +807,10 @@ impl Add {
             Rule::Cron(expr) => format!("cron {expr}"),
             Rule::Every(seconds) => message!("every {seconds} s", "каждые {seconds} с"),
             Rule::At(_) => copy("once", "один раз").to_owned(),
+            Rule::Monitor(n) => message!(
+                "Every {n} s until HTTP 2xx",
+                "Каждые {n} с до ответа HTTP 2xx"
+            ),
         };
         Ok(message!(
             "{} · {when} · {} · next run {} · read only · web {}",

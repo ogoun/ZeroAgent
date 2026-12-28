@@ -17,9 +17,24 @@ use za_protocol::RunMode;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-pub(super) struct Selection {
+pub(crate) struct Selection {
     pub path: PathBuf,
-    pub draft: Option<Draft>,
+    pub(super) draft: Option<Draft>,
+}
+
+pub(crate) fn select_known(home: &Path, current: &Path, id: i64) -> Result<Selection> {
+    if id == 0 {
+        return Ok(Selection {
+            path: current.to_owned(),
+            draft: None,
+        });
+    }
+    if id < 0 {
+        return Err("Invalid project id".into());
+    }
+    let path = pick(home, current, &id.to_string())?;
+    let path = resolve(home, current, path.to_str().ok_or("Invalid path")?, false)?;
+    Ok(Selection { path, draft: None })
 }
 
 fn open_catalog(home: &Path) -> Result<Connection> {
@@ -262,6 +277,7 @@ pub(crate) fn overview(
             let label = plain(label.as_deref().unwrap_or_else(|| name(&path)));
             serde_json::json!({
                 "id": id.to_string(), "state": state, "available": available, "attention": attention,
+                "project":if available {home::project_id(&path).ok()}else{None},
                 "scheduleError": next.is_err(), "next": next.ok().flatten(),
                 "label": label.chars().take(128).collect::<String>(),
                 "path": plain(&path.to_string_lossy()).chars().take(512).collect::<String>()

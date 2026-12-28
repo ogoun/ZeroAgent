@@ -172,8 +172,13 @@ test('loopback, one pairing, state, consent, resume, mobile and model', async ({
     await expect(page.getByLabel('Режим работы')).toHaveValue('ask');
     await send('/schedule');
     await expect(note).toContainText('Нет заданий');
-    await send('/projects');
-    await expect(note).toContainText('@2');
+    await task.fill('/projects');
+    await task.press('Enter');
+    const catalogue=page.getByRole('dialog',{name:'Проекты',exact:true});
+    await expect(catalogue).toContainText('second-project@0');
+    await expect(catalogue).toContainText('sample-workspace@1');
+    await page.keyboard.press('Escape');
+    await expect(catalogue).toHaveCount(0);
     await send('/project open');
     await page.locator('#answer').fill(home);
     await page.getByText('Ответить',{exact:true}).click();
@@ -192,7 +197,8 @@ test('loopback, one pairing, state, consent, resume, mobile and model', async ({
     }
     await send('/back');
     await expect(page.locator('.path strong')).toHaveText('second-project');
-    await send('/project 1');
+    await task.fill('/project 1');
+    await task.press('Enter');
     await expect(page.locator('.path strong')).toHaveText('sample-workspace');
     await send('/project forget 2');
     await page.getByText('Да (y)').click();
@@ -263,6 +269,14 @@ test('loopback, one pairing, state, consent, resume, mobile and model', async ({
     await expect(page.getByLabel('Режим работы')).toHaveValue('ask');
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
     expect(errors).toEqual([]);
+    await task.fill('/exit');
+    await task.press('Enter');
+    await expect(page.locator('.path strong')).toHaveText('Общий разговор');
+    await page.locator('.toggle').click();
+    const tree=page.locator('.catalog>button');
+    if(await tree.getAttribute('aria-expanded')==='false')await tree.click();
+    await page.locator('.catalog [data-project="0"]').click();
+    await expect(page.locator('.path strong')).toHaveText('sample-workspace');
     await send('/exit');
     expect((await stopped)[0]).toBe(0);
   } finally {

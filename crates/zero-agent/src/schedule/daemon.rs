@@ -10,6 +10,37 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 tokio::task_local!(static STOP: watch::Receiver<bool>);
+type Notify = std::sync::Arc<dyn Fn(String) + Send + Sync>;
+tokio::task_local!(static NOTICE: Option<Notify>);
+pub(super) fn notify(text: String) {
+    if let Some(send) = NOTICE.try_with(Clone::clone).ok().flatten() {
+        send(text)
+    } else {
+        std::eprintln!("{text}")
+    }
+}
+
+pub(crate) struct Automatic(Service, Option<std::thread::JoinHandle<()>>);
+impl Drop for Automatic {
+    fn drop(&mut self) {
+        self.0.stop();
+        if let Some(thread) = self.1.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+pub(crate) fn for_chat(home: &Path, project: &Path) -> io::Result<Option<Automatic>> {
+    if crate::ui::dialog::scheduler().is_some_and(|s| s.contains(project)) {
+        return Ok(None);
+    }
+    let mut service = Service::new(vec![project.to_owned()])?;
+    service.chat = true;
+    service.upgrade = crate::ui::dialog::upgrade_gate();
+    let thread = service.start(home.to_owned())?;
+    crate::ui::dialog::watch_scheduler(service.clone());
+    Ok(Some(Automatic(service, Some(thread))))
+}
 
 pub(crate) fn background() -> bool {
     STOP.try_with(|_| ()).is_ok()
@@ -51,6 +82,8 @@ pub(crate) struct Status {
 
 #[derive(Clone)]
 pub(crate) struct Service {
+    chat: bool,
+    upgrade: Option<std::sync::Arc<tokio::sync::RwLock<()>>>,
     state: watch::Sender<Status>,
     stop: watch::Sender<bool>,
     polling: std::sync::Arc<tokio::sync::Mutex<()>>,
@@ -87,6 +120,7 @@ impl Service {
             });
         }
         Ok(Self {
+            chat: false,
             state: watch::channel(Status {
                 rounds: 0,
                 projects,
@@ -94,11 +128,18 @@ impl Service {
             .0,
             stop: watch::channel(false).0,
             polling: Default::default(),
+            upgrade: None,
         })
     }
 
     pub(crate) fn status(&self) -> Status {
         self.state.borrow().clone()
+    }
+
+    pub(crate) fn project_status(&self, id: &str) -> serde_json::Value {
+        let s = self.state.borrow();
+        serde_json::json!({"rounds":s.rounds,"chat_jobs_only":self.chat,
+            "this_project":s.projects.iter().find(|p|p.id==id).map(|p|p.state)})
     }
 
     pub(crate) fn totals(&self) -> (u64, usize, usize, usize) {
@@ -169,13 +210,17 @@ impl Service {
 
     pub(crate) fn start(&self, home: PathBuf) -> io::Result<std::thread::JoinHandle<()>> {
         let service = self.clone();
+        let notify = crate::ui::dialog::scheduler_notice();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
         std::thread::Builder::new()
             .name("bfg-scheduler".into())
             .spawn(move || {
-                runtime.block_on(STOP.scope(service.stop.subscribe(), service.poll(&home)));
+                runtime.block_on(NOTICE.scope(
+                    notify,
+                    STOP.scope(service.stop.subscribe(), service.poll(&home)),
+                ));
                 runtime.shutdown_timeout(Duration::from_secs(2));
             })
     }
@@ -188,9 +233,18 @@ impl Service {
                 if stopping() {
                     return;
                 }
+                // The UI's exclusive upgrade barrier includes automatic jobs
+                // in every conversation, even without a configured daemon.
+                let _gate = match &self.upgrade {
+                    Some(gate) => match gate.try_read() {
+                        Ok(guard) => Some(guard),
+                        Err(_) => continue,
+                    },
+                    None => None,
+                };
                 self.state
                     .send_modify(|s| s.projects[index].state = State::Checking);
-                let result = Box::pin(check(home, project)).await;
+                let result = Box::pin(check(home, project, self.chat)).await;
                 let state = match result {
                     Ok(jobs::Tick::Done) => State::Idle,
                     Ok(jobs::Tick::Busy) => State::Busy,
@@ -223,7 +277,7 @@ impl Service {
     }
 }
 
-async fn check(home: &Path, p: &Project) -> Result<jobs::Tick, Error> {
+async fn check(home: &Path, p: &Project, chat: bool) -> Result<jobs::Tick, Error> {
     if home::project_id(&p.dir)? != p.id || !p.dir.is_dir() {
         return Err(Error::Invalid(copy(
             "Project directory has changed",
@@ -233,6 +287,18 @@ async fn check(home: &Path, p: &Project) -> Result<jobs::Tick, Error> {
     let file = jobs::checked_dir(home, &p.dir)?.join("schedule.db");
     if !file.try_exists()? {
         return Ok(jobs::Tick::Done);
+    }
+    if chat {
+        let db = rusqlite::Connection::open_with_flags(
+            &file,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        if !db.table_exists(None,"chat_jobs")? || !db.query_row("SELECT EXISTS(SELECT 1 FROM chat_jobs c JOIN jobs j ON j.id=c.job WHERE (j.state='active' AND j.due<=?1) OR EXISTS(SELECT 1 FROM history WHERE job=c.job AND outcome='running'))",[super::now()], |r|r.get::<_,bool>(0))?{
+            return Ok(jobs::Tick::Done)
+        }
+        drop(db);
+        let mut db = jobs::open(home, &p.dir)?;
+        return jobs::tick_chat(&mut db, home, &p.dir).await;
     }
     let mut db = jobs::open(home, &p.dir)?;
     jobs::tick(&mut db, home, &p.dir).await

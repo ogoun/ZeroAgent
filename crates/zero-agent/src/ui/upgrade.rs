@@ -30,6 +30,16 @@ pub(super) struct Updates {
     pub started: std::sync::atomic::AtomicBool,
 }
 impl Updates {
+    pub(super) fn diagnosis(&self) -> serde_json::Value {
+        let Ok(offer) = self.offer.try_lock() else {
+            return serde_json::json!({"state":"busy"});
+        };
+        serde_json::json!({"supported": self.install.is_some(),
+            "last_check_seconds_ago":offer.cached.map(|t|t.elapsed().as_secs()),
+            "cached_offer": offer.available.map(|[a,b,c]|format!("{a}.{b}.{c}")),
+            "prepared":offer.ready.is_some()})
+    }
+
     pub fn new(next: mpsc::Sender<Launch>, cycle: String, draft: Option<String>) -> Self {
         Self {
             offer: Default::default(),
@@ -139,8 +149,11 @@ pub(super) async fn handle(
             if !terminal::idle() {
                 return Ok(response(&offer, Some("terminal")));
             }
-            let Some(restart) = app.session.restart(id) else {
-                return Err(Code::CONFLICT);
+            let Some((restart, rooms)) =
+                app.rooms
+                    .snapshot(&app, id, super::single(&headers, "x-zeroagent-project"))
+            else {
+                return Ok(response(&offer, Some("projects")));
             };
             let port = app
                 .host
@@ -154,6 +167,7 @@ pub(super) async fn handle(
                     port,
                     owner: Ticket::copy(&auth.owner),
                     restart,
+                    rooms,
                     draft,
                     cycle: super::token().map_err(|_| Code::INTERNAL_SERVER_ERROR)?,
                     listening: app.operators.listening(),
@@ -221,6 +235,8 @@ pub(super) struct Snapshot {
     pub port: u16,
     owner: Ticket,
     pub restart: dialog::Restart,
+    #[serde(default)]
+    pub rooms: Vec<(String, dialog::Restart)>,
     pub cycle: String,
     pub draft: String,
     pub listening: bool,

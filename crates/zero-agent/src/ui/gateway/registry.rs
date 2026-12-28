@@ -81,6 +81,102 @@ struct Registry {
     entries: Vec<Entry>,
     live: HashMap<String, Live>,
 }
+// Opaque references are for selecting rows in the owner UI only. Never return
+// the owner's status response (it may contain live login codes) to a tool.
+fn reference(id: &str) -> String {
+    blake3::hash(id.as_bytes()).to_hex()[..16].to_owned()
+}
+
+fn client_online(
+    client: &Client,
+    live: Option<&Live>,
+    devices: &super::super::devices::Devices,
+    at: u64,
+) -> bool {
+    client.active(at)
+        && (live
+            .and_then(|v| v.seen.get(&client.id))
+            .is_some_and(|last| last.elapsed() < Duration::from_secs(30))
+            || devices
+                .clients
+                .get(&client.id)
+                .is_some_and(|auth| auth.viewers.receiver_count() > 0))
+}
+
+fn service_info(
+    entry: &Entry,
+    live: Option<&Live>,
+    nodes: Option<&[(std::net::IpAddr, String)]>,
+) -> serde_json::Value {
+    let t = &entry.target;
+    let candidates = t.ssh.map(|a|a.ip()).or_else(|| t.channel.as_ref().map(|c|c.address.ip()))
+        .zip(nodes).map(|(addr, nodes)| {
+            let mut matching = nodes.iter().filter(|(ip,_)|*ip == addr.to_canonical());
+            match (matching.next(),matching.next()) {
+                (Some((_,name)),None) => json!({"candidate":name,"basis":"last contact IP only, verify service before acting"}),
+                (Some(_),Some(_)) => json!({"ambiguous":true}),
+                _ => json!(null),
+            }
+        });
+    let mode = if t.channel.is_none() {
+        "legacy"
+    } else if t.url.is_empty() {
+        "proxy"
+    } else {
+        "direct"
+    };
+    json!({"alias":t.alias,"mode":mode,"port":t.channel.as_ref().map(|c|c.address.port()),
+        "online":live.is_some_and(|v|v.online),"problem":live.and_then(|v|v.problem),
+        "certificate":live.and_then(|v|v.certificate),"devices":entry.clients.len(),
+        "operator":candidates})
+}
+
+pub(in crate::ui) fn diagnose(
+    app: &App,
+    clients: bool,
+    offset: usize,
+    nodes: Option<&[(std::net::IpAddr, String)]>,
+) -> serde_json::Value {
+    const PAGE: usize = 10;
+    let reg = app.relay.state.lock().unwrap();
+    let devices = app.auth.lock().unwrap();
+    let at = now();
+    let (total, rows) = if clients {
+        let total = reg.entries.iter().map(|e| e.clients.len()).sum::<usize>();
+        let rows = reg
+            .entries
+            .iter()
+            .flat_map(|e| e.clients.iter().map(move |c| (e, c)))
+            .skip(offset)
+            .take(PAGE)
+            .map(|(entry, c)| {
+                // Custom device labels originate on the remote browser.
+                let kind = match c.name.as_str() {
+                    "Phone" | "Телефон" => "phone",
+                    "Browser" | "Браузер" => "browser",
+                    _ => "custom",
+                };
+                json!({"alias":entry.target.alias,"device":reference(&c.id),"kind":kind,
+                    "created_unix":c.created, "remembered":c.active(at),
+                    "online":client_online(c,reg.live.get(&entry.target.id),&devices,at)})
+            })
+            .collect::<Vec<_>>();
+        (total, rows)
+    } else {
+        (
+            reg.entries.len(),
+            reg.entries
+                .iter()
+                .skip(offset)
+                .take(PAGE)
+                .map(|e| service_info(e, reg.live.get(&e.target.id), nodes))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let end = offset.saturating_add(rows.len());
+    json!({"total":total,"rows":rows,"next_offset":(end<total).then_some(end)})
+}
+
 pub(in crate::ui) struct Manager {
     pub(super) home: PathBuf,
     dir: PathBuf,
@@ -504,16 +600,10 @@ pub(in crate::ui) async fn manage(
                 .iter()
                 .map(|client| {
                     let active = client.active(at);
-                    let recent = live
-                        .and_then(|v| v.seen.get(&client.id))
-                        .is_some_and(|last| last.elapsed() < Duration::from_secs(30));
-                    let streaming = devices
-                        .clients
-                        .get(&client.id)
-                        .is_some_and(|auth| auth.viewers.receiver_count() > 0);
                     json!({
                         "id":client.id, "name":client.name, "created":client.created,
-                        "active":active, "online":active && (recent||streaming)
+                        "ref":reference(&client.id),
+                        "active":active, "online":client_online(client,live,&devices,at)
                     })
                 })
                 .collect();

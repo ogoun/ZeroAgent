@@ -464,6 +464,11 @@ pub(crate) fn restrict(
     } else {
         reg.withdraw(NAME, "Operator access must be checked in a new run.");
     }
+    // Built-in, read-only controller diagnostics. No local paths, command
+    // execution or profile mutation. Older snapshots have no such tool.
+    if let Some(tool) = deps.tools.get(crate::ui::components::NAME) {
+        reg.register(tool).expect("distinct built-in tool");
+    }
     // The built-in form records which question the human answered. It is
     // control input only and grants no project or node permissions.
     if questions

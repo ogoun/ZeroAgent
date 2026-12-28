@@ -1,5 +1,8 @@
 //! Локальный сервер bfg ui. Управление требует обмена одноразовой пары.
 pub(crate) mod activity;
+pub(crate) mod components;
+mod rooms;
+pub(crate) use rooms::open_project;
 mod devices;
 pub(crate) mod dialog;
 mod distribution;
@@ -168,12 +171,24 @@ fn same(a: &str, b: &str) -> bool {
 
 type Shared = Arc<App>;
 struct App {
+    session: dialog::Session,
+    common: Arc<Common>,
+    rooms: rooms::Rooms,
+    parent: Option<std::sync::Weak<App>>,
+}
+impl std::ops::Deref for App {
+    type Target = Common;
+    fn deref(&self) -> &Common {
+        &self.common
+    }
+}
+struct Common {
+    home: PathBuf,
     host: String,
     origin: String,
     auth: Mutex<devices::Devices>,
     relay: gateway::Manager,
     metrics: Option<metrics::Key>,
-    session: dialog::Session,
     network: crate::relay::browser::Network,
     terminal: Mutex<Option<terminal::Ticket>>,
     operators: operators::Panel,
@@ -388,6 +403,18 @@ async fn act(State(app): State<Shared>, request: Request) -> Result<Code, Code> 
         None
     };
     let ok = match kind.as_str() {
+        "reply"
+            if matches!(text.split_whitespace().next(), Some("/exit" | "/quit"))
+                && app.session.ready_id() == Some(id)
+                && !app.rooms.idle() =>
+        {
+            app.session.emit("note",if app.session.is_russian(){
+                "Другие проекты работают или ждут ответа. Перед выходом проверьте «Все проекты»."
+            }else{
+                "Other projects are running or waiting for you. Check All projects before exiting."
+            }.to_owned());
+            return Err(Code::CONFLICT);
+        }
         "dismiss" if text.is_empty() && worker.is_none() => app.session.dismiss(id),
         "reply" if !text.contains('\0') && text.len() <= 32768 => {
             app.session.accept(id, text, attachment, composer)
@@ -560,9 +587,26 @@ macro_rules! script_routes {
 }
 
 fn routes(app: Shared) -> Router {
+    use axum::routing::any;
+    inner_routes(app.clone())
+        .route(
+            "/api/rooms",
+            post(rooms::handle)
+                .layer(DefaultBodyLimit::max(512))
+                .with_state(app.clone()),
+        )
+        .route(
+            "/api/project/{room}/{method}",
+            any(rooms::dispatch).with_state(app.clone()),
+        )
+        .layer(middleware::from_fn_with_state(app.clone(), boundary))
+}
+
+fn inner_routes(app: Shared) -> Router {
     let mut router = script_routes!(
         Router::new(),
         "access.js",
+        "projectNav.js",
         "upgrade.js",
         "answerChoices.js",
         "taskMode.js",
@@ -1061,7 +1105,6 @@ fn routes(app: Shared) -> Router {
         .route("/api/act", post(act))
         .route("/api/tree", post(tree).layer(DefaultBodyLimit::max(32)))
         .route("/api/events", get(events))
-        .layer(middleware::from_fn_with_state(app.clone(), boundary))
         .with_state(app)
 }
 
@@ -1146,12 +1189,14 @@ async fn serve_with(
     let operators = operators::Panel::new(home.clone());
     let mut session = dialog::Session::new(home.clone());
     let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+    let mut others = Vec::new();
     let (auth, cycle, draft) = if let Some(saved) = snapshot {
         if saved.listening && !operators.listening() {
             return Err(io::Error::other("Operator listener did not restart"));
         }
         let auth = saved.devices()?;
         session.install(saved.restart);
+        others = saved.rooms;
         (auth, saved.cycle, Some(saved.draft))
     } else {
         let auth = Auth::new(addr.port())?;
@@ -1188,19 +1233,27 @@ async fn serve_with(
     session.scheduler = service.clone();
     session.metrics_enabled = metrics.is_some() || exporter.is_some();
     let app = Arc::new(App {
-        host: addr.to_string(),
-        origin: format!("http://{addr}"),
-        auth: Mutex::new(auth),
-        relay: gateway::Manager::new(&home)?,
-        updates: upgrade::Updates::new(tx, cycle, draft),
-        metrics,
+        parent: None,
+        rooms: Default::default(),
         session: session.clone(),
-        network: crate::relay::browser::Network::new(home.clone()),
-        terminal: Mutex::new(None),
-        operators,
+        common: Arc::new(Common {
+            home: home.clone(),
+            host: addr.to_string(),
+            origin: format!("http://{addr}"),
+            auth: Mutex::new(auth),
+            relay: gateway::Manager::new(&home)?,
+            updates: upgrade::Updates::new(tx, cycle, draft),
+            metrics,
+            network: crate::relay::browser::Network::new(home.clone()),
+            terminal: Mutex::new(None),
+            operators,
+        }),
     });
     gateway::start(&app);
-    let worker = session.start(home.clone())?;
+    let worker = session.start(home.clone(), Arc::downgrade(&app), None)?;
+    for (key, saved) in others {
+        app.rooms.restore(&app, key, saved)?;
+    }
     if telemetry.ui_handoff {
         while !session.idle() {
             if worker.is_finished() {
@@ -1250,6 +1303,7 @@ async fn serve_with(
         }=>Ok(()),
     };
     session.stop();
+    app.rooms.stop();
     let scheduled = task.map(|thread| thread.join()).transpose();
     worker.join().map_err(|_| {
         io::Error::other(crate::interactive::copy(

@@ -684,7 +684,7 @@ test('node chat uses selected memory, writes in this solution and keeps local to
         await ready();
         const {messages,names}=reqs.find(r=>r.mode===mode);
         expect(names).toContain('operator_task');
-        expect(names.filter(n=>!n.startsWith('memory_')&&!['operator_task','plan_update','report_progress','ask_user'].includes(n))).toEqual([]);
+        expect(names.filter(n=>!n.startsWith('memory_')&&!['operator_task','zeroagent','plan_update','report_progress','ask_user'].includes(n))).toEqual([]);
         expect(names.includes('ask_user')).toBe(mode==='full');
         expect(names.includes('memory_search')).toBe(['full','read'].includes(mode));
         expect(names.includes('memory_log')).toBe(mode==='full');

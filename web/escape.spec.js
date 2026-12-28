@@ -10,6 +10,7 @@ test('escape cancels project and schedule forms without sending typed values or 
     const folder=info.outputPath('unsubmitted-folder');
     const menu=async cmd=>{
       await page.getByLabel('Меню',{exact:true}).click();
+      if(cmd==='/project open')await page.locator('.catalog>button').click();
       await page.locator('nav button[title="'+cmd+'"]').click();
       await expect(answer).toBeVisible();
       await expect(answer).toBeFocused();
@@ -51,9 +52,9 @@ test('defer an unanswered question from a phone, find it in projects and resume 
     const draft=page.getByLabel('Задача',{exact:true}),answer=page.locator('#answer');
     const projects=page.getByRole('dialog',{name:'Проекты',exact:true});
     const open=async()=>{
-      await page.getByLabel('Меню',{exact:true}).click();
       const response=page.waitForResponse(r=>r.url().endsWith('/api/settings')&&r.request().postDataJSON().projects===0);
-      await page.locator('nav button[title="/projects"]').click();
+      await draft.fill('/projects');
+      await draft.press('Enter');
       const body=await (await response).text();
       expect(body).not.toContain(question);
       expect(body).not.toContain('промежуточный текст');
@@ -66,6 +67,15 @@ test('defer an unanswered question from a phone, find it in projects and resume 
     await ready();
     await expect(page.locator('.decision')).toHaveCount(0);
     await expect(page.locator('.feed')).not.toContainText('промежуточный текст');
+    await expect(page.locator('.toggle')).toHaveClass(/needs-reply/);
+    await page.locator('.toggle').click();
+    const tree=page.locator('.catalog>button');
+    await expect(tree.locator('small')).toContainText('1');
+    await tree.click();
+    await expect(page.locator('.catalog [aria-current]')).toContainText('Нужен ответ · /resume');
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
+    await page.screenshot({path:info.outputPath('mobile.png')});
+    await page.keyboard.press('Escape');
     await expect(await open()).toContainText('Нужен ответ');
     await expect(projects).toContainText('Ждут решения · 1');
     await projects.getByRole('button',{name:'Продолжить @0'}).click();
@@ -78,6 +88,7 @@ test('defer an unanswered question from a phone, find it in projects and resume 
     await answer.press('Enter');
     await ready();
     await expect(page.locator('.decision')).toHaveText('Ответ записан в журнал.');
+    await expect(page.locator('.toggle')).not.toHaveClass(/needs-reply/);
     const row=await open();
     await expect(row).toContainText('Готово');
     await expect(row).not.toContainText('Нужен ответ');

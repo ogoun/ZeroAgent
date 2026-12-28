@@ -1,4 +1,4 @@
-let timer,dialog,last='',pending=false,request,load,seq=0;
+let timer,dialog,last='',pending=false,request,load,seq=0,proposal;
 function add(root,tag,text=''){
   const node=document.createElement(tag);node.textContent=text;root.append(node);return node;
 }
@@ -76,8 +76,15 @@ function draw(services){
     for(const c of s.clients){
       const line=row(card);
       add(line,'span',c.name+' · '+new Date(1000*c.created).toLocaleString()+' · '+(c.online?"На связи":c.active?"Запомнено":"Нужен код"));
-      if(c.active)btn(line,"Сбросить сеанс",()=>change('reset',c));
-      btn(line,"Удалить",()=>change('remove',c));
+      const reset=c.active&&btn(line,"Сбросить сеанс",()=>change('reset',c));
+      const remove=btn(line,"Удалить",()=>change('remove',c));
+      if(proposal?.device && proposal.device===c.ref){
+        const action=proposal.propose==='reset'?reset:remove;
+        if(action){
+          action.className='primary';
+          line.scrollIntoView({block:'nearest'});
+        }
+      }
     }
     const tools=row(card);
     if(s.clients.length)btn(tools,"Сбросить все сеансы",()=>change('reset'));
@@ -101,7 +108,8 @@ async function setup(s){
 window.devices=(_,api,watch,__,loader)=>{
   request=api;load=loader;
   if(!document.getElementById('relay-style'))document.head.append(Object.assign(document.createElement('link'),{id:'relay-style',rel:'stylesheet',href:'./relay.css'}));
-  if(!watch&&!dialog){
+  if(watch!==true&&!dialog){
+    proposal=watch;
     const d=dialog=add(document.body,'dialog');
     d.className='palette relay';d.setAttribute('aria-label','Relay');
     const top=row(d);

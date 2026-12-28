@@ -13,6 +13,7 @@ use super::{
 use axum::body::Bytes;
 use futures_util::{SinkExt, StreamExt};
 pub(crate) use portal::serve;
+pub(super) use registry::diagnose;
 pub(super) use registry::{Manager, manage, start};
 use serde::{Deserialize, Serialize};
 use std::{

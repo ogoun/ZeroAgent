@@ -18,9 +18,24 @@ export async function pair(code,load) {
   proof = await (await load('access'))({pair:link + '.' + code});
 }
 
-function post(view,body,signal){
+let current='',generation=0,stream;
+const key=()=> 'bfg.project.'+(remote?location.pathname:sessionStorage.getItem('zeroagent.instance')||instance||location.pathname);
+try{if(paired)current=sessionStorage.getItem(key())?.match(/^[a-f0-9]{64}$/)?.[0]||''}catch{}
+export const room=()=>current;
+export function selectRoom(id){
+  generation++;
+  stream?.abort();
+  current=id;
+  try{sessionStorage.setItem(key(),id)}catch{}
+}
+const path=view=>'./api/'+(current&&!['rooms','relay','terminals','upgrade','daemon'].includes(view)?'project/'+current+'/':'')+view;
+async function post(view,body,signal){
+  const origin=generation;
   const headers={'X-ZeroAgent':proof,'X-ZeroAgent-Lang':document.documentElement.lang};
-  return fetch('./api/'+view,{method:'POST',headers,body:JSON.stringify(body),signal});
+  if(current&&view==='upgrade')headers['X-ZeroAgent-Project']=current;
+  const result=await fetch(path(view),{method:'POST',headers,body:JSON.stringify(body),signal});
+  if(origin!==generation)throw Error();
+  return result;
 }
 export async function act(id,kind,text='',attachment,worker,composer) {
   const result = await post('act',{id,kind,text,attachment,worker,composer});
@@ -37,10 +52,11 @@ export async function activeTree(id,signal,view='tree') {
 }
 
 export async function listen(receive,status,nodes,load,relay) {
+  const origin=generation;
   let after = 0;
   let delay = 400;
-  for (;;) {
-    const controller = new AbortController();
+  while(origin===generation) {
+    const controller = stream = new AbortController();
     const abort = () => controller.abort();
     window.addEventListener('offline',abort);
     window.addEventListener('pagehide',abort);
@@ -50,10 +66,13 @@ export async function listen(receive,status,nodes,load,relay) {
         proof = await (await load('access'))({instance,signal:controller.signal,status});
         if (!proof) return;
       }
-      const result = await fetch('./api/events', {
+      if(origin!==generation)return;
+      const result = await fetch(path('events'), {
         signal:controller.signal,
         headers:{'X-ZeroAgent':proof,'Last-Event-ID':String(after)}
       });
+      if(origin!==generation)return;
+      if(current && result.status===404){receive({kind:'closedRoom'});return}
       if (result.status === 401 || result.status === 429) {
         if(remote && result.status===401){location.reload();return}
         sessionStorage.removeItem('zeroagent');
@@ -79,8 +98,10 @@ export async function listen(receive,status,nodes,load,relay) {
           const line = frame.split('\n').find(row=>row.startsWith('data:'));
           if (!line) continue;
           const item = JSON.parse(line.slice(5));
+          if(origin!==generation)return;
           if (item.id <= after) continue;
           if (item.id !== after + 1 && item.kind !== 'gap') throw Error();
+          if(current&&item.kind==='exit'){receive({kind:'closedRoom'});return}
           receive(item);
           after = item.id;
           if (item.kind === 'exit') {
@@ -92,6 +113,7 @@ export async function listen(receive,status,nodes,load,relay) {
       }
     } catch { /* Повторяем только чтение с последнего обработанного номера. */ }
     finally {clearTimeout(timer);window.removeEventListener('offline',abort);window.removeEventListener('pagehide',abort);abort();}
+    if(origin!==generation)return;
     status('offline');
     await new Promise(resolve=>setTimeout(resolve,delay));
     delay = Math.min(5000, delay*2);

@@ -72,6 +72,7 @@ test('history separates chats and recalls only the caption, never files, forms o
     await page.getByLabel('Отправить',{exact:true}).click();
     await expect(page.locator('.delta')).toHaveCount(1);
     await ready();
+    await page.locator('.catalog>button').click();
     await page.locator('nav button[title="/project open"]').click();
     await page.locator('#answer').fill('unsent-path');
     await page.locator('#answer').press('ArrowUp');

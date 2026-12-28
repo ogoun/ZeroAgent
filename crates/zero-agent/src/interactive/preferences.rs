@@ -7,6 +7,60 @@ use za_llm::config::EndpointConfig;
 
 const MODEL: &str = "ui.primary";
 const MEMORY: &str = "ui.memory_access";
+const CHAT: &str = "ui.conversation";
+
+pub(super) async fn remember_chat(
+    home: &Path,
+    project: &Path,
+    id: Option<RunId>,
+) -> Result<(), RunError> {
+    save(home, project, CHAT, json!({"last":id})).await
+}
+
+pub(super) async fn reopen_chat(
+    home: &Path,
+    project: &Path,
+    cfg: &AgentConfig,
+    model: Option<&str>,
+    mode: MemoryMode,
+    history: &mut crate::dialogue::History,
+) -> Result<(), RunError> {
+    let Some(ep) = cfg
+        .models
+        .iter()
+        .flat_map(|m| &m.endpoints)
+        .find(|e| Some(e.id.0.as_str()) == model)
+    else {
+        return Ok(());
+    };
+    let Ok(dir) = run::existing_journal(home, project) else {
+        return Ok(());
+    };
+    let store = run::open_existing(home, project).await?;
+    let id = match store.last_audit(CHAT).await? {
+        Some(row) if row.actor == "user" && row.action == CHAT => {
+            serde_json::from_value::<Option<RunId>>(row.payload["last"].clone()).unwrap_or_default()
+        }
+        // A project from an earlier version has no cursor. Only consider
+        // the latest task, never fall back to an older, unrelated one.
+        None if crate::ui::dialog::opened_from_tree() => za_store::progress::task_root(&dir, None)?,
+        _ => None,
+    };
+    if let Some(id) = id {
+        let turns = history.reopen(&store, project, ep, mode, id).await?;
+        if !turns.is_empty() {
+            notice!(
+                "Last project conversation · /new starts a new one",
+                "Последний диалог проекта · /new начнёт новый"
+            );
+        }
+        for (user, answer) in turns {
+            crate::ui::dialog::output("accepted", format_args!("{user}"));
+            crate::ui::dialog::output("delta", format_args!("{answer}"));
+        }
+    }
+    Ok(())
+}
 
 fn profile(ep: &EndpointConfig) -> String {
     let identity = json!([

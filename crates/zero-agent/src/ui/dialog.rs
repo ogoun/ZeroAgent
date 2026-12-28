@@ -39,6 +39,8 @@ struct Log {
     home: Option<PathBuf>,
     project: Option<PathBuf>,
     catalog_root: Option<PathBuf>,
+    pending: Option<&'static str>,
+    automatic: Option<crate::schedule::daemon::Service>,
     conversation: Option<Vec<u8>>,
     restored: Option<(PathBuf, Vec<u8>)>,
     memory_mode: crate::memory::MemoryMode,
@@ -73,8 +75,8 @@ impl Log {
 
     fn current_prompt(&self, id: u64) -> Option<&str> {
         let (prompt, _) = self.waiting.as_ref()?;
-        let event = self.events.back()?;
-        (!self.closed && *prompt == id && event.id == id).then_some(event.kind.as_str())
+        let event = self.events.iter().rev().find(|e| e.id == id)?;
+        (!self.closed && *prompt == id).then_some(event.kind.as_str())
     }
 
     fn ready_for(&self, id: u64) -> bool {
@@ -152,7 +154,7 @@ impl Log {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Restart {
-    project: PathBuf,
+    pub(super) project: PathBuf,
     conversation: String,
     events: Vec<Item>,
     ru: bool,
@@ -173,6 +175,13 @@ pub(super) struct Session {
 }
 
 tokio::task_local!(static CURRENT: Session);
+// Only the interactive conversation has this capability. Background jobs,
+// peer requests and auxiliary models never inherit the owner's UI.
+tokio::task_local!(static CONTROLLER: std::sync::Weak<super::App>);
+
+pub(super) fn controller() -> Option<std::sync::Weak<super::App>> {
+    CONTROLLER.try_with(Clone::clone).ok()
+}
 // HTTP and relay tasks may use the paired page's memory connection
 // for session links, Vault and masking, without receiving the conversation.
 tokio::task_local!(static PEER_MEMORY: Arc<super::memory::Profile>);
@@ -248,7 +257,7 @@ impl Drop for EditPermit {
 }
 
 impl Session {
-    fn is_russian(&self) -> bool {
+    pub(super) fn is_russian(&self) -> bool {
         self.russian.load(std::sync::atomic::Ordering::Relaxed)
     }
 
@@ -298,7 +307,7 @@ impl Session {
         }
     }
 
-    fn emit(&self, kind: &'static str, text: String) {
+    pub(super) fn emit(&self, kind: &'static str, text: String) {
         let mut log = self.lock();
         let id = log.push(kind, text);
         self.changed.send_replace(id);
@@ -338,10 +347,7 @@ impl Session {
         let mut log = self.lock();
         if log.closed
             || log.waiting.as_ref().map(|w| w.0) != Some(id)
-            || !log
-                .events
-                .back()
-                .is_some_and(|e| e.id == id && e.kind == "form")
+            || log.current_prompt(id) != Some("form")
         {
             return false;
         }
@@ -362,10 +368,7 @@ impl Session {
         if log.closed || log.waiting.as_ref().map(|w| w.0) != Some(id) {
             return false;
         }
-        let ready = log
-            .events
-            .back()
-            .is_some_and(|e| e.id == id && e.kind == "ready");
+        let ready = log.ready_for(id);
         if (attachment.is_some() && !ready) || (ready && text.trim().starts_with("/memory setup")) {
             return false;
         }
@@ -431,10 +434,7 @@ impl Session {
         if log.closed
             || log.project.is_none()
             || log.waiting.as_ref().map(|w| w.0) != Some(id)
-            || !log
-                .events
-                .back()
-                .is_some_and(|e| e.id == id && e.kind == "ready")
+            || !log.ready_for(id)
         {
             return Err(super::Code::CONFLICT);
         }
@@ -722,7 +722,11 @@ impl Session {
                 events.push(event);
             }
         }
-        events.extend(log.events.iter().take(log.events.len() - 1).cloned());
+        events.extend(log.events.iter().cloned());
+        events.retain(|e| e.id != id);
+        for (i, e) in events.iter_mut().enumerate() {
+            e.id = i as u64 + 1;
+        }
         Some(Restart {
             project: log.catalog_root.clone()?,
             conversation: String::from_utf8(log.conversation.clone()?).ok()?,
@@ -743,7 +747,63 @@ impl Session {
     }
     pub(super) fn idle(&self) -> bool {
         let log = self.lock();
-        log.ready_for(log.id) && log.active.is_none()
+        log.waiting.as_ref().is_some_and(|w| log.ready_for(w.0)) && log.active.is_none()
+    }
+
+    pub(super) fn ready_id(&self) -> Option<u64> {
+        let log = self.lock();
+        let id = log.waiting.as_ref()?.0;
+        (log.ready_for(id) && log.active.is_none()).then_some(id)
+    }
+
+    pub(super) fn room_status(&self) -> (&'static str, Option<String>, u64) {
+        let log = self.lock();
+        let state = if log.closed {
+            "closed"
+        } else if let Some((id, _)) = &log.waiting {
+            match log.current_prompt(*id) {
+                Some("ready") if log.pending.is_some() => "deferred",
+                Some("ready") => "ready",
+                Some("confirm") => "approval",
+                _ => "input",
+            }
+        } else {
+            "running"
+        };
+        let model = log
+            .events
+            .iter()
+            .rev()
+            .find(|e| e.kind == "state")
+            .and_then(|e| serde_json::from_str::<serde_json::Value>(&e.text).ok())
+            .and_then(|v| v["model"].as_str().map(str::to_owned));
+        (state, model, log.id)
+    }
+
+    pub(super) fn root(&self) -> Option<PathBuf> {
+        self.lock().catalog_root.clone()
+    }
+
+    /// Selecting a project in the tree also leaves its general chat. Never
+    /// answer a pending prompt, even if another tab acts between the checks.
+    pub(super) fn focus_project(&self) {
+        let Some(id) = self.ready_id() else { return };
+        if self.lock().project.is_none() {
+            self.accept(id, "/back".to_owned(), None, false);
+        }
+    }
+
+    pub(super) fn chat_scheduler(&self) -> Option<crate::schedule::daemon::Service> {
+        self.lock().automatic.clone()
+    }
+    pub(super) fn sibling(&self, home: PathBuf) -> Self {
+        let mut next = Self::new(home);
+        next.memory = self.memory.clone();
+        next.preferences = self.preferences.clone();
+        next.russian
+            .store(self.is_russian(), std::sync::atomic::Ordering::Relaxed);
+        next.metrics_enabled = self.metrics_enabled;
+        next
     }
     pub fn stop(&self) {
         if let Some(service) = &self.scheduler {
@@ -799,7 +859,12 @@ impl Session {
         })
     }
 
-    pub fn start(&self, home: PathBuf) -> std::io::Result<std::thread::JoinHandle<()>> {
+    pub(super) fn start(
+        &self,
+        home: PathBuf,
+        controller: std::sync::Weak<super::App>,
+        selection: Option<crate::interactive::Selection>,
+    ) -> std::io::Result<std::thread::JoinHandle<()>> {
         let session = self.clone();
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -807,8 +872,13 @@ impl Session {
         std::thread::Builder::new()
             .name("bfg-dialog".to_owned())
             .spawn(move || {
-                let result =
-                    rt.block_on(CURRENT.scope(session.clone(), crate::interactive::start(&home)));
+                let result = rt.block_on(CONTROLLER.scope(
+                    controller,
+                    CURRENT.scope(
+                        session.clone(),
+                        crate::interactive::start_selected(&home, selection),
+                    ),
+                ));
                 if let Err(e) = result {
                     session.emit("note", e.to_string());
                 }
@@ -827,8 +897,40 @@ impl Session {
     }
 }
 
+pub(crate) fn scheduler_notice() -> Option<Arc<dyn Fn(String) + Send + Sync>> {
+    let session = CURRENT.try_with(Clone::clone).ok()?;
+    Some(Arc::new(move |text| session.emit("note", text)))
+}
+
+pub(crate) fn watch_scheduler(service: crate::schedule::daemon::Service) {
+    let _ = CURRENT.try_with(|s| s.lock().automatic = Some(service));
+}
+
 pub(crate) fn scheduler() -> Option<crate::schedule::daemon::Service> {
-    CURRENT.try_with(|s| s.scheduler.clone()).ok().flatten()
+    CURRENT
+        .try_with(|s| s.scheduler.clone())
+        .ok()
+        .flatten()
+        .or_else(|| {
+            controller()?
+                .upgrade()?
+                .parent
+                .as_ref()?
+                .upgrade()?
+                .session
+                .scheduler
+                .clone()
+        })
+}
+
+pub(crate) fn upgrade_gate() -> Option<Arc<tokio::sync::RwLock<()>>> {
+    Some(controller()?.upgrade()?.updates.gate.clone())
+}
+
+pub(crate) fn opened_from_tree() -> bool {
+    controller()
+        .and_then(|c| c.upgrade())
+        .is_some_and(|app| app.parent.is_some())
 }
 
 pub(crate) fn connected() -> bool {
@@ -950,6 +1052,18 @@ pub(crate) fn restore_conversation() -> Option<Vec<u8>> {
 }
 pub(crate) fn save_conversation(make: impl FnOnce() -> Option<Vec<u8>>) {
     let _ = CURRENT.try_with(|s| s.lock().conversation = make());
+}
+
+/// Refresh at a turn boundary, not on every browser poll. A previous task
+/// can still need input when the current conversation is already idle.
+pub(crate) fn refresh_attention(home: &std::path::Path, project: &std::path::Path) {
+    let _ = CURRENT.try_with(|s| {
+        let pending = crate::run::existing_journal(home, project)
+            .ok()
+            .and_then(|dir| za_store::progress::project_status(&dir).ok().flatten())
+            .and_then(|status| status.attention);
+        s.lock().pending = pending;
+    });
 }
 
 pub(crate) fn user_line(prompt: &str) -> Option<Option<UserLine>> {
@@ -1307,6 +1421,22 @@ impl Drop for Active {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_updates_preserve_the_prompt_and_do_not_accept_a_notice_as_input() {
+        let session = Session::new(PathBuf::new());
+        let line = session.ready(">");
+        session.emit("note", "scheduled job completed".into());
+        assert_eq!(session.ready_id(), Some(1));
+        assert!(!session.accept(2, "wrong".into(), None, true));
+        assert!(session.accept(1, "task".into(), None, true));
+        assert_eq!(line.recv().unwrap().text, "task");
+        let prompt = session.confirm("OK? [y/N]");
+        session.emit("note", "other job".into());
+        assert_eq!(session.room_status().0, "approval");
+        assert!(session.accept(4, "n".into(), None, false));
+        assert_eq!(prompt.recv().unwrap().text, "n");
+    }
 
     #[tokio::test]
     async fn running_immediately_exposes_a_committed_tree() {

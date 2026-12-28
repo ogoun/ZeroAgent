@@ -49,21 +49,33 @@ impl Context<'_> {
     }
 
     fn scope_for(&self, ep: &EndpointConfig, project: bool) -> String {
-        let identity = json!([
-            ep.id,
-            ep.backend,
-            ep.base_url,
-            ep.model,
-            ep.key_ref,
-            ep.zam_proxy.as_ref().map(|p| (p.port, &p.key_ref)),
-            project.then_some(self.trusted),
-            project.then(|| self.set.hash()),
-            self.recall.map(|(scope, _)| scope)
-        ]);
-        blake3::hash(identity.to_string().as_bytes())
-            .to_hex()
-            .to_string()
+        dialogue_scope(
+            ep,
+            project.then_some((self.trusted, self.set)),
+            self.recall.map(|(scope, _)| scope),
+        )
     }
+}
+
+fn dialogue_scope(
+    ep: &EndpointConfig,
+    project: Option<(bool, &TrustSet)>,
+    recall: Option<&str>,
+) -> String {
+    let identity = json!([
+        ep.id,
+        ep.backend,
+        ep.base_url,
+        ep.model,
+        ep.key_ref,
+        ep.zam_proxy.as_ref().map(|p| (p.port, &p.key_ref)),
+        project.map(|(trusted, _)| trusted),
+        project.map(|(_, set)| set.hash()),
+        recall
+    ]);
+    blake3::hash(identity.to_string().as_bytes())
+        .to_hex()
+        .to_string()
 }
 
 async fn context_record(
@@ -408,6 +420,76 @@ impl TaskIntent<'_> {
 }
 
 impl History {
+    pub fn bookmark(&self) -> Option<RunId> {
+        if self.transfer.is_some() || self.operator.is_some() {
+            return None;
+        }
+        self.recent.last().copied()
+    }
+
+    // Rebuild the validated lineage, never serialize prompts, tool data
+    // or grants into preferences. prepare() rechecks scope before a model call.
+    pub async fn reopen(
+        &mut self,
+        store: &ProjectStore,
+        project: &Path,
+        endpoint: &EndpointConfig,
+        mode: crate::memory::MemoryMode,
+        id: RunId,
+    ) -> Result<Vec<(String, String)>, RunError> {
+        let check = trust_check(store, project).await?;
+        if check.chain_broken || check.diff.is_some() {
+            return Ok(vec![]);
+        }
+        let seq = store.last_audit("trust.").await?.map_or(0, |row| row.seq);
+        let Some(row) = context_record(store, id, seq).await? else {
+            return Ok(vec![]);
+        };
+        let ids = lineage(row, id);
+        let mask =
+            za_memory::process_mask(crate::config::memory_token_from_env().as_ref()).current();
+        let mut turns = Vec::new();
+        let mut used = Vec::new();
+        for &prev in ids.iter().rev().take(MAX_INPUTS) {
+            let Some(row) = context_record(store, prev, seq).await? else {
+                break;
+            };
+            let Some((_, snap)) = snapshot(store, prev).await? else {
+                break;
+            };
+            if snap.trusted != check.trusted
+                || snap.setup.project_dir != project
+                || snap.setup.endpoint != endpoint.id
+                || crate::memory::MemoryMode::from_scope(snap.memory.recall_scope.as_deref())
+                    != mode
+                || row.payload["scope"]
+                    != dialogue_scope(
+                        endpoint,
+                        Some((check.trusted, &check.set)),
+                        snap.memory.recall_scope.as_deref(),
+                    )
+                || store.get_run(prev).await?.is_none_or(|r| {
+                    r.status != RunStatus::Done
+                        && !(r.status == RunStatus::Blocked && published_partial(&snap))
+                })
+            {
+                break;
+            }
+            let mut answer = visible(&assistant_text(store, &snap).await?, &mask);
+            let mut user = visible(&snap.task, &mask);
+            clip(&mut user, 32768);
+            clip(&mut answer, 65536);
+            turns.push((user, answer));
+            used.push(prev);
+        }
+        used.reverse();
+        turns.reverse();
+        if !used.is_empty() {
+            self.select(used);
+        }
+        Ok(turns)
+    }
+
     pub fn clear(&mut self) {
         *self = Self::default();
     }

@@ -34,6 +34,37 @@ use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, Error>;
 
+// Last contact IP is a hint, never a remote identity or an authorization.
+// Compare locally, without including addresses in model input or the journal.
+pub(crate) fn relay_candidates(
+    home: &Path,
+    project: &str,
+    trust: &str,
+    binding: &crate::dialogue::Binding,
+) -> Result<Vec<(std::net::IpAddr, String)>> {
+    use crate::dialogue::Binding;
+    let db = Registry::open(home, false)?;
+    let hub = match binding {
+        Binding::Direct(_) => db.enrolled()?,
+        Binding::Group(_) => db.project(project)?,
+    };
+    Ok(hub
+        .status()
+        .into_iter()
+        .filter_map(|s| {
+            let allowed = match binding {
+                Binding::Direct(key) => s.binding == *key,
+                Binding::Group(group) => group.matches_node(
+                    &s.name,
+                    &s.binding,
+                    hub.authorization(&s.name, project, trust)?,
+                ),
+            };
+            allowed.then_some((hub.last_ip(&s.name)?.to_canonical(), s.name))
+        })
+        .collect())
+}
+
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
     /// Выпустить одноразовое приглашение на 10 минут. Передавайте вывод только узлу.

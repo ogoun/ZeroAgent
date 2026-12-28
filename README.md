@@ -799,6 +799,14 @@ Memory returns the page text. To check colors, diagram labels or layout, attach 
 
 ## Work with a project
 
+Expand **All projects** in the sidebar and select a folder. The tree starts collapsed. Use **+ Add folder** to register an existing folder. Each open project has its own conversation, model selection, draft and running task. Switching projects leaves the others running. The counter shows how many open projects need attention. Expand the tree to see which ones need an answer or approval. A deferred question is marked **Response needed · /resume**.
+
+After reopening a project, ZeroAgent restores the last compatible conversation from its local journal. The project, trust, memory access and model settings must still allow reuse. Private turns and restricted node sessions stay separate. Use `/new` to clear the conversation or `/resume` to review interrupted tasks. Drafts are held in the current tab while you switch projects. Use `/projects` for the detailed overview.
+
+Try “Check my Relay connection” or “Show the scheduler and active model for this project”. The agent can inspect its [built-in component guide](docs/en/components.md) and current state. The local owner confirms device removal and session resets.
+
+In a trusted project with web access, try “Check https://example.org/health every 10 minutes until it becomes available”. Check for a saved job number. ZeroAgent checks public HTTP(S) URLs without credentials, query strings or fragments. The first HTTP 2xx response ends the watch. Each check runs without a model. Ask to list, pause, resume or cancel a chat job by number. For scheduled read-only analysis, select a local model or helper. Keep the project open in `bfg` or `bfg ui`, or run `bfg daemon --project .` for unattended checks. Review outcomes in **Schedule** or via `/schedule history`.
+
 Open **Files** in the browser to navigate directories, preview supported text and media, and inspect metadata. **Checkpoints** lists saved states separately from the conversation. Check the target carefully before restoring a checkpoint. Close panels with Escape. Review the progress and tool calls when a task asks for input or fails.
 
 To preview a page in the conversation, ask for a complete HTML document in a single `html` code block with no surrounding text. The preview opens after the closing fence. Use **Source** to see the code or **Save SVG view** for a static copy of the top of the cleaned page at the current preview size. Open **Preview HTML** to compare versions or save the cleaned HTML. The preview removes scripts, styles and external resources. It does not open server links from messages.

@@ -67,7 +67,10 @@ test('view settings, project memory and the actual operator directory while a ta
     await page.locator('aside [title="/memory project"]').click();
     await expect(d).toContainText('доступны для просмотра');
     await closeDialog(page);
-    for(const name of ['Лента событий','Модель','Все команды','Навыки','Календарь','Планировщик','Все проекты','Очередь памяти','План и проверки','Состав контекста','Ход работы']){
+    await menu(page,'Все проекты');
+    await expect(page.locator('.catalog section')).toContainText('В работе');
+    await expect(d).toHaveCount(0);
+    for(const name of ['Лента событий','Модель','Все команды','Навыки','Календарь','Планировщик','Очередь памяти','План и проверки','Состав контекста','Ход работы']){
       await menu(page,name);
       await expect(d).toBeVisible();
       await expect(d).not.toContainText('Читаем журнал…');

@@ -53,7 +53,7 @@ pub(crate) mod files;
 mod preferences;
 mod projects;
 pub(crate) mod sessions;
-pub(crate) use projects::overview;
+pub(crate) use projects::{Selection, overview, select_known};
 mod setup;
 mod study;
 use std::io::{self, Write};
@@ -464,7 +464,7 @@ struct Question {
 }
 
 /// Управляющие последовательности из сообщений модели и путей не попадают в терминал.
-fn plain(s: &str) -> String {
+pub(crate) fn plain(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect()
@@ -1126,7 +1126,28 @@ fn resume(run: RunId, explicit: bool) -> RunAction {
 
 /// Без аргументов. По умолчанию ни доверия, ни передачи подсказок.
 pub async fn start(home: &Path) -> Result<ExitCode, RunError> {
-    let mut project = if let Some(path) = crate::ui::dialog::restart_project() {
+    start_selected(home, None).await
+}
+
+pub(crate) async fn start_selected(
+    home: &Path,
+    selection: Option<Selection>,
+) -> Result<ExitCode, RunError> {
+    let mut project = if let Some(next) = selection {
+        let path = run::canonical_project(&next.path)?;
+        if path != next.path {
+            return Err(RunError::Dialogue("Project path changed"));
+        }
+        if let Some(draft) = next.draft
+            && let Err(e) = Box::pin(draft.setup(home, &path)).await
+        {
+            notice!(
+                "Project setup is incomplete. {e}",
+                "Настройка проекта не завершена. {e}"
+            );
+        }
+        path
+    } else if let Some(path) = crate::ui::dialog::restart_project() {
         run::canonical_project(&path)?
     } else {
         run::canonical_project(Path::new("."))?
@@ -1339,6 +1360,7 @@ async fn in_project(
     project: std::path::PathBuf,
 ) -> Result<Option<projects::Selection>, RunError> {
     let mut chat = crate::models::Chat::default();
+    let _scheduled = crate::schedule::daemon::for_chat(home, &project)?;
     let mut general = false;
     let mut memory_mode = MemoryMode::Off;
     // Distinguish an explicit opt-out from the initial state of a fresh UI.
@@ -1438,7 +1460,24 @@ async fn in_project(
         dialog.paused = saved.paused;
         dialog.fresh = saved.fresh;
         dialog.limit = saved.limit;
+    } else if ui
+        && preferences::reopen_chat(
+            home,
+            &project,
+            &cfg,
+            model.as_deref(),
+            memory_mode,
+            &mut dialog.history,
+        )
+        .await
+        .is_err()
+    {
+        notice!(
+            "Cannot restore the last conversation. See /history.",
+            "Не удалось восстановить диалог. Проверьте /history."
+        );
     }
+    let mut bookmark = (dialog.history.bookmark(), dialog.paused, dialog.fresh);
     'session: loop {
         if disconnected {
             without_memory = true;
@@ -1481,6 +1520,21 @@ async fn in_project(
             } else {
                 "сервер не подключён"
             };
+            let next = (dialog.history.bookmark(), dialog.paused, dialog.fresh);
+            if bookmark != next && !general {
+                let id = next.0.filter(|_| next.1.is_none() && !next.2);
+                if preferences::remember_chat(home, &project, id).await.is_ok() {
+                    bookmark = next;
+                } else {
+                    notice!(
+                        "Could not save the conversation reference.",
+                        "Не удалось сохранить ссылку на диалог."
+                    );
+                }
+            }
+            if !general {
+                crate::ui::dialog::refresh_attention(home, &project);
+            }
             crate::ui::dialog::save_conversation(|| {
                 serde_json::to_vec(&serde_json::json!({
                     "general":general,"chat":chat,"history":dialog.history,
@@ -1532,6 +1586,12 @@ async fn in_project(
         if matches!(first, "/project" | "/projects") {
             match projects::select(home, &project, &text) {
                 Ok(Some(next)) => {
+                    if next.path != project && crate::ui::dialog::connected() {
+                        if crate::ui::open_project(next).is_err() {
+                            notice!("Unable to open project", "Не удалось открыть проект");
+                        }
+                        continue;
+                    }
                     notice!(
                         "Opened project  {}",
                         "Открыт проект  {}",
