@@ -627,6 +627,66 @@ async fn cost_reopens_read_only_and_versions_only_its_tree() {
 }
 
 #[tokio::test]
+async fn task_activity_is_limited_to_the_run_tree_and_uses_actual_attempts() {
+    let dir = unique_dir::unique_dir("za-store", "activity");
+    let db = ProjectStore::open(&dir).unwrap();
+    let root = run(&db, None).await;
+    let worker = run(&db, Some(root)).await;
+    let other = run(&db, None).await;
+    for (run_id, kind, actor, payload) in [
+        (
+            worker,
+            EventKind::ToolStarted,
+            Actor::Runtime,
+            json!({"name":"ask_user","arguments":"private"}),
+        ),
+        (
+            root,
+            EventKind::ToolFinished,
+            Actor::Tool,
+            json!({"is_error":true}),
+        ),
+        (
+            root,
+            EventKind::ModelRequest,
+            Actor::Runtime,
+            json!({"turn_attempt":0}),
+        ),
+        (
+            worker,
+            EventKind::ModelRequest,
+            Actor::Runtime,
+            json!({"turn_attempt":2}),
+        ),
+        (
+            other,
+            EventKind::ToolStarted,
+            Actor::Runtime,
+            json!({"name":"ask_user"}),
+        ),
+    ] {
+        db.append(NewEvent {
+            run_id,
+            parent_seq: None,
+            actor,
+            kind,
+            tainted: false,
+            payload,
+        })
+        .await
+        .unwrap();
+    }
+    let detail = za_store::progress::cost_with_memory(&dir, Some(worker))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(detail.activity).unwrap(),
+        json!({"questions":1,"tools":1,"errors":1,"retries":1})
+    );
+    assert!(cost(&dir, Some(root)).unwrap().unwrap().activity.is_none());
+}
+
+#[tokio::test]
 async fn model_time_counts_only_unique_matching_usage_in_the_selected_tree() {
     let dir = unique_dir::unique_dir("za-store", "model-time");
     let db = ProjectStore::open(&dir).unwrap();

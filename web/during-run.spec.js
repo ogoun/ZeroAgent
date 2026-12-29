@@ -160,7 +160,7 @@ test('Relay explains a refused port and clears the warning after automatic recon
 test('Relay code joins the active desktop, remembers the browser, and resets live access',async({page,browser},info)=>{
   test.setTimeout(80000);
   const responses=[];
-  await withLocalModel(page,info,(_,res)=>{responses.push(res)},async({ready,cwd})=>{
+  await withLocalModel(page,info,(_,res)=>{responses.push(res);if(responses.length>1)finish(res)},async({ready,cwd})=>{
     const bytes=randomBytes(6*1024*1024+57);
     writeFileSync(cwd+'/export.bin',bytes);
     await startRelay(info,async({origin,key})=>{
@@ -178,7 +178,7 @@ test('Relay code joins the active desktop, remembers the browser, and resets liv
       await expect(f).toHaveCount(0);
       await expect(d).toContainText('На связи');
       await closeDialog(page);
-      const mobile=await browser.newContext({locale:'ru-RU',viewport:{width:375,height:720}});
+      const mobile=await browser.newContext({locale:'ru-RU',viewport:{width:375,height:720},isMobile:true,hasTouch:true});
       try{
         const phone=await mobile.newPage();
         const errors=[];
@@ -200,6 +200,45 @@ test('Relay code joins the active desktop, remembers the browser, and resets liv
         await button(phone,'Вход').click();
         await expect(phone.locator('.badge')).toHaveText('В работе');
         await expect(phone.locator('.feed')).toContainText('Объясни что такое HTTP');
+        await expect(phone.locator('.tools.steering')).toBeVisible();
+        for(const width of [344,712,820,1280]){
+          await phone.setViewportSize({width,height:700});
+          await expect.poll(()=>phone.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+          const row=phone.locator('.tools.steering button');
+          const mode=await phone.locator('.tools.steering select').boundingBox();
+          expect(mode.width).toBeGreaterThanOrEqual(130);
+          await expect(row).toHaveCount(2);
+          const [first,second]=await row.evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().top));
+          expect(Math.abs(first-second)).toBeLessThan(1);
+          await phone.screenshot({path:info.outputPath('relay-'+width+'.png')});
+        }
+        await phone.setViewportSize({width:375,height:720});
+        // Drop the HTTP acknowledgement after the desktop has journaled the
+        // phone input. Retrying the identical request must share its receipt.
+        const tickets=[];
+        await phone.route('**/api/act',async route=>{
+          const body=route.request().postDataJSON();
+          if(body.kind!=='queue')return route.continue();
+          tickets.push(body);
+          if(tickets.length>1)return route.continue();
+          const accepted=await route.fetch();
+          expect(accepted.status()).toBe(202);
+          await route.abort();
+        });
+        const message='Добавь один короткий пример';
+        await draft(phone).fill(message);
+        await button(phone,'В очередь').click();
+        await expect(phone.getByText(/Подтверждение доставки/)).toBeVisible();
+        await expect(draft(phone)).toHaveValue(message);
+        await button(phone,'В очередь').click();
+        await expect(draft(phone)).toHaveValue('');
+        expect(tickets[0].delivery).toBeTruthy();
+        expect(tickets[1]).toEqual(tickets[0]);
+        await expect(page.locator('.feed').getByText(message,{exact:true})).toHaveCount(1);
+        await phone.unroute('**/api/act');
+        expect(await phone.evaluate(async body=>(await fetch('./api/act',{method:'POST',
+          headers:{'X-ZeroAgent':document.documentElement.dataset.relay},
+          body:JSON.stringify({...body,text:'Different text'})})).status,tickets[0])).toBe(409);
         await phone.keyboard.press('Control+Shift+F');
         const files=phone.getByRole('dialog',{name:'Проект',exact:true});
         await button(files.locator('.fx-list'),'export.bin').click();
@@ -245,6 +284,7 @@ test('Relay code joins the active desktop, remembers the browser, and resets liv
         await expect(draft(page)).toHaveValue('оставить черновик');
         await expect(page.locator('.badge')).toHaveText('В работе');
         finish(responses[0]);await ready();
+        await expect(page.locator('.feed').getByText(message,{exact:true})).toHaveCount(1);
       }finally{await mobile.close()}
     });
   });

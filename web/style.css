@@ -37,12 +37,12 @@ nav span{font-size:19px;width:19px;line-height:1;text-align:center;color:var(--m
 .help{border-top:1px solid var(--line);border-radius:0;color:var(--muted)}
 .workspace{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);min-width:0;min-height:0}
 header,.badge,.path,.tools,.controls,.buttons,.info{display:flex;align-items:center;gap:10px}
-header{height:72px;padding:0 30px;border-bottom:1px solid var(--line)}
+header{height:64px;padding:0 30px;border-bottom:1px solid var(--line)}
 .path{min-width:0;padding:6px 4px}
 .path:enabled strong{color:var(--accent)}
 .path span{color:var(--muted)}
 .path span::after{content:'/';margin-left:10px;color:var(--muted)}
-.path strong,.tools button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.path strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .toggle,.veil{display:none}
 .badge{font-size:13px;color:var(--accent);margin-left:auto;white-space:nowrap}
 .updateError{display:flex;align-items:center;justify-content:space-between;background:var(--side);border-bottom:1px solid;padding:6px 12px;font-size:14px;max-height:30dvh;overflow:auto}
@@ -71,20 +71,5 @@ article strong{color:var(--accent);font-size:14px;display:block;margin:20px 0 6p
 .decision{color:var(--accent);font-size:14px;font-weight:500;border-left:3px solid currentColor;padding:3px 12px}
 .delivery{white-space:pre-wrap;color:var(--warning);font-size:14px;border-left:3px solid currentColor;padding:3px 12px}
 .note,.exit,.gap{font:13px/1.6 Consolas,monospace;color:var(--muted);padding:9px 13px;border-left:2px solid var(--line)}
-.composer,.answer{background:var(--paper);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:8px 10px 10px}
-.composer:focus-within{border-color:var(--accent)}
-
-
-
-.composer textarea{display:block;outline:none!important;font-size:16px}
-.tools,.controls{font-size:13px}
-
-
-
 .accepted small,.receipt{display:block;color:var(--muted);margin-top:5px;font-size:12px}
 .accepted small.failed{color:var(--warning)}
-.info{justify-content:space-between;font-size:12px;margin:12px 0 18px}
-.info button{padding:4px;color:var(--accent);text-align:left}
-.tools select,.tools button{padding:8px 10px;color:var(--muted)}
-.tools button.primary{color:white}
-.tools .submit{margin-left:auto;width:38px;flex-shrink:0;height:38px;font-size:23px;padding:0}

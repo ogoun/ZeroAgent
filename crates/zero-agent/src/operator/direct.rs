@@ -217,6 +217,32 @@ struct Direct {
     selection: Selection,
 }
 impl Tool for Direct {
+    fn operator_waiting(&self, batch: u64) {
+        super::probe::waiting(batch);
+    }
+
+    fn operator_receipts(
+        &self,
+        owner: String,
+        batch: u64,
+    ) -> BoxFuture<'static, Option<za_core::OperatorReceipts>> {
+        let selection = self.selection.clone();
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || {
+                let db = Registry::open(&selection.home, false).ok()?;
+                let hub = db.node(&selection.name).ok()?;
+                let nodes = fleet::direct_member(&hub, &selection.name)?;
+                if version(&selection.target, &nodes).ok()? != selection.version {
+                    return None;
+                }
+                Some(super::probe::receipts(&hub, &nodes, &owner, batch))
+            })
+            .await
+            .ok()
+            .flatten()
+        })
+    }
+
     fn operator_contacts(
         &self,
         interrupted: Option<za_protocol::EffectKey>,

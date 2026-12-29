@@ -2751,6 +2751,7 @@ async fn boundary_tail(
     }
     // Sample after replay and any compaction. Persist it with the new model
     // request so a replay cannot change a decision or its recipients.
+    refresh_operator_receipts(sh, st).await?;
     refresh_operator_contacts(sh, st).await?;
     // (8)–(10) persist, turn.started, снимок `Model` на его seq.
     persist(&store_of(deps), st).await?;
@@ -2782,6 +2783,85 @@ async fn boundary_tail(
     .await?;
     save_snapshot(&store_of(deps), st, Next::Model, None).await?;
     Ok(Transition::Goto(MODEL))
+}
+
+/// Sample only after replay, alongside the contact snapshot. A lost client
+/// response cannot authorize another dispatch. Each read checks the original
+/// run, membership and lease again. No registry guard survives the read.
+async fn refresh_operator_receipts(sh: &Shared, st: &mut LoopState) -> Result<(), LoopError> {
+    if st.setup.role != RunRole::Top
+        || answer_only(st)
+        || st.memory.work_version_conflict
+        || st.setup.run_mode == RunMode::Plan
+        || st
+            .operator_scope
+            .as_deref()
+            .is_none_or(|s| s.starts_with("lookup:"))
+        || !st.tools.iter().any(|t| t.name == "operator_task")
+    {
+        return Ok(());
+    }
+    let Some(tool) = sh.registry.get("operator_task") else {
+        return Ok(());
+    };
+    let mut flags = st.sig.flags();
+    flags.borrow_and_update();
+    let mut interval = Duration::from_millis(500);
+    let mut updates = Vec::new();
+    // A pause during the tool call may precede the very first result page.
+    // Only the journaled effect identifies this command. Contacts below
+    // will describe the final snapshot, including expired and missing jobs.
+    let interrupted = st
+        .at_boundary
+        .interrupted_command
+        .as_ref()
+        .map(|k| za_core::operator_batch(&k.0));
+    let mut announced = false;
+    loop {
+        let mut waiting = None;
+        let mut batches = st.counters.continuation.batches();
+        if let Some(id) = interrupted
+            && !batches.contains(&id)
+        {
+            batches.push(id);
+        }
+        for id in batches {
+            if st.sig.stop_children() {
+                break;
+            }
+            if let Some(rows) = tool.operator_receipts(st.run.to_string(), id).await {
+                let (active, note) = st.counters.continuation.reconcile(id, &rows);
+                if active
+                    || (Some(id) == interrupted
+                        && rows
+                            .iter()
+                            .any(|(_, job)| *job == za_core::OperatorJob::Pending))
+                {
+                    waiting = Some(id);
+                }
+                if let Some(note) = note {
+                    updates.push(note);
+                }
+            }
+        }
+        let Some(batch) = waiting else {
+            break;
+        };
+        if st.sig.stop_children() || !updates.is_empty() {
+            break;
+        }
+        if !announced {
+            announced = true;
+            tool.operator_waiting(batch);
+        }
+        tokio::select! {
+            _ = flags.changed() => break,
+            _ = tokio::time::sleep(interval) => {}
+        }
+        interval = (interval * 2).min(Duration::from_secs(5));
+    }
+    push_nudges(st, &updates)?;
+    Ok(())
 }
 
 async fn refresh_operator_contacts(sh: &Shared, st: &mut LoopState) -> Result<(), LoopError> {
@@ -5909,6 +5989,31 @@ mod tests {
         let (ctl, rx) = control_channel(store.clone(), run);
         let st = step_zero(&deps, run, spec, rx, g).await.unwrap();
         (deps, store, model, run, ctl, st)
+    }
+
+    #[tokio::test]
+    async fn handoff_keeps_last_writes_and_explicit_corrections_after_compaction() {
+        let (deps, store, _, _, _, mut st) = unit_state("handoff-source").await;
+        push_input(&store, &mut st, "not a correction", false)
+            .await
+            .unwrap();
+        push_input(&store, &mut st, "skip the offline endpoint", true)
+            .await
+            .unwrap();
+        for u in &mut st.user_inputs {
+            u.at = None;
+        }
+        st.memory.touched.push("page.html".into());
+        st.memory
+            .written_versions
+            .insert("page.html".into(), "c".repeat(64));
+        st.memory.hashes.clear();
+        let mut lines = Vec::new();
+        crate::session_notes::handoff_facts(&deps, &st, &mut lines).await;
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].contains("page.html") && lines[0].contains(&"c".repeat(64)));
+        assert!(lines[1].contains("skip the offline endpoint"));
+        assert!(!lines.join("").contains("not a correction"));
     }
 
     #[tokio::test]

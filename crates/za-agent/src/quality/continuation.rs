@@ -14,6 +14,8 @@ pub(crate) struct Page {
     batch: u64,
     submitted: Option<usize>,
     received: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    waiting: Vec<String>,
 }
 
 impl Page {
@@ -28,6 +30,7 @@ impl Page {
         let batch = v["batch"].as_u64()?;
         let total = usize::try_from(v["total"].as_u64()?).ok()?;
         let mut received = Vec::new();
+        let mut waiting = Vec::new();
         for row in v["nodes"].as_array()? {
             let result = &row["result"];
             if result["command"]["code"].is_i64()
@@ -37,6 +40,8 @@ impl Page {
                     && matches!(result.as_str(), Some("offline" | "busy")))
             {
                 received.push(super::digest(row["name"].as_str()?));
+            } else if result == "pending" {
+                waiting.push(super::digest(row["name"].as_str()?));
             }
         }
         if submitted && received.len() == total {
@@ -46,6 +51,7 @@ impl Page {
             batch,
             submitted: submitted.then_some(total),
             received,
+            waiting,
         })
     }
 }
@@ -54,6 +60,8 @@ impl Page {
 struct Pending {
     total: usize,
     seen: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    waiting: BTreeSet<String>,
     reminded: bool,
 }
 
@@ -93,6 +101,72 @@ impl State {
         !self.pending.is_empty()
     }
 
+    pub(crate) fn batches(&self) -> Vec<u64> {
+        self.pending
+            .iter()
+            .filter(|(_, p)| !p.waiting.is_empty())
+            .map(|(&id, _)| id)
+            .collect()
+    }
+
+    pub(crate) fn outstanding(&self) -> Option<String> {
+        let (&batch, p) = self.pending.first_key_value()?;
+        Some(format!(
+            "Operator {}: {}/{} terminal, {} pending at last check. Verify the original batch before proceeding. Never repeat an uncertain change.",
+            za_protocol::tool::operator_label(batch),
+            p.seen.len(),
+            p.total,
+            p.waiting.len()
+        ))
+    }
+
+    /// Only actual pending rows from this run may be consumed. A missing
+    /// page, an expired lease or a record from another run is not an exit.
+    pub(crate) fn reconcile(
+        &mut self,
+        batch: u64,
+        rows: &[(String, za_core::OperatorJob)],
+    ) -> (bool, Option<String>) {
+        use za_core::OperatorJob;
+        let Some(p) = self.pending.get_mut(&batch) else {
+            return (false, None);
+        };
+        let mut active = false;
+        let mut failed = 0;
+        let before = p.seen.len();
+        for (name, state) in rows {
+            let key = super::digest(name);
+            if !p.waiting.contains(&key) {
+                continue;
+            }
+            match state {
+                OperatorJob::Pending => active = true,
+                OperatorJob::Exit(code) => {
+                    p.waiting.remove(&key);
+                    p.seen.insert(key);
+                    failed += usize::from(*code != 0);
+                }
+                _ => {}
+            }
+        }
+        let new = p.seen.len() - before;
+        if new == 0 {
+            return (active, None);
+        }
+        p.reminded = false;
+        let left = p.total.saturating_sub(p.seen.len());
+        if left == 0 {
+            self.pending.remove(&batch);
+        }
+        (
+            active && left != 0,
+            Some(format!(
+                "Operator {}: {new} new confirmed exits ({failed} nonzero), {left} unconfirmed. This confirms termination only. Read report for this batch and verify the outcome before dependent steps. Never reissue this command.",
+                za_protocol::tool::operator_label(batch)
+            )),
+        )
+    }
+
     pub(crate) fn input(&mut self, goal: bool) {
         self.continuous |= goal;
         self.milestone = false;
@@ -120,6 +194,8 @@ impl State {
             if let Some(p) = self.pending.get_mut(&page.batch) {
                 let before = p.seen.len();
                 p.seen.extend(page.received.iter().cloned());
+                p.waiting.extend(page.waiting.iter().cloned());
+                p.waiting.retain(|name| !p.seen.contains(name));
                 if p.seen.len() >= p.total {
                     self.pending.remove(&page.batch);
                 } else if before < p.seen.len() {
@@ -173,11 +249,17 @@ impl State {
             }
             return Verdict::Blocked(if ru {
                 format!(
-                    "Оператор · {id}. Результатов без подтверждения — {missing}. Проверьте задание в разделе «Узлы → Задания». Не повторяйте команду до выяснения результата."
+                    "Оператор · {id}. Получено {} из {} результатов. Без подтверждения — {missing}, из них ожидали ответа при последней проверке — {}. Проверьте задание в разделе «Узлы → Задания». Не повторяйте команду до выяснения результата.",
+                    p.seen.len(),
+                    p.total,
+                    p.waiting.len()
                 )
             } else {
                 format!(
-                    "Operator · {id}. Unconfirmed results: {missing}. Check Nodes → Tasks before continuing. Do not repeat the command."
+                    "Operator · {id}. Received {} of {} results. Unconfirmed results: {missing}, including {} pending at last check. Check Nodes → Tasks before continuing. Do not repeat the command.",
+                    p.seen.len(),
+                    p.total,
+                    p.waiting.len()
                 )
             });
         }
@@ -322,6 +404,45 @@ mod tests {
             state.finish(None, false, false, true),
             Verdict::Accepted
         ));
+    }
+
+    #[test]
+    fn late_receipts_are_scoped_consumed_once_and_do_not_fill_missing_pages() {
+        use za_core::OperatorJob::*;
+        let mut state = State::default();
+        let row = json!({"name":"private-label","result":"pending"});
+        state.observe(&[page(7, true, json!([row]))], &[], true);
+        let json = serde_json::to_string(&state).unwrap();
+        assert!(!json.contains("private-label"));
+        let mut state: State = serde_json::from_str(&json).unwrap();
+        assert_eq!(state.batches(), [7]);
+        let check = |state: &mut State, batch, job| {
+            state.reconcile(batch, &[("private-label".into(), job)])
+        };
+        assert_eq!(check(&mut state, 7, Pending), (true, None));
+        assert_eq!(check(&mut state, 8, Exit(0)), (false, None));
+        assert_eq!(check(&mut state, 7, Expired), (false, None));
+        assert_eq!(
+            state.reconcile(7, &[("other".into(), Exit(0))]),
+            (false, None)
+        );
+        assert!(
+            check(&mut state, 7, Exit(71))
+                .1
+                .unwrap()
+                .contains("1 nonzero")
+        );
+        assert_eq!(check(&mut state, 7, Exit(0)), (false, None));
+        state.observe(&[page(7, false, json!([row]))], &[], true);
+        assert!(state.batches().is_empty());
+        assert!(state.outstanding().unwrap().contains("1/2"));
+        state.observe(
+            &[page(7, false, json!([{"name":"other","result":"pending"}]))],
+            &[],
+            true,
+        );
+        state.reconcile(7, &[("other".into(), Exit(0))]);
+        assert!(!state.pending_results());
     }
 
     #[test]

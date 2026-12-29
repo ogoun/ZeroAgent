@@ -1,7 +1,6 @@
 .composer.dropping{outline:2px dashed var(--accent);background:var(--tint)}
 .tools .attach{display:flex;flex:none;align-items:center}
-.tools.steering{flex-wrap:wrap;justify-content:flex-end}
-.tools.steering label{display:flex;align-items:center;gap:6px;cursor:pointer;margin-right:auto;padding:7px 5px}
+.tools.steering label{display:flex;align-items:center;gap:6px;cursor:pointer;padding:4px}
 .tools.steering input{width:16px;height:16px;margin:0;padding:0;accent-color:var(--accent)}
 .drafts{max-height:15dvh;overflow:auto;margin-bottom:8px}
 .drafts>div{display:flex;align-items:center;background:var(--side);margin:2px 0;border-radius:10px}

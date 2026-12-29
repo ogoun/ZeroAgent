@@ -36,10 +36,10 @@
   .operators .directory-select{position:static}
 }
 @media(max-width:600px){
-  .operators .directory-filters{grid-template-columns:repeat(2,minmax(0,1fr)) 40px;gap:6px}
+  .operators .directory-filters{grid-template-columns:minmax(0,1fr) minmax(0,calc(50% - 53px)) 44px;gap:6px}
   .operators .directory-filters select:nth-child(n){grid-column:span 1}
   .operators .directory-filters select:nth-child(even),.operators .directory-filters select:nth-child(5){grid-column:span 2}
-  .operators .directory-filters select{padding-inline:6px}
+  .palette.operators .directory-filters select{font-size:14px;padding-inline:5px;text-overflow:ellipsis}
   .operators .node-search{gap:6px}
   .operators .node-search button{font-size:13px;padding:6px}
   .operators .node-count{margin-top:12px}

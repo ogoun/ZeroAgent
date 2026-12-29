@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.0.23] - 2026-12-30
+
+- **Browser and Relay.** The composer keeps the approval mode, plan, queue and send actions aligned across desktop, tablet and phone widths. Dialogs, file lists, node controls and Relay sign-in adapt to narrow screens and touch input. If the browser loses the delivery receipt for a clarification, resending it unchanged in the same tab checks the original delivery.
+- **Интерфейс и Relay.** Выбор режима, план и кнопки отправки и очереди выровнены на компьютере, планшете и телефоне. Окна, файлы, управление узлами и вход в Relay адаптированы для узких экранов и сенсорного ввода. При потере ответа на уточнение повторная отправка того же текста в той же вкладке проверяет исходную доставку.
+- **Task progress.** The agent checks outstanding Operator receipts before continuing and reports the wait. Memory handoffs distinguish user corrections, versions of local files and outstanding operations. Task details show tool use, errors, questions and retries.
+- **Выполнение задачи.** Агент сверяет ожидаемые результаты Оператора перед продолжением и сообщает об ожидании. В сводке для памяти отдельно отмечены поправки пользователя, версии локальных файлов и неподтверждённые операции. В деталях задачи видны вызовы инструментов, ошибки, вопросы и повторы.
+
 ## [0.0.22] - 2026-12-29
 
 - **Operator.** Protected commands can continue after a new OS boot or an Operator restart. The worker saves the plan before execution, checks the requested event, then verifies or recovers locally even if the controller is offline. The original command is never replayed on startup. Pending restart jobs in one run are serialized.

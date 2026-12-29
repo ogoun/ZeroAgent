@@ -10,7 +10,8 @@
 .relay label:not([hidden]){display:grid;gap:5px;font-weight:500;min-width:0}
 .relay :is(input,textarea,select){width:100%;min-width:0;max-width:100%;padding:10px;background:var(--bg);color:var(--ink);font:inherit;border:1px solid var(--line);border-radius:8px}
 .relay select{appearance:auto}
-.relay button{background:var(--side);white-space:normal;height:auto;padding:8px 12px}
+.relay button{white-space:normal;height:auto;padding:8px 12px}
+.relay button:not(.primary){background:var(--side)}
 .relay form p,.relay section>p{margin:6px 0;color:var(--muted)}
 .relay p:empty{display:none}
 .relay [role=status]{color:var(--warning)}

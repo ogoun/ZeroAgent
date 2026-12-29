@@ -6,6 +6,8 @@ const controls = ['start.js','appearance.js','appearance.css']
   .map(name => gzipSync(readFileSync(new URL(name, assets)), {level:9}).length);
 if(controls.reduce((s,n)=>s+n,0)>3600) throw Error('Language and theme controls exceed 3.6 KB compressed');
 const phone = readFileSync(new URL('phone.css',assets));
+const layout = readFileSync(new URL('layout.css',assets));
+if(gzipSync(layout,{level:9}).length>2500) throw Error('Workspace layout exceeds 2.5 KB compressed');
 if(gzipSync(phone,{level:9}).length>2400) throw Error('Phone layout exceeds 2.4 KB compressed');
 for(const lang of ['en','ru']) {
 const read = name => readFileSync(new URL(lang==='ru' && name.endsWith('.js') ? 'ru/'+name : name,assets));
@@ -17,7 +19,7 @@ for(const name of ['app.js','app.css','index.html']) {
 }
 console.log('ZeroAgent UI', lang,size, 'bytes, gzip',compressed);
 if(size>96*1024 || compressed>32*1024) throw Error('UI exceeds 96 KiB raw or 32 KiB compressed');
-for(const [file,kib] of [['Tree.js',9],['devices.js',5],['reference.js',2],['sessionLink.js',2],['viewMode.js',3]]) {
+for(const [file,kib] of [['delivery.js',1],['Tree.js',9],['devices.js',5],['reference.js',2],['sessionLink.js',2],['viewMode.js',3]]) {
   if(read(file).length>kib*1024)throw Error(file+' exceeds its lazy budget');
 }
 if(read('access.js').length>2048) throw Error('Sign-in exceeds its lazy budget');

@@ -355,6 +355,7 @@ impl Upload {
 #[serde(deny_unknown_fields)]
 struct Action {
     id: u64,
+    delivery: Option<uuid::Uuid>,
     kind: String,
     #[serde(default)]
     text: String,
@@ -372,12 +373,21 @@ async fn act(State(app): State<Shared>, request: Request) -> Result<Code, Code> 
         .map_err(|_| Code::PAYLOAD_TOO_LARGE)?;
     let Action {
         id,
+        delivery,
         kind,
         text,
         composer,
         attachment,
         worker,
     } = serde_json::from_slice(&input).map_err(|_| Code::BAD_REQUEST)?;
+    if delivery.is_some()
+        && !matches!(
+            kind.as_str(),
+            "queue" | "interrupt" | "correct" | "correct_now"
+        )
+    {
+        return Err(Code::BAD_REQUEST);
+    }
     if worker.is_some()
         != matches!(
             kind.as_str(),
@@ -469,7 +479,13 @@ async fn act(State(app): State<Shared>, request: Request) -> Result<Code, Code> 
                 "correct_now" => Correction(Interrupt),
                 _ => return Err(Code::BAD_REQUEST),
             };
-            app.session.input(id, mode, text).await
+            if let Some(key) = delivery {
+                app.session
+                    .deliver(id, mode, text, key, blake3::hash(&input))
+                    .await
+            } else {
+                app.session.input(id, mode, text).await
+            }
         }
         _ => return Err(Code::BAD_REQUEST),
     };
@@ -613,6 +629,7 @@ fn inner_routes(app: Shared) -> Router {
         "upgrade.js",
         "answerChoices.js",
         "taskMode.js",
+        "delivery.js",
         "agenda.js",
         "agentImport.js",
         "reportReview.js",
@@ -1047,7 +1064,11 @@ fn inner_routes(app: Shared) -> Router {
             get(|| async {
                 asset(
                     "text/css; charset=utf-8",
-                    include_str!("ui/assets/phone.css"),
+                    concat!(
+                        include_str!("ui/assets/layout.css"),
+                        "\n",
+                        include_str!("ui/assets/phone.css")
+                    ),
                 )
             }),
         )

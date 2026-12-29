@@ -767,9 +767,44 @@ pub struct CostReport {
     pub agents: Vec<AgentCost>,
     pub totals: Cost,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity: Option<TaskActivity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub recall: Option<RecallCost>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_time: Option<ModelTime>,
+}
+
+/// Observed activity, not an estimate of correctness or avoided work.
+#[derive(Debug, Default, Serialize)]
+pub struct TaskActivity {
+    pub tools: u64,
+    pub questions: u64,
+    pub retries: u64,
+    pub errors: u64,
+}
+
+fn activity(tx: &Connection, root: RunId, tools: u64) -> Result<TaskActivity, StoreError> {
+    Ok(tx.query_row(
+        "SELECT count(*) FILTER (WHERE kind='tool.started' AND actor='runtime'
+                    AND json_extract(payload,'$.name')='ask_user'),
+                count(*) FILTER (WHERE kind='model.request' AND actor='runtime'
+                    AND json_type(payload,'$.turn_attempt')='integer'
+                    AND json_extract(payload,'$.turn_attempt')>0),
+                count(*) FILTER (WHERE kind='tool.finished' AND actor='tool'
+                    AND json_type(payload,'$.is_error')='true')
+         FROM events WHERE run_id IN (SELECT id FROM runs WHERE root_id=?1)
+           AND kind IN ('tool.started','model.request','tool.finished')
+           AND schema_v=1 AND json_valid(payload)",
+        [id_sql(root)],
+        |r| {
+            Ok(TaskActivity {
+                tools,
+                questions: r.get::<_, i64>(0)? as u64,
+                retries: r.get::<_, i64>(1)? as u64,
+                errors: r.get::<_, i64>(2)? as u64,
+            })
+        },
+    )?)
 }
 
 #[derive(Debug, Serialize)]
@@ -874,6 +909,9 @@ fn cost_in(tx: &Connection, root: RunId, memory: bool) -> Result<CostReport, Sto
     }
     Ok(CostReport {
         root,
+        activity: memory
+            .then(|| activity(tx, root, totals.tools_started))
+            .transpose()?,
         last_seq,
         agents,
         totals: Cost::checked(&totals)?,

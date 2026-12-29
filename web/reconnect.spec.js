@@ -6,7 +6,7 @@ import {withLocalModel} from './test-model.js';
 async function observe(page) {
   await page.addInitScript(()=>{
     const request=window.fetch.bind(window);
-    const trace=window.delivery={starts:[],events:[]};
+    const trace=window.streamTrace={starts:[],events:[]};
     function record(events) {
       const decoder=new TextDecoder();
       let pending='';
@@ -24,7 +24,7 @@ async function observe(page) {
     }
     window.fetch=async(url,init)=>{
       const result=await request(url,init);
-      if(url!=='/api/events'||!result.ok)return result;
+      if(new URL(url,document.baseURI).pathname!=='/api/events'||!result.ok)return result;
       const cursor=Number(new Headers(init.headers).get('Last-Event-ID'));
       trace.starts.push({cursor,previous:trace.events.at(-1)?.id??0});
       const capture=record(trace.events);
@@ -32,7 +32,7 @@ async function observe(page) {
         transform(chunk,controller){capture(chunk);controller.enqueue(chunk);}
       })),{headers:result.headers});
     };
-    window.reference=async()=>{
+    window.streamReference=async()=>{
       const res=await request('/api/events',{signal:AbortSignal.timeout(5000),
         headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent'),'Last-Event-ID':'0'}});
       if(!res.ok)throw Error('replay refused');
@@ -96,7 +96,7 @@ test('reconnect twice during generation and replay every SSE event once',async({
     // Compare every character (including trailing spaces and newlines).
     await expect.poll(()=>text.textContent(),{timeout:2000}).toBe(expected);
     const {events,starts,reference}=await page.evaluate(async()=>({
-      ...window.delivery,reference:await window.reference()
+      ...window.streamTrace,reference:await window.streamReference()
     }));
     expect(starts).toHaveLength(3);
     for(const {cursor,previous} of starts)expect(cursor).toBe(previous);

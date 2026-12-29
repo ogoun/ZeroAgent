@@ -461,6 +461,12 @@ Enter `/chat` and ask what ZeroAgent can do. The model receives the running vers
 
 Enter `/back` and ask in the project to check a connection, inspect the active model or run a task. Use `/new` in general chat to clear the conversation. The built-in guide remains available.
 
+### Follow a running task in the browser
+
+On a phone or tablet, use the same controls locally and through Relay. During a task, the approval mode and plan stay together, with queue and send actions below on narrow screens. If you lose the delivery confirmation for a clarification, keep the same tab open and resend the unchanged text to the same task using the same button. The agent checks the original delivery while the task is active. Editing the message or reloading the page creates a new request. Approvals are never replayed automatically.
+
+Open **Task details** to compare tool calls, errors, questions and retries. While the Operator is still processing a command, the agent can wait for its receipt without submitting the command again. With session summaries enabled in ZeroAIMemory, the handoff can include recent user corrections and versions of locally written files. A local write alone does not confirm deployment on a node.
+
 ### Repeat a message in the browser
 
 In the empty message box, press **↑** to recall the last message you sent. Press **↑** again for older messages and **↓** for newer ones. Press **↓** past the latest message to clear the box. Repeating “Continue” takes just **↑** then **Enter**.

@@ -20,6 +20,15 @@ use serde_json::Value;
 use za_llm::{BoxFuture, ToolSchema};
 use za_protocol::{EffectClass, EffectKey, RunId, RunMode, RunRole, Tier};
 
+/// Stable correlation for the existing queue transaction. The 52-bit label
+/// is not a credential. Verify owner and access against the controller.
+pub fn operator_batch(key: &str) -> u64 {
+    let hash = blake3::hash(format!("operator-command-v1:{key}").as_bytes());
+    u64::from_be_bytes(hash.as_bytes()[..8].try_into().unwrap()) >> 12
+}
+
+pub type OperatorReceipts = Vec<(String, OperatorJob)>;
+
 /// Идентификатор пути внутри разрешённого чтения или ожидания памяти.
 pub fn read_target(path: &std::path::Path) -> String {
     blake3::hash(path.as_os_str().as_encoded_bytes())
@@ -349,6 +358,18 @@ pub trait Tool: Send + Sync {
     ) -> BoxFuture<'static, Option<OperatorContacts>> {
         Box::pin(async { None })
     }
+
+    /// Read the originating run's controller records. Never dispatch or read
+    /// command output. None also covers a changed trust or membership scope.
+    fn operator_receipts(
+        &self,
+        _owner: String,
+        _batch: u64,
+    ) -> BoxFuture<'static, Option<OperatorReceipts>> {
+        Box::pin(async { None })
+    }
+
+    fn operator_waiting(&self, _batch: u64) {}
 
     /// Owner opt-in for every resolved target. Only for a validated Operator
     /// request whose pinned management settings are checked again at dispatch.

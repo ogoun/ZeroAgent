@@ -939,6 +939,13 @@ async fn exercise_console_receipt(delayed: bool) {
         job.kind,
         Kind::Command(workers[0].take_command().unwrap().id())
     );
+    let batch = probe::command_batch("first-call");
+    let receipts = |run: &str| probe::receipts(&db.project(&id).unwrap(), &nodes, run, batch);
+    assert_eq!(
+        receipts("run"),
+        [("first".into(), za_core::OperatorJob::Pending)]
+    );
+    assert!(receipts("other-run").is_empty());
     if delayed {
         tokio::time::sleep(std::time::Duration::from_secs(34)).await;
         assert!(
@@ -996,6 +1003,11 @@ async fn exercise_console_receipt(delayed: bool) {
         .unwrap();
     let reply = result.await.unwrap().unwrap();
     assert_eq!(reply["nodes"][0]["result"]["command"]["stdout"], "sample");
+    assert_eq!(
+        receipts("run"),
+        [("first".into(), za_core::OperatorJob::Exit(0))]
+    );
+    assert!(receipts("other-run").is_empty());
     let report: fleet::Args = serde_json::from_value(json!({
         "node":"first","action":"report","batch":reply["batch"]
     }))

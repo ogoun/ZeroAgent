@@ -54,6 +54,9 @@ struct Log {
     connections: serde_json::Value,
     helper: Option<(String, bool)>,
     inputs: Option<channel::Sender<Input>>,
+    // Active task only. The HTTP waiter can disappear after journal commit.
+    // Keep the receipt and payload fingerprint, never another copy of the input.
+    deliveries: BTreeMap<uuid::Uuid, (blake3::Hash, watch::Receiver<Option<bool>>)>,
     stops: Option<channel::Sender<Stop>>,
     closed: bool,
 }
@@ -697,6 +700,44 @@ impl Session {
             }
         }
         rx.await.unwrap_or(false)
+    }
+
+    pub(super) async fn deliver(
+        &self,
+        id: u64,
+        mode: Steering,
+        text: String,
+        key: uuid::Uuid,
+        hash: blake3::Hash,
+    ) -> bool {
+        let mut receipt = {
+            let mut log = self.lock();
+            if log.closed || log.active.as_ref().map(|(seq, _)| *seq) != Some(id) {
+                return false;
+            }
+            if let Some((saved, rx)) = log.deliveries.get(&key) {
+                if saved != &hash {
+                    return false;
+                }
+                rx.clone()
+            } else {
+                let Some(tx) = &log.inputs else { return false };
+                let (ack, result) = oneshot::channel();
+                if tx.try_send(Input { mode, text, ack }).is_err() {
+                    return false;
+                }
+                let (finish, rx) = watch::channel(None);
+                log.deliveries.insert(key, (hash, rx.clone()));
+                tokio::spawn(async move {
+                    finish.send_replace(Some(result.await.unwrap_or(false)));
+                });
+                rx
+            }
+        };
+        receipt
+            .wait_for(Option::is_some)
+            .await
+            .is_ok_and(|v| *v == Some(true))
     }
 
     pub(super) fn restart(&self, id: u64) -> Option<Restart> {
@@ -1475,6 +1516,7 @@ impl Drop for Active {
         let _ = CURRENT.try_with(|s| {
             let mut log = s.lock();
             log.active.take();
+            log.deliveries.clear();
             log.resource_gateway.take();
             log.models.clear();
             log.helper = None;

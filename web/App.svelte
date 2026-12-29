@@ -114,7 +114,7 @@
   async function panel(name,view){
     const id=viewId||question?.id||active, root=project,key=room();
     sheet('palette');
-    if(name==='newProject')sheet(name);
+    if(name==='newProject'||name==='taskDetails')sheet(name);
     if(name==='models'||name==='settings')sheet('settings');
     menu=false;
     try{
@@ -394,7 +394,8 @@
     if(kind==='reply'&&(!ready||/^\/project\b/.test(text)))opening=true;
     const origin=room();
     try {
-      await act(id,kind,text,attachment,undefined,clear && kind==='reply' && text===draft);
+      if(clear&&kind!=='reply')await (await loadModule('delivery'))(act,origin,id,kind,text);
+      else await act(id,kind,text,attachment,undefined,clear && kind==='reply' && text===draft);
       if(origin!==room())return;
       if(attachment)file=null;
       if (clear && draft===text) {draft='';correction=false;}
@@ -577,7 +578,7 @@
             {#key active}<module.default id={active} disabled={busy || !!stopping}/>{/key}
           {:catch}<p>Не удалось открыть сведения</p>{/await}
         {/if}
-        <div class="controls"><span role="status">{sending==='cancel'?'Отправка отмены…':sending==='pause'?'Отправка паузы…':stopping==='cancel'?'Отмена запрошена':stopping==='pause'?'Пауза запрошена':'Выполняется задача'}</span>
+        <div class="controls" class:stopping={!!stopping||sending==='cancel'||sending==='pause'}><span role="status">{sending==='cancel'?'Отправка отмены…':sending==='pause'?'Отправка паузы…':stopping==='cancel'?'Отмена запрошена':stopping==='pause'?'Пауза запрошена':'Выполняется задача'}</span>
           <button disabled={!online} aria-expanded={showTree && online} onclick={()=>showTree=!showTree}>Агенты</button>
           <button title="Пауза (Esc)" disabled={busy || !!stopping} onclick={()=>send('','pause')}>Пауза</button>
           <button disabled={busy || stopping==='cancel'} onclick={()=>send('','cancel')}>Отменить</button>

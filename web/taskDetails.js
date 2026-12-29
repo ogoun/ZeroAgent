@@ -3,11 +3,6 @@ window.taskDetails=async(id,request,view,act,loadModule)=>{
   if(document.querySelector('dialog[open]'))return;
   const report={'/inspect':'contextView','/evidence':'evidence','/progress':'progressView'}[view];
   if(report)return (await loadModule(report))(id,request);
-  if(!document.getElementById('details-style')){
-    const css=document.createElement('link');
-    css.id='details-style';css.rel='stylesheet';css.href='./taskDetails.css';
-    document.head.append(css);
-  }
   function el(parent,tag,text='',cls=''){
     const node=document.createElement(tag);
     node.textContent=text;node.className=cls;parent.append(node);
@@ -69,6 +64,8 @@ window.taskDetails=async(id,request,view,act,loadModule)=>{
     const {totals,model_time:t,recall:r,network,more,agents}=data;
     if(index===0){
       line(price(totals),usage(totals));
+      const a=data.activity;
+      if(a)line('Действия и повторы','Вызовы инструментов · '+fmt(a.tools)+' · ошибки · '+fmt(a.errors)+' · вопросы · '+fmt(a.questions)+' · повторы хода · '+fmt(a.retries));
       link('Ход работы','progressView');
       link('Состав контекста','contextView');
       link('План и проверки','evidence');

@@ -283,6 +283,39 @@ impl Scope {
 }
 
 impl Tool for Task {
+    fn operator_waiting(&self, batch: u64) {
+        super::probe::waiting(batch);
+    }
+
+    fn operator_receipts(
+        &self,
+        owner: String,
+        batch: u64,
+    ) -> BoxFuture<'static, Option<za_core::OperatorReceipts>> {
+        let scope = self.scope.clone();
+        Box::pin(async move {
+            if scope.lookup || !scope.trusted().await {
+                return None;
+            }
+            tokio::task::spawn_blocking(move || {
+                let db = Registry::open(&scope.home, false).ok()?;
+                let hub = db.project(&scope.project).ok()?;
+                let nodes = super::fleet::checked_members(
+                    &hub,
+                    &scope.project,
+                    &scope.trust,
+                    &scope.version,
+                    Some(&scope.nodes),
+                )
+                .ok()?;
+                Some(super::probe::receipts(&hub, &nodes, &owner, batch))
+            })
+            .await
+            .ok()
+            .flatten()
+        })
+    }
+
     fn operator_contacts(
         &self,
         interrupted: Option<za_protocol::EffectKey>,

@@ -36,9 +36,15 @@ pub(super) fn recent(at: u64, seen: u64) -> bool {
 // Persist the correlation in the existing queue transaction. A lost
 // tool.finished can then be matched without repeating the command. Like
 // other batch handles this is 52 bits, never an authorization credential.
-pub(super) fn command_batch(key: &str) -> u64 {
-    let hash = blake3::hash(format!("operator-command-v1:{key}").as_bytes());
-    u64::from_be_bytes(hash.as_bytes()[..8].try_into().unwrap()) >> 12
+pub(super) use za_core::operator_batch as command_batch;
+
+pub(super) fn waiting(batch: u64) {
+    let id = za_protocol::tool::operator_label(batch);
+    let message = crate::interactive::message!(
+        "Operator · {id}. Waiting for the original job. Checking the controller every 5 seconds or sooner. No command was resent.",
+        "Оператор · {id}. Жду результат исходного задания. Сверяю журнал не реже раза в 5 секунд. Команда повторно не отправлялась."
+    );
+    crate::ui::dialog::note(format_args!("{message}"));
 }
 
 fn command_status(hub: &Controller, name: &str, batch: u64) -> Option<za_core::OperatorJob> {
@@ -65,6 +71,38 @@ fn command_status(hub: &Controller, name: &str, batch: u64) -> Option<za_core::O
         Report::Failed => State::Failed,
         _ => return None,
     })
+}
+
+/// The short batch label alone is not proof of ownership. Only include
+/// records tied to this run under the currently checked registry snapshot.
+pub(super) fn receipts(
+    hub: &Controller,
+    nodes: &Members,
+    owner: &str,
+    batch: u64,
+) -> Vec<(String, za_core::OperatorJob)> {
+    let at = now().unwrap_or(u64::MAX);
+    nodes
+        .keys()
+        .filter_map(|name| {
+            let state = if let Some(result) = hub.command_result(name, batch, owner) {
+                za_core::OperatorJob::Exit(result.code)
+            } else if hub.pending_command(name, batch, owner)
+                && hub.overview(name).is_some_and(|view| {
+                    view.active
+                        .is_some_and(|j| j.batch == Some(batch) && j.deadline > at)
+                        || view.schedules.iter().any(|s| {
+                            s.batch == Some(batch) && s.due.saturating_add(PICKUP.as_secs()) > at
+                        })
+                })
+            {
+                za_core::OperatorJob::Pending
+            } else {
+                return None;
+            };
+            Some((name.clone(), state))
+        })
+        .collect()
 }
 
 pub(super) fn contacts(

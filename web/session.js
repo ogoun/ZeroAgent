@@ -37,8 +37,8 @@ async function post(view,body,signal){
   if(origin!==generation)throw Error();
   return result;
 }
-export async function act(id,kind,text='',attachment,worker,composer) {
-  const result = await post('act',{id,kind,text,attachment,worker,composer});
+export async function act(id,kind,text='',attachment,worker,composer,delivery) {
+  const result = await post('act',{id,kind,text,attachment,worker,composer,delivery});
   if (!result.ok) throw Error(result.status === 409
     ? 'Запрос уже закрыт. Проверьте текущий шаг.'
     : 'Действие не принято. Проверьте соединение и длину сообщения.');

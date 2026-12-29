@@ -133,6 +133,9 @@ pub struct MemoryState {
     pub retry_digest: bool,
     /// Файлы, изменённые run (снимок сессии, D149).
     pub touched: Vec<String>,
+    /// Last confirmed local writes, independent of the file-index outbox.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub written_versions: BTreeMap<String, String>,
     /// Очередь хешей до подтверждения сервера. Старое поле hashes содержало
     /// и отправленные правки, поэтому его нельзя переигрывать как очередь.
     #[serde(rename = "unsent_hashes", skip_serializing_if = "BTreeMap::is_empty")]

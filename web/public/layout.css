@@ -1,0 +1,101 @@
+/* Sizing follows the workspace and available reply area, including a split screen. */
+.shell .workspace{container:workspace / inline-size}
+.shell .workspace>footer{container:reply / inline-size;min-width:0;max-height:76dvh;overflow:auto;overscroll-behavior:contain;padding:4px}
+.workspace header .path{order:-1;flex:1}
+.workspace header .toggle{order:-2;position:relative}
+.workspace header .toggle::after{position:absolute;top:3px;right:4px}
+.workspace header button:not(.path,.toggle,.shortcut,.upgrade){background:var(--side);font-size:14px;line-height:1.2}
+.workspace header .badge{margin-left:4px;font-variant-numeric:tabular-nums}
+.workspace header .badge i{flex:none}
+.workspace header .upgrade:not([hidden]){margin-left:0}
+.shell aside nav>a{display:flex;align-items:center;min-height:44px;padding:8px 12px;color:var(--accent);text-decoration:none;font-weight:600}
+.shell aside nav>a:hover{background:var(--tint)}
+.composer,.answer{background:var(--paper);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:8px}
+.composer:focus-within{border-color:var(--accent)}
+.composer textarea{display:block;outline:none!important;font-size:16px;line-height:1.45;min-height:48px;height:76px;padding:9px 10px}
+.composer .tools,.workspace footer>.controls{gap:7px;font-size:14px}
+.composer .tools{display:grid;grid-template-columns:minmax(10em,14em) minmax(5em,1fr) repeat(4,auto);align-items:center;border-top:1px solid var(--line);padding-top:7px}
+.composer .tools :is(select,button){min-height:38px;line-height:1.2;padding:7px 10px}
+.composer .tools :is(select,button:not(.primary)){background:var(--side)}
+.composer .tools :is(select,button):enabled:hover:not(.primary){background:var(--line)}
+.composer .tools select{width:100%;font-size:14px}
+.composer .tools .model{justify-self:start;max-width:100%;color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.composer .tools .submit{width:40px;padding:0;font-size:22px}
+.composer .tools.steering{grid-template-columns:minmax(11em,13em) 1fr auto auto}
+.composer .tools.steering:not(:has(select)){grid-template-columns:1fr auto auto}
+.composer .tools.steering label{font-size:13px;font-weight:500;line-height:1.2}
+.composer .tools.steering input{flex:none}
+.workspace footer>.controls{display:flex;justify-content:end;align-items:center;gap:6px;margin-bottom:8px;color:var(--muted)}
+.workspace footer>.controls button{padding:7px 14px;color:var(--ink);font-weight:550}
+.workspace footer>.controls button:last-child{color:var(--warning)}
+.workspace footer>.controls button[aria-expanded=true]{color:var(--accent)}
+.info{justify-content:space-between;font-size:12px;margin:6px 0 10px}
+.info button{color:var(--accent);padding:5px;text-align:left}
+.shell .feed{min-width:0}
+.shell .stream{scroll-padding-block:16px}
+.workspace article .note{font-size:13px;overflow-wrap:anywhere;line-height:1.55}
+.workspace article:has(>details){margin:7px 0}
+.workspace .feed details{font-size:14px}
+.workspace .feed details summary{line-height:1.42;cursor:pointer}
+.palette :is(h2,h3,label,summary,header,section,button){overflow-wrap:anywhere}
+.palette :is(select,textarea,input){min-width:0;max-width:100%}
+.palette>header{gap:8px;align-items:center}
+.palette>header>h2{font-size:clamp(18px,3vw,22px);line-height:1.25}
+.palette .prefs-actions{gap:8px;align-items:stretch}
+@container workspace (max-width:655px){
+  .workspace header button:not(.path,.toggle,.shortcut,.upgrade){max-width:23%;padding-inline:7px}
+  .workspace header .badge{font-size:12px;line-height:1.2;white-space:normal;max-width:28%}
+  .workspace header:has(.upgrade:not([hidden])) .badge:not(.waiting,.offline){max-width:8px;overflow:hidden;white-space:nowrap}
+}
+@container reply (max-width:660px){
+  .composer .tools:not(.steering){grid-template-columns:minmax(9em,1fr) minmax(4em,1fr) repeat(4,auto);gap:5px}
+  .composer .tools .save span{display:none}
+  .composer .tools.steering,.composer .tools.steering:not(:has(select)){grid-template-columns:1fr 1fr}
+  .composer .tools.steering label:only-of-type:first-child{grid-column:1/-1}
+  .composer .tools.steering label{justify-content:center;min-height:40px}
+  .composer .tools button{padding-inline:6px}
+}
+@container reply (max-width:490px){
+  .shell .composer{padding:6px;border-radius:14px}
+  .shell .composer textarea{height:56px;padding:8px}
+  .shell .composer .tools{gap:5px}
+  .shell .composer .tools :is(select,button){padding-inline:5px;font-size:13px}
+  .shell .composer .tools select{padding-inline:3px}
+  .shell .composer .tools:not(.steering){grid-template-columns:repeat(4,minmax(0,1fr))}
+  .shell .composer .tools:not(.steering) :is(select,.model,button:first-child){grid-column:span 2;width:100%}
+  .shell .composer .tools .submit{font-size:22px;width:100%}
+  .workspace footer>.controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+  .workspace footer>.controls button{padding:6px}
+  .workspace footer>.controls:not(.stopping) span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .workspace footer>.controls.stopping span{grid-column:1/-1}
+}
+@media (pointer:coarse),(max-width:760px){
+  .workspace .composer .tools :is(select,button,label),.workspace footer>.controls button{min-height:44px}
+  .workspace .composer .tools .submit{min-width:44px}
+  .palette button:not([hidden]),.palette select,.palette input:not([type=checkbox],[type=radio]),.palette summary{min-height:44px}
+  .palette :is(button,summary){touch-action:manipulation}
+  .explorer :is(.fx-tabs,.fx-bar,.fx-count,.fx-head,.fx-top) :is(button,select){min-height:44px}
+  .explorer :is(.fx-close,.fx-bar>button){min-width:44px}
+  dialog.palette>header>button:last-child{min-width:44px}
+  .shell .workspace>footer{max-height:calc(var(--screen) - 62px - var(--safe-top) - var(--bottom))}
+}
+@media(max-width:540px){
+  dialog.palette[open]{border-radius:14px;padding:14px}
+  .palette .prefs-actions button{flex:1 1 8rem;padding:8px;line-height:1.3}
+  .palette :is(label,button,select){line-height:1.35}
+  .palette.prefs footer{gap:6px;flex-wrap:wrap}
+  .explorer .fx-count:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .explorer .fx-count>span:first-child{grid-column:1/-1}
+  .explorer .fx-count select{grid-column:1/-1;width:100%}
+  .explorer .fx-count button{font-size:13px;padding:5px}
+  .explorer .fx-tabs{display:grid;grid-template-columns:1fr 1fr;flex:1}
+  .explorer .fx-tabs button{font-size:13px;overflow-wrap:anywhere;line-height:1.15}
+  .explorer .fx-top{gap:4px;align-items:start}
+  .palette.relay .r-row:has(>h2){display:grid;grid-template-columns:minmax(0,1fr) auto}
+  .palette.relay .r-row:has(>h2) button.primary{grid-row:2;grid-column:1/-1}
+}
+@media(max-height:520px){
+  .explorer .fx-tabs{display:flex}
+  .explorer .fx-count:not([hidden]){display:flex;flex-wrap:wrap}
+  .explorer .fx-count select{width:auto}
+}

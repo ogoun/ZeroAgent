@@ -70,6 +70,10 @@ pub(crate) fn observe(deps: &LoopDeps, st: &mut LoopState, out: &ToolsOutcome) {
         }
         m.touched.retain(|v| v != &s);
         m.touched.push(s.clone());
+        m.written_versions.insert(s.clone(), h.clone());
+        if m.touched.len() > 6 {
+            m.written_versions.remove(&m.touched[m.touched.len() - 7]);
+        }
         if m.hashes.len() >= 256
             && !m.hashes.contains_key(&s)
             && let Some(known) = m.hashes.keys().find(|p| !m.touched.contains(p)).cloned()
@@ -469,6 +473,39 @@ pub(crate) async fn record(
     }
 }
 
+/// The snapshot transport keeps the tail. Put source-bound facts near the
+/// end, after free-form reports. Never reopen paths or promote model text to
+/// a user correction. A file receipt is historical, not a deployment receipt.
+pub(crate) async fn handoff_facts(deps: &LoopDeps, st: &LoopState, lines: &mut Vec<String>) {
+    let m = &st.memory;
+    for path in m.touched.iter().rev().take(6).rev() {
+        if let Some(hash) = m.written_versions.get(path)
+            && hash.len() == 64
+            && hash.bytes().all(|b| b.is_ascii_hexdigit())
+            && path.len() <= 240
+        {
+            lines.push(format!("Local project write {} BLAKE3 {hash} · recheck current version, no node deployment implied", serde_json::json!(path)));
+        }
+    }
+    let mut corrections = Vec::new();
+    for input in st.user_inputs.iter().rev().filter(|u| u.correct).take(3) {
+        if let Ok(Some(bytes)) = deps.journal.store().get_blob(&input.text).await {
+            let text = String::from_utf8_lossy(&bytes);
+            let text = deps
+                .masker
+                .as_ref()
+                .map_or_else(|| text.clone(), |mask| mask.mask(&text));
+            let quoted = if text.len() <= 480 {
+                serde_json::json!(text).to_string()
+            } else {
+                "long correction · consult the original user message before acting".into()
+            };
+            corrections.push(format!("User correction in this task · {quoted}"));
+        }
+    }
+    lines.extend(corrections.into_iter().rev());
+}
+
 async fn handoff(deps: &LoopDeps, st: &LoopState, trigger: &str) -> Option<String> {
     let Some(work) = st.memory.work.as_ref() else {
         return st.memory.compact_summary.clone();
@@ -514,7 +551,9 @@ async fn handoff(deps: &LoopDeps, st: &LoopState, trigger: &str) -> Option<Strin
     if !work.history.is_empty() {
         lines.push(work.history[work.history.len().saturating_sub(6)..].join(" · "));
     }
-    if st.counters.operator_unresolved {
+    if share_plan && let Some(summary) = st.counters.continuation.outstanding() {
+        lines.push(summary);
+    } else if st.counters.operator_unresolved {
         lines.push("Unconfirmed operation. Reconcile job receipts before any further changes. Do not retry.".into());
     }
     let status = store
@@ -539,8 +578,9 @@ async fn handoff(deps: &LoopDeps, st: &LoopState, trigger: &str) -> Option<Strin
         field("reason"),
         st.turn
     ));
-    if let Some((id, _, _)) = &st.memory.managed_task {
-        lines.push(format!("Work task {id}"));
+    if let Some((id, rev, _)) = &st.memory.managed_task {
+        let revision = st.memory.task_revs.get(id).unwrap_or(rev);
+        lines.push(format!("Work task {id} · observed revision {revision}"));
     }
     if !st.memory.task_revs.is_empty() {
         lines.push(format!(
@@ -556,6 +596,9 @@ async fn handoff(deps: &LoopDeps, st: &LoopState, trigger: &str) -> Option<Strin
     }
     if let Some(card) = work.task_context.as_deref() {
         lines.push(format!("Selected memory task {card}"));
+    }
+    if share_plan && !st.exposure.private {
+        handoff_facts(deps, st, &mut lines).await;
     }
     lines.push(work_subject(&work.goal));
     Some(lines.join("\n"))

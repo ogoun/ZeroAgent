@@ -1,5 +1,5 @@
 .palette.task{width:min(570px,95vw);padding:clamp(14px,4vw,24px);overflow-wrap:anywhere}
-.task header{display:flex;align-items:center;justify-content:space-between;padding:0;border:0;height:auto}
+.task header{justify-content:space-between;padding:0;border:0;height:auto}
 .task h2{margin:0;font-size:21px}
 .task header button{font-size:23px;line-height:1;padding:6px 9px}
 .task p,.task small{color:var(--muted);font-size:14px;line-height:1.55}
