@@ -216,6 +216,31 @@ impl Manager {
             installing: Default::default(),
         })
     }
+    // A second UI for this profile can revoke clients while this instance
+    // has yielded its connection. Check the persisted revision before every
+    // browser request, including after a takeover or rollback.
+    fn refresh(&self, state: &mut Registry) -> Result<(), Code> {
+        let bytes = RELAYS
+            .read(&self.dir)
+            .map_err(|_| Code::SERVICE_UNAVAILABLE)?;
+        if state.bytes == bytes {
+            return Ok(());
+        }
+        let entries: Vec<Entry> = match &bytes {
+            Some(data) => serde_json::from_slice(
+                &protect(data, false).map_err(|_| Code::SERVICE_UNAVAILABLE)?,
+            )
+            .map_err(|_| Code::SERVICE_UNAVAILABLE)?,
+            None => Vec::new(),
+        };
+        state.live.retain(|id, live| {
+            live.invite = None;
+            entries.iter().any(|e| &e.target.id == id)
+        });
+        state.bytes = bytes;
+        state.entries = entries;
+        Ok(())
+    }
     fn save(&self, state: &mut Registry, entries: Vec<Entry>) -> Result<(), Code> {
         let bytes = protect(
             &serde_json::to_vec(&entries).map_err(|_| Code::INTERNAL_SERVER_ERROR)?,
@@ -383,6 +408,7 @@ fn issue(target: &Target, challenge: bool, raw: String) -> Response {
 }
 pub(super) fn invite(app: &App, target: &Target) -> Result<Response, Code> {
     let mut reg = app.relay.state.lock().unwrap();
+    app.relay.refresh(&mut reg)?;
     let live = reg.live.get_mut(&target.id).ok_or(Code::NOT_FOUND)?;
     live.expire();
     if live.invite.is_some()
@@ -433,6 +459,7 @@ pub(super) fn login(
         return Err(Code::BAD_REQUEST);
     }
     let mut reg = app.relay.state.lock().unwrap();
+    app.relay.refresh(&mut reg)?;
     let live = reg.live.get_mut(&target.id).ok_or(Code::NOT_FOUND)?;
     live.expire();
     let pin = live.invite.as_mut().ok_or(Code::UNAUTHORIZED)?;
@@ -472,6 +499,7 @@ pub(super) fn access(app: &App, target: &Target, raw: &str) -> Result<(String, S
     }
     let digest = hash(raw);
     let mut reg = app.relay.state.lock().unwrap();
+    app.relay.refresh(&mut reg)?;
     let id = reg
         .entries
         .iter()
@@ -584,6 +612,7 @@ pub(in crate::ui) async fn manage(
         }
     }
     let mut reg = app.relay.state.lock().unwrap();
+    app.relay.refresh(&mut reg)?;
     for l in reg.live.values_mut() {
         l.expire()
     }
@@ -617,12 +646,52 @@ pub(in crate::ui) async fn manage(
             })
         })
         .collect();
-    Ok(response(json!({"services":services})))
+    Ok(response(
+        json!({"services":services,"instances":crate::ui::instances::lines(&app.home),"port":app.host}),
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_ui_revoking_access_survives_reconnection() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::now_v7().to_string());
+        let manager = Manager::new(&dir).unwrap();
+        let entry = Entry {
+            target: Target {
+                id: token().unwrap(),
+                alias: "test".into(),
+                key: token().unwrap(),
+                url: String::new(),
+                channel: None,
+                ssh: None,
+            },
+            clients: vec![Client {
+                id: token().unwrap(),
+                name: "test".into(),
+                hash: Some(token().unwrap()),
+                created: now(),
+            }],
+        };
+        let mut state = manager.state.lock().unwrap();
+        manager.save(&mut state, vec![entry.clone()]).unwrap();
+        let other = Manager::new(&dir).unwrap();
+        let mut revoked = entry;
+        revoked.clients.clear();
+        other
+            .save(&mut other.state.lock().unwrap(), vec![revoked])
+            .unwrap();
+        manager.refresh(&mut state).unwrap();
+        assert!(state.entries[0].clients.is_empty());
+        other
+            .save(&mut other.state.lock().unwrap(), vec![])
+            .unwrap();
+        manager.refresh(&mut state).unwrap();
+        assert!(state.entries.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn expire_pending_codes_and_remembered_devices_independently() {

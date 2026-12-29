@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [0.0.20] - 2026-12-29
+
+- **New project** opens a form for the parent folder, project name, model, permission mode, optional README and ZeroAIMemory. Save the parent for later projects.
+- **Новый проект** открывает форму выбора каталога, имени, модели и режима работы. Можно сразу подключить ZeroAIMemory, создать README и сохранить каталог для следующих проектов.
+- **Project and node** can share the same trusted conversation. Check a local file and send up to 8 MiB to one compatible Operator through the authenticated channel. The transfer checks the digest and stages the file separately from deployment.
+- **Проект и узел** доступны в одном доверенном диалоге. Агент проверяет файл проекта и передаёт до 8 МиБ одному совместимому Оператору по защищённому каналу с проверкой SHA-256. Публикация выполняется отдельным действием.
+- **File preview** supports authenticated downloads up to 64 MiB, including through Relay. Use `bfg ui --list` to identify running UIs. A compatible instance can hand Relay over to a newer version in the same folder and profile.
+- **Просмотр файлов** поддерживает скачивание до 64 МиБ, в том числе через Relay. Команда `bfg ui --list` показывает запущенные интерфейсы. Совместимый экземпляр передаёт подключение Relay более новой версии в той же папке и профиле.
+
 ## [0.0.19] - 2026-12-29
 
 - **Project chat** shares the built-in feature list with general chat. The `zeroagent` overview also reports the current project status.

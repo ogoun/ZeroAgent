@@ -14,6 +14,7 @@ mod registry;
 mod runner;
 mod service;
 pub(crate) mod update;
+pub(crate) mod workspace;
 use crate::ui::profile::{CONTROLLER, NODE, ProfileFile};
 use registry::Registry;
 use serde::{Serialize, de::DeserializeOwned};

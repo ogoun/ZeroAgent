@@ -158,6 +158,8 @@ pub(crate) fn open_project(next: Selection) -> io::Result<()> {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Query {
+    Defaults,
+    Create { settings: interactive::NewProject },
     Status,
     List { page: u16 },
     Open { id: i64, project: String },
@@ -173,6 +175,17 @@ pub(super) async fn handle(
     let root = app.session.root().ok_or(Code::CONFLICT)?;
     let value = tokio::task::spawn_blocking(move || -> Result<Value, Code> {
         match query {
+            Query::Defaults => {
+                let cfg=interactive::config(&app.home).map_err(|_| Code::CONFLICT)?;
+                let default=cfg.models.as_ref().and_then(|m|m.roles.get("top").or(m.default.as_ref())).map(|i|i.0.as_str());
+                Ok(json!({"parent":interactive::default_parent(&app.home,&root),"models":settings::connections(&cfg,default,true)["rows"]}))
+            }
+            Query::Create {settings:input}=>{
+                let cfg=interactive::config(&app.home).map_err(|_| Code::CONFLICT)?;
+                let selection=interactive::create_project(&app.home,&root,input,&settings::connections(&cfg,None,true)).map_err(|_|Code::BAD_REQUEST)?;
+                let key=app.rooms.start(&app,token().map_err(|_|Code::INTERNAL_SERVER_ERROR)?,Some(selection),None).map_err(|_|Code::CONFLICT)?;
+                Ok(json!({"room":key}))
+            }
             Query::Status => {
                 let rooms = app
                     .rooms

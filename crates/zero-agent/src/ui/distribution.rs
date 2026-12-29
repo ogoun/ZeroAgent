@@ -200,6 +200,19 @@ impl Candidate {
         let program = self.pair.program();
         let version = label(program.version());
         let target = self.stage.with_file_name(&version);
+        // A sibling UI can already have installed this exact signed release.
+        // Reuse it for handoff, leaving its backup and Operator packages intact.
+        update::check_location(&self.exe).map_err(|_| "storage")?;
+        if program.matches(&self.exe) && program.matches(&self.binary()) {
+            return Ok(Switch {
+                _lock: lock,
+                exe: self.exe.clone(),
+                backup: None,
+                initial: self.initial,
+                installed: blake3::hash(program.bytes()),
+                version,
+            });
+        }
         let next = self.stage.join("next");
         let mut file = fs::File::create_new(&next).map_err(|_| "storage")?;
         file.write_all(program.bytes())
@@ -245,7 +258,7 @@ impl Candidate {
         Ok(Switch {
             _lock: lock,
             exe: self.exe.clone(),
-            backup,
+            backup: Some(backup),
             initial: self.initial,
             installed: blake3::hash(program.bytes()),
             version,
@@ -261,7 +274,7 @@ impl Drop for InstallLock {
 pub(super) struct Switch {
     _lock: InstallLock,
     pub exe: PathBuf,
-    backup: PathBuf,
+    backup: Option<PathBuf>,
     initial: blake3::Hash,
     installed: blake3::Hash,
     pub version: String,
@@ -280,17 +293,15 @@ impl Switch {
         Ok(())
     }
     pub fn rollback(&self) -> io::Result<()> {
-        if fingerprint(&self.exe) != Ok(self.installed)
-            || fingerprint(&self.backup) != Ok(self.initial)
-        {
+        let backup = self
+            .backup
+            .as_ref()
+            .ok_or_else(|| io::Error::other("Existing installation retained"))?;
+        if fingerprint(&self.exe) != Ok(self.installed) || fingerprint(backup) != Ok(self.initial) {
             return Err(io::Error::other("bfg changed during restart"));
         }
-        fs::rename(&self.backup, &self.exe)?;
-        let dir = self
-            .backup
-            .parent()
-            .and_then(Path::parent)
-            .expect("version");
+        fs::rename(backup, &self.exe)?;
+        let dir = backup.parent().and_then(Path::parent).expect("version");
         fs::rename(
             dir,
             dir.with_file_name(format!("failed-{}", super::token()?)),

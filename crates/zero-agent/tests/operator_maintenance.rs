@@ -160,6 +160,7 @@ async fn maintenance_survives_loss_of_controller_and_worker_without_reapplying()
         format!("printf x >> '{p}/count'")
     };
     let mut cmd = Console {
+        stage: None,
         platform,
         text: set("new"),
         maintenance: Some(Maintenance {
@@ -293,6 +294,7 @@ async fn restores_http_access_and_sqlite_data_before_reconnecting() {
     assert!(run("baseline"));
     let action = |name: &str| format!("/usr/bin/python3 -I '{script}' {name}");
     let mut cmd = Console {
+        stage: None,
         platform,
         text: action("migrate-broken"),
         maintenance: Some(Maintenance {
@@ -356,6 +358,7 @@ async fn systemd_restores_offline_and_stops_the_orphaned_apply() {
     std::fs::write(lab.root.join("service"), "old").unwrap();
     let baseline = format!("grep -qx old {path}");
     lab.queue(9,Console {
+        stage: None,
         platform, text: format!("printf x >> '{p}/count'; printf maintenance > {path}; sleep 9; printf late > {path}"),
         maintenance: Some(Maintenance {
             precheck: baseline.clone(), verify: "exit 1".into(),

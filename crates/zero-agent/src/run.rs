@@ -2164,6 +2164,22 @@ async fn launch(
             {
                 register_grant(&mut tools);
             }
+            let workspace = (prep.trusted
+                && route != Some(Route::Lookup)
+                && dialog
+                    .as_deref()
+                    .is_some_and(|d| !d.targeted && d.editor.is_none())
+                && expected_trust.is_none()
+                && peer.is_none()
+                && !linked)
+                .then(|| {
+                    crate::operator::workspace::Workspace::new(
+                        &store,
+                        prep.set.hash(),
+                        prep.project_id.clone(),
+                        secrets.clone(),
+                    )
+                });
             let mut operator_scope = None;
             let mut operator_binding = None;
             let refresh_scope = dialog
@@ -2211,6 +2227,7 @@ async fn launch(
                     prep.set.hash(),
                     None,
                     route.as_ref(),
+                    workspace.clone(),
                 )
             {
                 let scope = group
@@ -2231,10 +2248,15 @@ async fn launch(
             match &route {
                 Some(Route::One(target)) => {
                     tools = ToolRegistry::default();
-                    let (version, binding) =
-                        direct::register(home, target, refresh_scope, &mut tools)
-                            .await
-                            .map_err(RunError::Operator)?;
+                    let (version, binding) = direct::register_project(
+                        home,
+                        target,
+                        refresh_scope,
+                        &mut tools,
+                        workspace,
+                    )
+                    .await
+                    .map_err(RunError::Operator)?;
                     operator_scope = Some(version);
                     operator_binding = Some(crate::dialogue::Binding::Direct(binding));
                 }
@@ -2443,14 +2465,16 @@ async fn launch(
                 if let Some(route) = &route {
                     let binding =
                         operator_binding.ok_or_else(|| RunError::Operator(direct::changed()))?;
-                    d.history.prepare_operator(
-                        run,
-                        context,
-                        route,
-                        binding,
-                        continuous.unwrap_or(&n.task),
-                        alias_candidate,
-                    )?
+                    d.history
+                        .prepare_operator(
+                            run,
+                            context,
+                            route,
+                            binding,
+                            continuous.unwrap_or(&n.task),
+                            alias_candidate,
+                        )
+                        .await?
                 } else {
                     use crate::dialogue::TaskIntent;
                     let intent = if resume {
@@ -2790,6 +2814,19 @@ async fn launch(
                 &[]
             };
             crate::connectors::runtime::register(&mut tools, active, &project, Some(&snap));
+            let workspace = if frozen_tools(&snap).contains(crate::operator::workspace::NAME) {
+                if !prep.trusted || route == Some(Route::Lookup) {
+                    return Err(RunError::Operator(direct::changed()));
+                }
+                Some(crate::operator::workspace::Workspace::new(
+                    &store,
+                    prep.set.hash(),
+                    prep.project_id.clone(),
+                    secrets.clone(),
+                ))
+            } else {
+                None
+            };
             let mut resumed_binding = None;
             let mut operator_refresh = None;
             if let Some(Route::One(target)) = &route {
@@ -2797,9 +2834,10 @@ async fn launch(
                 let expected = snap["operator_scope"]
                     .as_str()
                     .ok_or_else(|| RunError::Operator(direct::changed()))?;
-                let (_, binding) = direct::register(home, target, Some(expected), &mut tools)
-                    .await
-                    .map_err(RunError::Operator)?;
+                let (_, binding) =
+                    direct::register_project(home, target, Some(expected), &mut tools, workspace)
+                        .await
+                        .map_err(RunError::Operator)?;
                 resumed_binding = Some(crate::dialogue::Binding::Direct(binding));
             } else if frozen_tools(&snap).contains(crate::operator::tool::NAME) {
                 let saved = crate::operator::tool::SavedRoster::load(&store, &snap).await?;
@@ -2815,6 +2853,7 @@ async fn launch(
                             prep.set.hash(),
                             Some(expected),
                             route.as_ref(),
+                            workspace,
                         )
                     });
                 if let Some(group) = group {

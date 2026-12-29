@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {spawn,spawnSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {createServer} from 'node:net';
-import {writeFileSync} from 'node:fs';
+import {readFileSync,writeFileSync} from 'node:fs';
 import {once} from 'node:events';
 import {withLocalModel} from './test-model.js';
 
@@ -130,7 +130,7 @@ test('Relay explains a refused port and clears the warning after automatic recon
   await withLocalModel(page,info,()=>{},async()=>{
     await menu(page,'Relay');
     const dialog=page.getByRole('dialog',{name:'Relay',exact:true});
-    const card=dialog.locator('article');
+    const card=dialog.locator('article').filter({hasText:'studio'});
     await startRelay(info,async()=>{
       await expect(card).toContainText('На связи',{timeout:15000});
       await expect(card).not.toContainText('отклонил соединение');
@@ -160,7 +160,9 @@ test('Relay explains a refused port and clears the warning after automatic recon
 test('Relay code joins the active desktop, remembers the browser, and resets live access',async({page,browser},info)=>{
   test.setTimeout(80000);
   const responses=[];
-  await withLocalModel(page,info,(_,res)=>{responses.push(res)},async({ready})=>{
+  await withLocalModel(page,info,(_,res)=>{responses.push(res)},async({ready,cwd})=>{
+    const bytes=randomBytes(6*1024*1024+57);
+    writeFileSync(cwd+'/export.bin',bytes);
     await startRelay(info,async({origin,key})=>{
       await start(page);
       await expect.poll(()=>responses.length,{timeout:15000}).toBe(1);
@@ -198,6 +200,19 @@ test('Relay code joins the active desktop, remembers the browser, and resets liv
         await button(phone,'Вход').click();
         await expect(phone.locator('.badge')).toHaveText('В работе');
         await expect(phone.locator('.feed')).toContainText('Объясни что такое HTTP');
+        await phone.keyboard.press('Control+Shift+F');
+        const files=phone.getByRole('dialog',{name:'Проект',exact:true});
+        await button(files.locator('.fx-list'),'export.bin').click();
+        const response=phone.waitForResponse(r=>r.url().endsWith('/api/workspace')&&r.request().postDataJSON().action==='download');
+        const download=phone.waitForEvent('download',{timeout:30000});
+        await button(files,'Скачать файл').click();
+        const returned=await response;
+        expect(returned.status()).toBe(200);
+        expect(await returned.finished()).toBeNull();
+        const copy=await download;
+        expect(copy.suggestedFilename()).toBe('export.bin');
+        expect(readFileSync(await copy.path()).equals(bytes)).toBe(true);
+        await button(files,'Закрыть окно (Esc)').click();
         await expect(draft(phone)).toHaveValue('');
         expect(await phone.evaluate(async()=>(await fetch('./api/events',{
           headers:{'X-ZeroAgent':'a'.repeat(17000)}

@@ -115,6 +115,13 @@ pub(super) async fn execute_with_timeout(cmd: Console, seconds: u64) -> Report {
     if cmd.maintenance.is_some() || !cmd.valid() {
         return Report::Denied;
     }
+    if let Some(data) = cmd.stage {
+        return tokio::task::spawn_blocking(move || {
+            super::workspace::receive(&data, &std::env::temp_dir())
+        })
+        .await
+        .unwrap_or(Report::Failed);
+    }
     let Some((path, args)) = program(&cmd) else {
         return Report::Unsupported;
     };
@@ -187,6 +194,7 @@ mod tests {
     #[tokio::test]
     async fn result_includes_exit_code_but_not_controller_environment() {
         let cmd = Console {
+            stage: None,
             maintenance: None,
             platform: if cfg!(windows) {
                 za_operator::Platform::Windows

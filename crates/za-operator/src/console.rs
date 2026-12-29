@@ -13,6 +13,8 @@ pub enum ConsoleMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Console {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<crate::Stage>,
     pub platform: Platform,
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -48,6 +50,9 @@ pub enum Observation {
 
 impl Console {
     pub fn valid(&self) -> bool {
+        if let Some(data) = &self.stage {
+            return self.text.is_empty() && self.maintenance.is_none() && data.valid();
+        }
         let script = |text: &str| {
             !text.trim().is_empty() && text.len() <= 4096
             && !text.chars().any(|c| (c.is_control() && c!='\n') || matches!(c,'\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}'))
@@ -62,6 +67,9 @@ impl Console {
             })
     }
     pub fn id(&self) -> RecipeId {
+        if let Some(data) = &self.stage {
+            return RecipeId::from_local("stage-v1", &data.sha256());
+        }
         if self.maintenance.is_some() {
             return RecipeId::from_local(
                 "maintenance-v1",
@@ -118,6 +126,7 @@ impl Console {
     pub fn permitted(&self, inventory: &crate::Inventory) -> bool {
         self.valid()
             && self.platform == inventory.platform
+            && (self.stage.is_none() || inventory.version.is_some_and(|v| v >= [0, 0, 20]))
             && (self.maintenance.is_none() || inventory.maintenance)
             && match inventory.console {
                 Some(ConsoleMode::Read) => self.observation().is_some(),
@@ -147,6 +156,7 @@ mod tests {
     #[test]
     fn only_fixed_observations_can_skip_confirmation() {
         let mut c = Console {
+            stage: None,
             maintenance: None,
             platform: Platform::Debian,
             text: "systemctl list-units --all --type=service".into(),

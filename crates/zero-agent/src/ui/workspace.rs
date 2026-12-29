@@ -34,6 +34,7 @@ enum Action {
     Find,
     Status,
     Preview,
+    Download,
     Proof,
     Thumbnail,
     History,
@@ -185,6 +186,7 @@ fn preview(
         .unwrap_or("")
         .to_ascii_lowercase();
     let limit = match ext.as_str() {
+        _ if req.action == Action::Download => 64 * MIB,
         _ if thumb => 4 * MIB,
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" => 16 * MIB,
         "mp4" | "m4v" | "mov" | "webm" | "ogv" => 64 * MIB,
@@ -201,6 +203,22 @@ fn preview(
     f.take(limit + 1).read_to_end(&mut data).ok()?;
     if data.len() as u64 > limit || secrets.checkpoint_filter().matches(&data) {
         return None;
+    }
+    if req.action == Action::Download {
+        // The authenticated caller supplies the visible basename to the browser.
+        // Never put arbitrary project filenames or MIME types into HTTP headers.
+        return Some(
+            (
+                [
+                    (header::CONTENT_TYPE, "application/octet-stream"),
+                    (header::CONTENT_DISPOSITION, "attachment"),
+                    (header::CACHE_CONTROL, "private, no-store"),
+                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                ],
+                data,
+            )
+                .into_response(),
+        );
     }
     if let Some(kind) = media(&ext, &data) {
         if req.action == Action::Proof

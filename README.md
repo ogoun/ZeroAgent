@@ -505,6 +505,8 @@ For a large group, compare the number of unique node results with the intended g
 
 ### Chat on a phone
 
+**Which version is on my phone?** Relay shows the UI served by a running bfg process. Run `bfg ui --list` on the computer to see the local URL, PID, launch folder and version of each UI started with 0.0.20 or newer. After an update, check the version under the logo and reload the page on your phone. If an older process still serves that folder, wait for its tasks to finish, enter `/exit` in its main chat, then run `bfg ui` in that folder. Processes started before 0.0.20 do not advertise themselves or hand over the connection automatically.
+
 Open **☰** for project tools. Tap the project name to browse files. Use the arrow to send. On touch devices Enter adds a line, and Ctrl+Enter or ⌘+Enter sends the message. When the agent asks for confirmation, review the action and use the buttons. Typing a reason for declining disables approval.
 
 #### Connect from another device with Relay
@@ -820,6 +822,12 @@ For a scan already indexed by ZeroAIMemory with OCR enabled, try “Find the sca
 Memory returns the page text. To check colors, diagram labels or layout, attach the original image or give its project path. You can use both sources in a single request. For example, “Find the scan containing ‘dispatch’ in memory and read the shipment number on page 1. Open ‘Scans/Invoice.png’ and tell me the color of the stamp.”
 
 ## Work with a project
+
+In the browser, choose **Projects → New project**. Enter a name and a parent folder on the computer running bfg. Check the full destination, model and permission mode. You can remember the parent, create a README and connect ZeroAIMemory. Confirm folder trust and memory access when prompted. The project opens in its own conversation.
+
+To download a file, open **Files**, select the file and use the down arrow in the preview. The limit is 64 MiB per file. This also works through Relay. Anyone with a connected browser session can download accessible project files.
+
+To deploy a file you just created, ask for it in the same chat and name the node. In a trusted project, ZeroAgent can check a project-relative path with `project_file` and use `operator_task` with `upload`. The destination needs Operator 0.0.20 or newer with write access and no mandatory recovery plan. A transfer sends one file of up to 8 MiB to a new temporary path on one node. The bytes travel over the authenticated Operator connection. Check the SHA-256 receipt, ask for deployment and verification, then remove the temporary copy. Inspection, deployment commands and previews can still expose file contents to the selected model.
 
 Open **Projects → All projects** in the sidebar and choose a folder. The tree starts collapsed. Starting `bfg` or `bfg ui` in a folder adds it to the current profile. On upgrade, ZeroAgent recovers available folders from local journals with matching project IDs. Choose **+ Add folder** to register another folder. Registration alone grants no trust or memory access.
 

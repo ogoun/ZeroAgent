@@ -15,7 +15,7 @@ async function refresh(op='status',id,client){
   const n=++seq;
   try{
     const data=await request({op,id,client},null,'relay');
-    if(n===seq)draw(data.services);
+    if(n===seq)draw(data.services,data.instances||[],data.port);
   }catch{
     if(n!==seq)return;
     if(dialog)dialog.querySelector(':scope > [role=status]').textContent="Не удалось обновить Relay. Проверьте подключение.";
@@ -23,11 +23,11 @@ async function refresh(op='status',id,client){
     if(dialog||last)timer=setTimeout(()=>refresh(),3000);
   }
 }
-function draw(services){
+function draw(services,instances,port){
   clearTimeout(timer);
   if(dialog)dialog.querySelector(':scope > [role=status]').textContent='';
   if(dialog||services.length)timer=setTimeout(()=>refresh(),3000);
-  const state=JSON.stringify(services);
+  const state=JSON.stringify([services,instances]);
   if(state===last)return;
   last=state;
   const banner=document.querySelector('#relay-codes');
@@ -42,6 +42,10 @@ function draw(services){
   if(!dialog||pending)return;
   const box=dialog.querySelector('section');
   box.replaceChildren();
+  if(instances.length){
+    const info=add(box,'article');
+    load('relaySetup').then(module=>module.instances(info,instances,port,add));
+  }
   if(!services.length)add(box,'p',"Нет подключённых Relay. Установите службу или добавьте существующую.");
   for(const s of services){
     const card=add(box,'article');
@@ -53,7 +57,8 @@ function draw(services){
       link.href=s.url+'/?agent='+s.alias;link.target='_blank';link.rel='noopener noreferrer';
     }else add(card,'span',"Домен задаётся в Traefik");
     if(s.channel)add(card,'span',"Подключение агента"+' · '+s.channel);
-    if(!s.online&&s.problem){
+    if(s.problem==='newer')add(card,'p',"Relay обслуживает более новая версия bfg из этой папки.");
+    else if(!s.online&&s.problem){
       const note=add(card,'p',"bfg повторит подключение автоматически.");
       note.setAttribute('role','status');
       load('relaySetup').then(module=>{

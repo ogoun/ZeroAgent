@@ -29,11 +29,12 @@ test('escape cancels project and schedule forms without sending typed values or 
     await expect(answer).toHaveValue(folder);
     await answer.press('Escape');
     await check();
-    await menu('/project draft');
-    await answer.fill(folder);
-    await answer.press('Enter');
-    await expect(page.locator('.answer')).toContainText('Название проекта');
-    await page.getByRole('button',{name:'Отмена (Esc)'}).click();
+    await page.getByLabel('Меню',{exact:true}).click();
+    await page.locator('nav button[title="/project draft"]').click();
+    const name=page.getByLabel('Название проекта');
+    await expect(name).toBeFocused();
+    await name.fill('unsubmitted-folder');
+    await name.press('Escape');
     await check();
     await menu('/schedule add');
     await answer.fill('every 3600');

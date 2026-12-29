@@ -114,6 +114,7 @@
   async function panel(name,view){
     const id=viewId||question?.id||active, root=project,key=room();
     sheet('palette');
+    if(name==='newProject')sheet(name);
     if(name==='models'||name==='settings')sheet('settings');
     menu=false;
     try{
@@ -123,7 +124,7 @@
         if(browserId && root===project)open(()=>browserId,activeTree,view,ready && act,loadModule,
           allowed && (data=>{if(allowed && question.id===id){if(typeof data==='string')draft+=draft?'\n'+data:data;else file=[data];field?.focus()}}),()=>[active,feed,root]);
       }else if(name==='devices'||(viewId||question?.id||active)===id)
-        await open(id,activeTree,view,allowed?act:null,loadModule);
+        await open(id,activeTree,view,allowed?act:null,loadModule,choose);
       else if(name==='sessionLink')view?.close();
     }catch{if(name==='sessionLink')view?.close();error='Не удалось открыть окно.';}
   }
@@ -351,6 +352,7 @@
   const projectMemory=()=>panel('projectMemory',{session,field,feed,navigate});
   function navigate(cmd){
     if(!available(cmd))return;
+    if(cmd==='/project draft')return panel('newProject',choose);
     if(cmd==='/memory session'){
       // Open on the user gesture, before any asynchronous validation.
       menu=false;

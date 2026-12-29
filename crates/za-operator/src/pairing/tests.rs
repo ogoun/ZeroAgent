@@ -4,6 +4,47 @@ use tokio::net::TcpListener;
 const NOW: u64 = 1000;
 
 #[tokio::test]
+async fn staged_file_is_digest_bound_and_uses_the_binary_channel() {
+    let (listener, mut hub, mut worker, _) = fixture().await;
+    let mut inv = crate::Inventory {
+        platform: crate::Platform::Debian,
+        console: Some(crate::ConsoleMode::Confirm),
+        version: Some([0, 0, 19]),
+        ..Default::default()
+    };
+    let mut cmd = crate::Console {
+        stage: Some(crate::Stage::new(vec![0xab; 128 * 1024 + 17]).unwrap()),
+        platform: inv.platform,
+        text: String::new(),
+        maintenance: None,
+    };
+    assert!(cmd.valid());
+    assert!(!cmd.permitted(&inv));
+    inv.version = Some([0, 0, 20]);
+    assert!(cmd.permitted(&inv));
+    assert!(crate::Stage::new(vec![1; crate::Stage::MAX + 1]).is_err());
+    let mut other = cmd.clone();
+    other.stage = Some(crate::Stage::new(vec![0xac; 128 * 1024 + 17]).unwrap());
+    assert_ne!(other.id(), cmd.id());
+    cmd.text = "run".into();
+    assert!(!cmd.valid());
+    cmd.text.clear();
+    let pair = async {
+        for _ in 0..2 {
+            step(&listener, &mut hub, NOW).await.unwrap();
+        }
+    };
+    let (_, joined) = tokio::join!(pair, worker.check_in(NOW, inv.clone()));
+    assert!(joined.unwrap().is_none());
+    hub.console("lab", cmd.clone(), NOW, 1, None, "owner")
+        .unwrap();
+    let (s, r) = tokio::join!(step(&listener, &mut hub, NOW), worker.check_in(NOW, inv));
+    s.unwrap();
+    r.unwrap().unwrap();
+    assert_eq!(worker.take_command(), Some(cmd));
+}
+
+#[tokio::test]
 async fn protected_node_requires_the_approved_recovery_even_in_auto_mode() {
     let (listener, mut hub, mut worker, _) = fixture().await;
     let mut inv = crate::Inventory {
@@ -34,6 +75,7 @@ async fn protected_node_requires_the_approved_recovery_even_in_auto_mode() {
             .is_err()
     );
     let mut cmd = crate::Console {
+        stage: None,
         platform: inv.platform,
         text: "apply".into(),
         maintenance: None,

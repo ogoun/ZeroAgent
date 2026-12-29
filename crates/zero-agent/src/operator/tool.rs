@@ -50,6 +50,9 @@ pub(super) fn rejected_arguments(value: &Value) -> Option<&'static str> {
 }
 
 pub(super) fn denial(args: &Value, fallback: &'static str) -> &'static str {
+    if args["action"] == "upload" {
+        return "Upload not queued. Use one exact eligible node with Operator 0.0.20+, console enabled, a project_file path and matching sha256. Never embed file bytes in a command.";
+    }
     if args.get("maintenance").is_some() {
         return "Plan not queued. Check inventory.maintenance, a single exact node and action command. Provide all four non-empty maintenance scripts. Each script must fit 4096 bytes, the full command 12 KiB, with no secrets. Do not fall back to a plain command.";
     }
@@ -241,6 +244,7 @@ pub(super) fn outcome(result: Result<super::Result<Value>, tokio::task::JoinErro
 
 #[derive(Clone)]
 struct Scope {
+    workspace: Option<super::workspace::Workspace>,
     home: PathBuf,
     lookup: bool,
     dir: PathBuf,
@@ -267,6 +271,9 @@ impl Scope {
     fn parse(&self, value: &Value) -> Option<Args> {
         let args = serde_json::from_value::<Args>(value.clone()).ok()?;
         if self.lookup && args.action != super::fleet::Action::ServiceStatus {
+            return None;
+        }
+        if args.action == super::fleet::Action::Upload && self.workspace.is_none() {
             return None;
         }
         args.approval(&self.nodes)?;
@@ -353,7 +360,7 @@ impl Tool for Task {
     ) -> BoxFuture<'static, ToolOutput> {
         let scope = self.scope.clone();
         Box::pin(async move {
-            let Some(args) = scope.parse(&args) else {
+            let Some(mut args) = scope.parse(&args) else {
                 return ToolOutput::error(
                     rejected_arguments(&args).unwrap_or_else(|| denial(&args, SELECTION)),
                 );
@@ -366,11 +373,17 @@ impl Tool for Task {
             if !scope.lookup && (scope.dir != cx.project_dir || !scope.trusted().await) {
                 return outcome(Ok(Err(super::Error::Changed)));
             }
+            if let Err(msg) =
+                super::workspace::prepare(scope.workspace.as_ref(), &mut args, &cx).await
+            {
+                return ToolOutput::error(msg);
+            }
             outcome(
                 tokio::task::spawn_blocking(move || {
                     let db = Registry::open(&scope.home, false)?;
                     if !scope.lookup
-                        && (args.command.is_some()
+                        && (args.action == super::fleet::Action::Upload
+                            || args.command.is_some()
                             || (args.action == super::fleet::Action::Report
                                 && args.batch.is_some()))
                     {
@@ -446,6 +459,7 @@ pub(crate) struct Registration {
     pub replay: Option<(Growth, Arc<dyn Tool>)>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn register(
     reg: &mut ToolRegistry,
     home: &Path,
@@ -454,6 +468,7 @@ pub(crate) fn register(
     trust: String,
     expected: Option<&SavedRoster>,
     route: Option<&super::direct::Route>,
+    workspace: Option<super::workspace::Workspace>,
 ) -> Option<Registration> {
     let id = crate::home::project_id(project).ok()?;
     let db = Registry::open(home, false).ok()?;
@@ -548,7 +563,7 @@ pub(crate) fn register(
         );
         parameters["required"] = json!(["node", "action", "service"]);
     }
-    let spec = ToolSpec {
+    let mut spec = ToolSpec {
         schema: ToolSchema {
             name: NAME.into(),
             description: if lookup {
@@ -581,7 +596,13 @@ pub(crate) fn register(
         output_limit: Some(16384),
         tainted: true,
     };
+    let workspace = workspace.filter(|_| !lookup);
+    if let Some(files) = &workspace {
+        files.extend(&mut spec.schema);
+        reg.register(files.clone().inspector()).ok()?;
+    }
     let scope = Scope {
+        workspace,
         lookup,
         home: home.to_owned(),
         dir: project.to_owned(),

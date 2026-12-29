@@ -112,6 +112,9 @@ enum Cmd {
     },
     /// Открыть локальный веб-интерфейс текущего проекта.
     Ui {
+        /// List running web interfaces in this profile, with their local addresses.
+        #[arg(long, conflicts_with_all=["port","ui_handoff"])]
+        list: bool,
         /// Порт loopback. По умолчанию свободный порт выбирает ОС.
         #[arg(long, default_value_t = 0)]
         port: u16,
@@ -1129,7 +1132,15 @@ async fn dispatch(cmd: Cmd) -> Result<ExitCode, AppError> {
             .map_err(AppError::Ui)?;
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Ui { port, telemetry } => {
+        Cmd::Ui {
+            port,
+            telemetry,
+            list,
+        } => {
+            if list {
+                zero_agent::ui::list(&home::za_home()?).map_err(AppError::Ui)?;
+                return Ok(ExitCode::SUCCESS);
+            }
             zero_agent::ui::serve(home::za_home()?, port, telemetry)
                 .await
                 .map_err(AppError::Ui)?;

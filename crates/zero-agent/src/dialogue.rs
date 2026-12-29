@@ -32,6 +32,7 @@ pub(crate) struct History {
     transfer: Option<Box<(EndpointConfig, EndpointConfig)>>,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Context<'a> {
     pub store: &'a ProjectStore,
     pub endpoint: &'a EndpointConfig,

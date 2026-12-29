@@ -213,7 +213,7 @@ fn contact_grace_is_shared_and_expires() {
 /// registry here: dropping this future must never dispatch a delayed job.
 pub(super) async fn wait_for_poll(home: &Path, args: &Args, nodes: &Members) -> Result<()> {
     let kind = args.probe();
-    if kind.is_none() && args.command.is_none() {
+    if kind.is_none() && args.command.is_none() && args.action != super::fleet::Action::Upload {
         return Ok(());
     }
     let Some(startup) = super::listener::startup_deadline(home) else {

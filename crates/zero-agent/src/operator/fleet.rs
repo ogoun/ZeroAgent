@@ -22,6 +22,12 @@ pub(crate) struct Args {
     pub recipe: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    #[serde(skip)]
+    pub(super) stage: Option<za_operator::Stage>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub independent: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -51,6 +57,7 @@ pub(crate) enum Action {
     ServiceStatus,
     ServicePaths,
     Command,
+    Upload,
     PackagesCheck,
     PackagesUpdateOnce,
     ListenersOnce,
@@ -266,6 +273,7 @@ impl Args {
             && self.offset == 0
             && (self.read()
                 || self.console(nodes).is_some()
+                || (self.action == Upload && self.approval(nodes).is_some())
                 || self.probe().is_some()
                 || nodes.get(&self.node).is_some_and(|node| {
                     self.job(node).is_some_and(|(kind, frequency)| {
@@ -299,11 +307,24 @@ impl Args {
     }
 
     pub(super) fn console(&self, nodes: &Members) -> Option<za_operator::Console> {
+        if self.action == Upload {
+            let selected = self.selected(nodes).ok()?;
+            let inv = &selected.first()?.1.details.inventory;
+            let cmd = za_operator::Console {
+                platform: inv.platform,
+                text: String::new(),
+                maintenance: None,
+                stage: Some(self.stage.clone()?),
+            };
+            return (cmd.permitted(inv) && selected[0].1.details.management.allows_console(&cmd))
+                .then_some(cmd);
+        }
         if self.action != Command {
             return None;
         }
         let selected = self.selected(nodes).ok()?;
         let cmd = za_operator::Console {
+            stage: None,
             platform: selected.first()?.1.details.inventory.platform,
             text: self.command.clone()?,
             maintenance: self.maintenance.clone(),
@@ -324,6 +345,7 @@ impl Args {
                     && (cmd.platform == za_operator::Platform::Windows)
                         == (inv.platform == za_operator::Platform::Windows)
                     && za_operator::Console {
+                        stage: None,
                         platform: inv.platform,
                         text: cmd.text.clone(),
                         maintenance: cmd.maintenance.clone(),
@@ -410,6 +432,25 @@ impl Args {
     // Validate the request shape without consulting grants or contacting a node.
     // These fixed messages can be sent to a model even for untrusted arguments.
     pub(super) fn argument_error(&self) -> Option<&'static str> {
+        if self.action == Upload {
+            if !self.single()
+                || !self
+                    .path
+                    .as_deref()
+                    .is_some_and(|p| p.len() <= 1024 && crate::interactive::files::visible(p))
+                || !self.sha256.as_deref().is_some_and(|h| {
+                    h.len() == 64
+                        && h.bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                })
+            {
+                return Some(
+                    "Use upload with one exact node, the project-relative path and the 64 lowercase hex characters from project_file.",
+                );
+            }
+        } else if self.path.is_some() || self.sha256.is_some() {
+            return Some("path and sha256 are only valid for upload.");
+        }
         let recipe = matches!(self.action, RecipeOnce | RecipeDaily | RecipeWeekly);
         if self.maintenance.is_some()
             && (self.action != Command || !self.single() || self.independent)
@@ -517,6 +558,27 @@ impl Args {
 
     pub(super) fn approval(&self, nodes: &Members) -> Option<String> {
         let selected = self.selected(nodes).ok()?;
+        if self.action == Upload {
+            let (node, member) = selected.first()?;
+            let inv = &member.details.inventory;
+            if member.details.management.protected
+                || inv.console != Some(za_operator::ConsoleMode::Confirm)
+                || inv.version.is_none_or(|v| v < [0, 0, 20])
+            {
+                return None;
+            }
+            let path = self.path.as_ref()?;
+            let hash = self.sha256.as_ref()?;
+            return Some(if crate::ui::dialog::russian() {
+                format!(
+                    "Передать файл проекта «{path}» на узел «{node}» во временный файл без запуска? SHA-256 {hash}"
+                )
+            } else {
+                format!(
+                    "Transfer project file {path} to a temporary file on {node} without executing it? SHA-256 {hash}"
+                )
+            });
+        }
         if self.action != Command && !selected.iter().all(|(_, n)| self.supported(n)) {
             return None;
         }
@@ -572,7 +634,7 @@ impl Args {
         }
         let action: String = if !ru {
             match self.action {
-                Command=>unreachable!(),
+                Command | Upload=>unreachable!(),
                 ServicePaths => format!("Locate directories for service '{}'",String::from(self.service?)),
                 ServiceStatus => format!("Check service '{}'",String::from(self.service?)),
                 PackagesCheck => "Read cached APT updates".into(),
@@ -598,7 +660,7 @@ impl Args {
             }
         } else {
             match self.action {
-                Command=>unreachable!(),
+                Command | Upload=>unreachable!(),
                 ServicePaths => format!("Найти каталоги службы «{}»",String::from(self.service?)),
                 ServiceStatus => format!("Проверить службу «{}»",String::from(self.service?)),
                 PackagesCheck => "Прочитать кэш APT".into(),
@@ -866,7 +928,9 @@ pub(crate) fn panel(
     args: &Args,
     expected: Option<&str>,
 ) -> Result<Value> {
-    if args.action == Command || (args.probe().is_some() && args.action != ListenersOnce) {
+    if matches!(args.action, Command | Upload)
+        || (args.probe().is_some() && args.action != ListenersOnce)
+    {
         return Err(Error::Job);
     }
     let db = Registry::open(home, false)?;

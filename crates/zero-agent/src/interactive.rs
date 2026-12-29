@@ -53,7 +53,9 @@ pub(crate) mod files;
 mod preferences;
 mod projects;
 pub(crate) mod sessions;
-pub(crate) use projects::{Selection, overview, select_known};
+pub(crate) use projects::{
+    NewProject, Selection, create_project, default_parent, overview, select_known,
+};
 mod setup;
 mod study;
 use std::io::{self, Write};
@@ -929,16 +931,16 @@ impl Dialog {
         {
             match self.history.operator_answer(run, answer, masker) {
                 Some(crate::operator::direct::Route::One(target)) => notice!(
-                    "Continuing with node «{target}». Use /new for a project task.",
-                    "Диалог с узлом «{target}». Для задачи в проекте введите /new."
+                    "Continuing with node «{target}». Use /new for a separate conversation.",
+                    "Диалог с узлом «{target}». Чтобы начать отдельный разговор, введите /new."
                 ),
                 Some(crate::operator::direct::Route::Lookup) => notice!(
                     "Service lookup on enrolled nodes. Name a node for a change or use /new for a local task.",
                     "Поиск служб на подключённых узлах. Для изменения назовите узел, для локальной задачи введите /new."
                 ),
                 Some(_) => notice!(
-                    "Continuing with project nodes. Use /new for a local task.",
-                    "Диалог с узлами проекта. Для локальной задачи введите /new."
+                    "Continuing with project nodes. Use /new for a separate conversation.",
+                    "Диалог с узлами проекта. Чтобы начать отдельный разговор, введите /new."
                 ),
                 None if *status == RunStatus::Done || partial_plan => {
                     self.history.completed(store, run).await?

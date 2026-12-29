@@ -53,8 +53,11 @@ pub struct RunSetup {
 /// A local or third-party tool would violate the isolated controller scope.
 pub fn operator_tools<'a>(names: impl IntoIterator<Item = &'a str>, memory: bool) -> bool {
     let mut operator = false;
+    let (mut bridge, mut files) = (false, false);
     for name in names {
         match name {
+            "project_file" if !bridge => bridge = true,
+            "read" | "glob" | "search" | "edit" | "multi_edit" => files = true,
             "operator_task" if !operator => operator = true,
             "plan_update" | "report_progress" | "zeroagent" => {}
             crate::ASK_USER_TOOL if memory => {}
@@ -71,7 +74,7 @@ pub fn operator_tools<'a>(names: impl IntoIterator<Item = &'a str>, memory: bool
             _ => return false,
         }
     }
-    operator
+    operator && (!files || bridge)
 }
 
 impl RunSetup {

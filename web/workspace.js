@@ -518,6 +518,26 @@ window.workspace=(currentId,request,view,act,loadModule,attach,activity)=>{
     const meta=add(head,'div');
     add(meta,'h2',row.name);
     add(meta,'p',[size(row.size),time(row.modified),instruction(row.name)&&'Инструкции',line&&'Строка '+line].filter(Boolean).join(' · '));
+    const download=button(head,'↓','Скачать файл',async()=>{
+      const signal=session.signal;
+      download.disabled=true;
+      downloadNote?.remove();
+      try{
+        const blob=await fetchData('download',path,signal);
+        if(signal.aborted||currentId()!==id)return;
+        if(blob.limit){downloadNote=message(meta,"Загрузка доступна для файлов до 64 МиБ.");return}
+        if(!(blob instanceof Blob)||blob.size!==row.size)throw Error();
+        const link=add(meta,'a');
+        link.download=row.name;
+        link.href=URL.createObjectURL(blob);
+        link.click();
+        link.remove();
+        setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+      }catch{
+        if(!signal.aborted)downloadNote=message(meta,"Не удалось скачать файл. Обновите просмотр и проверьте доступ.");
+      }finally{download.disabled=false}
+    });
+    let downloadNote;
     button(head,'↻','Обновить файл',()=>{stale.add(path);preview(row,reopen,line)});
     if(siblings.length>1){
       const i=siblings.indexOf(row);

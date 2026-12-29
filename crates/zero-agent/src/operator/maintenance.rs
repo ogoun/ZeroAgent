@@ -17,6 +17,7 @@ fn outcome(code: i32, status: &str) -> Report {
 
 async fn step(cmd: &Console, text: &str, seconds: u64) -> bool {
     let phase = Console {
+        stage: None,
         platform: cmd.platform,
         text: text.to_owned(),
         maintenance: None,

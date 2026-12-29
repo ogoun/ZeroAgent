@@ -1,5 +1,5 @@
 // The user may insert an address or a page summary without the path column.
-window.projects=async(id,request,field,act)=>{
+window.projects=async(id,request,field,act,loadModule,choose)=>{
   if(document.querySelector('dialog[open]'))return;
   if(!document.getElementById('projects-style')){
     const css=document.createElement('link');
@@ -50,7 +50,7 @@ window.projects=async(id,request,field,act)=>{
   }
   button(actions,'Добавить папку',()=>send('/project open'));
   button(actions,'Настроить текущую папку',()=>send('/project here'));
-  button(actions,'Создать проект',()=>send('/project draft'));
+  button(actions,'Новый проект',async()=>{d.close();(await loadModule('newProject'))(id,request,choose)});
   async function load(page){
     if(busy)return;
     busy=true;

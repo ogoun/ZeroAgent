@@ -556,6 +556,7 @@ mod console_tests {
     fn cancelling_or_revoking_discards_the_queued_command() {
         let mut q = Queue::default();
         let cmd = crate::Console {
+            stage: None,
             maintenance: None,
             platform: crate::Platform::Linux,
             text: "echo sample".into(),
@@ -579,6 +580,7 @@ mod console_tests {
     fn a_replayed_receipt_never_reissues_the_command_or_shares_output() {
         let mut q = Queue::default();
         let cmd = crate::Console {
+            stage: None,
             maintenance: None,
             platform: crate::Platform::Linux,
             text: "echo sample".into(),

@@ -394,10 +394,6 @@ pub(super) fn select(home: &Path, current: &Path, command: &str) -> Result<Optio
         "Путь должен быть в UTF-8.",
     ))?;
     let path = resolve(home, current, arg, create)?;
-    let current_name = current.to_str().ok_or(copy(
-        "The path must be valid UTF-8.",
-        "Путь должен быть в UTF-8.",
-    ))?;
     let destination = path.to_str().ok_or(copy(
         "The path must be valid UTF-8.",
         "Путь должен быть в UTF-8.",
@@ -449,27 +445,7 @@ pub(super) fn select(home: &Path, current: &Path, command: &str) -> Result<Optio
     if resolve(home, current, arg, create)? != path {
         return Err(copy("The path changed.", "Путь изменился.").into());
     }
-    let mut db = open_catalog(home)?;
-    let tx = catalog_tx(&mut db)?;
-    for p in [current_name, destination] {
-        tx.execute("INSERT INTO projects(path) SELECT ?1 WHERE NOT EXISTS(SELECT 1 FROM projects WHERE path=?1)",[p])?;
-    }
-    if create {
-        std::fs::create_dir(&path)?;
-    }
-    if resolve(home, current, arg, false)? != path {
-        return Err(copy("The path changed.", "Путь изменился.").into());
-    }
-    if let Some(draft) = &draft {
-        tx.execute("INSERT OR REPLACE INTO project_names(project,label) SELECT id,?2 FROM projects WHERE path=?1",rusqlite::params![destination, draft.name])?;
-        draft.write_basis(home, &path).map_err(|e| {
-            message!(
-                "Could not save the project template. {e}",
-                "Не удалось сохранить основу проекта. {e}"
-            )
-        })?;
-    }
-    tx.commit()?;
+    register_project(home, current, &path, create, draft.as_ref(), None)?;
     Ok(Some(Selection { path, draft }))
 }
 
@@ -539,4 +515,126 @@ pub(super) async fn question(
         );
     }
     Ok(())
+}
+
+fn register_project(
+    home: &Path,
+    current: &Path,
+    path: &Path,
+    create: bool,
+    draft: Option<&Draft>,
+    default_parent: Option<&str>,
+) -> Result<()> {
+    let current_name = current.to_str().ok_or("invalid path")?;
+    let destination = path.to_str().ok_or("invalid path")?;
+    let mut db = open_catalog(home)?;
+    let tx = catalog_tx(&mut db)?;
+    for p in [current_name, destination] {
+        tx.execute("INSERT INTO projects(path) SELECT ?1 WHERE NOT EXISTS(SELECT 1 FROM projects WHERE path=?1)",[p])?;
+    }
+    if create {
+        std::fs::create_dir(path)?;
+    }
+    if resolve(home, current, destination, false)? != path {
+        return Err(copy("The path changed.", "Путь изменился.").into());
+    }
+    if let Some(draft) = draft {
+        tx.execute("INSERT OR REPLACE INTO project_names(project,label) SELECT id,?2 FROM projects WHERE path=?1",rusqlite::params![destination, draft.name])?;
+        draft.write_basis(home, path).map_err(|e| {
+            message!(
+                "Could not save the project template. {e}",
+                "Не удалось сохранить основу проекта. {e}"
+            )
+        })?;
+    }
+    if let Some(parent) = default_parent {
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS project_defaults(id INTEGER PRIMARY KEY,parent TEXT NOT NULL)")?;
+        tx.execute(
+            "INSERT OR REPLACE INTO project_defaults(id,parent) VALUES(1,?1)",
+            [parent],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub(crate) fn default_parent(home: &Path, root: &Path) -> String {
+    let saved = Connection::open_with_flags(
+        home.join("projects.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .and_then(|db| {
+        db.query_row(
+            "SELECT parent FROM project_defaults WHERE id=1",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+    })
+    .ok();
+    saved.unwrap_or_else(|| run::display_path(root.parent().unwrap_or(root)))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NewProject {
+    parent: String,
+    name: String,
+    remember: bool,
+    memory: bool,
+    readme: bool,
+    mode: RunMode,
+    model: Option<String>,
+}
+pub(crate) fn create_project(
+    home: &Path,
+    current: &Path,
+    input: NewProject,
+    models: &serde_json::Value,
+) -> Result<Selection> {
+    let NewProject {
+        parent,
+        name,
+        remember,
+        memory,
+        readme,
+        mode,
+        model,
+    } = input;
+    let mask = za_memory::process_mask(crate::config::memory_token_from_env().as_ref()).current();
+    if name.trim() != name
+        || name.is_empty()
+        || name.chars().count() > 120
+        || name.chars().any(char::is_control)
+        || name.contains(['/', '\\', ':'])
+        || name.ends_with('.')
+        || mask.mask(&name).as_ref() != name
+        || !Path::new(&parent).is_absolute()
+        || mode == RunMode::Unattended
+        || !super::MODES.contains(&mode)
+        || model.as_ref().is_some_and(|id| {
+            !models["rows"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|r| r["id"].as_str() == Some(id)))
+        })
+    {
+        return Err("invalid project settings".into());
+    }
+    let dest = Path::new(&parent).join(&name);
+    let path = resolve(home, current, dest.to_str().ok_or("invalid path")?, true)?;
+    if path.file_name() != Some(std::ffi::OsStr::new(&name)) {
+        return Err("invalid name".into());
+    }
+    let draft = Draft::configured(name, readme, memory, mode, model);
+    register_project(
+        home,
+        current,
+        &path,
+        true,
+        Some(&draft),
+        remember.then_some(parent.as_str()),
+    )?;
+    Ok(Selection {
+        path,
+        draft: Some(draft),
+    })
 }

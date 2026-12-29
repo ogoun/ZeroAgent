@@ -1,0 +1,8 @@
+.new-project header{display:flex;align-items:center;justify-content:space-between}
+.new-project form,.new-project label{display:grid;gap:6px}
+.new-project form{gap:12px;padding:4px}
+.new-project :is(input:not([type=checkbox]),select){width:100%;min-width:0;padding:10px;font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px}
+.new-project label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px;cursor:pointer}
+.new-project output,.new-project small{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.new-project :empty:is(small,p){display:none}
+.new-project button.primary{min-height:44px}

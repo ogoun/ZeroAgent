@@ -383,6 +383,7 @@ async fn exercise_independent(count: usize) {
             hub.console(
                 name,
                 za_operator::Console {
+                    stage: None,
                     platform: Platform::Debian,
                     text: "echo prior".into(),
                     maintenance: None,
@@ -821,6 +822,7 @@ async fn exercise_console_receipt(delayed: bool) {
             "trust".into(),
             saved,
             route,
+            None,
         )
     };
     let roster = register(None).unwrap().roster;
@@ -1448,6 +1450,7 @@ async fn redundant_independent_hint_checks_only_the_requested_workers_once() {
         "trust".into(),
         None,
         Some(&direct::Route::Project),
+        None,
     )
     .unwrap();
     let task = reg.get("operator_task").unwrap();
@@ -1766,6 +1769,7 @@ async fn group_checks_wait_for_selected_workers_and_never_resubmit() {
         hub.console(
             "later",
             za_operator::Console {
+                stage: None,
                 maintenance: None,
                 platform: info.platform,
                 text: "pwd".into(),

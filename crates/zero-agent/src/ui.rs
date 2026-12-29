@@ -6,6 +6,8 @@ pub(crate) use rooms::open_project;
 mod devices;
 pub(crate) mod dialog;
 mod distribution;
+mod instances;
+pub use instances::list;
 pub(crate) mod gateway;
 mod upgrade;
 pub use dialog::in_language;
@@ -607,6 +609,7 @@ fn inner_routes(app: Shared) -> Router {
         Router::new(),
         "access.js",
         "projectNav.js",
+        "newProject.js",
         "upgrade.js",
         "answerChoices.js",
         "taskMode.js",
@@ -791,6 +794,15 @@ fn inner_routes(app: Shared) -> Router {
                 asset(
                     "text/css; charset=utf-8",
                     include_str!("ui/assets/templates.css"),
+                )
+            }),
+        )
+        .route(
+            "/newProject.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/newProject.css"),
                 )
             }),
         )
@@ -1251,6 +1263,8 @@ async fn serve_with(
             operators,
         }),
     });
+    let _instance = instances::publish(&home, addr.port(), app.relay.configured())
+        .map_err(|e| tracing::warn!("bfg ui --list: {e}"));
     gateway::start(&app);
     let worker = session.start(home.clone(), Arc::downgrade(&app), None)?;
     for (key, saved) in others {

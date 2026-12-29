@@ -133,6 +133,7 @@ enum Ack {
     Enrolled,
     Ready(Option<Job>),
     Command(Job, crate::Console),
+    Stage(Job, crate::Platform, u32),
     Available,
     Current,
     Upgrade(crate::release::Version),
@@ -164,10 +165,34 @@ impl Response {
         if self.package.is_some() {
             return Err(Error::Job);
         }
-        self.channel.send(&self.ack).await
+        self.send_ack().await
+    }
+    async fn send_ack(&mut self) -> Result<()> {
+        if let Ack::Command(job, command) = &self.ack
+            && let Some(file) = &command.stage
+        {
+            if !command.valid() {
+                return Err(Error::Job);
+            }
+            self.channel
+                .send(&Ack::Stage(
+                    *job,
+                    command.platform,
+                    file.bytes().len() as u32,
+                ))
+                .await?;
+            timeout(
+                Duration::from_secs(60),
+                self.channel.send_program(file.bytes()),
+            )
+            .await
+            .map_err(|_| Error::Timeout)?
+        } else {
+            self.channel.send(&self.ack).await
+        }
     }
     pub async fn send_from(mut self, home: &std::path::Path) -> Result<()> {
-        self.channel.send(&self.ack).await?;
+        self.send_ack().await?;
         if let Some(target) = self.package {
             crate::release::serve(&mut self.channel, home, target).await?;
         }
@@ -831,7 +856,28 @@ impl Operator {
             .map_err(|_| Error::Offline)?;
         let mut channel = Channel::connect(socket, identity, &self.controller).await?;
         channel.send(&msg).await?;
-        channel.recv().await
+        match channel.recv().await? {
+            Ack::Stage(job, platform, n)
+                if (n as usize) <= crate::Stage::MAX
+                    && matches!(msg,Message::CheckIn(ref info) if info.console==Some(crate::ConsoleMode::Confirm) && info.platform==platform) =>
+            {
+                let bytes = timeout(Duration::from_secs(60), channel.receive_program(n as usize))
+                    .await
+                    .map_err(|_| Error::Timeout)??;
+                Ok(Ack::Command(
+                    job,
+                    crate::Console {
+                        platform,
+                        text: String::new(),
+                        maintenance: None,
+                        stage: Some(crate::Stage::new(bytes)?),
+                    },
+                ))
+            }
+            Ack::Stage(..) => Err(Error::Protocol),
+            Ack::Command(_, ref command) if command.stage.is_some() => Err(Error::Protocol),
+            ack => Ok(ack),
+        }
     }
 
     pub fn update_available(&self) -> bool {

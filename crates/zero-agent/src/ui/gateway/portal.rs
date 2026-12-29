@@ -140,16 +140,23 @@ async fn bridge(mut ws: WebSocket, session: Presence, mut rx: mpsc::Receiver<Byt
                 match incoming{
                     Some(Ok(Message::Binary(raw)))=>{
                         let Some((frame,bytes))=Frame::unpack(raw) else {break};
-                        let mut waiting=session.2.waiting.lock().unwrap();
-                        let id=match frame{
-                            Frame::Data(i)|Frame::Response{id:i,..}=>i,
-                            Frame::End(i)=>{if let Some(tx)=waiting.remove(&i){let _=tx.try_send((frame,bytes));}continue},
-                            _=>break
+                        let (id,tx)={
+                            let mut waiting=session.2.waiting.lock().unwrap();
+                            match frame {
+                                Frame::Data(i)|Frame::Response{id:i,..}=>(i,waiting.get(&i).cloned()),
+                                Frame::End(i)=>(i,waiting.remove(&i)),
+                                _=>break,
+                            }
                         };
-                        if let Some(tx)=waiting.get(&id)&&tx.try_send((frame,bytes)).is_err(){
-                            waiting.remove(&id);
-                            Message::Binary(Frame::Cancel(id).pack(&[]))
-                        }else{continue}
+                        let Some(tx)=tx else {continue};
+                        // A large response can temporarily outrun a phone.
+                        // Preserve ordering including End, never hold the map
+                        // lock across an await and bound a stalled stream.
+                        if matches!(tokio::time::timeout(Duration::from_secs(2),tx.send((frame,bytes))).await,Ok(Ok(()))){
+                            continue
+                        }
+                        session.2.waiting.lock().unwrap().remove(&id);
+                        Message::Binary(Frame::Cancel(id).pack(&[]))
                     }
                     Some(Ok(Message::Ping(data)))=>Message::Pong(data),
                     Some(Ok(Message::Pong(_)))=>continue,

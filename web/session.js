@@ -47,7 +47,7 @@ export async function act(id,kind,text='',attachment,worker,composer) {
 export async function activeTree(id,signal,view='tree') {
   const result=await post(view,id,signal);
   if(!result.ok)throw Error('Нет свежих данных. Повторяем запрос…');
-  if(view==='workspace' && /^(image|video)\//.test(result.headers.get('Content-Type')))return result.blob();
+  if(view==='workspace' && /^(image\/|video\/|application\/octet-stream$)/.test(result.headers.get('Content-Type')))return result.blob();
   return result.json();
 }
 

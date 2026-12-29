@@ -17,6 +17,7 @@ pub(super) enum Problem {
     Alias,
     Protocol,
     Disconnected,
+    Newer,
 }
 
 impl From<io::Error> for Problem {
@@ -34,6 +35,15 @@ type Socket = tokio_tungstenite::WebSocketStream<Box<dyn Stream>>;
 pub(super) async fn run(app: Weak<App>, target: Target, mut stop: watch::Receiver<()>) {
     let mut delay = 1;
     loop {
+        // Yield only to a newer server with the same profile and launch
+        // directory. Never change which project or devices a Relay can access.
+        let Some(active) = app.upgrade() else { return };
+        if crate::ui::instances::newer(&active.home) {
+            active.relay.status(&target.id, Some(Problem::Newer));
+            drop(active);
+            tokio::select! { _=stop.changed()=>return, _=tokio::time::sleep(Duration::from_secs(3))=>continue }
+        }
+        drop(active);
         let at = Instant::now();
         let problem = tokio::select! {
             _=stop.changed()=>return,
@@ -146,7 +156,7 @@ async fn connected(app: &Weak<App>, target: &Target, mut ws: Socket) -> io::Resu
     loop {
         let out = tokio::select! {
             _=tick.tick()=>{
-                if last.elapsed()>HEARTBEAT*3{break}
+                if last.elapsed()>HEARTBEAT*3 || crate::ui::instances::newer(&active.home){break}
                 Message::Ping(Bytes::new())
             }
             Some(result)=jobs.join_next()=>{

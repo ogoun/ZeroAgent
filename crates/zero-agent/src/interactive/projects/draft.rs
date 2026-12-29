@@ -10,9 +10,25 @@ pub(in crate::interactive) struct Draft {
     readme: bool,
     memory: bool,
     job: Option<schedule::Add>,
+    defaults: Option<(super::RunMode, Option<String>)>,
 }
 
 impl Draft {
+    pub(super) fn configured(
+        name: String,
+        readme: bool,
+        memory: bool,
+        mode: super::RunMode,
+        model: Option<String>,
+    ) -> Self {
+        Self {
+            name,
+            readme,
+            memory,
+            job: None,
+            defaults: Some((mode, model)),
+        }
+    }
     pub(super) fn prepare(path: &Path, here: bool) -> Result<Option<Self>> {
         let present = |file: &str| -> std::io::Result<bool> {
             if !here {
@@ -132,6 +148,7 @@ impl Draft {
             readme,
             memory,
             job,
+            defaults: None,
         }))
     }
 
@@ -168,7 +185,16 @@ impl Draft {
     }
 
     pub(in crate::interactive) async fn setup(self, home: &Path, path: &Path) -> Result<()> {
-        if !self.memory && self.job.is_none() {
+        use super::super::{
+            AuditNew, MemoryMode, audit_action, config, preferences, request_memory, run,
+            trust_check,
+        };
+        let configured = self.defaults.is_some();
+        let (mode, model) = self.defaults.unwrap_or_default();
+        if let Some(id) = model {
+            preferences::remember_model(home, path, &config(home)?, Some(&id)).await;
+        }
+        if !self.memory && self.job.is_none() && mode == super::RunMode::Ask {
             return Ok(());
         }
         let mut dialog = Dialog::default();
@@ -179,7 +205,32 @@ impl Draft {
             );
             return Ok(());
         }
-        if self.memory {
+        if mode != super::RunMode::Ask {
+            let store = run::open_existing(home, path).await?;
+            if !trust_check(&store, path).await?.trusted {
+                return Err("Project trust changed".into());
+            }
+            store
+                .append_audit(AuditNew {
+                    actor: "user".into(),
+                    action: audit_action::TERMINAL_MODE.into(),
+                    target: run::display_path(path),
+                    payload: serde_json::json!({"mode":mode}),
+                })
+                .await?;
+        }
+        if self.memory && configured {
+            crate::memory::init(home, path, Some(self.name)).await?;
+            let mut active = MemoryMode::Off;
+            request_memory(
+                home,
+                path,
+                MemoryMode::Full,
+                &mut active,
+                &mut dialog.history,
+            )
+            .await?;
+        } else if self.memory {
             let Some(yes) = confirm(&message!(
                 "Create the ZeroAIMemory solution “{}” and write .zeroaimemory/solution.toml?",
                 "Создать решение ZeroAIMemory «{}» и записать .zeroaimemory/solution.toml?",

@@ -126,3 +126,12 @@ window.relaySetup.problem=code=>({
   protocol:"Сервер не открыл WebSocket. Проверьте порт и версию Relay.",
   disconnected:"Соединение с Relay прервалось."
 })[code]||'';
+
+window.relaySetup.instances=(info,instances,port,add)=>{
+    add(info,'b',"Экземпляры ZeroAgent");
+    for(const line of instances){
+      const own=line.startsWith('http://'+port+'/');
+      add(info,'p',(own?"Этот UI · ":'')+line);
+    }
+    if(instances.length>1)add(info,'p',"Телефон показывает версию агента, подключённого к Relay. Привязка зависит от папки запуска.");
+  };

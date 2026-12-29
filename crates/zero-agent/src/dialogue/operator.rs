@@ -114,7 +114,7 @@ impl History {
         matches!((&old.route, route), (Route::One(_), Route::One(_))).then(|| Box::new(old))
     }
 
-    pub fn prepare_operator(
+    pub async fn prepare_operator(
         &mut self,
         run: RunId,
         cx: Context<'_>,
@@ -123,22 +123,44 @@ impl History {
         task: &str,
         alias_candidate: Option<Box<Thread>>,
     ) -> Result<PriorDialogue, RunError> {
+        // Preserve the audited project conversation when the user asks to use
+        // a node. Tool authorizations and target bindings are always rebuilt.
+        let local = if cx.trusted
+            && !matches!(route, Route::Lookup)
+            && self.operator.is_none()
+            && !self.recent.is_empty()
+        {
+            let p = self
+                .prepare(run, cx, super::TaskIntent::Request(Some(task)))
+                .await?;
+            Some((p.turns, p.parents, false, p.branch))
+        } else {
+            None
+        };
         self.recent.clear();
         // Never relax model, trust or memory isolation when the roster grows.
-        let project = matches!(route, Route::Project | Route::Counted { .. });
+        let project =
+            !matches!(route, Route::Lookup) && (cx.trusted || !matches!(route, Route::One(_)));
         let scope = cx.scope(project);
-        let previous_scope = cx.scope_for(self.source(&cx)?, project);
+        let source = self.source(&cx)?;
+        let previous_scope = cx.scope_for(source, project);
+        // Granting trust enables project tools in a previously node-only
+        // conversation. Keep just the turns, with the same model and memory
+        // identity. Never accept a different trusted snapshot or a downgrade.
+        let prior_node =
+            (cx.trusted && matches!(route, Route::One(_))).then(|| cx.scope_for(source, false));
+        let compatible = |s: &str| s == previous_scope || prior_node.as_deref() == Some(s);
         // A name and a unique tag can identify the same enrollment. Carry
         // only conversation turns across aliases, never an old approval.
         let alias_turns = alias_candidate
-            .filter(|t| t.scope == previous_scope && binding.continues(&t.binding))
+            .filter(|t| compatible(&t.scope) && binding.continues(&t.binding))
             .map(|t| (t.turns, t.parents, t.gap, t.root));
         let explicit = matches!(
             direct::route(task),
             Some(Route::One(_) | Route::Project | Route::Counted { .. } | Route::Lookup)
         );
         if self.operator.as_ref().is_some_and(|t| {
-            t.scope != previous_scope || &t.route != route || !binding.continues(&t.binding)
+            !compatible(&t.scope) || &t.route != route || !binding.continues(&t.binding)
         }) {
             if !explicit {
                 return Err(RunError::Operator(copy(
@@ -160,6 +182,7 @@ impl History {
         let (turns, parents, gap, root) = previous
             .map(|t| (t.turns, t.parents, t.gap, t.root))
             .or(alias_turns)
+            .or(local)
             .unwrap_or_default();
         let gap = gap || user.len() > 8192;
         clip(&mut user, 8192);
@@ -188,7 +211,9 @@ impl History {
         task: &str,
         root: Option<RunId>,
     ) {
-        let scope = cx.scope(matches!(route, Route::Project | Route::Counted { .. }));
+        let scope = cx.scope(
+            !matches!(route, Route::Lookup) && (cx.trusted || !matches!(route, Route::One(_))),
+        );
         if let Some(thread) = self.operator.as_mut()
             && thread.scope == scope
             && &thread.route == route

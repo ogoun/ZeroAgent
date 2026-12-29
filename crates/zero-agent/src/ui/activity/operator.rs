@@ -39,6 +39,10 @@ pub(super) fn description(mask: &SecretMasker, args: &Value) -> String {
         return copy("Operator task", "Задание Оператора").into();
     };
     let title = match action {
+        Upload => copy(
+            "Stage project file on node",
+            "Передача файла проекта на узел",
+        ),
         Command => copy("Command", "Команда"),
         Inventory => copy("Node capabilities", "Возможности узла"),
         Report => copy("Task report", "Отчёт о заданиях"),
