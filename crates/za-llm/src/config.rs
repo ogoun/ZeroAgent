@@ -48,7 +48,7 @@ pub struct EndpointConfig {
     /// Переопределение пула (D25).
     pub pool: Option<PoolKind>,
     pub max_parallel: Option<u32>,
-    /// Размер контекста; первым в порядке MDL-004.
+    /// Размер контекста по MDL-004, с учётом окна загруженной модели Ollama.
     pub context_tokens: Option<u32>,
     /// Дневной бюджет облачной группы (D14, D34).
     pub daily_budget_usd: Option<f64>,

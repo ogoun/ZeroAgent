@@ -288,6 +288,8 @@ struct Found {
     thinking: ThinkingSupport,
     /// Контекст рантайма и путь ответа, откуда он взят.
     runtime_ctx: Option<(u32, String)>,
+    /// Window of the exact loaded model. A catalog limit can exceed it.
+    loaded_ctx: Option<u32>,
     overflow: Option<u32>,
     max_output_tokens: Option<u32>,
     price: Option<Price>,
@@ -308,6 +310,7 @@ impl Found {
             caps: default_caps(ep.backend),
             thinking: ThinkingSupport::default(),
             runtime_ctx: None,
+            loaded_ctx: None,
             overflow: None,
             max_output_tokens: None,
             price: None,
@@ -375,15 +378,25 @@ impl Probe<'_> {
     /// Итог зонда: профиль связки и факты эндпоинта (контекст по порядку MDL-004);
     /// заметки очищены от ключа.
     fn profile(&self, f: Found, secrets: &[&Secret]) -> ProbedEndpoint {
-        let (context_tokens, source) =
-            resolve_context(self.ep.context_tokens, f.runtime_ctx.clone(), f.overflow);
+        let configured = self.ep.context_tokens;
+        let runtime = match f.loaded_ctx {
+            Some(n) => Some((n, "/api/ps".to_owned())),
+            None => f.runtime_ctx,
+        };
+        let (context_tokens, source) = resolve_context(
+            configured.filter(|n| f.loaded_ctx.is_none_or(|cap| *n <= cap)),
+            runtime.clone(),
+            f.overflow,
+        );
         let mut ep_notes = f.ep_notes;
-        if let (Some(cfg), Some((rt, _))) = (self.ep.context_tokens, &f.runtime_ctx)
+        if let (Some(cfg), Some((rt, _))) = (configured, &runtime)
             && cfg > *rt
         {
-            ep_notes.push(format!(
-                "context_tokens из конфигурации ({cfg}) больше контекста рантайма ({rt})"
-            ));
+            ep_notes.push(if f.loaded_ctx.is_some() {
+                format!("Ollama /api/ps: context_tokens {cfg} → {rt}")
+            } else {
+                format!("context_tokens из конфигурации ({cfg}) больше контекста рантайма ({rt})")
+            });
         }
         let clean = |v: Vec<String>| v.iter().map(|n| redact(n, secrets)).collect();
         let probed_at = jiff::Timestamp::now();
@@ -400,7 +413,7 @@ impl Probe<'_> {
             bundle_key: bundle.key(),
             context_tokens,
             context_source: source,
-            runtime_context: f.runtime_ctx.map(|(n, _)| n),
+            runtime_context: runtime.map(|(n, _)| n),
             slots: f.slots,
             vision: f.vision,
             slot_save: None,
@@ -720,6 +733,9 @@ impl Probe<'_> {
                         .iter()
                         .find_map(|k| u32_field(e, k))
                         .map(|n| (n, "/models".to_owned()));
+                    if self.ep.backend == BackendKind::Ollama {
+                        f.loaded_ctx = self.ollama_loaded_context(&f.model).await;
+                    }
                 }
             }
             // Сервер недоступен или ключ отвергнут — дальше пробовать нечего.
@@ -743,6 +759,53 @@ impl Probe<'_> {
             self.overflow_if_needed(&mut f).await;
         }
         Ok(f)
+    }
+
+    // This optional read must never move credentials from an OpenAI-compatible
+    // gateway to a sibling route. Only direct, keyless local Ollama profiles qualify.
+    async fn ollama_loaded_context(&self, model: &str) -> Option<u32> {
+        if self.ep.pool() != PoolKind::Local
+            || !self.ep.host_is_local()
+            || self.ep.key_ref.is_some()
+            || self.secret.is_some()
+            || self.ep.zam_proxy.is_some()
+        {
+            return None;
+        }
+        let mut url = reqwest::Url::parse(&self.base).ok()?;
+        if url.path() != "/v1"
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return None;
+        }
+        url.set_path("/api/ps");
+        let data = tokio::time::timeout(
+            Duration::from_millis(750),
+            self.get_url(url.as_str(), HeaderMap::new()),
+        )
+        .await
+        .ok()?
+        .ok()?;
+        let mut matches = data.get("models")?.as_array()?.iter().filter(|item| {
+            item.get("model")
+                .or_else(|| item.get("name"))
+                .and_then(Value::as_str)
+                == Some(model)
+        });
+        let entry = matches.next()?;
+        if matches.next().is_some()
+            || entry
+                .get("name")
+                .is_some_and(|name| name.as_str() != Some(model))
+        {
+            return None;
+        }
+        u32::try_from(entry.get("context_length")?.as_u64()?)
+            .ok()
+            .filter(|n| *n > 0)
     }
 
     // У диагностической заявки нет метки эндпоинта: её выдача не зависит

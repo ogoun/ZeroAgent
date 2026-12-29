@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+- **Ollama** checks the active context window of a loaded model on direct, keyless local connections. A smaller user limit still applies.
+- **Ollama** учитывает окно загруженной модели при прямом локальном подключении без ключа. Если пользователь задал меньший лимит, он сохраняется.
+
 ## [0.0.18] - 2026-12-29
 
 - **Settings → Edit → Web** now lets you change the search provider, respect for robots.txt and three optional built-in search features. Save them for future UI sessions or restore the original settings.

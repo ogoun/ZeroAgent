@@ -262,14 +262,17 @@ async fn standalone_probe_never_generates_without_a_queue() {
 async fn named_local_catalog_pins_model_and_never_uses_overflow_probe() {
     for backend in ["ollama", "maya", "strata"] {
         let list = json!({"data":[{"id":"other","context_window":4096},{"id":"selected","max_model_len":32768}]});
-        let srv = FakeServer::start(vec![(
-            "GET /v1/models",
-            vec![
-                Reply::Json(200, list.clone()),
-                Reply::Json(200, list),
-                Reply::Json(200, json!({"data":[{"id":"selected"}]})),
-            ],
-        )])
+        let srv = FakeServer::start(vec![
+            ("GET /api/ps", vec![Reply::Json(404, json!({}))]),
+            (
+                "GET /v1/models",
+                vec![
+                    Reply::Json(200, list.clone()),
+                    Reply::Json(200, list),
+                    Reply::Json(200, json!({"data":[{"id":"selected"}]})),
+                ],
+            ),
+        ])
         .await;
         let mut cfg = ModelsConfig::default();
         let mut e = ep(json!({"id":"local","backend":backend,"base_url":srv.url("/v1")}));
@@ -288,8 +291,125 @@ async fn named_local_catalog_pins_model_and_never_uses_overflow_probe() {
         e.model = Some("selected".into());
         let p = ready(probe_endpoint(&e, &http(), &MapSecrets::default()).await);
         assert_eq!(p.facts.context_tokens, CONSERVATIVE_CONTEXT);
-        assert_eq!(srv.total_requests(), 3);
+        let ps = usize::from(backend == "ollama") * 2;
+        assert_eq!(srv.requests("GET /api/ps").len(), ps);
+        assert_eq!(srv.total_requests(), 3 + ps);
     }
+}
+
+#[tokio::test]
+async fn ollama_loaded_window_is_a_ceiling_and_can_exceed_a_fallback_estimate() {
+    let catalog = json!({"data":[{"id":"other"},{"id":"fixture:8b","context_length":131072}]});
+    let loaded = json!({"models":[{"model":"other","context_length":2048},
+        {"model":"fixture:8b","name":"fixture:8b","context_length":32768}]});
+    let srv = FakeServer::start(vec![
+        ("GET /v1/models", vec![Reply::Json(200, catalog)]),
+        ("GET /api/ps", vec![Reply::Json(200, loaded)]),
+    ])
+    .await;
+    for (cap, expected) in [(None, 32768), (Some(4096), 4096), (Some(65536), 32768)] {
+        let e = ep(
+            json!({"id":"local","backend":"ollama","base_url":srv.url("/v1/"),
+            "model":"fixture:8b","context_tokens":cap}),
+        );
+        let p = ready(probe_endpoint(&e, &http(), &MapSecrets::default()).await);
+        assert_eq!(p.facts.context_tokens, expected);
+        assert_eq!(p.facts.runtime_context, Some(32768));
+        assert_eq!(
+            p.facts.context_source,
+            if cap == Some(4096) {
+                ContextSource::Config
+            } else {
+                ContextSource::Runtime {
+                    path: "/api/ps".into(),
+                }
+            }
+        );
+        assert_eq!(
+            p.facts.notes.iter().any(|n| n.contains("/api/ps")),
+            cap == Some(65536)
+        );
+    }
+    let requests = srv.requests("GET /api/ps");
+    assert_eq!(requests.len(), 3);
+    assert!(
+        requests
+            .iter()
+            .all(|r| r.header("authorization").is_none() && r.body.is_empty())
+    );
+    assert_eq!(srv.total_requests(), 6);
+}
+
+#[tokio::test]
+async fn ollama_unavailable_ambiguous_or_malformed_status_keeps_catalog() {
+    let item = json!({"model":"selected","context_length":65536});
+    let mut replies = vec![Reply::Json(404, json!({})), Reply::Hang];
+    for rows in [
+        json!([]),
+        json!([item, item]),
+        json!([{"model":"selected:other","context_length":8192}]),
+        json!([{"model":"selected","name":"other","context_length":8192}]),
+        json!([{"model":"selected","context_length":0}]),
+        json!([{"model":"selected","context_length":100.5}]),
+        json!([{"model":"selected","context_length":4294967296u64}]),
+    ] {
+        replies.push(Reply::Json(200, json!({"models":rows})));
+    }
+    let n = replies.len();
+    replies.push(Reply::Json(
+        200,
+        json!({"models":[{"name":"selected","context_length":8192}]}),
+    ));
+    let srv = FakeServer::start(vec![
+        (
+            "GET /v1/models",
+            vec![Reply::Json(
+                200,
+                json!({"data":[{"id":"selected","context_length":16384}]}),
+            )],
+        ),
+        ("GET /api/ps", replies),
+    ])
+    .await;
+    let e =
+        ep(json!({"id":"local","backend":"ollama","base_url":srv.url("/v1"),"model":"selected"}));
+    for _ in 0..n {
+        let p = ready(probe_endpoint(&e, &http(), &MapSecrets::default()).await);
+        assert_eq!(p.facts.context_tokens, 16384);
+        assert_eq!(
+            p.facts.context_source,
+            ContextSource::Runtime {
+                path: "/models".into()
+            }
+        );
+    }
+    let p = ready(probe_endpoint(&e, &http(), &MapSecrets::default()).await);
+    assert_eq!(p.facts.context_tokens, 8192);
+    assert_eq!(srv.total_requests(), 2 * (n + 1));
+}
+
+#[tokio::test]
+async fn ollama_never_probes_sibling_routes_for_credentialed_cloud_or_prefixed_gateways() {
+    let catalog = json!({"data":[{"id":"selected"}]});
+    let srv = FakeServer::start(vec![
+        ("GET /v1/models", vec![Reply::Json(200, catalog.clone())]),
+        ("GET /prefix/v1/models", vec![Reply::Json(200, catalog)]),
+    ])
+    .await;
+    for (base, pool, key) in [
+        ("/v1", "local", Some("fixture")),
+        ("/v1", "cloud", Some("fixture")),
+        ("/prefix/v1", "local", None),
+    ] {
+        let e = ep(
+            json!({"id":"local","backend":"ollama","base_url":srv.url(base),
+            "pool":pool,"key_ref":key,"model":"selected"}),
+        );
+        let p = ready(probe_endpoint(&e, &http(), &MapSecrets::with("fixture", "dummy")).await);
+        assert_eq!(p.facts.context_source, ContextSource::Conservative);
+    }
+    assert!(srv.requests("GET /api/ps").is_empty());
+    assert_eq!(srv.total_requests(), 3);
 }
 
 #[tokio::test]
