@@ -116,7 +116,7 @@ pub struct SearchSettings {
 }
 
 impl SearchSettings {
-    fn native() -> Self {
+    pub(crate) fn native() -> Self {
         Self {
             provider: NATIVE_SEARCH.into(),
             native: Default::default(),

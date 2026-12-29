@@ -853,6 +853,8 @@ max_entries = 1000
 
 Web search is on by default for new tasks with the `standard` or `full` toolset (normally at least 32,768 context tokens). Ask “Find the Python itertools documentation on the web and verify the link.” No API key or search server is required. With no `[web.search]` section, public queries go to DuckDuckGo Lite, GitHub and Crossref. Keep confidential information out of searches. Check actual requests with `/network`.
 
+In `bfg ui`, open **Settings → Edit → Web** when the agent is idle. Set **Search** to **Built-in**, **DuckDuckGo** or **Off**. Off keeps direct links available if web access is allowed. Set **Respect robots.txt** separately. Choose **Original** to follow `config.toml` again. Select **Remember for future runs** and click **Apply** to reuse these settings across projects in this UI profile. This leaves `config.toml` and terminal settings intact. A project can still disable web access.
+
 ```toml
 [web]
 enabled = true

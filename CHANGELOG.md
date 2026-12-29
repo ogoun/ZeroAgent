@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- **Settings → Edit → Web** now lets you change the search provider, respect for robots.txt and three optional built-in search features. Save them for future UI sessions or restore the original settings.
+- **Настройки → Изменить → Веб** теперь позволяют выбрать поисковик, настроить учёт robots.txt и три дополнительные возможности встроенного поиска. Можно запомнить выбор для следующих запусков UI или вернуть исходные значения.
 - **Web search** defaults to DuckDuckGo Lite, GitHub and Crossref for new tasks with web tools when `[web.search]` is absent. Existing explicit providers and disabled settings stay in effect. Optional Firecrawl fallback, package registries and project page indexing remain opt-in.
 - **Веб-поиск** в новых задачах с веб-инструментами по умолчанию использует DuckDuckGo Lite, GitHub и Crossref, если раздел `[web.search]` отсутствует. Явный выбор источника или отключение сохраняются. Резервный поиск Firecrawl, реестры пакетов и индекс страниц проекта включаются отдельно.
 - **Terminal** adds multiline editing, command completion, in-process history and Ctrl+R search. While a task runs, you can send a clarification now, queue it for the next step or request a pause. A separate answer field protects drafts and approvals.

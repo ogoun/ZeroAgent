@@ -41,6 +41,12 @@ window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>
     status.setAttribute('role','alert');
     const list=el(d,'div','','prefs-list');
     const inputs=[];
+    const nativeRows=[];
+    const providerKey='web.search.provider';
+    let search={value:data.values[providerKey]};
+    const updateSearch=()=>{
+      for(const row of nativeRows)row.hidden=(search.value||data.searchBase)!=='native';
+    };
     for(const [name,rows] of data.groups){
       const section=el(list,'details');
       section.open=['Проект','ZeroAIMemory','Модели'].includes(name);
@@ -50,13 +56,21 @@ window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>
         el(line,'span',title);
         el(line,'strong',value);
         el(line,'small',source);
+        const provider=key===providerKey;
+        const option=!provider&&key?.startsWith('web.search.');
+        if(option)nativeRows.push(line);
         if(key==='context.text_replies')el(section,'p',data.tip);
         if(!key||!act)continue;
-        const choices=key==='advisor.endpoint'?[['-','Нет'],...data.models]:
-          /(\.enabled|_replies|_history|\.tool_search)$/.test(key)&&[['true','Да'],['false','Нет']];
+        const choices=provider?data.providers:key==='advisor.endpoint'?data.advisors:
+          (option||/(\.robots|\.enabled|_replies|_history|\.tool_search)$/.test(key))&&data.flags;
         const input=el(line,choices?'select':'input');
         if(choices){
-          for(const [v,text] of [['','Исходное'],...choices])el(input,'option',text).value=v;
+          for(const [v,text] of choices)el(input,'option',text).value=v;
+          if(provider){
+            search=input;
+            input.onchange=updateSearch;
+            el(section,'p',data.searchNote);
+          }
           if(key==='advisor.endpoint')el(section,'p',data.advice);
         }else{
           input.placeholder=value;
@@ -119,6 +133,7 @@ window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>
         buttons(nav,[['Обновить карту','/memory sync'],['Автообновление карты','/memory sync auto'],['Остановить обновления','/memory sync off']]);
       }
     }
+    updateSearch();
     remember.onchange=()=>{
       note.textContent=data.editNote+' '+(remember.checked?data.keepNote:data.sessionNote);
     };
@@ -132,6 +147,7 @@ window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>
     cancel.onclick=()=>d.close();
     reset.onclick=()=>{
       for(const [input] of inputs)input.value='';
+      updateSearch();
       status.textContent='Нажмите «Применить» для сброса.';
     };
     save.onclick=async()=>{

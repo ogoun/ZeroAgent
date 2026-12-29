@@ -26,6 +26,16 @@ enum Field {
     Advisor,
     #[serde(rename = "web.enabled")]
     Web,
+    #[serde(rename = "web.search.provider")]
+    Search,
+    #[serde(rename = "web.robots")]
+    Robots,
+    #[serde(rename = "web.search.fallback")]
+    Fallback,
+    #[serde(rename = "web.search.registries")]
+    Registries,
+    #[serde(rename = "web.search.project_index")]
+    ProjectIndex,
     #[serde(rename = "web.requests_per_minute")]
     Requests,
     #[serde(rename = "web.max_bytes")]
@@ -147,7 +157,7 @@ impl Preferences {
             reason: "проверьте значение и диапазон".into(),
         };
         for (field, raw) in &self.0 {
-            if *field != Field::Advisor
+            if !matches!(field, Field::Advisor | Field::Search)
                 && (raw.len() > 24
                     || (!matches!(raw.as_str(), "true" | "false")
                         && !raw.bytes().all(|b| b.is_ascii_digit() || b == b'.')))
@@ -193,6 +203,31 @@ impl Preferences {
                     models.endpoints.push(local);
                 }
                 Field::Web => cfg.web.enabled = number!(bool),
+                Field::Robots => cfg.web.robots = number!(bool),
+                Field::Search => {
+                    // Clearing the override restores the configured provider, including a
+                    // private SearXNG. A public selection must never reuse its URL.
+                    cfg.web.search = match raw.as_str() {
+                        "off" => None,
+                        config::DUCKDUCKGO => Some(config::SearchSettings {
+                            provider: config::DUCKDUCKGO.into(),
+                            ..config::SearchSettings::native()
+                        }),
+                        config::NATIVE_SEARCH => Some(
+                            cfg.web
+                                .search
+                                .take()
+                                .filter(|s| s.provider == config::NATIVE_SEARCH)
+                                .unwrap_or_else(config::SearchSettings::native),
+                        ),
+                        _ => return Err(invalid()),
+                    };
+                }
+                // Validate inactive preferences as well. Apply them after provider
+                // selection so iteration order cannot enable another recipient.
+                Field::Fallback | Field::Registries | Field::ProjectIndex => {
+                    number!(bool);
+                }
                 Field::Requests => cfg.web.requests_per_minute = number!(u32),
                 Field::Bytes => cfg.web.max_bytes = number!(u64),
                 Field::Skills => cfg.skills.enabled = number!(bool),
@@ -220,6 +255,22 @@ impl Preferences {
                 Field::Cpu => cfg.resources.cpu_busy_percent = number!(f32),
                 Field::Busy => cfg.resources.cpu_busy_for_s = number!(u64),
                 Field::Hysteresis => cfg.resources.hysteresis = number!(f32) / 100.0,
+            }
+        }
+        if let Some(search) = cfg
+            .web
+            .search
+            .as_mut()
+            .filter(|s| s.provider == config::NATIVE_SEARCH)
+        {
+            for (field, toggle) in [
+                (Field::Fallback, &mut search.native.firecrawl),
+                (Field::Registries, &mut search.native.registries),
+                (Field::ProjectIndex, &mut search.native.project_index),
+            ] {
+                if let Some(value) = self.0.get(&field) {
+                    *toggle = value == "true";
+                }
             }
         }
         if !(1..=config::WEB_MAX_BYTES_CEILING).contains(&cfg.web.max_bytes)
@@ -920,6 +971,35 @@ async fn snapshot(
     let prefs = &profile_settings.values;
     let remembered = profile_settings.saved.is_some();
     let (mut cfg, src, has_env) = base(home)?;
+    let search_base = cfg
+        .web
+        .search
+        .as_ref()
+        .map_or_else(|| "off".to_owned(), |s| s.provider.clone());
+    let builtin = if english {
+        "Built-in"
+    } else {
+        "Встроенный"
+    };
+    let off = if english { "Off" } else { "Выключен" };
+    let provider_label = |key: &str| match key {
+        config::NATIVE_SEARCH => builtin,
+        config::SEARXNG => "SearXNG",
+        config::DUCKDUCKGO => "DuckDuckGo",
+        _ => off,
+    };
+    let inherited = provider_label(&search_base);
+    let original = if english {
+        "Original"
+    } else {
+        "Исходное"
+    };
+    let base_options = cfg
+        .web
+        .search
+        .as_ref()
+        .map(|s| s.native)
+        .unwrap_or_default();
     prefs.apply(&mut cfg).ok()?;
     let raw = toml::Value::Table(toml::from_str(&src).ok()?);
     let source = |path: &str| {
@@ -1008,6 +1088,11 @@ async fn snapshot(
     };
     let (mem, mem_src) = on(enabled, (profile, None), local.memory_enabled);
     let web = &cfg.web;
+    let options = web
+        .search
+        .as_ref()
+        .filter(|s| s.provider == config::NATIVE_SEARCH)
+        .map_or(base_options, |s| s.native);
     let (access, access_src) = on(web.enabled, source("web.enabled"), local.web_enabled);
     let model_source = if !cfg.llama_url_fallback {
         GLOBAL
@@ -1130,8 +1215,32 @@ async fn snapshot(
                     "Поиск",
                     web.search
                         .as_ref()
-                        .map_or_else(|| "Выключен".into(), |s| s.provider.clone()),
-                    source("web.search.provider"),
+                        .map_or(off, |s| provider_label(&s.provider))
+                        .into(),
+                    {
+                        let (mut origin, field) = source("web.search.provider");
+                        if origin == DEFAULT
+                            && raw.get("web").and_then(|v| v.get("search")).is_some()
+                        {
+                            origin = GLOBAL;
+                        }
+                        (origin, field)
+                    },
+                ),
+                (
+                    "Резервный поиск через Firecrawl",
+                    flag(options.firecrawl),
+                    source("web.search.fallback"),
+                ),
+                (
+                    "Пакеты crates.io и npm",
+                    flag(options.registries),
+                    source("web.search.registries"),
+                ),
+                (
+                    "Индекс страниц проекта",
+                    flag(options.project_index),
+                    source("web.search.project_index"),
                 ),
                 (
                     "Учитывать robots.txt",
@@ -1341,8 +1450,20 @@ async fn snapshot(
             ],
         ),
     ];
+    let no = if english { "No" } else { "Нет" };
+    let mut advisors = vec![json!(["", original]), json!(["-", no])];
+    advisors.extend(choices.iter().map(|choice| json!(choice)));
     Some(
         json!({"groups":sections,"values":prefs,"remember":remembered,"broken":profile_settings.broken,"models":choices,
+            "searchBase":search_base,
+            "advisors":advisors,
+            "flags":[["", original], ["true", if english { "Yes" } else { "Да" }], ["false", no]],
+            "providers":[["", format!("{original} · {inherited}")], [config::NATIVE_SEARCH, builtin], [config::DUCKDUCKGO, "DuckDuckGo"], ["off", off]],
+            "searchNote": if english {
+                "Built-in search sends public queries to DuckDuckGo, GitHub and Crossref. If enabled, Firecrawl can receive queries when DuckDuckGo fails or finds no usable links. The optional project index saves unencrypted excerpts on this device."
+            } else {
+                "Встроенный поиск отправляет публичные запросы в DuckDuckGo, GitHub и Crossref. Если включить Firecrawl, он получит запрос при сбое DuckDuckGo или отсутствии пригодных ссылок. Индекс проекта при включении сохраняет выдержки страниц без шифрования на этом устройстве."
+            },
             "editNote": if english { "For all projects. Leave blank to reset. Enter percentages without %." } else { "Для всех проектов. Пусто — сброс. Проценты без %." },
             "keepNote": if english { "Will persist after exit." } else { "Сохранится после выхода." },
             "sessionNote": match (remembered, english) {
@@ -1478,9 +1599,63 @@ mod tests {
     }
 
     #[test]
+    fn web_preferences_switch_providers_without_reusing_a_private_endpoint() {
+        let file = "[web.search]\nurl='http://127.0.0.1:8080'\n";
+        for provider in [config::NATIVE_SEARCH, config::DUCKDUCKGO, "off"] {
+            let mut cfg = config::parse_config(file).unwrap();
+            let values: Preferences = serde_json::from_value(json!({
+                "web.search.provider":provider,"web.robots":"false",
+                "web.search.fallback":"true","web.search.registries":"true",
+                "web.search.project_index":"true"
+            }))
+            .unwrap();
+            values.apply(&mut cfg).unwrap();
+            let gateway = crate::web::web_config(&cfg.web);
+            assert!(!gateway.robots && gateway.search_endpoint.is_none());
+            assert!(cfg.web.enabled);
+            if provider == "off" {
+                assert!(cfg.web.search.is_none());
+            } else {
+                let search = cfg.web.search.unwrap();
+                assert_eq!(search.provider, provider);
+                assert_eq!(search.url, za_web::duckduckgo_url());
+                let native = provider == config::NATIVE_SEARCH;
+                assert_eq!(search.native.firecrawl, native);
+                assert_eq!(search.native.registries, native);
+                assert_eq!(search.native.project_index, native);
+            }
+        }
+        let mut cfg = config::parse_config(file).unwrap();
+        Preferences::default().apply(&mut cfg).unwrap();
+        assert!(crate::web::web_config(&cfg.web).search_endpoint.is_some());
+    }
+
+    #[test]
+    fn native_preferences_preserve_base_options_and_independent_web_switch() {
+        let mut cfg = config::parse_config(
+            "[web]\nenabled=false\n[web.search]\nprovider='native'\nfallback='firecrawl'\nregistries=true"
+        ).unwrap();
+        let values: Preferences = serde_json::from_value(json!({
+            "web.search.provider":"native","web.robots":"true","web.search.registries":"false"
+        }))
+        .unwrap();
+        values.apply(&mut cfg).unwrap();
+        assert!(!cfg.web.enabled && cfg.web.robots);
+        let options = cfg.web.search.unwrap().native;
+        assert!(options.firecrawl && !options.registries);
+    }
+
+    #[test]
     fn invalid_overrides_are_rejected_before_publication() {
         for (key, bad) in [
             ("web.enabled", "yes"),
+            ("web.search.provider", "searxng"),
+            ("web.search.provider", "http://127.0.0.1:8080"),
+            ("web.search.provider", ""),
+            ("web.robots", "0"),
+            ("web.search.fallback", "firecrawl"),
+            ("web.search.registries", "yes"),
+            ("web.search.project_index", "1"),
             ("web.requests_per_minute", "0"),
             ("web.max_bytes", "4294967296"),
             ("skills.max_entries", "100001"),
@@ -1502,6 +1677,7 @@ mod tests {
             "models",
             "resources.nvidia_smi",
             "web.ports",
+            "web.search.url",
             "policy.allow_bypass",
             "skills.dirs",
         ] {

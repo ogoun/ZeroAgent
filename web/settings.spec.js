@@ -284,7 +284,7 @@ test('session settings are atomic, apply to new tasks and can be reset on a phon
     })).status,values);
     const id=await open();
     expect(await post({id,values:{'policy.allow_bypass':'true'}})).toBe(400);
-    await expect(prefs.locator('details input, details select')).toHaveCount(30);
+    await expect(prefs.locator('details input, details select')).toHaveCount(35);
     const advisor=prefs.getByLabel('Советник',{exact:true});
     await expect(advisor).toHaveValue('');
     await advisor.selectOption('-');
