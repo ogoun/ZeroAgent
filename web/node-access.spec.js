@@ -4,6 +4,15 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {withLocalModel} from './test-model.js';
 
+// This fixture trusts the project. Its file tools can accompany the node
+// request, while local shell and permission grants must remain unavailable.
+const trustedTools=['edit','glob','multi_edit','operator_task','project_file','read','search','zeroagent'];
+function operatorTools(call){
+  const tools=call.tools.map(t=>t.function);
+  expect(tools.map(t=>t.name)).toEqual(trustedTools);
+  return tools.find(t=>t.name==='operator_task').parameters.properties;
+}
+
 for(const restore of [false,true,'grow'])test(restore==='grow'?
   'an existing paused copy uses current authorized nodes for new wildcard commands and follow-ups':restore?
   'restoring a cancelled operator task keeps its receipt and destination for follow-ups':
@@ -149,7 +158,7 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
         await row.getByRole('button',{name:/Продолжить/}).click();
         await expect(feed).toContainText('Доступно узлов 1 → 2');
         await expect(btn('Да (y)')).toBeVisible({timeout:10000});
-        expect(calls[6].tools[0].function.parameters.properties.node.description).toContain('later');
+        expect(operatorTools(calls[6]).node.description).toContain('later');
         expect(JSON.stringify(calls[6].messages)).toContain('Operator registry:');
         expect(JSON.stringify(calls[6].messages)).toContain('Current Operator contacts: 2/2');
         await expect(feed).toContainText('[lab, later]');
@@ -159,8 +168,7 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
         expect(calls[7].messages.at(-1).content).toContain('"later"');
         await ask('А кто в списке?');
         await expect(feed).toContainText('Список проверен.');
-        expect(calls[8].tools.map(t=>t.function.name)).toEqual(['operator_task','zeroagent']);
-        expect(calls[8].tools[0].function.parameters.properties.node.description).toContain('later');
+        expect(operatorTools(calls[8]).node.description).toContain('later');
         expect(calls[9].messages.at(-1).content).toContain('"name":"lab"');
         expect(calls[9].messages.at(-1).content).toContain('"later"');
         expect(calls[9].messages.at(-1).content).toContain('"total":2');
@@ -169,12 +177,12 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
         return;
       }
       await ready();
-      expect(calls[5].tools.map(t=>t.function.name)).toEqual(['operator_task','zeroagent']);
+      operatorTools(calls[5]);
       expect(calls[5].messages.some(m=>m.role==='tool' && m.content.includes('"code":0'))).toBe(true);
       await ask('А какой был результат?');
       await expect(feed).toContainText('Каталог проверен ранее.');
       await ready();
-      expect(calls[6].tools.map(t=>t.function.name)).toEqual(['operator_task','zeroagent']);
+      operatorTools(calls[6]);
       expect(JSON.stringify(calls[6].messages)).toContain('Current Operator contacts: 1/1');
       expect(JSON.stringify(calls[6].messages)).toContain('Результат сохранённой команды подтверждён.');
       expect(readFileSync(path+'/probe','utf8')).toBe('ok');
@@ -182,7 +190,7 @@ for(const restore of [false,true,'grow'])test(restore==='grow'?
     }
     await finish(4);
     await expect(feed).toContainText('Запись проверена');
-    expect(calls[1].tools.map(t=>t.function.name)).toEqual(['operator_task','zeroagent']);
+    operatorTools(calls[1]);
     const history=JSON.stringify(calls[1].messages);
     expect(history).toContain(goal);
     expect(history).toContain(followup);
