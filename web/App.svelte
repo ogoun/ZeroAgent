@@ -54,6 +54,7 @@
     resize.observe(messages);
     return ()=>resize.disconnect();
   });
+  let joined = $state(false);
   let online = $derived(connection === 'online');
   let busy = $derived(!online || sending);
   let blockApproval = $derived(busy || !!reason.trim());
@@ -222,6 +223,7 @@
     connection='connecting';
     listen(receive, v=>{
       connection=v;
+      if(v==='online')joined=true;
       if(!remote&&v==='online'&&!loaded)loaded=loadModule('upgrade').then(start=>start(
         activeTree,()=>taskReady&&question.id,()=>reading||file||[...buffers.values()].some(b=>b.file),
         ()=>({draft,drafts,room:room(),buffers:[...buffers]}),saved=>{if(saved.room)choose(saved.room);for(const [k,v] of saved.buffers||[])buffers.set(k,v);draft=saved.draft;drafts=saved.drafts},
@@ -463,7 +465,7 @@
       <button id="operators-panel" disabled={!viewId} onclick={()=>panel('settings',null)}><span aria-hidden="true">▣</span>Узлы</button>
       {#each groups as [group,items], i}
         <h3>{group}</h3>
-        {#if !i}<div class="catalog" {@attach node=>navigation.tree(node,activeTree,room,choose,()=>navigate('/project open'))}></div>{/if}
+        {#if !i && joined}<div class="catalog" {@attach node=>navigation.tree(node,activeTree,room,choose,()=>navigate('/project open'))}></div>{/if}
         {#each items as [icon,label,command]}
           <button disabled={!available(command)} title={command} onclick={()=>navigate(command)}><span aria-hidden="true">{icon}</span>{label}</button>
         {/each}

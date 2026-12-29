@@ -95,8 +95,9 @@ test('active tab keeps its session and a fresh profile cannot reopen it',async({
       const otherTab=await context.newPage();
       const otherProfile=await guest.newPage();
       for(const other of [otherTab,otherProfile]){
-        let outgoing=0;
+        let outgoing=0,roomRequests=0;
         await other.route('**/*',route=>{
+          if(new URL(route.request().url()).pathname==='/api/rooms')roomRequests++;
           if(new URL(route.request().url()).origin===base)return route.continue();
           outgoing++;
           return route.abort();
@@ -117,6 +118,7 @@ test('active tab keeps its session and a fresh profile cannot reopen it',async({
           return {status,noProof:sessionStorage.getItem('zeroagent')===null,privateCookie:document.cookie===''};
         });
         expect(result).toEqual({status:[401,401,401],noProof:true,privateCookie:true});
+        expect(roomRequests).toBe(0);
         expect(outgoing).toBe(0);
         // Each profile has its own budget. Three failures above, three
         // remaining. Anonymous traffic cannot lock out a paired device.

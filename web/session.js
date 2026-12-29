@@ -30,6 +30,8 @@ export function selectRoom(id){
 }
 const path=view=>'./api/'+(current&&!['rooms','relay','terminals','upgrade','daemon'].includes(view)?'project/'+current+'/':'')+view;
 async function post(view,body,signal){
+  // Loading a view before the tab has joined must not spend a login attempt.
+  if(!proof)throw Error();
   const origin=generation;
   const headers={'X-ZeroAgent':proof,'X-ZeroAgent-Lang':document.documentElement.lang};
   if(current&&view==='upgrade')headers['X-ZeroAgent-Project']=current;
