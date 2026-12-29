@@ -18,6 +18,7 @@ use za_protocol::{EffectClass, RunRole, Tier};
 pub(crate) const NAME: &str = "zeroagent";
 const TOPICS: &[&str] = &[
     "overview",
+    "capabilities",
     "relay",
     "devices",
     "nodes",
@@ -32,6 +33,17 @@ const TOPICS: &[&str] = &[
 ];
 const MANUAL: &str = include_str!("../../../../docs/en/components.md");
 const PAGE: usize = 10;
+
+/// Only static product information belongs here. Project instructions and
+/// live diagnostics in the other chapters are scoped to project tools.
+pub(crate) fn general_chat_context() -> String {
+    format!(
+        "You are the model answering in ZeroAgent (bfg) version {}. Distinguish the host agent from its model. Answer in the user's language.\n{}\n\
+         You are in general chat (/chat). You can discuss the agent but have no tools, project data, memory access or live configuration here. You can answer general questions and discuss the conversation and supplied attachments. Never assume a feature is enabled or claim to have checked it. For live checks or actions, the user can enter /back and ask in the project. /projects lists projects, /model selects a model and /new clears general chat.",
+        env!("CARGO_PKG_VERSION"),
+        chapter("capabilities").expect("embedded component guide"),
+    )
+}
 
 fn chapter(topic: &str) -> Option<&'static str> {
     MANUAL.split("\n## ").skip(1).find_map(|section| {
@@ -255,6 +267,9 @@ impl Runtime {
 
 fn result(topic: &str, guide: &str, status: Value, proposed: bool) -> ToolOutput {
     let mut body = json!({"product":"ZeroAgent","version":env!("CARGO_PKG_VERSION"),"topic":topic,"guide":guide,"status":status});
+    if topic == "overview" {
+        body["capabilities"] = json!(chapter("capabilities"));
+    }
     if proposed {
         body["proposal"] = json!(
             "Awaiting owner action in the local UI. Nothing changed. Recheck devices after confirmation."
@@ -298,6 +313,30 @@ impl Tool for Inspect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn general_chat_identifies_the_host_without_project_instructions() {
+        let context = general_chat_context();
+        assert!(context.contains(concat!(
+            "ZeroAgent (bfg) version ",
+            env!("CARGO_PKG_VERSION")
+        )));
+        assert!(context.contains(chapter("capabilities").unwrap()));
+        for value in [
+            "/back",
+            "/chat",
+            "no tools",
+            "ZeroAIMemory",
+            "Operator",
+            "Relay",
+        ] {
+            assert!(context.contains(value), "{value}");
+        }
+        for topic in TOPICS.iter().filter(|t| **t != "capabilities") {
+            assert!(!context.contains(chapter(topic).unwrap()), "{topic}");
+        }
+        assert!(context.len() < 1400);
+    }
+
     #[test]
     fn embedded_manual_is_complete_and_bounded() {
         for name in TOPICS {

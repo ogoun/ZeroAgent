@@ -440,6 +440,12 @@ Run `bfg` without arguments in an interactive terminal. The line above the draft
 
 Editor history holds up to 200 distinct consecutive entries in process memory. Switching project or chat clears it. Commands, form answers, lines starting with `@` and messages over 16 KiB are excluded. The task journal and ZeroAIMemory have their own retention settings. For plain line input set `ZA_PLAIN=1`. Redirected streams and `TERM=dumb` also select plain input.
 
+### Ask about ZeroAgent
+
+Enter `/chat` and ask what ZeroAgent can do. The model receives the running version, a brief built-in guide and up to eight previous exchanges (16 KiB total). It can discuss attachments you provide. It has no project tools, project memory or live component status in this mode.
+
+Enter `/back` and ask in the project to check a connection, inspect the active model or run a task. Use `/new` in general chat to clear the conversation. The built-in guide remains available.
+
 ### Repeat a message in the browser
 
 In the empty message box, press **↑** to recall the last message you sent. Press **↑** again for older messages and **↓** for newer ones. Press **↓** past the latest message to clear the box. Repeating “Continue” takes just **↑** then **Enter**.

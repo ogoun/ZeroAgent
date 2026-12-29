@@ -598,6 +598,9 @@ async fn ask_with(
             max_wait: None,
         },
         request: ChatRequest {
+            system: chat.as_ref().map_or_else(String::new, |_| {
+                crate::ui::components::general_chat_context()
+            }),
             images,
             messages,
             ..ChatRequest::default()

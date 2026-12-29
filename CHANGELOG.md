@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- **General chat** now identifies ZeroAgent and its version and explains which capabilities require returning to a project with `/back`.
+- **Общий разговор** теперь сообщает модели название и версию ZeroAgent. Модель может объяснить возможности агента и подсказать, когда нужно вернуться в проект через `/back`.
 - **Ollama** checks the active context window of a loaded model on direct, keyless local connections. A smaller user limit still applies.
 - **Ollama** учитывает окно загруженной модели при прямом локальном подключении без ключа. Если пользователь задал меньший лимит, он сохраняется.
 

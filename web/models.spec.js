@@ -4,6 +4,47 @@ import {resolve} from 'node:path';
 import {test,expect} from '@playwright/test';
 import {withLocalModel} from './test-model.js';
 
+test('general chat knows its host across turns without project tools or project data',async({page},info)=>{
+  const calls=[];
+  await withLocalModel(page,info,(messages,response,tools)=>{
+    calls.push({messages,tools});
+    response.writeHead(200,{'Content-Type':'text/event-stream'});
+    for(const [delta,finish_reason] of [[{role:'assistant',content:'Ответ '+calls.length},null],[{},'stop']])
+      response.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+    response.end('data: [DONE]\n\n');
+  },async({ready,cwd,home,endpointUrl})=>{
+    const field=page.getByLabel('Задача',{exact:true});
+    const send=async text=>{
+      await field.fill(text);
+      await field.press('Enter');
+      await expect(field).toHaveValue('');
+    };
+    await send('/chat');
+    await expect(page.locator('.path strong')).toHaveText('Общий разговор');
+    await ready();
+    for(const text of ['Вопрос один','Что за агент?', '/new','Другой вопрос']){
+      const count=calls.length;
+      await send(text);
+      if(text==='/new')await expect(page.locator('.feed')).toContainText('Общий разговор очищен');
+      else await expect.poll(()=>calls.length).toBe(count+1);
+      await ready();
+    }
+    const system=calls[0].messages[0];
+    expect(system.role).toBe('system');
+    expect(system.content).toMatch(/ZeroAgent \(bfg\) version \d+\.\d+\.\d+/);
+    for(const item of ['ZeroAIMemory','Operator','Relay','/back','no tools'])expect(system.content).toContain(item);
+    for(const {messages,tools} of calls){
+      expect(messages.filter(m=>m.role==='system')).toEqual([system]);
+      expect(tools??[]).toEqual([]);
+      for(const value of [home,cwd,endpointUrl])expect(messages.map(m=>m.content).join(' ')).not.toContain(value);
+    }
+    expect(calls[1].messages.slice(1).map(m=>[m.role,m.content])).toEqual([
+      ['user','Вопрос один'],['assistant','Ответ 1'],['user','Что за агент?'],
+    ]);
+    expect(calls[2].messages.slice(1).map(m=>m.content)).toEqual(['Другой вопрос']);
+  },{trusted:null});
+});
+
 test('model picker checks llama.cpp on demand and preserves the draft and history on escape',async({page},info)=>{
   let requests=0;
   await withLocalModel(page,info,(_,response)=>{requests++;response.writeHead(500).end()},async({ready,endpointUrl})=>{

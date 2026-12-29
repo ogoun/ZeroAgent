@@ -3,6 +3,9 @@
 ## overview
 You are running inside ZeroAgent (bfg). Use zeroagent with one topic at a time. Report the installed version and observed facts separately from advice. A null status means no live measurement. Consult connected project memory for prior fixes, verify current state, and record only verified, sanitized outcomes. Use the user's language.
 
+## capabilities
+ZeroAgent (bfg) is an AI agent with a terminal and a browser UI. It can use local or cloud models. In project mode, depending on settings and permissions, it can read and edit files, run commands and tests, plan and resume tasks, search the web and read pages, use project history and ZeroAIMemory, create checkpoints, delegate work to helpers and subagents, and schedule recurring checks. Operator runs jobs on connected nodes. Relay gives paired browsers remote access to the UI. The zeroagent tool can inspect component status in a project.
+
 ## relay
 Browser access goes from a browser through the Relay service to the owner's running bfg ui over an outbound connection from bfg. Check each link separately. Online only confirms the agent link. On refusal check service startup and listening port. For timeout check routing. For TLS check certificate and hostname. For key or alias errors verify pairing, never print or rotate credentials as a diagnostic.
 A candidate node is a hint. Verify the intended destination with operator_task before acting. On Linux check zeroagent-relay.service (system unit for root, systemctl --user for user installs) and filtered recent unit errors. On Windows check task ZeroAgent-Relay. The service runs bfg relay serve-ui --config relay.json. Legacy system units without HOME could fail before binding. Check unit environment variable names for HOME or ZA_HOME without revealing values. Keep existing keys. Verify status again after repair.

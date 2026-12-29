@@ -11,6 +11,7 @@ test('component inspection and HTTP schedules return receipts from the running U
     ['schedule_task',{action:'pause',id:1}],
     ['schedule_task',{action:'resume',id:1}],
     ['schedule_task',{action:'cancel',id:1}],
+    ['zeroagent',{topic:'overview'}],
   ];
   await withLocalModel(page,info,(messages,res,tools)=>{
     const result=messages.findLast(m=>m.role==='tool');
@@ -44,5 +45,9 @@ test('component inspection and HTTP schedules return receipts from the running U
     expect(json[3]).toContain('paused');
     expect(json[4]).toContain('active');
     expect(json[5]).toContain('removed');
+    expect(json[6]).toContain('ZeroAIMemory');
+    expect(json[6]).toContain('search the web');
+    expect(json[6]).toContain('trusted_project');
+    expect(json[6]).not.toContain('You are in general chat');
   },{script:true});
 });
