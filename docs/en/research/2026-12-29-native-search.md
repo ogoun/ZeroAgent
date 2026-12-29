@@ -22,6 +22,8 @@ We requested up to five links per source. Offline replay compares the original D
 
 This is a development set. After inspecting results we tightened the filter for publications and repositories on mixed-language queries. Only three of the 40 rows support a paired comparison with DuckDuckGo. Independent topics, measurements on other days and another general source are needed. A project-scoped local index of previously read pages with freshness checks deserves separate evaluation.
 
+A [separate provider study](2026-12-29-search-providers.md) checked access to five services without API keys and compared two of them on eight queries from this set.
+
 ## Memory verification
 
 In a separate [browser scenario](../../../web/memory-integration.spec.js) two `bfg` profiles used the same isolated ZeroAIMemory 0.0.45 solution on CPU. The first profile used `web_fetch` to locate [Setting Parameters](https://www.postgresql.org/docs/current/runtime-config.html) and [ZeroDivisionError](https://docs.python.org/ru/3/tutorial/errors.html) at two discovered URLs. After both checks, `memory_log` recorded the fragments and addresses with `source_kind=web` and `tainted=true`. The second profile recovered both URLs and fragments through `memory_search` and `memory_read`. The run took 9 s. The test scripted the model's calls. Autonomous source selection, semantics and freshness on reuse still require evaluation.
