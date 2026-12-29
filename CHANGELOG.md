@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.0.19] - 2026-12-29
+
+- **Project chat** shares the built-in feature list with general chat. The `zeroagent` overview also reports the current project status.
+- **Проектный диалог** использует ту же справку о возможностях, что и общий разговор. Обзор `zeroagent` дополнительно возвращает текущее состояние проекта.
 - **General chat** now identifies ZeroAgent and its version and explains which capabilities require returning to a project with `/back`.
 - **Общий разговор** теперь сообщает модели название и версию ZeroAgent. Модель может объяснить возможности агента и подсказать, когда нужно вернуться в проект через `/back`.
 - **Ollama** checks the active context window of a loaded model on direct, keyless local connections. A smaller user limit still applies.
