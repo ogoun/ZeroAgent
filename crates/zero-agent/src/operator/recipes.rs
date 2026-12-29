@@ -132,6 +132,19 @@ impl Recipes {
 
 async fn run(text: &str, check: bool) -> Option<Exit> {
     let timeout = Duration::from_secs(if check { 15 } else { 900 });
+    // The Windows unit suite starts multiple PowerShell hosts concurrently.
+    // Only the syntax check in a test binary uses the runner's timing margin.
+    #[cfg(all(windows, test))]
+    let timeout = if check {
+        timeout
+            * std::env::var("ZA_TEST_TIME_SCALE")
+                .ok()
+                .and_then(|s| s.parse::<u32>().ok())
+                .unwrap_or(1)
+                .clamp(1, 6)
+    } else {
+        timeout
+    };
     #[cfg(windows)]
     let mut spec = {
         let system = std::path::PathBuf::from(std::env::var_os("SystemRoot")?).join("System32");
@@ -172,7 +185,16 @@ async fn run(text: &str, check: bool) -> Option<Exit> {
     };
     spec.env_mode = EnvMode::Clear;
     spec.capture_limit = 1024;
-    Some(DirectRunner.run(spec).await.ok()?.exit)
+    let result = DirectRunner.run(spec).await;
+    #[cfg(test)]
+    if check && !matches!(&result, Ok(output) if output.exit == Exit::Code(0)) {
+        // No command, output, arguments or environment in runner diagnostics.
+        eprintln!(
+            "Operator syntax check failed (limit {timeout:?}, exit {:?})",
+            result.as_ref().ok().map(|output| &output.exit)
+        );
+    }
+    Some(result.ok()?.exit)
 }
 
 #[cfg(test)]
