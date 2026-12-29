@@ -6,6 +6,9 @@
 
 ## [0.0.23] - 2026-12-30
 
+- **Forms.** Checkboxes stay beside their captions. New Project previews the path once a name is entered. Settings controls leave the help text visible and memory history filters fit small screens.
+- **Формы.** Флажки выровнены с подписями. В окне «Новый проект» полный путь появляется после ввода названия. Кнопки настроек оставляют подсказку видимой. Фильтры истории памяти размещаются в два ряда на телефоне.
+
 - **Projects.** Remove a project from the list with confirmation, including a folder that no longer exists. Files, history, schedules and memory stay intact.
 - **Проекты.** Из списка можно удалить проект с подтверждением, даже если его папки уже нет. Файлы, история, расписания и память сохраняются.
 

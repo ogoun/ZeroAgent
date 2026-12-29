@@ -213,6 +213,13 @@ test('Relay code joins the active desktop, remembers the browser, and resets liv
           await phone.screenshot({path:info.outputPath('relay-'+width+'.png')});
         }
         await phone.setViewportSize({width:375,height:720});
+        await menu(phone,'Настройки');
+        const settings=phone.getByRole('dialog',{name:'Настройки',exact:true});
+        await expect(settings.locator('details').first()).toBeVisible();
+        await expect.poll(()=>settings.evaluate(d=>d.scrollWidth-d.clientWidth)).toBeLessThan(2);
+        await expect(button(settings,'Закрыть настройки')).toBeInViewport({ratio:0.99});
+        await button(settings,'Закрыть настройки').click();
+        await expect(settings).toHaveCount(0);
         // Drop the HTTP acknowledgement after the desktop has journaled the
         // phone input. Retrying the identical request must share its receipt.
         const tickets=[];

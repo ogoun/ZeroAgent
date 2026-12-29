@@ -3,7 +3,7 @@
 :root[data-theme=dark]{--bg:#111917;--paper:#17211e;--side:#141f1b;--ink:#eef3f1;--muted:#a3b6b0;--line:#2e403a;--accent:#56cbb0;--tint:#1d3d34;--warning:#ffae66;--shadow:none}
 body,h1,h3,p{margin:0}
 button,select,input,textarea{font:inherit;color:inherit;background:transparent;border:0;border-radius:9px;min-width:0}
-input,textarea{width:100%;padding:12px;resize:none}
+input:where(:not([type=checkbox],[type=radio])),textarea{width:100%;padding:12px;resize:none}
 input,#answer{border:1px solid var(--line);background:var(--paper)}
 button,select{cursor:pointer;padding:9px 12px;font-weight:500}
 button:hover:enabled,select:hover:enabled{background:var(--line)}

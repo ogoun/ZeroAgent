@@ -47,7 +47,8 @@ window.newProject=async(_,request,choose)=>{
   const dest=add(form,'output');
   function path(){
     const base=parent.value.trim();
-    dest.textContent=base.replace(/[\\/]+$/,'')+(base.includes('\\')?'\\':'/')+name.value.trim();
+    const leaf=name.value.trim();
+    dest.textContent=leaf?base.replace(/[\\/]+$/,'')+(base.includes('\\')?'\\':'/')+leaf:'';
   }
   parent.oninput=name.oninput=path;path();
   const remember=field('Использовать этот каталог по умолчанию','remember',true);

@@ -59,6 +59,7 @@
 .operators .node-list .prefs-actions{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
 .operators .node-list .prefs-actions:not(.node-confirm) button:first-child:not(.revoke){background:var(--tint);border-color:transparent;color:var(--accent)}
 .operators .prefs-list>label,.ssh-install .prefs-list>.prefs-actions{margin-bottom:14px}
+.ssh-install .prefs-list>small:not(:empty){display:block;margin:-4px 0 16px;line-height:1.45}
 .operators .prefs-list>.prefs-actions>select{flex:1 1 130px}
 .operators .prefs-list>strong{display:block;margin-top:18px}
 .operators .prefs-list>.prefs-actions>strong{margin-right:auto}

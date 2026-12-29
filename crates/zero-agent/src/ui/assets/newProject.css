@@ -1,8 +1,22 @@
-.new-project header{display:flex;align-items:center;justify-content:space-between}
-.new-project form,.new-project label{display:grid;gap:6px}
-.new-project form{gap:12px;padding:4px}
+.palette.new-project{width:min(580px,94vw);padding:clamp(14px,3vw,24px);overflow:auto;scroll-padding-block:12px}
+.new-project header{height:auto;justify-content:space-between;padding:0 0 8px}
+.new-project h2{margin:0}
+.new-project header button{font-size:23px;line-height:1;width:44px;height:44px;color:var(--muted)}
+.new-project form,.new-project label{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.new-project form{gap:12px;margin-top:14px}
+.new-project label{font-weight:550}
 .new-project :is(input:not([type=checkbox]),select){width:100%;min-width:0;padding:10px;font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px}
-.new-project label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px;cursor:pointer}
-.new-project output,.new-project small{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
-.new-project :empty:is(small,p){display:none}
+.new-project form :is(input,select),.new-project label:has([type=checkbox]){font-weight:400}
+.new-project output,.new-project small{color:var(--muted);font-size:13px;overflow-wrap:anywhere;margin-top:-5px}
+.new-project :empty:is(small,p,output){display:none}
+.new-project label:has([type=checkbox]){margin-block:-3px}
 .new-project button.primary{min-height:44px}
+.new-project p:not(:empty){margin-top:12px;color:var(--warning)}
+@media(min-width:560px){
+  .new-project form{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;column-gap:16px}
+  .new-project form>:not(label:has(select)){grid-column:1/-1}
+}
+@media(max-height:730px){
+  .palette.new-project{padding-block:12px}
+  .new-project form{gap:10px;margin-top:10px}
+}

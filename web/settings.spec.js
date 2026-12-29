@@ -89,6 +89,15 @@ test('model settings add only a keyless local llama.cpp and select connections b
     const input=dlg.getByLabel('Порт llama.cpp на этом ПК для новых задач');
     const save=dlg.getByText('Применить',{exact:true});
     await edit();
+    for(const [width,height] of [[320,568],[667,375],[1280,800]]){
+      await page.setViewportSize({width,height});
+      const bar=dlg.locator('footer');
+      const buttons=await bar.locator('button').evaluateAll(items=>items.map(b=>b.getBoundingClientRect()));
+      expect(buttons).toHaveLength(3);
+      expect(new Set(buttons.map(b=>b.top)).size).toBe(1);
+      expect(await bar.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&getComputedStyle(el).boxShadow==='none')).toBe(true);
+      await expect(bar.locator('input')).toBeVisible();
+    }
     await input.fill('65536');
     const probe=dlg.getByRole('button',{name:'Проверить llama.cpp'});
     await probe.click();

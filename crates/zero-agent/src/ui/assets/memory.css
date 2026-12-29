@@ -12,7 +12,6 @@
 .zam option{padding:5px}
 .zam{overflow-wrap:anywhere}
 .zam .remember{font-size:14px}
-.zam input[type=checkbox]{width:17px;height:17px;vertical-align:middle;accent-color:var(--accent);margin:0 8px 0 0}
 .zam footer{margin-top:22px;justify-content:flex-end}
 .zam .forget{margin-right:auto}
 @media(max-width:480px){.zam footer button{flex:1;padding:10px 6px}.zam footer .forget{order:1;flex-basis:100%}}

@@ -1,3 +1,13 @@
+/* Keep native options beside their labels and use the whole row as a touch target. */
+input:is([type=checkbox],[type=radio]){width:19px;height:19px;flex:none;margin:0;padding:0;accent-color:var(--accent);cursor:pointer}
+dialog label:not([hidden]):has(>input:is([type=checkbox],[type=radio])){display:flex;align-items:center;gap:10px;justify-content:flex-start;line-height:1.35;min-height:40px;cursor:pointer;overflow-wrap:anywhere}
+dialog label>input:is([type=checkbox],[type=radio]){margin:0;width:19px;height:19px;padding:0}
+@media(pointer:coarse){dialog label:has(>input:is([type=checkbox],[type=radio])){min-height:44px}}
+.palette.prefs footer.prefs-actions:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.palette.prefs footer.prefs-actions button{padding-inline:3px}
+.palette.prefs footer.prefs-actions :is(label,span){grid-column:1/-1}
+.palette.prefs footer span:empty{display:none}
+@media(max-height:460px){.palette.prefs footer.prefs-actions{position:static}}
 /* Size the keyboard shortcut and the project controls before the narrow layout overrides. */
 .shortcut{white-space:nowrap;color:var(--muted);background:var(--side);padding:4px 10px;font-size:18px}
 .shortcut kbd{font-size:12px;vertical-align:middle}
