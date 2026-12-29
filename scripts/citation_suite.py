@@ -205,7 +205,10 @@ def trial(agent, work, port, *, plain=False, discover=False, ui=False):
     task = TASK.removeprefix("/research-with-citations ") if plain else TASK
     if discover:
         task = DISCOVER
-    response, events, pages, search_hits = exercise(agent, work, port, task, ui=ui)
+    # This benchmark checks DuckDuckGo-specific URLs and must only address that provider.
+    response, events, pages, search_hits = exercise(
+        agent, work, port, task, '[web.search]\nprovider="duckduckgo"\n', ui=ui
+    )
     answer = response.stdout.decode("utf8")
     summary = re.search(r"Прочитанных страниц со ссылками в ответе — (\d+)\. Скрыто непроверенных ссылок — (\d+)\.", answer)
     matches = re.search(r"Цитат сверено (\d+) из (\d+)\.", answer)

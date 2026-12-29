@@ -1,6 +1,6 @@
 //! Веб и скиллы в бинарнике (R1-C2, задача 14; D105, D111, D116, D122, D126, D169):
 //! `skills list`, `doctor` с поддельным SearXNG на `127.0.0.1`, набор инструментов run
-//! (DuckDuckGo по умолчанию, свой SearXNG, проект выключает веб), каталог скиллов run
+//! (метапоиск по умолчанию, свой SearXNG, проект выключает веб), каталог скиллов run
 //! (проектные — только у доверенного проекта, событие `skill.catalog`), веб-инструменты
 //! против поддельных сайта и SearXNG (`--web-resolve`, D128) и бюджет описаний набора
 //! standard с вебом и каталогом (D117, D169).
@@ -306,12 +306,12 @@ fn doctor_reports_search() {
         "{out}"
     );
 
-    let out = doctor("doctor-none", "");
+    let out = doctor("doctor-ddg", "[web.search]\nprovider='duckduckgo'");
     assert!(
         out.contains("DuckDuckGo Lite") && out.contains("запрос не отправлялся"),
         "{out}"
     );
-    let out = doctor("doctor-native", "[web.search]\nprovider = \"native\"\n");
+    let out = doctor("doctor-native", "");
     assert!(za_web::NATIVE_HOSTS.iter().all(|h| out.contains(h)));
     assert!(out.contains("запрос не отправлялся"), "{out}");
     assert!(!out.contains("api.firecrawl.dev"));
@@ -348,11 +348,15 @@ fn doctor_reports_search() {
 
 // ---- Набор инструментов run (D105, D111, D131) ----
 
-/// По умолчанию DuckDuckGo, с адресом SearXNG. Хост и хэш отражают выбор.
+/// По умолчанию встроенный метапоиск. Хосты и хэш отражают выбор.
 #[test]
-fn search_defaults_to_public_duckduckgo() {
+fn search_defaults_to_native_and_respects_explicit_providers() {
     let srv = Fake::start(N_CTX, true, answer_only);
-    let e = env_in(GROUP, "no-search", &llama_config(&srv.base));
+    let ddg = format!(
+        "{}\n[web.search]\nprovider='duckduckgo'\n",
+        llama_config(&srv.base)
+    );
+    let e = env_in(GROUP, "ddg-search", &ddg);
     let o = e.run_cmd(&["Вопрос"]);
     assert_eq!(o.code(), Some(0), "{o:?}");
     let names = tool_names(&srv.bodies()[0]);
@@ -370,12 +374,8 @@ fn search_defaults_to_public_duckduckgo() {
         "{loaded:?}"
     );
 
-    let native = format!(
-        "{}\n[web.search]\nprovider = \"native\"\n",
-        llama_config(&srv.base)
-    );
-    let e = env_in(GROUP, "native-search", &native);
-    let o = e.run_cmd(&["Вопрос"]);
+    let e = env_in(GROUP, "native-search", &llama_config(&srv.base));
+    let o = e.run_cmd(&["Найди в интернете документацию Python itertools"]);
     assert_eq!(o.code(), Some(0), "{o:?}");
     let loaded = e.last_audit("policy.").unwrap();
     assert_eq!(
@@ -386,6 +386,11 @@ fn search_defaults_to_public_duckduckgo() {
     assert_ne!(plain, e.snapshot(run_id(&o))["frozen"]["texts_hash"]);
     let body = srv.bodies().last().unwrap().to_string();
     assert!(body.contains("Crossref") && body.contains("GitHub repository search"));
+    let names = tool_names(srv.bodies().last().unwrap());
+    for tool in ["web_search", "web_fetch"] {
+        assert!(names.iter().any(|name| name == tool), "{names:?}");
+    }
+    assert!(!body.contains("api.firecrawl.dev"));
 
     let cfg = format!(
         "{}\n[web.search]\nurl = \"http://127.0.0.1:{}\"\n",

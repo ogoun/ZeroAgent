@@ -30,7 +30,7 @@
 //!
 //! R1-C2 (задача 14): `run` строит сетевой шлюз один раз на процесс и регистрирует
 //! `web_fetch` и `web_search` ([`crate::web`]; веб не выключен глобально или проектом,
-//! поиск — DuckDuckGo Lite или настроенный SearXNG), подключает извлекатель в подпроцессе
+//! поиск — встроенный метапоиск, DuckDuckGo Lite или SearXNG), подключает извлекатель в подпроцессе
 //! ([`crate::extract::RunExtractor`]: PDF в `read` и `web_fetch`, HTML у `web_fetch`) и
 //! каталог скиллов ([`crate::skills::catalog`] после проверки доверия; пустой каталог —
 //! без capability `skills` и `activate_skill`, m7 ревью задачи 13). Resume регистрирует

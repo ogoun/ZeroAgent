@@ -89,7 +89,7 @@ pub struct WebSettings {
     pub requests_per_minute: u32,
     /// Разрешённые порты `web_fetch`, непустой список.
     pub ports: Vec<u16>,
-    /// DuckDuckGo Lite по умолчанию. Явный SearXNG без URL отключает поиск.
+    /// Метапоиск по умолчанию. Явный SearXNG без URL отключает поиск.
     pub search: Option<SearchSettings>,
 }
 
@@ -102,7 +102,7 @@ impl Default for WebSettings {
             max_bytes: d.max_bytes,
             requests_per_minute: d.requests_per_minute,
             ports: d.ports,
-            search: Some(SearchSettings::duckduckgo()),
+            search: Some(SearchSettings::native()),
         }
     }
 }
@@ -116,9 +116,9 @@ pub struct SearchSettings {
 }
 
 impl SearchSettings {
-    fn duckduckgo() -> Self {
+    fn native() -> Self {
         Self {
-            provider: DUCKDUCKGO.into(),
+            provider: NATIVE_SEARCH.into(),
             native: Default::default(),
             url: za_web::duckduckgo_url(),
         }

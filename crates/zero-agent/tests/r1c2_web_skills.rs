@@ -1431,23 +1431,29 @@ fn disabled_web_tool_explains_after_resume() {
 /// При неизменных настройках поиск после паузы доходит до шлюза. Запрещённый
 /// порт не даёт выйти в интернет. Смена поставщика блокирует вызов ещё до сети.
 #[test]
-fn resume_keeps_duckduckgo_and_rejects_switch_to_searxng() {
+fn resume_never_expands_a_single_provider_to_the_new_default() {
     let sx = searx(vec![]);
-    for (name, switch) in [("resume-ddg", false), ("resume-ddg-switch", true)] {
+    for (name, switch) in [
+        ("resume-ddg", None),
+        ("resume-ddg-switch", Some(Some(sx.base.as_str()))),
+        ("resume-ddg-default", Some(None)),
+    ] {
         let srv = Fake::start(N_CTX, true, search_pause_search);
-        let e = env_in(GROUP, name, &web_cfg(&srv.base, &[80], None));
+        let mut original = web_cfg(&srv.base, &[80], None);
+        original.push_str("[web.search]\nprovider='duckduckgo'\n");
+        let e = env_in(GROUP, name, &original);
         let first = e.run(&run_args(&e, &[], &["Найди про tokio"]));
         assert!(result_of(&srv.bodies(), "s1").contains("port 443"));
-        if switch {
+        if let Some(target) = switch {
             std::fs::write(
                 e.home.join("config.toml"),
-                web_cfg(&srv.base, &[80], Some(&sx.base)),
+                web_cfg(&srv.base, &[80], target),
             )
             .unwrap();
         }
         let r = pause_answer_resume(&e, &[], &first);
         assert_eq!(r.code(), Some(0), "{r:?}");
-        let expected = if switch {
+        let expected = if switch.is_some() {
             "web search is not configured since this run started"
         } else {
             "port 443"
@@ -2147,6 +2153,8 @@ fn live_llama_s1() {
             "\n[web.search]\nurl = \"{}\"\n",
             url.trim_end_matches('/')
         ));
+    } else {
+        cfg.push_str("\n[web.search]\nprovider='duckduckgo'\n");
     }
     let e = env_in(GROUP, "live-s1", &cfg);
     let o = e.run_with(

@@ -4,7 +4,7 @@ Accepted on 29 December 2026 for the first stage of the [search plan](../researc
 
 ## Query recipients
 
-Only the global `ZA_HOME/config.toml` can select `[web.search] provider = "native"`. It cannot be combined with `url`. Existing profiles keep their original recipients. With `searxng`, the configured server is the sole recipient. Selecting `off` preserves direct URL fetching. Setting `[web] enabled = false` disables both tools.
+Starting with 0.0.18, new tasks default to `native` when `[web.search]` is absent, including in existing profiles. Use the global `ZA_HOME/config.toml` to select `duckduckgo` for a single public provider. Explicit settings take precedence. An incomplete SearXNG section never selects a public fallback. The `native` provider cannot be combined with `url`. With `searxng`, the configured server is the sole recipient. Selecting `off` preserves direct URL fetching. Setting `[web] enabled = false` disables both tools.
 
 Ordinary `native` searches send the same public query concurrently to the first three recipients below. The [implementation](../../../crates/za-web/src/search/native.rs) supplies the tool description, recipient list for policy checks and the `policy.loaded.search_hosts` audit field. The latter lists configured hosts. The request log records actual calls. A resumed task cannot silently add recipients or start indexing pages.
 

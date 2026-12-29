@@ -835,7 +835,7 @@ max_entries = 1000
 
 ### Web search
 
-DuckDuckGo works without a separate search service. To keep URL fetching but turn off search, select `off` as the provider. Configure rate, port and response size limits for your environment.
+Web search is on by default for new tasks. Ask “Find the Python itertools documentation on the web and verify the link.” No API key or search server is required. With no `[web.search]` section, public queries go to DuckDuckGo Lite, GitHub and Crossref. Keep confidential information out of searches. Check actual requests with `/network`.
 
 ```toml
 [web]
@@ -846,11 +846,12 @@ requests_per_minute = 60
 ports = [80, 443, 8080, 8443]
 
 [web.search]
-provider = "duckduckgo"
-# provider = "off"
+provider = "native"
+# provider = "duckduckgo"   # DuckDuckGo only
+# provider = "off"          # keep web_fetch only
 ```
 
-To try built-in metasearch, replace the `[web.search]` section in the global `ZA_HOME/config.toml` and restart `bfg`. No search server or API keys are required.
+To customize search, edit `[web.search]` in the global `ZA_HOME/config.toml` and restart `bfg`. An explicit provider takes precedence. `[web] enabled = false` disables both web tools. A resumed run cannot send queries to newly added providers. Start a new task after changing providers.
 
 ```toml
 [web.search]
@@ -867,7 +868,7 @@ provider = "native"
 - `registries = true` enables `crates: serde` and `npm: express` for direct queries to the corresponding package registry. Ordinary searches skip these registries.
 - `project_index = true` enables a local index of pages read with `web_fetch` in a trusted project. Use `local: server configuration` to search it without contacting search providers. Ordinary search checks the index if both primary and backup lack web hits. The index stores URLs, timestamps, titles and opening text on disk in your profile, separately from ZeroAIMemory. Changing the project or access policy isolates old entries. See [limits and cleanup](docs/en/adr/0008-native-search.md).
 
-The agent merges duplicates and accounts for spelling, Russian word forms and proximity. `Partial search` identifies unavailable sources. To verify a claim or a current version, open the link with `web_fetch`. To restore the default, keep only `provider = "duckduckgo"` in the section.
+The agent merges duplicates and accounts for spelling, Russian word forms and proximity. `Partial search` identifies unavailable sources. To verify a claim or a current version, open the link with `web_fetch`. To restore the default, remove the entire `[web.search]` section.
 
 If you run your own SearXNG service, replace the search subsection with the following and point the URL at that service. The agent will only query this server, even when it is unavailable.
 

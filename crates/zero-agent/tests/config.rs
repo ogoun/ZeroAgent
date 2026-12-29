@@ -525,7 +525,7 @@ fn web_and_skills_sections_parse() {
             ports: vec![80, 443, 8080, 8443],
             search: Some(zero_agent::config::SearchSettings {
                 native: Default::default(),
-                provider: "duckduckgo".into(),
+                provider: "native".into(),
                 url: za_web::duckduckgo_url(),
             }),
         }
@@ -640,11 +640,21 @@ fn search_provider_defaults_to_searxng() {
     assert_eq!(cfg.web.search.unwrap().provider, "searxng");
 }
 
-/// D122: только явно выбранные публичные получатели, без частного URL.
+/// D122: встроенный поиск по умолчанию без частного URL и опциональных источников.
 #[test]
-fn native_search_requires_explicit_selection_without_a_private_url() {
+fn native_search_is_the_default_without_a_private_url() {
     let config = "[web.search]\nprovider = \"native\"\n";
     let cfg = zero_agent::config::parse_config(config).unwrap();
+    assert_eq!(cfg.web, zero_agent::config::WebSettings::default());
+    for incomplete in ["[web.search]", "[web.search]\nprovider='searxng'"] {
+        assert!(
+            zero_agent::config::parse_config(incomplete)
+                .unwrap()
+                .web
+                .search
+                .is_none()
+        );
+    }
     assert_eq!(cfg.web.search.as_ref().unwrap().provider, "native");
     assert!(
         zero_agent::web::web_config(&cfg.web)
@@ -721,16 +731,19 @@ async fn project_cannot_set_search_url() {
         gw.search_endpoint().map(url::Url::as_str),
         Some("http://127.0.0.1:8888/")
     );
-    // У DuckDuckGo нет исключения D126, что бы ни писал проект.
+    // У публичных поисковиков нет исключения D126, что бы ни писал проект.
     let none = zero_agent::config::parse_config("").unwrap();
     let gw = za_web::WebGateway::new(zero_agent::web::web_config(&none.web)).unwrap();
     assert_eq!(gw.search_endpoint(), None);
-    assert_eq!(none.web.search.as_ref().unwrap().provider, "duckduckgo");
+    assert_eq!(none.web.search.as_ref().unwrap().provider, "native");
     assert_eq!(
         zero_agent::config::parse_config("[web.search]\nprovider='duckduckgo'")
             .unwrap()
-            .web,
-        none.web
+            .web
+            .search
+            .unwrap()
+            .provider,
+        "duckduckgo"
     );
     for name in ["duckduckgo", "off"] {
         let text = format!("[web.search]\nprovider='{name}'\nurl='http://127.0.0.1:8888'");
