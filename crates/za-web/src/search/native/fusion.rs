@@ -12,10 +12,12 @@ struct Candidate {
     hit: SearchHit,
     host: String,
     sources: Vec<&'static str>,
+    already_eligible: bool,
+    votes: BTreeMap<usize, usize>,
     score: usize,
 }
 
-fn identity(link: &str) -> Option<(String, String)> {
+pub(super) fn identity(link: &str) -> Option<(String, String)> {
     let mut url = Url::parse(link).ok()?;
     if !matches!(url.scheme(), "https" | "http")
         || !url.username().is_empty()
@@ -56,14 +58,29 @@ pub(super) fn rank(query: &str, lists: Vec<(Source, Vec<SearchHit>)>) -> Vec<Sea
                     hit,
                     host,
                     sources: Vec::new(),
+                    already_eligible: false,
+                    votes: BTreeMap::new(),
                     score: 0,
                 });
                 candidates.len() - 1
             });
             let c = &mut candidates[index];
-            c.sources.push(source.label());
-            // RRF with k=60, once per engine. Integer arithmetic for stable ties.
-            c.score += 60_000 / (60 + seen.len());
+            if !c.sources.contains(&source.label()) {
+                c.sources.push(source.label());
+            }
+            // Project hits already passed the same evidence check on the full
+            // indexed text. A short displayed excerpt may omit the version.
+            c.already_eligible |= source.general() || source == Source::Project;
+            let vote = 60_000 / (60 + seen.len());
+            let best = c.votes.entry(source.family() as usize).or_default();
+            *best = (*best).max(vote);
+            // A prior read is not a second independent live result.
+            c.score = c
+                .votes
+                .iter()
+                .filter(|(family, _)| c.votes.len() == 1 || **family != Source::Project as usize)
+                .map(|(_, vote)| *vote)
+                .sum();
         }
     }
     let texts: Vec<_> = candidates
@@ -78,9 +95,7 @@ pub(super) fn rank(query: &str, lists: Vec<(Source, Vec<SearchHit>)>) -> Vec<Sea
         .into_iter()
         .zip(scores)
         .zip(&texts)
-        .filter(|((c, s), text)| {
-            c.sources.contains(&Source::DuckDuckGo.label()) || matches(text, *s)
-        })
+        .filter(|((c, s), text)| c.already_eligible || matches(text, *s))
         .map(|(pair, _)| pair)
         .collect();
     let best = eligible

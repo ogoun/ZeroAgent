@@ -314,6 +314,14 @@ fn doctor_reports_search() {
     let out = doctor("doctor-native", "[web.search]\nprovider = \"native\"\n");
     assert!(za_web::NATIVE_HOSTS.iter().all(|h| out.contains(h)));
     assert!(out.contains("запрос не отправлялся"), "{out}");
+    assert!(!out.contains("api.firecrawl.dev"));
+    let out = doctor(
+        "doctor-extended",
+        "[web.search]\nprovider='native'\nfallback='firecrawl'\nregistries=true\n",
+    );
+    for host in ["api.firecrawl.dev", "crates.io", "registry.npmjs.org"] {
+        assert!(out.contains(host), "{out}");
+    }
     let out = doctor("doctor-off", "[web.search]\nprovider = \"off\"\n");
     assert!(out.contains("поиск отключён"), "{out}");
 
@@ -463,6 +471,39 @@ fn search_pause_search(seen: &[Value]) -> Response {
 }
 
 #[test]
+fn resume_does_not_add_a_backup_recipient() {
+    let srv = Fake::start(N_CTX, true, search_pause_search);
+    let cfg = format!(
+        "{}\n[web]\nports=[80]\n[web.search]\nprovider='native'\n",
+        llama_config(&srv.base)
+    );
+    let e = env_in(GROUP, "resume-backup", &cfg);
+    let first = e.run_cmd(&["Найди про tokio"]);
+    assert_eq!(first.code(), Some(3), "{first:?}");
+    let id = support::process::interrupt_id(&first);
+    assert_eq!(e.answer(&id, "да").code(), Some(0));
+    write(
+        &e.home.join("config.toml"),
+        &format!("{cfg}fallback='firecrawl'\n"),
+    );
+    let run = run_id(&first);
+    let r = e.run_cmd(&["--resume", &run.to_string()]);
+    assert_eq!(r.code(), Some(0), "{r:?}");
+    assert_eq!(
+        e.events(run)
+            .into_iter()
+            .filter(|(k, _)| *k == EventKind::WebRequest)
+            .count(),
+        3
+    );
+    assert!(
+        srv.bodies().last().unwrap()["messages"]
+            .to_string()
+            .contains(za_web::SEARCH_UNCONFIGURED)
+    );
+}
+
+#[test]
 fn resuming_private_search_cannot_send_queries_to_new_public_sources() {
     let sx = FakeHttp::start(searx);
     let srv = Fake::start(N_CTX, true, search_pause_search);
@@ -496,6 +537,94 @@ fn resuming_private_search_cannot_send_queries_to_new_public_sources() {
         srv.bodies().last().unwrap()["messages"]
             .to_string()
             .contains(za_web::SEARCH_UNCONFIGURED)
+    );
+}
+
+#[test]
+#[ignore = "fixed public query and two package names, exercises real HTTPS fallback, web_fetch and project index"]
+fn live_native_fallback_and_reopen() {
+    use support::fake_llama::{call_reply_with, spend_of, text_reply_with};
+    const Q: &str = "Документация Python itertools accumulate";
+    let srv = Fake::start(N_CTX, true, |seen| match seen.len() {
+        1 => search_reply(seen, Q),
+        2 => call_reply_with(
+            "f1",
+            "web_fetch",
+            r#"{"url":"https://docs.python.org/3/library/itertools.html","prompt":"itertools.accumulate"}"#,
+            spend_of(seen),
+        ),
+        3 => call_reply_with(
+            "c1",
+            "web_search",
+            r#"{"query":"crates: serde","count":3}"#,
+            spend_of(seen),
+        ),
+        4 => call_reply_with(
+            "n1",
+            "web_search",
+            r#"{"query":"npm: express","count":3}"#,
+            spend_of(seen),
+        ),
+        _ => text_reply_with(&["готово"], spend_of(seen)),
+    });
+    let conf = |url: &str| {
+        format!(
+            "{}\n[web.search]\nprovider='native'\nfallback='firecrawl'\nregistries=true\nproject_index=true\n",
+            llama_config(url)
+        )
+    };
+    let e = env_in(GROUP, "live-fallback", &conf(&srv.base));
+    assert_eq!(e.trust().code(), Some(0));
+    let dir = e.home.join("search");
+    std::fs::create_dir_all(&dir).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    for host in ["lite.duckduckgo.com", "api.crossref.org"] {
+        std::fs::write(
+            dir.join(format!("{host}.until")),
+            (now + 300000).to_le_bytes(),
+        )
+        .unwrap();
+    }
+    let o = e.run_cmd(&["Найди документацию Python"]);
+    assert_eq!(o.code(), Some(0), "{o:?}");
+    let bodies = srv.bodies();
+    let msgs = bodies.last().unwrap()["messages"].as_array().unwrap();
+    let results = msgs
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .map(|m| m["content"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    for r in &results {
+        println!("{}", r.lines().take(6).collect::<Vec<_>>().join("\n"));
+    }
+    assert_eq!(results.len(), 4);
+    assert!(
+        results[0].contains("[Firecrawl]")
+            && results[0].contains("docs.python.org")
+            && results[0].contains("DuckDuckGo: cooldown")
+    );
+    assert!(results[1].contains("accumulate"));
+    assert!(results[2].contains("https://crates.io/crates/serde"));
+    assert!(results[3].contains("https://www.npmjs.com/package/express"));
+    let local = Fake::start(N_CTX, true, |seen| {
+        search_reply(seen, "local: itertools accumulate")
+    });
+    write(&e.home.join("config.toml"), &conf(&local.base));
+    let o = e.run_cmd(&["Найди документацию в проекте"]);
+    assert_eq!(o.code(), Some(0), "{o:?}");
+    let messages = local.bodies().last().unwrap()["messages"].to_string();
+    assert!(
+        messages.contains("[Project]")
+            && messages.contains("itertools.html")
+            && messages.contains("[untrusted content: web]")
+    );
+    assert!(
+        !e.events(run_id(&o))
+            .into_iter()
+            .any(|(k, _)| k == EventKind::WebRequest)
     );
 }
 

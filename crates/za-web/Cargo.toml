@@ -29,6 +29,8 @@ url.workspace = true
 # байт. Разборщика HTML (`htmd`) здесь нет: он только в `za-extract`, в подпроцессе (D127).
 encoding_rs.workspace = true
 rust-stemmers.workspace = true
+httpdate = "1.0.3"
+rusqlite.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 

@@ -15,7 +15,7 @@
 //!   результата меряет слот пакета, а `<` и `>` после экранирования весят по 4 байта.
 
 mod terms;
-pub(crate) use terms::{specialist_matches, term_scores};
+pub(crate) use terms::{index_keys, specialist_matches, term_scores};
 
 use std::ops::Range;
 

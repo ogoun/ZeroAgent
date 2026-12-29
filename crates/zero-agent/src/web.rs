@@ -89,7 +89,11 @@ pub fn web_tools(
     } else if let Some(search) = &settings.search {
         match search.provider.as_str() {
             DUCKDUCKGO => tools.push(za_web::duckduckgo_tool(gw.clone(), extractor)),
-            NATIVE_SEARCH => tools.push(za_web::native_search_tool(gw.clone(), extractor)),
+            NATIVE_SEARCH => tools.push(za_web::native_with_options(
+                gw.clone(),
+                extractor,
+                search.native,
+            )),
             _ => {}
         }
     }
@@ -120,7 +124,7 @@ pub async fn check_search(cfg: &WebSettings) -> Check {
         );
     };
     let shown = if search.provider == NATIVE_SEARCH {
-        za_web::NATIVE_HOSTS.join(", ")
+        search.native.hosts().join(", ")
     } else {
         display_url(search.url.as_str())
     };

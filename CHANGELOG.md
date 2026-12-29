@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+## [0.0.17] - 2026-12-29
+
+- Built-in search combines DuckDuckGo Lite, GitHub and Crossref. It ranks links and passages locally, accounting for Russian word forms, spelling and proximity.
+- Встроенный поиск объединяет результаты DuckDuckGo Lite, GitHub и Crossref. Агент ранжирует ссылки и фрагменты локально с учётом русских словоформ, написания и близости слов.
+- Optional Firecrawl fallback can return links when DuckDuckGo is unavailable. Use `github:`, `papers:`, `crates:` or `npm:` to ask one source. Instances sharing a profile respect provider cooldowns together.
+- Можно включить резервный поиск через Firecrawl на случай недоступности DuckDuckGo. Префиксы `github:`, `papers:`, `crates:` и `npm:` выбирают один источник. Экземпляры с общим профилем согласуют паузы при ограничениях поставщика.
+- An optional project index lets `local:` find previously read pages without contacting search providers. It stores unencrypted excerpts in the profile of a trusted project, separately from ZeroAIMemory. Open the link again to verify current facts.
+- Опциональный индекс проекта позволяет через `local:` искать ранее прочитанные страницы без обращения к поисковикам. Фрагменты хранятся без шифрования в профиле доверенного проекта отдельно от ZeroAIMemory. Для проверки актуальности нужно повторно открыть ссылку.
+- Existing profiles keep their search settings. Enable `provider = "native"` in `[web.search]` to try the new sources. Fallback, package registries and local indexing each require separate opt-in.
+- В существующих профилях сохраняются прежние настройки. Чтобы попробовать новые источники, укажите `provider = "native"` в `[web.search]`. Резервный поиск, реестры пакетов и локальный индекс включаются по отдельности.
+
 ## [0.0.16] - 2026-12-28
 
 - **Projects → All projects** includes folders opened directly with `bfg` or `bfg ui`. The first launch recovers available projects from the local profile’s journals and checks each folder against its project ID.

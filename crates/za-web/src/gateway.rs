@@ -36,8 +36,9 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use reqwest::dns::{Name, Resolve, Resolving};
 use reqwest::header::{
@@ -150,6 +151,9 @@ impl MetricsCollector {
 
 /// Сетевой шлюз: один объект на процесс, в `Arc` (D107). `Send + Sync`.
 pub struct WebGateway {
+    pub(crate) native_slots: [tokio::sync::Mutex<Option<Instant>>; 6],
+    pub(crate) search_dir: Option<PathBuf>,
+    pub(crate) project_index: Option<PathBuf>,
     cfg: WebConfig,
     client: Client,
     /// Резолвер клиента — для тестовых подмен; без признака его держит только клиент.
@@ -167,6 +171,8 @@ pub struct WebGateway {
 
 /// Ответ одного запроса.
 struct Resp {
+    retry_after: Option<Duration>,
+    indexable: bool,
     status: u16,
     /// Абсолютный адрес из `Location` у 301, 302, 303, 307, 308.
     location: Option<Url>,
@@ -215,6 +221,13 @@ enum Robots {
 }
 
 impl WebGateway {
+    /// Paths under the user's protected profile, never supplied by a tool call.
+    pub fn with_search_storage(mut self, profile: PathBuf, index: Option<PathBuf>) -> Self {
+        self.search_dir = Some(profile);
+        self.project_index = index;
+        self
+    }
+
     /// Шлюз с настройками `cfg`; `requests_per_minute` — не меньше 1.
     pub fn new(cfg: WebConfig) -> Result<Self, WebError> {
         if cfg.requests_per_minute == 0 {
@@ -230,6 +243,9 @@ impl WebGateway {
         };
         Ok(Self {
             limiter: RateLimiter::new(cfg.requests_per_minute, cfg.host_interval),
+            search_dir: None,
+            native_slots: Default::default(),
+            project_index: None,
             cfg,
             client,
             #[cfg(feature = "test-hooks")]
@@ -263,7 +279,7 @@ impl WebGateway {
     /// `GET url` до дедлайна вызова. Ошибки — в `Fetched::result`, журнал — всегда.
     pub async fn get(&self, url: &Url, deadline: Instant) -> Fetched {
         let mut log = Vec::new();
-        let result = self.fetch(url, deadline, &mut log, false).await;
+        let result = self.fetch(url, deadline, &mut log, RequestMode::Page).await;
         Fetched {
             result,
             requests: log,
@@ -275,7 +291,25 @@ impl WebGateway {
     pub(crate) async fn public_search(&self, url: &Url, deadline: Instant) -> Fetched {
         let mut requests = Vec::new();
         let deadline = deadline.min(Instant::now() + PROVIDER_TIMEOUT);
-        let result = self.fetch(url, deadline, &mut requests, true).await;
+        let result = self
+            .fetch(url, deadline, &mut requests, RequestMode::PublicSearch)
+            .await;
+        Fetched { result, requests }
+    }
+
+    /// Only this endpoint accepts a public POST. No URLs, headers, arbitrary
+    /// payloads, scrape options or credentials from the model.
+    pub(crate) async fn firecrawl(&self, query: &str, count: u32, deadline: Instant) -> Fetched {
+        let mut requests = Vec::new();
+        let url = Url::parse(FIRECRAWL).expect("fixed URL");
+        let result = self
+            .fetch(
+                &url,
+                deadline,
+                &mut requests,
+                RequestMode::Firecrawl { query, count },
+            )
+            .await;
         Fetched { result, requests }
     }
 
@@ -345,7 +379,7 @@ impl WebGateway {
                 &p.client,
                 &url,
                 PROVIDER_MAX_BYTES,
-                false,
+                RequestMode::Get,
                 deadline,
                 &mut rec,
             )
@@ -360,6 +394,8 @@ impl WebGateway {
         log.push(rec);
         let resp = r?;
         Ok(Body {
+            retry_after: resp.retry_after,
+            indexable: false,
             final_url: url,
             status: resp.status,
             content_type: resp.content_type,
@@ -373,8 +409,9 @@ impl WebGateway {
         start: &Url,
         deadline: Instant,
         log: &mut Vec<NetRequest>,
-        search: bool,
+        mode: RequestMode<'_>,
     ) -> Result<Body, FetchError> {
+        let search = !matches!(mode, RequestMode::Page);
         let mut url = self
             .admit(start)
             .inspect_err(|e| log.push(refused(&shown(start), e)))?;
@@ -397,7 +434,7 @@ impl WebGateway {
                     } else {
                         self.cfg.max_bytes
                     },
-                    !search,
+                    mode,
                     deadline,
                     &mut rec,
                 )
@@ -412,6 +449,8 @@ impl WebGateway {
             let resp = r?;
             let Some(target) = resp.location else {
                 return Ok(Body {
+                    retry_after: resp.retry_after,
+                    indexable: resp.indexable,
                     final_url: url,
                     status: resp.status,
                     content_type: resp.content_type,
@@ -505,7 +544,7 @@ impl WebGateway {
                     &self.client,
                     &url,
                     ROBOTS_MAX_BYTES as u64,
-                    false,
+                    RequestMode::Get,
                     deadline,
                     &mut rec,
                 )
@@ -554,7 +593,7 @@ impl WebGateway {
         client: &Client,
         url: &Url,
         limit: u64,
-        pdf: bool,
+        mode: RequestMode<'_>,
         deadline: Instant,
         rec: &mut NetRequest,
     ) -> Result<Resp, FetchError> {
@@ -562,7 +601,7 @@ impl WebGateway {
             .acquire(url.host_str().unwrap_or_default(), deadline)
             .await?;
         let t0 = Instant::now();
-        let r = exchange(client, url, limit, pdf, deadline, rec).await;
+        let r = exchange(client, url, limit, mode, deadline, rec).await;
         rec.ms = u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX);
         r
     }
@@ -701,9 +740,53 @@ fn with_host(url: &Url, host: &str) -> Option<Url> {
     Some(out)
 }
 
+#[derive(Clone, Copy)]
+enum RequestMode<'a> {
+    Page,
+    Get,
+    PublicSearch,
+    Firecrawl { query: &'a str, count: u32 },
+}
+
+pub(crate) const FIRECRAWL: &str = "https://api.firecrawl.dev/v2/search";
+
+fn retry_after(value: &str, now: SystemTime) -> Option<Duration> {
+    let value = value.trim();
+    let delay = if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
+        Duration::from_secs(value.parse().ok()?)
+    } else {
+        httpdate::parse_http_date(value)
+            .ok()?
+            .duration_since(now)
+            .ok()?
+    };
+    Some(delay.min(Duration::from_secs(86400)))
+}
+
+fn may_index(headers: &HeaderMap) -> bool {
+    !headers.contains_key("set-cookie")
+        && !headers.contains_key("www-authenticate")
+        && !headers.contains_key("x-robots-tag")
+        && headers.get_all("cache-control").iter().all(|v| {
+            v.to_str().is_ok_and(|s| {
+                !s.split(',').any(|part| {
+                    matches!(
+                        part.split('=')
+                            .next()
+                            .unwrap_or("")
+                            .trim()
+                            .to_ascii_lowercase()
+                            .as_str(),
+                        "private" | "no-store" | "no-cache"
+                    )
+                })
+            })
+        })
+}
+
 /// Один обмен: запрос, заголовки, тело до `limit` (см. `WebGateway::request`).
 ///
-/// При `pdf` (страница `web_fetch`, D113) и коде 2xx предел PDF — [`PDF_BODY_LIMIT`] вместо
+/// При `RequestMode::Page` (страница `web_fetch`, D113) и коде 2xx предел PDF — [`PDF_BODY_LIMIT`] вместо
 /// `limit`: обрезанный на `max_bytes` PDF не разобрать (таблица `xref` в конце файла). PDF — по
 /// заголовку `application/pdf`, а без заголовка типа — по сигнатуре в начале тела; её
 /// проверка — один раз, на границе `limit` (D109: других эвристик нет).
@@ -711,16 +794,34 @@ async fn exchange(
     client: &Client,
     url: &Url,
     limit: u64,
-    pdf: bool,
+    mode: RequestMode<'_>,
     deadline: Instant,
     rec: &mut NetRequest,
 ) -> Result<Resp, FetchError> {
-    let mut resp = timeout_at(deadline, client.get(url.clone()).send())
+    let pdf = matches!(mode, RequestMode::Page);
+    let req = match mode {
+        RequestMode::Firecrawl { query, count } => {
+            if url.as_str() != FIRECRAWL {
+                return Err(FetchError::Blocked("unexpected search URL".into()));
+            }
+            rec.method = "POST".into();
+            client
+                .post(url.clone())
+                .json(&serde_json::json!({"query":query,"limit":count}))
+        }
+        _ => client.get(url.clone()),
+    };
+    let mut resp = timeout_at(deadline, req.send())
         .await
         .map_err(|_| FetchError::Timeout)?
         .map_err(|e| send_error(&e))?;
     let status = resp.status().as_u16();
     rec.status = Some(status);
+    let retry_after = resp
+        .headers()
+        .get("retry-after")
+        .and_then(|v| retry_after(v.to_str().ok()?, SystemTime::now()));
+    let indexable = pdf && may_index(resp.headers());
     if matches!(status, 301 | 302 | 303 | 307 | 308)
         && let Some(loc) = resp.headers().get(LOCATION)
     {
@@ -732,10 +833,29 @@ async fn exchange(
         // дальше отвергнет фильтр.
         rec.final_url = Some(shown(&target));
         return Ok(Resp {
+            retry_after,
+            indexable: false,
             status,
             location: Some(target),
             content_type: None,
             bytes: Vec::new(),
+            truncated: false,
+        });
+    }
+    // Error bodies never become search hits. Keep status and Retry-After even
+    // for a compressed quota page or a server that never finishes the body.
+    if matches!(
+        mode,
+        RequestMode::PublicSearch | RequestMode::Firecrawl { .. }
+    ) && matches!(status, 202 | 403 | 429 | 503)
+    {
+        return Ok(Resp {
+            status,
+            retry_after,
+            indexable: false,
+            location: None,
+            content_type: None,
+            bytes: vec![],
             truncated: false,
         });
     }
@@ -787,6 +907,8 @@ async fn exchange(
     }
     rec.bytes = bytes.len() as u64;
     Ok(Resp {
+        retry_after,
+        indexable,
         status,
         location: None,
         content_type,
@@ -1067,5 +1189,40 @@ mod release_tests {
         assert!(release_host(
             &Url::parse("https://release-assets.githubusercontent.com/a?b").unwrap()
         ));
+    }
+}
+
+#[cfg(test)]
+mod search_header_tests {
+    use super::*;
+
+    #[test]
+    fn retry_after_handles_http_dates_and_limits_untrusted_times() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1760000000);
+        let date = httpdate::fmt_http_date(now + Duration::from_secs(125));
+        assert_eq!(retry_after(&date, now), Some(Duration::from_secs(125)));
+        assert_eq!(retry_after(" 98 ", now), Some(Duration::from_secs(98)));
+        assert_eq!(
+            retry_after("999999999999", now),
+            Some(Duration::from_secs(86400))
+        );
+        assert_eq!(retry_after("2.5", now), None);
+        assert_eq!(retry_after("-3", now), None);
+        assert_eq!(retry_after(&date, now + Duration::from_secs(126)), None);
+    }
+
+    #[test]
+    fn private_and_non_cacheable_responses_are_excluded() {
+        let mut h = HeaderMap::new();
+        assert!(may_index(&h));
+        h.append("cache-control", HeaderValue::from_static("public"));
+        assert!(may_index(&h));
+        for v in ["No-Store", "public, no-cache", "Private=\"field\""] {
+            let mut other = h.clone();
+            other.append("cache-control", HeaderValue::from_static(v));
+            assert!(!may_index(&other));
+        }
+        h.insert("set-cookie", HeaderValue::from_static("demo"));
+        assert!(!may_index(&h));
     }
 }

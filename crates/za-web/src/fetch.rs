@@ -335,6 +335,22 @@ async fn fetch(
     let time = deadline.saturating_duration_since(start);
     let tokio_deadline = tokio::time::Instant::from_std(deadline);
     let fetched = gw.get(&url, tokio_deadline).await;
+    let index = gw.project_index.as_ref().and_then(|path| {
+        let body = fetched.result.as_ref().ok()?;
+        (url.query().is_none()
+            && url.scheme() == "https"
+            && body.final_url.query().is_none()
+            && body.final_url.scheme() == "https"
+            && body.final_url.port().is_none())
+        .then(|| {
+            (
+                path.clone(),
+                body.final_url.to_string(),
+                body.indexable && !body.truncated && body.status == 200,
+                body.status,
+            )
+        })
+    });
     let mut out = match fetched.result {
         Ok(body) => {
             let digest = args
@@ -370,6 +386,14 @@ async fn fetch(
     {
         request.readable = true;
     }
+    if let Some((path, url, cacheable, status)) = index {
+        let readable = out.requests.last().is_some_and(|r| r.readable);
+        if matches!(status, 200 | 401 | 403 | 404 | 410) {
+            let page = (cacheable && readable).then(|| crate::index::excerpt(&out.content));
+            let _ = tokio::time::timeout_at(tokio_deadline, crate::index::record(path, url, page))
+                .await;
+        }
+    }
     out
 }
 
@@ -401,6 +425,7 @@ async fn page(
         content_type,
         bytes,
         truncated,
+        ..
     } = body;
     let shown = bytes.len();
     let ok = (200..300).contains(&status);

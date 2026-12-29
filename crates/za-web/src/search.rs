@@ -38,7 +38,7 @@ use crate::{Body, FetchError, PROVIDER_MAX_BYTES, WebGateway};
 mod native;
 #[cfg(feature = "test-hooks")]
 pub use native::benchmark;
-pub use native::{NATIVE_HOSTS, native_search_tool};
+pub use native::{NATIVE_HOSTS, NativeOptions, native_search_tool, native_with_options};
 
 /// Имя инструмента.
 pub const WEB_SEARCH: &str = "web_search";
@@ -247,7 +247,7 @@ pub fn duckduckgo_tool(gw: Arc<WebGateway>, extractor: Arc<dyn Extractor>) -> Ar
 enum Backend {
     Configured(Arc<dyn SearchProvider>),
     DuckDuckGo(Arc<dyn Extractor>),
-    Native(Arc<dyn Extractor>),
+    Native(Arc<native::Native>),
 }
 
 struct WebSearch {
@@ -307,12 +307,12 @@ impl Tool for WebSearch {
     }
 
     /// Правила доменов действуют на публичный поиск. Для своего сервера сохраняется D105.
-    fn subjects(&self, _args: &Value) -> Subjects {
+    fn subjects(&self, args: &Value) -> Subjects {
         Subjects {
             network: true,
             hosts: match self.provider {
                 Backend::DuckDuckGo(_) => vec!["lite.duckduckgo.com".into()],
-                Backend::Native(_) => NATIVE_HOSTS.map(str::to_owned).to_vec(),
+                Backend::Native(ref native) => native.subjects(args),
                 Backend::Configured(_) => Vec::new(),
             },
             ..Subjects::default()
@@ -397,8 +397,8 @@ impl Tool for WebSearch {
                 crate::withdrawn_text(WEB_SEARCH, crate::SEARCH_UNCONFIGURED),
             ),
         ];
-        if matches!(self.provider, Backend::Native(_)) {
-            texts.push(("runtime/web.search.native", native::NOTICE.to_owned()));
+        if let Backend::Native(ref n) = self.provider {
+            texts.push(("runtime/web.search.native", n.notice()));
             texts.push(("runtime/web.search.sources", native::SAMPLE.to_owned()));
         }
         if matches!(self.provider, Backend::DuckDuckGo(_)) {
@@ -443,7 +443,7 @@ async fn search(
     let count = count_of(args.count.as_ref());
     let deadline = tokio::time::Instant::from_std(deadline);
     let (name, fetched) = match &provider {
-        Backend::Native(ex) => return native::search(gw, ex, query, count, deadline, limit).await,
+        Backend::Native(n) => return n.search(gw, query, count, deadline, limit).await,
         Backend::Configured(p) => (
             p.name(),
             gw.get_provider(&p.request(query, count), deadline).await,

@@ -4634,7 +4634,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "serde",
  "serde_json",
@@ -4700,7 +4700,7 @@ dependencies = [
 
 [[package]]
 name = "za-agent"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "blake3",
  "globset",
@@ -4723,7 +4723,7 @@ dependencies = [
 
 [[package]]
 name = "za-core"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "blake3",
  "jiff 0.2.41",
@@ -4746,7 +4746,7 @@ dependencies = [
 
 [[package]]
 name = "za-extract"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "blake3",
  "htmd",
@@ -4759,7 +4759,7 @@ dependencies = [
 
 [[package]]
 name = "za-jail"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "nix",
  "process-wrap",
@@ -4775,7 +4775,7 @@ dependencies = [
 
 [[package]]
 name = "za-llm"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4801,7 +4801,7 @@ dependencies = [
 
 [[package]]
 name = "za-memory"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "axum",
  "globset",
@@ -4825,7 +4825,7 @@ dependencies = [
 
 [[package]]
 name = "za-operator"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -4845,7 +4845,7 @@ dependencies = [
 
 [[package]]
 name = "za-peer"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "futures-util",
  "rustls",
@@ -4862,7 +4862,7 @@ dependencies = [
 
 [[package]]
 name = "za-protocol"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "jiff 0.2.41",
  "serde",
@@ -4872,7 +4872,7 @@ dependencies = [
 
 [[package]]
 name = "za-res"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "jiff 0.2.41",
  "serde",
@@ -4887,15 +4887,15 @@ dependencies = [
 
 [[package]]
 name = "za-secrets"
-version = "0.0.16"
+version = "0.0.17"
 
 [[package]]
 name = "za-shell"
-version = "0.0.16"
+version = "0.0.17"
 
 [[package]]
 name = "za-skills"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "blake3",
  "serde_json",
@@ -4907,7 +4907,7 @@ dependencies = [
 
 [[package]]
 name = "za-store"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "blake3",
  "jiff 0.2.41",
@@ -4924,7 +4924,7 @@ dependencies = [
 
 [[package]]
 name = "za-tools"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "blake3",
  "globset",
@@ -4949,12 +4949,14 @@ dependencies = [
 
 [[package]]
 name = "za-web"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "axum",
  "encoding_rs",
  "http-body",
+ "httpdate",
  "reqwest",
+ "rusqlite",
  "rust-stemmers",
  "serde",
  "serde_json",
@@ -4968,7 +4970,7 @@ dependencies = [
 
 [[package]]
 name = "zero-agent"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -5028,7 +5030,7 @@ dependencies = [
 
 [[package]]
 name = "zero-agent-relay"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "axum",
  "clap",

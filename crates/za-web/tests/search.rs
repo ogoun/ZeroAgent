@@ -30,6 +30,56 @@ use za_web::{FetchError, Fetched, WebConfig, WebGateway, web_fetch_tool, web_sea
 const LONG: Duration = Duration::from_secs(20);
 
 #[tokio::test]
+async fn opt_in_sources_match_the_audit_and_never_fan_out_direct_queries() {
+    let mut cfg = config("http://127.0.0.1:8888/");
+    cfg.ports = vec![80];
+    let gw = Arc::new(WebGateway::new(cfg).unwrap());
+    let ex = Arc::new(za_core::extract::Unavailable);
+    let opts = za_web::NativeOptions {
+        firecrawl: true,
+        registries: true,
+        project_index: true,
+    };
+    let tool = za_web::native_with_options(gw.clone(), ex.clone(), opts);
+    assert_eq!(tool.subjects(&Value::Null).hosts, opts.hosts());
+    let simple = za_web::native_search_tool(gw, ex);
+    for prefix in ["local:", "crates:", "npm:"] {
+        let out = search(&simple, json!({"query":format!("{prefix}example")})).await;
+        assert!(out.is_error && out.requests.is_empty());
+    }
+    let a = json!({"query":"local: private info"});
+    let out = search(&tool, a.clone()).await;
+    assert!(tool.subjects(&a).hosts.is_empty() && out.is_error && out.requests.is_empty());
+    for (q, host) in [
+        ("crates: serde", "crates.io"),
+        ("npm:react", "registry.npmjs.org"),
+        ("papers: Rust", "api.crossref.org"),
+        ("github: Rust", "api.github.com"),
+    ] {
+        let a = json!({"query":q});
+        assert_eq!(tool.subjects(&a).hosts, [host]);
+        let out = search(&tool, a).await;
+        assert_eq!(out.requests.len(), 1, "{out:?}");
+        assert_eq!(url(&out.requests[0].url).host_str(), Some(host));
+    }
+    let a = json!({"query":"ordinary query"});
+    assert_eq!(tool.subjects(&a).hosts.len(), 4);
+    let out = search(&tool, a).await;
+    assert!(
+        out.is_error
+            && out
+                .requests
+                .iter()
+                .any(|r| r.url == "https://api.firecrawl.dev/v2/search")
+    );
+    assert!(
+        out.requests
+            .iter()
+            .all(|r| r.outcome == net_outcome::BLOCKED)
+    );
+}
+
+#[tokio::test]
 async fn native_accounts_for_every_recipient_and_never_uses_private_provider() {
     let mut cfg = config("http://127.0.0.1:8888/");
     cfg.ports = vec![80];

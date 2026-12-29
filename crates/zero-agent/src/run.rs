@@ -916,24 +916,57 @@ async fn wire(
     let web_disabled = crate::web::web_disabled(cfg, prep.project_cfg.as_ref());
     let mut web = Vec::new();
     if web_disabled.is_none() {
-        web = crate::web::web_tools(&Arc::new(gateway(cfg, hooks)?), web_extractor, &cfg.web);
+        let mut gw = gateway(cfg, hooks)?;
+        let frozen_search = snapshot.and_then(|snap| {
+            snap["frozen"]["tools"]
+                .as_array()?
+                .iter()
+                .find(|t| t["name"] == za_web::WEB_SEARCH)
+                .and_then(|t| t["description"].as_str())
+        });
+        if let Some(search) = cfg
+            .web
+            .search
+            .as_ref()
+            .filter(|s| s.provider == crate::config::NATIVE_SEARCH)
+        {
+            // web_fetch remains available when a search provider is withdrawn.
+            // Resuming an older task must not opt its reads into storage.
+            let index = (prep.trusted
+                && search.native.project_index
+                && (snapshot.is_none()
+                    || frozen_search == Some(search.native.description().as_str())))
+            .then(|| {
+                let scope = format!(
+                    "{}:{}:{}:{:?}:{}",
+                    prep.set.hash(),
+                    prep.policy.hash,
+                    cfg.web.robots,
+                    cfg.web.ports,
+                    cfg.web.max_bytes
+                );
+                home.join("projects")
+                    .join(&prep.project_id)
+                    .join("web-index")
+                    .join(format!(
+                        "{}.sqlite3",
+                        blake3::hash(scope.as_bytes()).to_hex()
+                    ))
+            });
+            gw = gw.with_search_storage(home.join("search"), index);
+        }
+        web = crate::web::web_tools(&Arc::new(gw), web_extractor, &cfg.web);
         if let Some(names) = allowed {
             web.retain(|t| names.contains(&t.spec().schema.name));
         }
         // Если убрали URL SearXNG, нельзя незаметно отправить старую задачу
         // во внешний поиск. Новые сеансы получают текущие настройки.
-        if let Some(snap) = snapshot {
+        if snapshot.is_some() {
             // Сверяем полное замороженное описание с получателем. Если старый
             // формат неизвестен, безопаснее оставить поиск выключенным.
-            let description = snap["frozen"]["tools"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|t| t["name"] == za_web::WEB_SEARCH)
-                .and_then(|t| t["description"].as_str());
             web.retain(|t| {
                 t.spec().schema.name != za_web::WEB_SEARCH
-                    || description == Some(t.spec().schema.description.as_str())
+                    || frozen_search == Some(t.spec().schema.description.as_str())
             });
         }
     }

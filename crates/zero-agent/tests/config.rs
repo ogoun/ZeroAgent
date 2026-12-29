@@ -524,6 +524,7 @@ fn web_and_skills_sections_parse() {
             requests_per_minute: 60,
             ports: vec![80, 443, 8080, 8443],
             search: Some(zero_agent::config::SearchSettings {
+                native: Default::default(),
                 provider: "duckduckgo".into(),
                 url: za_web::duckduckgo_url(),
             }),
@@ -654,6 +655,24 @@ fn native_search_requires_explicit_selection_without_a_private_url() {
         zero_agent::config::parse_config(&format!("{config}url = \"http://127.0.0.1:8888\"\n"))
             .is_err()
     );
+}
+
+#[test]
+fn native_search_recipient_changes_are_opt_in() {
+    use zero_agent::config::parse_config;
+    let cfg=parse_config("[web.search]\nprovider='native'\nfallback='firecrawl'\nregistries=true\nproject_index=true").unwrap();
+    let opts = cfg.web.search.unwrap().native;
+    assert!(opts.firecrawl && opts.registries && opts.project_index);
+    assert_eq!(opts.hosts().len(), 6);
+    for (provider, line) in [
+        ("off", "project_index=true"),
+        ("duckduckgo", "fallback='firecrawl'"),
+        ("native", "registries='yes'"),
+        ("searxng", "registries=true"),
+        ("native", "fallback='https://invalid.example/'"),
+    ] {
+        assert!(parse_config(&format!("[web.search]\nprovider='{provider}'\n{line}")).is_err());
+    }
 }
 
 #[test]

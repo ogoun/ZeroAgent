@@ -220,3 +220,118 @@ fn partial_empty_and_unavailable_are_distinct_and_bounded() {
         }
     }
 }
+
+#[test]
+fn fallback_and_registry_inputs_cannot_redirect_requests() {
+    let q = "первая &url=http://localhost";
+    assert_eq!(
+        Source::Firecrawl.url(q, 2).as_str(),
+        crate::gateway::FIRECRAWL
+    );
+    for s in [Source::Crates, Source::Npm, Source::Firecrawl] {
+        let url = s.url(q, 2);
+        assert_eq!(url.host_str(), Some(s.host()));
+        assert_eq!(url.scheme(), "https");
+        if s != Source::Firecrawl {
+            assert_eq!(url.query_pairs().next().unwrap().1, q);
+        }
+    }
+    let body = json!({"success":true,"data":{"web":[
+        {"url":"http://localhost/"},
+        {"url":"https://user@example.com/"},
+        {"url":"https://docs.example/a","title":"Rust\nbook","description":"web"}
+    ]}});
+    let hits = Source::Firecrawl
+        .json(body.to_string().as_bytes(), 5)
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert!(!hits[0].title.contains('\n'));
+    assert!(
+        Source::Firecrawl
+            .json(br#"{"success":false,"error":"do not echo"}"#, 2)
+            .is_err()
+    );
+    let packages = json!({"objects":[{"package":{"name":"@a/b","version":"2.1"}},{"package":{"name":"@a/..","version":"2.1"}},{"package":{"name":"x?y","version":"1"}}]});
+    let hits = Source::Npm
+        .json(packages.to_string().as_bytes(), 5)
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].url, "https://www.npmjs.com/package/@a/b");
+    let hits = Source::Crates
+        .json(br#"{"crates":[{"name":"serde","max_version":"1.0.0"}]}"#, 2)
+        .unwrap();
+    assert_eq!(hits[0].title, "serde 1.0.0");
+}
+
+#[test]
+fn fallback_only_on_empty_or_failed_general_search() {
+    assert!(need_backup(&reply(Source::DuckDuckGo, Err("HTTP 429"))));
+    assert!(need_backup(&reply(Source::DuckDuckGo, Ok(vec![]))));
+    assert!(need_backup(&reply(
+        Source::DuckDuckGo,
+        Ok(vec![hit("javascript:void(0)", "bad")])
+    )));
+    let web = hit("https://docs.example/rust", "Rust");
+    assert!(!need_backup(&reply(
+        Source::DuckDuckGo,
+        Ok(vec![web.clone()])
+    )));
+    let out = combine(
+        "Rust",
+        [
+            reply(Source::DuckDuckGo, Err("HTTP 202")),
+            reply(Source::Firecrawl, Ok(vec![web])),
+        ],
+        5,
+        1024,
+    );
+    assert!(out.content.contains("[Firecrawl]") && !out.is_error);
+    assert!(!out.content.contains("General web unavailable"));
+}
+
+#[test]
+fn related_backends_cannot_outvote_independent_evidence() {
+    let a = hit("https://a.example/", "Rust");
+    let b = hit("https://b.example/", "Rust");
+    let hits = fusion::rank(
+        "Rust",
+        vec![
+            (Source::DuckDuckGo, vec![a.clone(), b.clone()]),
+            (Source::Firecrawl, vec![a.clone()]),
+            (Source::Project, vec![a]),
+            (Source::GitHub, vec![b]),
+        ],
+    );
+    assert_eq!(hits[0].url, "https://b.example/");
+    assert!(hits[1].title.contains("[DuckDuckGo, Firecrawl, Project]"));
+}
+
+#[test]
+fn shared_lease_survives_reopen_without_persisting_queries() {
+    use cooldown::{Lease, pause};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.tmp/search-test")
+        .join(za_protocol::RunId::new().to_string());
+    let s = Source::Firecrawl;
+    let mut lease = Lease::take(&root, s).unwrap();
+    assert_eq!(Lease::take(&root, s).err(), Some("busy"));
+    let delay = pause(s, Some(429), Some(Duration::from_secs(150)), false);
+    assert_eq!(delay.as_secs(), 150);
+    assert_eq!(pause(s, Some(202), None, false).as_secs(), 60);
+    assert_eq!(pause(s, Some(200), None, true).as_secs(), 60);
+    lease.set(delay).unwrap();
+    drop(lease);
+    assert_eq!(Lease::take(&root, s).err(), Some("cooldown"));
+    let other = Source::Npm;
+    Lease::take(&root, other)
+        .unwrap()
+        .set(Duration::ZERO)
+        .unwrap();
+    drop(Lease::take(&root, other).unwrap());
+    for src in [s, other] {
+        let file = root.join(format!("{}.until", src.host()));
+        assert_eq!(std::fs::metadata(&file).unwrap().len(), 8);
+        std::fs::remove_file(file).unwrap();
+    }
+    std::fs::remove_dir(root).unwrap();
+}

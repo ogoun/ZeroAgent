@@ -855,9 +855,19 @@ To try built-in metasearch, replace the `[web.search]` section in the global `ZA
 ```toml
 [web.search]
 provider = "native"
+# Optional, enable each setting separately
+# fallback = "firecrawl"
+# registries = true
+# project_index = true
 ```
 
-**Each query goes to three public services** — DuckDuckGo Lite for web pages, GitHub for public repositories and Crossref for publications. Use only queries suitable for those services. `bfg doctor` lists the recipients without sending a query. The agent merges duplicates, labels the sources and ranks results locally. Exact spellings score higher than Russian word forms. `Partial search` identifies unavailable sources. To verify a claim, open the linked page with `web_fetch`. To return to the default, set `provider = "duckduckgo"`.
+**An ordinary query goes to three public services** — DuckDuckGo Lite for web pages, GitHub for public repositories and Crossref for publications. Use public queries only. Run `bfg doctor` to list all possible recipients without sending a query. To address only one catalog, ask the agent to call `web_search` with `papers: neural networks` or `github: rust async`.
+
+- `fallback = "firecrawl"` also allows [Firecrawl](https://docs.firecrawl.dev/features/search) to receive a query if DuckDuckGo is unavailable or returns no usable links. Keyless access has quotas.
+- `registries = true` enables `crates: serde` and `npm: express` for direct queries to the corresponding package registry. Ordinary searches skip these registries.
+- `project_index = true` enables a local index of pages read with `web_fetch` in a trusted project. Use `local: server configuration` to search it without contacting search providers. Ordinary search checks the index if both primary and backup lack web hits. The index stores URLs, timestamps, titles and opening text on disk in your profile, separately from ZeroAIMemory. Changing the project or access policy isolates old entries. See [limits and cleanup](docs/en/adr/0008-native-search.md).
+
+The agent merges duplicates and accounts for spelling, Russian word forms and proximity. `Partial search` identifies unavailable sources. To verify a claim or a current version, open the link with `web_fetch`. To restore the default, keep only `provider = "duckduckgo"` in the section.
 
 If you run your own SearXNG service, replace the search subsection with the following and point the URL at that service. The agent will only query this server, even when it is unavailable.
 

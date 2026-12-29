@@ -2,13 +2,17 @@ use serde::Deserialize;
 use url::Url;
 
 use super::super::{SNIPPET_MAX_CHARS, SearchHit, TITLE_MAX_CHARS, hit_url, plain};
-use super::NATIVE_HOSTS;
+use super::{FIRECRAWL_HOST, NATIVE_HOSTS, REGISTRIES};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Source {
     DuckDuckGo,
     GitHub,
     Crossref,
+    Firecrawl,
+    Crates,
+    Npm,
+    Project,
 }
 
 impl Source {
@@ -17,6 +21,34 @@ impl Source {
             Self::DuckDuckGo => "DuckDuckGo",
             Self::GitHub => "GitHub",
             Self::Crossref => "Crossref",
+            Self::Firecrawl => "Firecrawl",
+            Self::Crates => "crates.io",
+            Self::Npm => "npm",
+            Self::Project => "Project",
+        }
+    }
+
+    pub(super) fn host(self) -> &'static str {
+        match self {
+            Self::DuckDuckGo | Self::GitHub | Self::Crossref => NATIVE_HOSTS[self as usize],
+            Self::Firecrawl => FIRECRAWL_HOST,
+            Self::Crates => REGISTRIES[0],
+            Self::Npm => REGISTRIES[1],
+            Self::Project => unreachable!("offline index"),
+        }
+    }
+
+    pub(super) fn general(self) -> bool {
+        matches!(self, Self::DuckDuckGo | Self::Firecrawl)
+    }
+
+    /// The fallback's upstreams are not disclosed. Conservatively group it
+    /// with general search. A cached page is evidence of a past read only.
+    pub(super) fn family(self) -> Self {
+        if self.general() {
+            Self::DuckDuckGo
+        } else {
+            self
         }
     }
 
@@ -25,8 +57,12 @@ impl Source {
             Self::DuckDuckGo => "/lite/",
             Self::GitHub => "/search/repositories",
             Self::Crossref => "/works",
+            Self::Crates => "/api/v1/crates",
+            Self::Npm => "/-/v1/search",
+            Self::Firecrawl => return Url::parse(crate::gateway::FIRECRAWL).expect("fixed URL"),
+            Self::Project => unreachable!("offline index"),
         };
-        let host = NATIVE_HOSTS[self as usize];
+        let host = self.host();
         let mut url = Url::parse(&format!("https://{host}{path}")).expect("fixed public source");
         let count = count.to_string();
         match self {
@@ -44,6 +80,17 @@ impl Source {
                     .append_pair("rows", &count)
                     .append_pair("select", "title,URL,publisher");
             }
+            Self::Crates => {
+                url.query_pairs_mut()
+                    .append_pair("q", query)
+                    .append_pair("per_page", &count);
+            }
+            Self::Npm => {
+                url.query_pairs_mut()
+                    .append_pair("text", query)
+                    .append_pair("size", &count);
+            }
+            Self::Firecrawl | Self::Project => unreachable!(),
         }
         url
     }
@@ -70,7 +117,9 @@ impl Source {
         };
         let invalid = "invalid search response";
         let empty = match self {
-            Self::DuckDuckGo => return Err(invalid),
+            Self::DuckDuckGo | Self::Project => return Err(invalid),
+            Self::Firecrawl => return firecrawl(bytes, count),
+            Self::Crates | Self::Npm => return packages(self, bytes, count),
             Self::GitHub => {
                 let page: Page<Repository> = serde_json::from_slice(bytes).map_err(|_| invalid)?;
                 if page.incomplete_results {
@@ -134,4 +183,101 @@ struct Paper {
     #[serde(rename = "URL")]
     url: String,
     publisher: Option<String>,
+}
+
+fn firecrawl(bytes: &[u8], count: u32) -> Result<Vec<SearchHit>, &'static str> {
+    #[derive(Deserialize)]
+    struct Response {
+        success: bool,
+        data: Option<Data>,
+    }
+    #[derive(Deserialize)]
+    struct Data {
+        web: Vec<Row>,
+    }
+    #[derive(Deserialize)]
+    struct Row {
+        url: String,
+        title: Option<String>,
+        description: Option<String>,
+    }
+    let response: Response =
+        serde_json::from_slice(bytes).map_err(|_| "invalid search response")?;
+    if !response.success {
+        return Err("provider rejected search");
+    }
+    let rows = response.data.ok_or("invalid search response")?.web;
+    let mut hits = vec![];
+    for row in rows.iter().take(count as usize) {
+        let Some(url) = hit_url(&row.url) else {
+            continue;
+        };
+        if crate::parse_url(&url).is_err() {
+            continue;
+        }
+        hits.push(SearchHit {
+            title: plain(row.title.as_deref().unwrap_or(&url), TITLE_MAX_CHARS),
+            snippet: plain(
+                row.description.as_deref().unwrap_or_default(),
+                SNIPPET_MAX_CHARS,
+            ),
+            url,
+        });
+    }
+    if !rows.is_empty() && hits.is_empty() {
+        return Err("no usable links");
+    }
+    Ok(hits)
+}
+
+fn packages(source: Source, bytes: &[u8], count: u32) -> Result<Vec<SearchHit>, &'static str> {
+    let invalid = "invalid registry response";
+    let data: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| invalid)?;
+    let npm = source == Source::Npm;
+    let (key, version, base) = if npm {
+        ("objects", "version", "https://www.npmjs.com/package/")
+    } else {
+        ("crates", "max_version", "https://crates.io/crates/")
+    };
+    let rows = data[key].as_array().ok_or(invalid)?;
+    let mut hits = vec![];
+    for row in rows.iter().take(count as usize) {
+        let item = if npm { &row["package"] } else { row };
+        let Some(name) = item["name"].as_str() else {
+            continue;
+        };
+        let valid = |part: &str| {
+            !part.is_empty()
+                && part != "."
+                && part != ".."
+                && part
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+        };
+        if name.len() > 214
+            || !(valid(name)
+                || npm
+                    && name
+                        .strip_prefix('@')
+                        .and_then(|s| s.split_once('/'))
+                        .is_some_and(|(a, b)| valid(a) && valid(b)))
+        {
+            continue;
+        }
+        let Some(v) = item[version].as_str() else {
+            continue;
+        };
+        hits.push(SearchHit {
+            url: format!("{base}{name}"),
+            title: plain(&format!("{name} {v}"), TITLE_MAX_CHARS),
+            snippet: plain(
+                item["description"].as_str().unwrap_or_default(),
+                SNIPPET_MAX_CHARS,
+            ),
+        });
+    }
+    if !rows.is_empty() && hits.is_empty() {
+        return Err("no usable packages");
+    }
+    Ok(hits)
 }

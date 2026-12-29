@@ -1,0 +1,71 @@
+//! Short shared leases in the protected profile. No URLs or queries on disk.
+use std::fs::{File, OpenOptions};
+use std::io::{self, Read, Seek, Write};
+use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use super::{PROVIDER_TIMEOUT, Source};
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+pub(super) fn pause(
+    source: Source,
+    status: Option<u16>,
+    retry: Option<Duration>,
+    captcha: bool,
+) -> Duration {
+    let base = match source {
+        Source::GitHub => Duration::from_millis(6100),
+        Source::Crossref | Source::Crates | Source::Npm => Duration::from_millis(1100),
+        _ => Duration::from_secs(2),
+    };
+    let floor = match status {
+        Some(402) => Duration::from_secs(3600),
+        Some(202 | 403 | 429 | 503) => Duration::from_secs(60),
+        _ if captcha => Duration::from_secs(60),
+        _ => base,
+    };
+    floor.max(retry.unwrap_or_default())
+}
+
+pub(super) struct Lease(File);
+
+impl Lease {
+    pub(super) fn take(dir: &Path, source: Source) -> Result<Self, &'static str> {
+        let unavailable = "cooldown storage unavailable";
+        std::fs::create_dir_all(dir).map_err(|_| unavailable)?;
+        let mut f = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(dir.join(format!("{}.until", source.host())))
+            .map_err(|_| unavailable)?;
+        f.try_lock().map_err(|_| "busy")?;
+        if f.metadata().map_err(|_| unavailable)?.len() != 0 {
+            let mut buf = [0; 8];
+            f.read_exact(&mut buf).map_err(|_| unavailable)?;
+            let until = u64::from_le_bytes(buf);
+            let remaining = until.saturating_sub(now());
+            if remaining > 0 && remaining <= 86_400_000 {
+                return Err("cooldown");
+            }
+        }
+        let mut lease = Self(f);
+        // A killed process leaves a bounded reservation, never a permanent lock.
+        lease.set(PROVIDER_TIMEOUT).map_err(|_| unavailable)?;
+        Ok(lease)
+    }
+
+    pub(super) fn set(&mut self, pause: Duration) -> io::Result<()> {
+        self.0.rewind()?;
+        self.0
+            .write_all(&now().saturating_add(pause.as_millis() as u64).to_le_bytes())?;
+        self.0.flush()
+    }
+}

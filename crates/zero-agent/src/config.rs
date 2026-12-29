@@ -110,6 +110,7 @@ impl Default for WebSettings {
 /// Основной адрес публичного поиска либо адрес своего экземпляра SearXNG.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchSettings {
+    pub native: za_web::NativeOptions,
     pub provider: String,
     pub url: url::Url,
 }
@@ -118,6 +119,7 @@ impl SearchSettings {
     fn duckduckgo() -> Self {
         Self {
             provider: DUCKDUCKGO.into(),
+            native: Default::default(),
             url: za_web::duckduckgo_url(),
         }
     }
@@ -602,6 +604,8 @@ fn parse_ports(v: toml::Value) -> Result<Vec<u16>, AppConfigError> {
 fn parse_search(v: toml::Value) -> Result<Option<SearchSettings>, AppConfigError> {
     let mut provider = SEARXNG.to_owned();
     let mut url = None;
+    let mut native = za_web::NativeOptions::default();
+    let mut native_only = false;
     for (key, value) in table_at("web.search", v)? {
         match key.as_str() {
             "provider" => {
@@ -620,8 +624,47 @@ fn parse_search(v: toml::Value) -> Result<Option<SearchSettings>, AppConfigError
                 provider = p.to_owned();
             }
             "url" => url = Some(parse_search_url(&value)?),
-            other => return Err(unknown_key("web.search", other, "provider или url")),
+            "fallback" => {
+                native_only = true;
+                native.firecrawl = match value.as_str() {
+                    Some("firecrawl") => true,
+                    Some("off") => false,
+                    _ => {
+                        return Err(section_error(
+                            "web.search.fallback",
+                            "ожидается firecrawl или off",
+                        ));
+                    }
+                };
+            }
+            "registries" | "project_index" => {
+                native_only = true;
+                let on = value.as_bool().ok_or_else(|| {
+                    section_error(
+                        "web.search",
+                        "registries и project_index принимают true или false",
+                    )
+                })?;
+                if key == "registries" {
+                    native.registries = on;
+                } else {
+                    native.project_index = on;
+                }
+            }
+            other => {
+                return Err(unknown_key(
+                    "web.search",
+                    other,
+                    "provider, url, fallback, registries или project_index",
+                ));
+            }
         }
+    }
+    if native_only && provider != NATIVE_SEARCH {
+        return Err(section_error(
+            "web.search",
+            "fallback, registries и project_index допустимы только для native",
+        ));
     }
     if provider != SEARXNG {
         if url.is_some() {
@@ -631,6 +674,7 @@ fn parse_search(v: toml::Value) -> Result<Option<SearchSettings>, AppConfigError
             ));
         }
         return Ok((provider != "off").then(|| SearchSettings {
+            native,
             provider,
             url: za_web::duckduckgo_url(),
         }));
@@ -642,7 +686,11 @@ fn parse_search(v: toml::Value) -> Result<Option<SearchSettings>, AppConfigError
         );
         return Ok(None);
     };
-    Ok(Some(SearchSettings { provider, url }))
+    Ok(Some(SearchSettings {
+        provider,
+        url,
+        native,
+    }))
 }
 
 /// Адрес экземпляра поставщика: значение в текст ошибки не попадает (в нём могут быть

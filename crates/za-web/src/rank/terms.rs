@@ -112,6 +112,16 @@ fn fold(word: &str) -> Cow<'_, str> {
     }
 }
 
+pub(crate) fn index_keys(text: &str) -> impl Iterator<Item = String> + '_ {
+    let mut seen = BTreeSet::new();
+    tokens(text)
+        .filter(|word| word.len() <= 96)
+        .map(str::to_lowercase)
+        .filter(|s| useful(s))
+        .map(|s| key(&fold(&s)).into_owned())
+        .filter(move |s| seen.insert(s.clone()))
+}
+
 #[derive(Default)]
 struct Term {
     exact: BTreeSet<String>,

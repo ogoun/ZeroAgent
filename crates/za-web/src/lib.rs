@@ -27,6 +27,7 @@ mod addr;
 mod convert;
 mod fetch;
 mod gateway;
+mod index;
 mod limit;
 mod otlp;
 mod rank;
@@ -49,8 +50,8 @@ pub use robots::{ROBOTS_MAX_BYTES, ROBOTS_MAX_RULES, robots_allows};
 #[cfg(feature = "test-hooks")]
 pub use search::benchmark;
 pub use search::{
-    DUCKDUCKGO_NOTICE, NATIVE_HOSTS, SearchHit, SearchProvider, Searxng, WEB_SEARCH,
-    duckduckgo_tool, duckduckgo_url, native_search_tool, web_search_tool,
+    DUCKDUCKGO_NOTICE, NATIVE_HOSTS, NativeOptions, SearchHit, SearchProvider, Searxng, WEB_SEARCH,
+    duckduckgo_tool, duckduckgo_url, native_search_tool, native_with_options, web_search_tool,
 };
 use za_core::NetRequest;
 
@@ -126,6 +127,9 @@ pub struct Fetched {
 /// Ответ сервера (любой код, кроме исполненного редиректа).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Body {
+    pub retry_after: Option<Duration>,
+    /// False for private responses, no-store, no-cache or Set-Cookie.
+    pub indexable: bool,
     /// Адрес последнего запроса (после редиректов на тот же хост).
     pub final_url: url::Url,
     pub status: u16,
