@@ -81,7 +81,13 @@ async fn execute(ssh: &client::Handle<Host>, os: Target, change: Change) -> Resu
         Target::Windows => "powershell.exe -NoProfile -NonInteractive -Command -",
     };
     ch.exec(true, shell).await.map_err(|_| Failure::Autostart)?;
-    ch.data(command.replace("\r\n", "\n").as_bytes())
+    let mut script = command.replace("\r\n", "\n");
+    if matches!(os, Target::Windows) {
+        // -Command - needs a blank line to execute a multiline block on stdin.
+        // Each successful script exits explicitly.
+        script.push_str("\nexit 1\n");
+    }
+    ch.data(script.as_bytes())
         .await
         .map_err(|_| Failure::Autostart)?;
     ch.eof().await.map_err(|_| Failure::Autostart)?;

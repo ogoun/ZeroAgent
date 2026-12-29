@@ -29,6 +29,8 @@ jobs:
       - run: python -B crates/zero-markdown/test_check.py
       - name: Размер встроенного интерфейса
         run: node web/check-size.mjs
+      - name: Check Relay replacement and rollback with simulated services
+        run: python -B -X utf8 scripts/test_relay_update.py
       - name: Validate release staging with ephemeral signing identities
         run: python -B -X utf8 -m unittest discover -s scripts -p test_release_bundle.py
       - name: Проверка эталонной трассы и её искажений
