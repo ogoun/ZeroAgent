@@ -46,9 +46,11 @@ pub use limit::RateLimiter;
 pub use otlp::MetricSample;
 pub use rank::rank_passages;
 pub use robots::{ROBOTS_MAX_BYTES, ROBOTS_MAX_RULES, robots_allows};
+#[cfg(feature = "test-hooks")]
+pub use search::benchmark;
 pub use search::{
-    DUCKDUCKGO_NOTICE, SearchHit, SearchProvider, Searxng, WEB_SEARCH, duckduckgo_tool,
-    duckduckgo_url, web_search_tool,
+    DUCKDUCKGO_NOTICE, NATIVE_HOSTS, SearchHit, SearchProvider, Searxng, WEB_SEARCH,
+    duckduckgo_tool, duckduckgo_url, native_search_tool, web_search_tool,
 };
 use za_core::NetRequest;
 

@@ -5,8 +5,10 @@
 //! против поддельных сайта и SearXNG (`--web-resolve`, D128) и бюджет описаний набора
 //! standard с вебом и каталогом (D117, D169).
 //!
-//! Настоящий интернет не используется: все серверы — на `127.0.0.1` в процессе теста.
+//! По умолчанию все серверы на `127.0.0.1` в процессе теста. Живые проверки помечены `ignore`.
 
+#[path = "skills/evaluation.rs"]
+mod evaluation;
 mod support;
 
 use std::path::Path;
@@ -309,6 +311,9 @@ fn doctor_reports_search() {
         out.contains("DuckDuckGo Lite") && out.contains("запрос не отправлялся"),
         "{out}"
     );
+    let out = doctor("doctor-native", "[web.search]\nprovider = \"native\"\n");
+    assert!(za_web::NATIVE_HOSTS.iter().all(|h| out.contains(h)));
+    assert!(out.contains("запрос не отправлялся"), "{out}");
     let out = doctor("doctor-off", "[web.search]\nprovider = \"off\"\n");
     assert!(out.contains("поиск отключён"), "{out}");
 
@@ -356,6 +361,23 @@ fn search_defaults_to_public_duckduckgo() {
         loaded.payload["search_host"], "lite.duckduckgo.com",
         "{loaded:?}"
     );
+
+    let native = format!(
+        "{}\n[web.search]\nprovider = \"native\"\n",
+        llama_config(&srv.base)
+    );
+    let e = env_in(GROUP, "native-search", &native);
+    let o = e.run_cmd(&["Вопрос"]);
+    assert_eq!(o.code(), Some(0), "{o:?}");
+    let loaded = e.last_audit("policy.").unwrap();
+    assert_eq!(
+        loaded.payload["search_hosts"],
+        serde_json::json!(za_web::NATIVE_HOSTS)
+    );
+    assert!(loaded.payload["search_host"].is_null());
+    assert_ne!(plain, e.snapshot(run_id(&o))["frozen"]["texts_hash"]);
+    let body = srv.bodies().last().unwrap().to_string();
+    assert!(body.contains("Crossref") && body.contains("GitHub repository search"));
 
     let cfg = format!(
         "{}\n[web.search]\nurl = \"http://127.0.0.1:{}\"\n",
@@ -438,6 +460,105 @@ fn search_pause_search(seen: &[Value]) -> Response {
         2 => call_reply("s2", "web_search", "{\"query\":\"tokio join\"}"),
         _ => text_reply(&["готово"]),
     }
+}
+
+#[test]
+fn resuming_private_search_cannot_send_queries_to_new_public_sources() {
+    let sx = FakeHttp::start(searx);
+    let srv = Fake::start(N_CTX, true, search_pause_search);
+    let cfg = format!(
+        "{}\n[web.search]\nurl = \"{}\"\n",
+        llama_config(&srv.base),
+        sx.base
+    );
+    let e = env_in(GROUP, "resume-private-to-native", &cfg);
+    let first = e.run_cmd(&["Найди про tokio"]);
+    assert_eq!(first.code(), Some(3), "{first:?}");
+    let id = support::process::interrupt_id(&first);
+    assert_eq!(e.answer(&id, "да").code(), Some(0));
+    let next = format!(
+        "{}\n[web]\nports = [80]\n[web.search]\nprovider = \"native\"\n",
+        llama_config(&srv.base)
+    );
+    write(&e.home.join("config.toml"), &next);
+    let run = run_id(&first);
+    let r = e.run_cmd(&["--resume", &run.to_string()]);
+    assert_eq!(r.code(), Some(0), "{r:?}");
+    assert_eq!(sx.requests().len(), 1);
+    assert_eq!(
+        e.events(run)
+            .into_iter()
+            .filter(|(k, _)| *k == EventKind::WebRequest)
+            .count(),
+        1
+    );
+    assert!(
+        srv.bodies().last().unwrap()["messages"]
+            .to_string()
+            .contains(za_web::SEARCH_UNCONFIGURED)
+    );
+}
+
+#[test]
+#[ignore = "live public API requests with a fixed, non-private query"]
+fn live_native_search() {
+    const QUERY: &str = "Rust programming language";
+    probe_native("native-live-public", QUERY, |seen| {
+        search_reply(seen, QUERY)
+    });
+}
+
+#[test]
+#[ignore = "live public API requests with a fixed Russian query"]
+fn live_russian_search() {
+    const QUERY: &str = "Настройка сервера PostgreSQL";
+    probe_native("native-live-ru", QUERY, |seen| search_reply(seen, QUERY));
+}
+
+fn search_reply(seen: &[Value], query: &str) -> Response {
+    if seen.len() == 1 {
+        let args = serde_json::json!({"query":query,"count":5});
+        call_reply("s1", "web_search", &args.to_string())
+    } else {
+        text_reply(&["готово"])
+    }
+}
+
+fn probe_native(name: &str, query: &str, chat: support::fake_llama::ChatHandler) {
+    let srv = Fake::start(N_CTX, true, chat);
+    let cfg = format!(
+        "{}\n[web.search]\nprovider = \"native\"\n",
+        llama_config(&srv.base)
+    );
+    let e = env_in(GROUP, name, &cfg);
+    let o = e.run_cmd(&[&format!("Найди {query}")]);
+    assert_eq!(o.code(), Some(0), "{o:?}");
+    let calls = srv.bodies();
+    let response = calls[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "tool")
+        .unwrap()["content"]
+        .as_str()
+        .unwrap();
+    let requests = e
+        .events(run_id(&o))
+        .into_iter()
+        .filter(|(k, _)| *k == EventKind::WebRequest)
+        .count();
+    println!("Requests incl. robots.txt: {requests}");
+    for line in response
+        .lines()
+        .filter(|s| s.starts_with("Partial search.") || s.starts_with("Search "))
+    {
+        println!("{line}");
+    }
+    assert!(requests >= 3);
+    assert!(
+        response.contains("[untrusted content: web]") && response.contains("https://"),
+        "{response}"
+    );
 }
 
 /// I1 ревью задачи 14: `[web.search] url` сменили во время паузы на другой хост — resume

@@ -135,6 +135,9 @@ grep-regex = "=0.1.14"
 # Только тип `LineTerminator`: CRLF у поиска и выражения `search` должен совпадать (`$` перед
 # `\r\n` в файлах Windows). Крейт и так приходит через `grep-searcher`, новых крейтов не добавляет.
 grep-matcher = "=0.1.9"
+# Совпадения русских словоформ в za-web. Snowball, MIT, та же версия, что в
+# ZeroAIMemory. Зависимости serde и serde_derive уже в Cargo.lock.
+rust-stemmers = "=1.2.0"
 # Унифицированный diff результата `edit` и сходство участков в подсказке «closest region»
 # (`za-tools`, R1-C1 D73, D88, Ruling 6/similar). Версия — та, что в локальном реестре
 # cargo; только функция `text`, без `unicode`, `bytes` и `inline`. Зависимостей нет;

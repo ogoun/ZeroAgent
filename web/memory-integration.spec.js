@@ -347,6 +347,62 @@ test('real server: a final task receipt keeps history for the next independent a
   });
 });
 
+test('real server: reuse fetched search sources in an independent profile', async({page},info)=>{
+  test.skip(process.env.BFG_SEARCH_EVAL !== 'verify','Reads two fixed public documentation URLs');
+  test.setTimeout(120000);
+  const docs = [
+    ['https://www.postgresql.org/docs/current/runtime-config.html','Setting Parameters'],
+    ['https://docs.python.org/ru/3/tutorial/errors.html','ZeroDivisionError'],
+  ];
+  await isolatedMemory(info, async({api,path,memory})=>{
+    const title='SearchTrail documentation check';
+    const read=new Set();
+    let id;
+    for (const phase of ['capture','recall']) {
+      const seen=[];
+      await withLocalModel(page,info,(messages,res)=>{
+        const n=seen.push(messages.findLast(m=>m.role==='tool')?.content || '');
+        const call=(name,args)=>({index:0,id:'case'+n,type:'function',function:{name,arguments:JSON.stringify(args)}});
+        if(phase==='capture'){
+          if(n>1 && n<=3 && seen[n-1].includes(docs[n-2][1]) && seen[n-1].includes('[untrusted content: web]'))
+            read.add(docs[n-2][0]);
+          if(n<=2)return call('web_fetch',{url:docs[n-1][0],prompt:docs[n-1][1]});
+          if(n===3 && read.size===2)return call('memory_log',{
+            kind:'insight',title,body:docs.map(([url,term])=>term+' '+url).join('\n'),
+            data:{kind:'experiment',experiment:{result:'confirmed'}},
+          });
+        }else{
+          if(n===1)return call('memory_search',{query:'SearchTrail',kinds:['insight']});
+          if(n===2 && seen[1].includes(id))return call('memory_read',{id});
+        }
+        complete(res);
+      },async({ready})=>{
+        const input=page.getByLabel('Задача',{exact:true});
+        const send=async text=>{await input.fill(text);await input.press('Enter')};
+        await send('/memory full');
+        await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+        await ready();
+        await send(phase==='capture'?'Check both documentation pages and save a SearchTrail insight':'Recall the SearchTrail references');
+        await expect.poll(()=>seen.length,{timeout:60000}).toBeGreaterThanOrEqual(3);
+        await ready();
+        if(phase==='capture'){
+          expect(read.size,seen.map(s=>s.slice(0,160)).join('\n')).toBe(2);
+          const entry=(await (await api(path+'?kind=insight')).json()).items.find(row=>row.title===title);
+          expect(entry,seen[3]).toBeDefined();
+          expect(entry.data.origin).toMatchObject({source_kind:'web',tainted:true});
+          id='i:'+entry.id;
+        }else{
+          expect(seen[1]).toContain(id);
+          for(const [url,term] of docs){
+            expect(seen[2]).toContain(url);
+            expect(seen[2]).toContain(term);
+          }
+        }
+      },{script:true,memory,home:info.outputPath(phase+'-home'),cwd:info.outputPath(phase+'-project')});
+    }
+  });
+});
+
 test('real server: one assignment, lost PATCH reply, duplicate log and completion',async({page},info)=>{
   test.setTimeout(90000);
   await isolatedMemory(info, async({api,path,memory})=>{

@@ -1,11 +1,10 @@
 //! Ранжирование абзацев длинной страницы по запросу `web_fetch(url, prompt)` (R1-C2 D110,
 //! preflight 5.3). Без модели (MDL-014 — R4): совпадение слов.
 //!
-//! - **Слова:** `za_core::text::words` — нижний регистр, буквы и цифры, длина от 3 символов,
-//!   без 40 стоп-слов (тот же разбор у роутера карточек скиллов, D119).
+//! - **Слова:** тот же разбор, что у метапоиска. Точные совпадения важнее словоформ.
 //! - **Отрывки:** абзацы (серии непустых строк); абзац больше доли совпадений режется по
 //!   строкам, строка больше неё — по границе символа.
-//! - **Выборка по совпадениям:** отрывки с общими словами по убыванию их числа (при равенстве —
+//! - **Выборка по совпадениям:** важнее редкие слова запроса и близкие совпадения (при равенстве —
 //!   раньше в тексте), пока помещаются в 60 % бюджета. Отрывки без общих слов в неё не входят.
 //! - **Голова страницы** (первые [`HEAD_LINES`] строк): без совпадений вовсе — только она (в
 //!   пределах бюджета); иначе — её ещё не взятые отрывки, если они целиком помещаются в
@@ -15,10 +14,12 @@
 //! - **Бюджет** — в байтах текста после `escape_untrusted` (I2 ревью задачи 8): так длину
 //!   результата меряет слот пакета, а `<` и `>` после экранирования весят по 4 байта.
 
-use std::collections::BTreeSet;
+mod terms;
+pub(crate) use terms::{specialist_matches, term_scores};
+
 use std::ops::Range;
 
-use za_core::text::{escaped_char_len, escaped_len, words};
+use za_core::text::{escaped_char_len, escaped_len};
 
 /// Голова страницы — столько первых строк (D110).
 const HEAD_LINES: usize = 20;
@@ -33,14 +34,10 @@ pub fn rank_passages(text: &str, prompt: &str, budget_bytes: usize) -> String {
     if escaped_len(text) <= budget_bytes {
         return text.to_string();
     }
-    let query: BTreeSet<String> = words(prompt).collect();
     let match_budget = budget_bytes * MATCH_SHARE_PERCENT / 100;
     let head_budget = budget_bytes - match_budget;
     let pieces = passages(text, match_budget.saturating_sub(SEP.len()).max(1));
-    let scores: Vec<usize> = pieces
-        .iter()
-        .map(|r| common(&text[r.clone()], &query))
-        .collect();
+    let scores = term_scores(prompt, pieces.iter().map(|r| &text[r.clone()]));
 
     let mut order: Vec<usize> = (0..pieces.len()).filter(|&i| scores[i] > 0).collect();
     order.sort_by(|&a, &b| scores[b].cmp(&scores[a]).then(a.cmp(&b)));
@@ -85,20 +82,6 @@ pub fn rank_passages(text: &str, prompt: &str, budget_bytes: usize) -> String {
         .map(|r| &text[r.clone()])
         .collect::<Vec<_>>()
         .join(SEP)
-}
-
-/// Число разных слов запроса в отрывке.
-fn common(piece: &str, query: &BTreeSet<String>) -> usize {
-    if query.is_empty() {
-        return 0;
-    }
-    let mut seen = BTreeSet::new();
-    for w in words(piece) {
-        if query.contains(&w) {
-            seen.insert(w);
-        }
-    }
-    seen.len()
 }
 
 /// Конец головы страницы: конец строки [`HEAD_LINES`] (без перевода строки) или конец текста.

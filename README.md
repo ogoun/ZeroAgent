@@ -850,7 +850,16 @@ provider = "duckduckgo"
 # provider = "off"
 ```
 
-If you run your own SearXNG service, replace the search subsection with the following and point the URL at that service.
+To try built-in metasearch, replace the `[web.search]` section in the global `ZA_HOME/config.toml` and restart `bfg`. No search server or API keys are required.
+
+```toml
+[web.search]
+provider = "native"
+```
+
+**Each query goes to three public services** — DuckDuckGo Lite for web pages, GitHub for public repositories and Crossref for publications. Use only queries suitable for those services. `bfg doctor` lists the recipients without sending a query. The agent merges duplicates, labels the sources and ranks results locally. Exact spellings score higher than Russian word forms. `Partial search` identifies unavailable sources. To verify a claim, open the linked page with `web_fetch`. To return to the default, set `provider = "duckduckgo"`.
+
+If you run your own SearXNG service, replace the search subsection with the following and point the URL at that service. The agent will only query this server, even when it is unavailable.
 
 ```toml
 [web.search]

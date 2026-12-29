@@ -160,11 +160,7 @@ fn readme_context_example_is_valid() {
 #[test]
 fn readme_web_and_skills_examples_are_valid() {
     let readme = include_str!("../../../README.md").replace("\r\n", "\n");
-    for head in [
-        "```toml\n[web]",
-        "```toml\n[web.search]",
-        "```toml\n[skills]",
-    ] {
+    for head in ["```toml\n[web]", "```toml\n[skills]"] {
         let start = readme
             .find(head)
             .unwrap_or_else(|| panic!("пример {head} в README"));
@@ -178,12 +174,33 @@ fn readme_web_and_skills_examples_are_valid() {
         zero_agent::config::validate(&cfg).unwrap();
         if head.ends_with("[web]") {
             assert_eq!(cfg.web, zero_agent::config::WebSettings::default());
-        } else if head.ends_with("[web.search]") {
-            assert_eq!(cfg.web.search.unwrap().provider, "searxng");
         } else {
             assert_eq!(cfg.skills.max_entries, 1000);
             assert_eq!(cfg.skills.dirs.len(), 1);
         }
+    }
+}
+
+#[test]
+fn both_readmes_show_the_two_alternative_search_configurations() {
+    for readme in [
+        include_str!("../../../README.md"),
+        include_str!("../../../README.ru.md"),
+    ] {
+        let text = readme.replace("\r\n", "\n");
+        let mut providers = Vec::new();
+        for body in text
+            .split("```toml\n")
+            .skip(1)
+            .filter(|s| s.starts_with("[web.search]"))
+        {
+            let (snippet, _) = body.split_once("```").unwrap();
+            let cfg = zero_agent::config::parse_config(snippet).unwrap();
+            zero_agent::config::validate(&cfg).unwrap();
+            providers.push(cfg.web.search.unwrap().provider);
+        }
+        providers.sort();
+        assert_eq!(providers, ["native", "searxng"]);
     }
 }
 
@@ -622,7 +639,23 @@ fn search_provider_defaults_to_searxng() {
     assert_eq!(cfg.web.search.unwrap().provider, "searxng");
 }
 
-/// D122: поставщик, кроме `searxng`, — ошибка `unknown search provider <x>` с путём поля.
+/// D122: только явно выбранные публичные получатели, без частного URL.
+#[test]
+fn native_search_requires_explicit_selection_without_a_private_url() {
+    let config = "[web.search]\nprovider = \"native\"\n";
+    let cfg = zero_agent::config::parse_config(config).unwrap();
+    assert_eq!(cfg.web.search.as_ref().unwrap().provider, "native");
+    assert!(
+        zero_agent::web::web_config(&cfg.web)
+            .search_endpoint
+            .is_none()
+    );
+    assert!(
+        zero_agent::config::parse_config(&format!("{config}url = \"http://127.0.0.1:8888\"\n"))
+            .is_err()
+    );
+}
+
 #[test]
 fn unknown_search_provider_rejected() {
     let e = zero_agent::config::parse_config(

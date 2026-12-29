@@ -107,7 +107,7 @@ impl Default for WebSettings {
     }
 }
 
-/// Встроенный адрес DuckDuckGo либо адрес своего экземпляра SearXNG.
+/// Основной адрес публичного поиска либо адрес своего экземпляра SearXNG.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchSettings {
     pub provider: String,
@@ -124,6 +124,7 @@ impl SearchSettings {
 }
 
 pub const DUCKDUCKGO: &str = "duckduckgo";
+pub const NATIVE_SEARCH: &str = "native";
 pub const SEARXNG: &str = "searxng";
 
 /// Раздел `[skills]` (D114, D122): `enabled = false` — каталога нет (ни `activate_skill`,
@@ -607,12 +608,12 @@ fn parse_search(v: toml::Value) -> Result<Option<SearchSettings>, AppConfigError
                 let Some(p) = value.as_str() else {
                     return Err(section_error("web.search.provider", "ожидается строка"));
                 };
-                if !matches!(p, SEARXNG | DUCKDUCKGO | "off") {
+                if !matches!(p, SEARXNG | DUCKDUCKGO | NATIVE_SEARCH | "off") {
                     let shown = shown_key(p).unwrap_or("(имя не показано)");
                     return Err(section_error(
                         "web.search.provider",
                         format!(
-                            "unknown search provider {shown}; допустимы {DUCKDUCKGO}, {SEARXNG} и off"
+                            "unknown search provider {shown}; допустимы {DUCKDUCKGO}, {NATIVE_SEARCH}, {SEARXNG} и off"
                         ),
                     ));
                 }
@@ -629,7 +630,10 @@ fn parse_search(v: toml::Value) -> Result<Option<SearchSettings>, AppConfigError
                 "адрес задаётся только для searxng",
             ));
         }
-        return Ok((provider == DUCKDUCKGO).then(SearchSettings::duckduckgo));
+        return Ok((provider != "off").then(|| SearchSettings {
+            provider,
+            url: za_web::duckduckgo_url(),
+        }));
     }
     let Some(url) = url else {
         tracing::warn!(

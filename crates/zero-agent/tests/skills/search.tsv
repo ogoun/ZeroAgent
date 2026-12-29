@@ -1,0 +1,20 @@
+docs	postgresql.org/docs/|postgrespro.ru/docs/	Параметры настройки сервера PostgreSQL	PostgreSQL server configuration parameters
+docs	docs.python.org/	Документация Python обработка исключений	Python exception handling documentation
+docs	doc.rust-lang.org/	Правила заимствования в Rust	Rust borrowing rules
+docs	kubernetes.io/docs/	Настройка проверок готовности Kubernetes	Kubernetes readiness probe configuration
+docs	nginx.org/	Модуль проксирования nginx документация	nginx proxy module documentation
+versions	pypi.org/project/requests/|github.com/psf/requests	Версии пакета requests PyPI	requests package versions PyPI
+versions	crates.io/crates/serde|docs.rs/serde|github.com/serde-rs/serde	Версии serde для Rust	serde versions for Rust
+versions	npmjs.com/package/typescript|github.com/microsoft/typescript	Версия пакета TypeScript в npm	TypeScript package version on npm
+versions	packages.debian.org/|tracker.debian.org/pkg/curl	Версия пакета curl в Debian	curl package version Debian
+versions	pypi.org/project/numpy/|numpy.org/|github.com/numpy/numpy	Релиз NumPy 2.0	NumPy 2.0 release
+facts	bipm.org/	Определение секунды в СИ BIPM	BIPM SI definition of second
+facts	iau.org/|science.nasa.gov/	Почему Плутон карликовая планета	Why Pluto is a dwarf planet
+facts	unicode.org/	Стандарт Юникод нормализация текста	Unicode standard text normalization
+facts	rfc-editor.org/rfc/rfc9110|datatracker.ietf.org/doc/	Семантика HTTP RFC 9110	HTTP semantics RFC 9110
+facts	w3.org/TR/|whatwg.org/	Стандарт кодировки UTF-8 WHATWG	WHATWG encoding standard UTF-8
+recent	kernel.org/	Последняя стабильная версия ядра Linux	Latest stable Linux kernel
+recent	python.org/downloads/|blog.python.org/	Последний выпуск Python	Latest Python release
+recent	blog.rust-lang.org/|rust-lang.org/	Новая стабильная версия Rust	Latest stable Rust version
+recent	nodejs.org/	Текущая версия Node.js LTS	Current Node.js LTS version
+recent	postgresql.org/	Последние новости о выпусках PostgreSQL	Latest PostgreSQL release news

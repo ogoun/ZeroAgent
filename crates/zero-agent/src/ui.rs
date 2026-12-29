@@ -1050,7 +1050,9 @@ fn inner_routes(app: Shared) -> Router {
                     concat!(
                         include_str!("ui/assets/licenses.txt"),
                         "\n",
-                        include_str!("ui/markdown-notices.txt")
+                        include_str!("ui/markdown-notices.txt"),
+                        "\n",
+                        include_str!("ui/search-notices.txt")
                     ),
                 )
             }),

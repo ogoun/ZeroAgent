@@ -27,7 +27,7 @@ use za_web::{
     web_search_tool,
 };
 
-use crate::config::{AgentConfig, DUCKDUCKGO, ProjectConfig, SEARXNG, WebSettings};
+use crate::config::{AgentConfig, DUCKDUCKGO, NATIVE_SEARCH, ProjectConfig, SEARXNG, WebSettings};
 use crate::doctor::{Check, display_url};
 
 /// Веб выключен глобальной конфигурацией (`[web] enabled = false`): значение
@@ -70,6 +70,7 @@ pub fn web_config(s: &WebSettings) -> WebConfig {
 pub fn search_host(s: &WebSettings) -> Option<String> {
     s.search
         .as_ref()
+        .filter(|s| s.provider != NATIVE_SEARCH)
         .and_then(|s| s.url.host_str().and_then(normalize_host))
 }
 
@@ -85,12 +86,12 @@ pub fn web_tools(
             Arc::clone(gw),
             Arc::new(Searxng::new(url.clone())),
         ));
-    } else if settings
-        .search
-        .as_ref()
-        .is_some_and(|s| s.provider == DUCKDUCKGO)
-    {
-        tools.push(za_web::duckduckgo_tool(gw.clone(), extractor));
+    } else if let Some(search) = &settings.search {
+        match search.provider.as_str() {
+            DUCKDUCKGO => tools.push(za_web::duckduckgo_tool(gw.clone(), extractor)),
+            NATIVE_SEARCH => tools.push(za_web::native_search_tool(gw.clone(), extractor)),
+            _ => {}
+        }
     }
     tools
 }
@@ -118,7 +119,11 @@ pub async fn check_search(cfg: &WebSettings) -> Check {
             .to_owned(),
         );
     };
-    let shown = display_url(search.url.as_str());
+    let shown = if search.provider == NATIVE_SEARCH {
+        za_web::NATIVE_HOSTS.join(", ")
+    } else {
+        display_url(search.url.as_str())
+    };
     let head = message!("search: {} {shown}", "поиск: {} {shown}", search.provider);
     if !cfg.enabled {
         return Check::Ok(message!(
@@ -126,11 +131,17 @@ pub async fn check_search(cfg: &WebSettings) -> Check {
             "{head}, не проверялся: веб выключен ([web] enabled = false)"
         ));
     }
-    if search.provider == DUCKDUCKGO {
+    if matches!(search.provider.as_str(), DUCKDUCKGO | NATIVE_SEARCH) {
         if !cfg.ports.contains(&443) {
             return Check::Warn(message!(
                 "{head}, port 443 is missing from [web] ports",
                 "{head}, порт 443 отсутствует в [web] ports"
+            ));
+        }
+        if search.provider == NATIVE_SEARCH {
+            return Check::Ok(message!(
+                "{head}, native search selected, no request sent",
+                "{head}, выбран встроенный метапоиск, запрос не отправлялся"
             ));
         }
         return Check::Ok(message!(

@@ -774,6 +774,8 @@ struct Wiring {
     web_disabled: Option<&'static str>,
     /// Хост поставщика поиска, если `web_search` зарегистрирован (D105).
     search_host: Option<String>,
+    /// Multiple public recipients cannot be represented by the single-host field.
+    search_hosts: Vec<String>,
     /// Resume: веб-инструменты и `activate_skill` замороженного префикса, которые
     /// конфигурация выключила после старта run, — имя и текст вызова
     /// (`ToolRegistry::withdraw`, Ruling «Задача 15»; [`withdrawn_skills`]).
@@ -944,6 +946,12 @@ async fn wire(
         .any(|t| t.spec().schema.name == za_web::WEB_SEARCH)
         .then(|| crate::web::search_host(&cfg.web))
         .flatten();
+    let search_hosts = web
+        .iter()
+        .find(|t| t.spec().schema.name == za_web::WEB_SEARCH)
+        .map(|t| t.subjects(&Value::Null).hosts)
+        .filter(|hosts| hosts.len() > 1)
+        .unwrap_or_default();
     let catalog = if cfg.skills.enabled {
         let trusted = prep.trusted.then_some((project, &prep.set));
         let cat = crate::skills::catalog(home, &cfg.skills, trusted)
@@ -988,6 +996,7 @@ async fn wire(
         catalog,
         web_disabled,
         search_host,
+        search_hosts,
         withdrawn,
     })
 }
@@ -1160,6 +1169,11 @@ async fn policy_loaded(
         p.get("hash").and_then(Value::as_str) == Some(policy.hash.as_str())
             && p.get("web_disabled").and_then(Value::as_str) == web.web_disabled
             && p.get("search_host").and_then(Value::as_str) == web.search_host.as_deref()
+            && p.get("search_hosts")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                == web.search_hosts.as_slice()
     });
     if same {
         return Ok(());
@@ -1182,6 +1196,7 @@ async fn policy_loaded(
                 "ignored": policy.ignored,
                 "web_disabled": web.web_disabled,
                 "search_host": web.search_host,
+                "search_hosts": web.search_hosts,
             }),
         })
         .await?;

@@ -30,6 +30,31 @@ use za_web::{FetchError, Fetched, WebConfig, WebGateway, web_fetch_tool, web_sea
 const LONG: Duration = Duration::from_secs(20);
 
 #[tokio::test]
+async fn native_accounts_for_every_recipient_and_never_uses_private_provider() {
+    let mut cfg = config("http://127.0.0.1:8888/");
+    cfg.ports = vec![80];
+    let gw = Arc::new(WebGateway::new(cfg).unwrap());
+    let tool = za_web::native_search_tool(gw, Arc::new(za_core::extract::Unavailable));
+    let args = json!({"query":"Rust & C++"});
+    let subjects = tool.subjects(&args);
+    assert!(subjects.network);
+    assert_eq!(subjects.hosts, za_web::NATIVE_HOSTS);
+    let unknown = search(&tool, json!({"query":"one","endpoint":"http://127.0.0.1"})).await;
+    assert!(unknown.is_error && unknown.requests.is_empty());
+    let out = search(&tool, args).await;
+    assert!(
+        out.is_error && out.content.contains("Search unavailable."),
+        "{out:?}"
+    );
+    assert_eq!(out.taint.as_deref(), Some("web"));
+    assert_eq!(out.requests.len(), 3);
+    for (r, host) in out.requests.iter().zip(za_web::NATIVE_HOSTS) {
+        assert_eq!(url(&r.url).host_str(), Some(host));
+        assert_eq!(r.outcome, net_outcome::BLOCKED);
+    }
+}
+
+#[tokio::test]
 async fn duckduckgo_subject_and_public_port_filter() {
     let cfg = WebConfig {
         ports: vec![80],
