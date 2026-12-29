@@ -1,7 +1,7 @@
 //! Outbound connections from explicitly paired hosts.
 mod console;
 mod stage;
-pub use console::{Console, ConsoleMode, ConsoleResult, Maintenance, Observation};
+pub use console::{Console, ConsoleMode, ConsoleResult, Maintenance, Observation, ResumeAfter};
 pub use stage::Stage;
 pub mod install;
 mod inventory;

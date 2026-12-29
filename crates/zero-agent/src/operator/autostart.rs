@@ -42,6 +42,11 @@ async fn change(_: &Path, _: Change) -> Result<bool> {
 mod replacement;
 pub(super) use replacement::replace;
 
+pub(super) async fn ready(home: &Path) -> bool {
+    matches!(BOOT.read(home), Ok(Some(marker)) if marker == b"v1")
+        && matches!(change(home, Change::Status).await, Ok(true))
+}
+
 async fn enable(home: &Path) -> Result<()> {
     let marker = BOOT.read(home).map_err(|_| Error::Storage)?;
     if !change(home, Change::Enable).await? {

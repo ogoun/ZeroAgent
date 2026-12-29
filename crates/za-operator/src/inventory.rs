@@ -106,6 +106,13 @@ pub fn label(s: &str) -> bool {
 }
 
 impl Inventory {
+    // A version gate keeps check-ins readable by controllers predating this job.
+    pub fn supports_resume(&self) -> bool {
+        self.maintenance
+            && self.console == Some(crate::ConsoleMode::Confirm)
+            && self.version.is_some_and(|v| v >= [0, 0, 22])
+    }
+
     pub fn validate(&self) -> Result<()> {
         if (!self.self_update || self.version.is_some())
             && (!self.update_failed || self.self_update)

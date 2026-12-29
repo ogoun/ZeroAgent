@@ -420,6 +420,11 @@ impl Controller {
         {
             return Err(Error::Changed);
         }
+        // Keep restart-dependent changes sequential within a single run,
+        // even if the caller submits multiple commands in one model turn.
+        if cmd.awaits_restart() && self.pending_restart(owner) {
+            return Err(Error::Busy);
+        }
         self.queue(name)?
             .console(cmd, now, batch, grant.unwrap_or_default(), owner)
     }
@@ -468,6 +473,10 @@ impl Controller {
             .rev()
             .find(|s| s.batch == batch && s.owner == owner && s.grant == grant)
             .map(|s| s.reason)
+    }
+
+    pub fn pending_restart(&self, owner: &str) -> bool {
+        self.nodes.values().any(|r| r.queue.pending_restart(owner))
     }
 
     /// A resumed run may wait for its own pending job without submitting it again.
@@ -810,6 +819,14 @@ impl Controller {
     }
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Restart {
+    identity: String,
+    requested_at: u64,
+    restoring: bool,
+}
+
 /// Private profile on the node. Save before first contact, then save again
 /// after enrollment so an interrupted confirmation can be recovered.
 #[derive(Serialize, Deserialize)]
@@ -828,6 +845,8 @@ pub struct Operator {
     // A restart cannot report Interrupted or poll before resolving this plan.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     recovery: Option<crate::Console>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    restart: Option<Restart>,
     #[serde(default)]
     last_id: u64,
     #[serde(skip)]
@@ -926,6 +945,7 @@ impl Operator {
             pending: Some((invite.until, invite.ticket)),
             receipt: None,
             recovery: None,
+            restart: None,
             last_id: 0,
             available: false,
             command: None,
@@ -1031,7 +1051,50 @@ impl Operator {
     }
 
     pub fn arm(&mut self, job: Job, command: crate::Console) -> Result<()> {
+        self.arm_inner(job, command, None)
+    }
+
+    pub fn arm_restart(
+        &mut self,
+        job: Job,
+        command: crate::Console,
+        identity: String,
+        requested_at: u64,
+    ) -> Result<()> {
+        if identity.is_empty() || requested_at >= job.deadline {
+            return Err(Error::Job);
+        }
+        self.arm_inner(
+            job,
+            command,
+            Some(Restart {
+                identity,
+                requested_at,
+                restoring: false,
+            }),
+        )
+    }
+
+    pub fn restart_marker(&self) -> Option<(&str, u64, bool)> {
+        self.restart
+            .as_ref()
+            .map(|r| (r.identity.as_str(), r.requested_at, r.restoring))
+    }
+
+    pub fn begin_restore(&mut self) -> Result<()> {
+        self.restart.as_mut().ok_or(Error::Job)?.restoring = true;
+        Ok(())
+    }
+
+    fn arm_inner(
+        &mut self,
+        job: Job,
+        command: crate::Console,
+        restart: Option<Restart>,
+    ) -> Result<()> {
         if self.recovery.is_some()
+            || self.restart.is_some()
+            || command.awaits_restart() != restart.is_some()
             || !command.valid()
             || command.maintenance.is_none()
             || job.kind != Kind::Command(command.id())
@@ -1039,11 +1102,20 @@ impl Operator {
         {
             return Err(Error::Job);
         }
+        self.restart = restart;
         self.recovery = Some(command);
         Ok(())
     }
 
     pub fn recovery(&self) -> Result<Option<(Job, crate::Console)>> {
+        if self
+            .recovery
+            .as_ref()
+            .is_some_and(crate::Console::awaits_restart)
+            != self.restart.is_some()
+        {
+            return Err(Error::Storage);
+        }
         let Some(cmd) = &self.recovery else {
             return Ok(None);
         };
@@ -1064,6 +1136,7 @@ impl Operator {
             return Err(Error::Job);
         }
         self.recovery = None;
+        self.restart = None;
         self.receipt = Some((job, report));
         Ok(())
     }

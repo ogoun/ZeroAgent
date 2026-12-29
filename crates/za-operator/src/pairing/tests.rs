@@ -85,6 +85,7 @@ async fn protected_node_requires_the_approved_recovery_even_in_auto_mode() {
             .is_err()
     );
     cmd.maintenance = Some(crate::Maintenance {
+        resume_after: None,
         precheck: "ready".into(),
         verify: "healthy".into(),
         rollback: "undo".into(),

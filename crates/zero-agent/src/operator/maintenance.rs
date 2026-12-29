@@ -5,6 +5,9 @@ use std::path::Path;
 use std::time::Duration;
 use za_operator::{Console, ConsoleResult, Job, Report};
 
+mod restart;
+pub(super) use restart::resume;
+
 fn outcome(code: i32, status: &str) -> Report {
     // Don't expose the output of backup checks or recovery scripts.
     Report::Command(ConsoleResult {
@@ -36,6 +39,9 @@ pub(super) async fn run(
     };
     if !step(&cmd, &plan.precheck, 120).await {
         return Ok(outcome(70, "precheck_failed apply_not_started"));
+    }
+    if cmd.awaits_restart() {
+        return restart::start(profile, home, job, &cmd).await;
     }
     // From here on a restart may need to restore the baseline, even if the
     // process died just before spawning the change. Never replay the apply.

@@ -21,11 +21,21 @@ pub struct Console {
     pub maintenance: Option<Maintenance>,
 }
 
+/// Evidence required before running the approved postconditions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResumeAfter {
+    NewBoot,
+    OperatorRestart,
+}
+
 /// One decision covers both paths. The two checks must distinguish the
 /// requested end state and a usable restored service with maintenance off.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Maintenance {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_after: Option<ResumeAfter>,
     pub precheck: String,
     pub verify: String,
     pub rollback: String,
@@ -49,6 +59,12 @@ pub enum Observation {
 }
 
 impl Console {
+    pub fn awaits_restart(&self) -> bool {
+        self.maintenance
+            .as_ref()
+            .is_some_and(|p| p.resume_after.is_some())
+    }
+
     pub fn valid(&self) -> bool {
         if let Some(data) = &self.stage {
             return self.text.is_empty() && self.maintenance.is_none() && data.valid();
@@ -128,6 +144,7 @@ impl Console {
             && self.platform == inventory.platform
             && (self.stage.is_none() || inventory.version.is_some_and(|v| v >= [0, 0, 20]))
             && (self.maintenance.is_none() || inventory.maintenance)
+            && (!self.awaits_restart() || inventory.supports_resume())
             && match inventory.console {
                 Some(ConsoleMode::Read) => self.observation().is_some(),
                 Some(ConsoleMode::Confirm) => true,
@@ -153,6 +170,34 @@ impl ConsoleResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn continuation_is_opt_in_bound_to_approval_and_never_downgraded() {
+        let wire = r#"{"platform":"debian","text":"custom installer","maintenance":{"precheck":"ready","verify":"after","rollback":"undo","restored":"before"}}"#;
+        let mut cmd: Console = serde_json::from_str(wire).unwrap();
+        assert_eq!(serde_json::to_string(&cmd).unwrap(), wire);
+        let mut inv = crate::Inventory {
+            platform: cmd.platform,
+            console: Some(ConsoleMode::Confirm),
+            maintenance: true,
+            version: Some([0, 0, 21]),
+            ..Default::default()
+        };
+        assert!(cmd.permitted(&inv));
+        let ordinary = cmd.id();
+        cmd.maintenance.as_mut().unwrap().resume_after = Some(ResumeAfter::NewBoot);
+        let changed = cmd.id();
+        assert_ne!(ordinary, changed);
+        assert!(!cmd.permitted(&inv));
+        inv.version = Some([0, 0, 22]);
+        assert!(cmd.permitted(&inv));
+        cmd.maintenance.as_mut().unwrap().resume_after = Some(ResumeAfter::OperatorRestart);
+        assert_ne!(changed, cmd.id());
+        assert!(cmd.permitted(&inv));
+        inv.console = Some(ConsoleMode::Read);
+        assert!(!cmd.permitted(&inv));
+    }
+
     #[test]
     fn only_fixed_observations_can_skip_confirmation() {
         let mut c = Console {

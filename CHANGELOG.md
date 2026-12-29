@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.0.22] - 2026-12-29
+
+- **Operator.** Protected commands can continue after a new OS boot or an Operator restart. The worker saves the plan before execution, checks the requested event, then verifies or recovers locally even if the controller is offline. The original command is never replayed on startup. Pending restart jobs in one run are serialized.
+- **Оператор.** Защищённое задание может продолжиться после новой загрузки ОС или перезапуска Оператора. План сохраняется до запуска команды. Оператор подтверждает заданное событие, затем автономно проверяет результат и при необходимости восстанавливает рабочее состояние. Команда при старте не повторяется. В рамках одного запуска агент дожидается результата перед следующим таким заданием.
+
 ## [0.0.21] - 2026-12-29
 
 - **External nodes.** Select an online Relay during SSH setup. The node connects over outbound HTTPS and retains mutual TLS with the agent. Update an older SSH-managed Relay from its card.

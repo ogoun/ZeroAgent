@@ -164,6 +164,7 @@ async fn maintenance_survives_loss_of_controller_and_worker_without_reapplying()
         platform,
         text: set("new"),
         maintenance: Some(Maintenance {
+            resume_after: None,
             precheck: test("old"),
             verify: test("new"),
             rollback: set("old"),
@@ -298,6 +299,7 @@ async fn restores_http_access_and_sqlite_data_before_reconnecting() {
         platform,
         text: action("migrate-broken"),
         maintenance: Some(Maintenance {
+            resume_after: None,
             precheck: action("precheck"),
             verify: action("healthy"),
             rollback: action("rollback"),
@@ -361,6 +363,7 @@ async fn systemd_restores_offline_and_stops_the_orphaned_apply() {
         stage: None,
         platform, text: format!("printf x >> '{p}/count'; printf maintenance > {path}; sleep 9; printf late > {path}"),
         maintenance: Some(Maintenance {
+            resume_after: None,
             precheck: baseline.clone(), verify: "exit 1".into(),
             rollback: format!("printf old > {path}"), restored: baseline,
         }),

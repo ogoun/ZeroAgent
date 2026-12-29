@@ -25,6 +25,7 @@ rustc-ice-*.txt
 
 # Временные файлы, снимки, логи прогонов
 .tmp/
+/.zeroaimemory/logs/
 
 # Тулчейн Rust внутри проекта
 .toolchain/

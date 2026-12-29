@@ -419,10 +419,11 @@ pub(crate) async fn register_project(
     let inv = &selection.nodes[&selection.name].details.inventory;
     let commands = if actions.contains(&"command") {
         format!(
-            "Target OS {:?}, console mode {:?}. maintenance={}, maintenance_required={}. {}",
+            "Target OS {:?}, console mode {:?}. maintenance={}, restart_continuation={}, maintenance_required={}. {}",
             inv.platform,
             inv.console.unwrap(),
             inv.maintenance,
+            inv.supports_resume(),
             selection.nodes[&selection.name]
                 .details
                 .management

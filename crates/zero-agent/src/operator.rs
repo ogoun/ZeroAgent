@@ -452,7 +452,11 @@ async fn contact(
     let mut profile: Profile<Operator> = Profile::open(home, NODE, || Err(Error::Storage))?;
     // Recovery must not depend on DNS, the controller, recipes or a fresh grant.
     if let Some((job, cmd)) = profile.data.recovery()? {
-        let report = maintenance::recover(&cmd, "interrupted").await;
+        let report = if cmd.awaits_restart() {
+            maintenance::resume(&mut profile, home, job, &cmd).await?
+        } else {
+            maintenance::recover(&cmd, "interrupted").await
+        };
         profile.data.complete(job, report)?;
         profile.save(home)?;
     }

@@ -276,6 +276,12 @@ impl Queue {
         (self.active?.batch == Some(*batch) && cmd.id() == id).then_some(cmd)
     }
 
+    pub(super) fn pending_restart(&self, owner: &str) -> bool {
+        self.command
+            .as_ref()
+            .is_some_and(|(_, o, c)| o == owner && c.awaits_restart())
+    }
+
     pub fn pending_command(&self, batch: u64, owner: &str) -> bool {
         self.command
             .as_ref()

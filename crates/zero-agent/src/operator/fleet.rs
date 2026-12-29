@@ -72,7 +72,7 @@ pub(crate) enum Action {
 use Action::*;
 
 pub(crate) fn maintenance_text(m: &za_operator::Maintenance, command: &str, ru: bool) -> String {
-    let labels = if ru {
+    let mut labels = if ru {
         [
             "До изменения",
             "Изменение и выход из обслуживания",
@@ -89,6 +89,20 @@ pub(crate) fn maintenance_text(m: &za_operator::Maintenance, command: &str, ru: 
             "Verify recovery",
         ]
     };
+    if let Some(after) = m.resume_after {
+        use za_operator::ResumeAfter::*;
+        labels[1] = if ru {
+            "Выполнить один раз"
+        } else {
+            "Apply once"
+        };
+        labels[2] = match (after, ru) {
+            (NewBoot, true) => "Проверить после новой загрузки ОС",
+            (NewBoot, false) => "Verify after a new OS boot",
+            (OperatorRestart, true) => "Проверить после перезапуска Оператора",
+            (OperatorRestart, false) => "Verify after the Operator restarts",
+        };
+    }
     labels
         .into_iter()
         .zip([
@@ -829,6 +843,7 @@ impl Args {
                 item["services"] = info.services.into();
                 item["console"] = json!(info.console);
                 item["maintenance"] = json!(info.maintenance);
+                item["restart_continuation"] = json!(info.supports_resume());
                 item["maintenance_required"] = json!(node.details.management.protected);
                 if !info.maintenance && info.console == Some(za_operator::ConsoleMode::Confirm) {
                     item["recovery"] = json!("operator_update_needed");
