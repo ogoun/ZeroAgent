@@ -640,7 +640,7 @@ for(const goal of [false,true])test((goal?'continuous goal ':'')+'fresh continue
   }finally{srv.stop()}
 });
 
-test('node chat uses selected memory, writes in this solution and keeps local tools out',async({page},info)=>{
+test('node chat uses selected memory, exposes project files only for trusted work and excludes the local shell',async({page},info)=>{
   test.setTimeout(100000);
   const srv=await fixture(), name='lab', state=srv.state, marker='private-'+randomUUID();
   state.features=['m6','snapshot','recall_timeout'];
@@ -729,7 +729,10 @@ test('node chat uses selected memory, writes in this solution and keeps local to
         await ready();
         const {messages,names}=reqs.find(r=>r.mode===mode);
         expect(names).toContain('operator_task');
-        expect(names.filter(n=>!n.startsWith('memory_')&&!['operator_task','zeroagent','plan_update','report_progress','ask_user'].includes(n))).toEqual([]);
+        // Both single-node and group work have the same trusted project.
+        // Memory mode must not grant or revoke any local file capability.
+        const project=names.filter(n=>!n.startsWith('memory_')&&!['operator_task','zeroagent','plan_update','report_progress','ask_user'].includes(n));
+        expect(project.sort()).toEqual(['edit','glob','multi_edit','project_file','read','search']);
         expect(names.includes('ask_user')).toBe(mode==='full');
         expect(names.includes('memory_search')).toBe(['full','read'].includes(mode));
         expect(names.includes('memory_log')).toBe(mode==='full');

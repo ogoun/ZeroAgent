@@ -124,7 +124,7 @@
         if(browserId && root===project)open(()=>browserId,activeTree,view,ready && act,loadModule,
           allowed && (data=>{if(allowed && question.id===id){if(typeof data==='string')draft+=draft?'\n'+data:data;else file=[data];field?.focus()}}),()=>[active,feed,root]);
       }else if(name==='devices'||(viewId||question?.id||active)===id)
-        await open(id,activeTree,view,allowed?act:null,loadModule,choose);
+        await open(id,activeTree,view,allowed?act:null,loadModule,name==='projects'?choose:undefined);
       else if(name==='sessionLink')view?.close();
     }catch{if(name==='sessionLink')view?.close();error='Не удалось открыть окно.';}
   }
