@@ -65,6 +65,7 @@ if(read('operatorDirectory.js').length>10*1024 || gzipSync(read('directory.css')
 if(read('operatorNodes.js').length>4*1024 || gzipSync(read('operators.css'),{level:9}).length>2800) throw Error('Node list exceeds its lazy budget');
 if(read('operatorFleet.js').length>8*1024) throw Error('Operator groups exceed their lazy budget');
 if(read('operatorTasks.js').length>4*1024) throw Error('Operator tasks exceed their lazy budget');
+if(read('operatorRoute.js').length>3*1024) throw Error('Operator routes exceed their lazy budget');
 if(read('operatorInstall.js').length>6*1024) throw Error('Operator installation exceeds its lazy budget');
 if(read('operatorAlerts.js').length>3*1024) throw Error('Operator alerts exceed their lazy budget');
 if(read('fileText.js').length>3*1024) throw Error('Text previews exceed their lazy budget');

@@ -340,8 +340,16 @@ impl Registry {
     }
 
     pub fn issue(&mut self, name: &str, at: u64) -> Result<(Zeroizing<String>, String)> {
+        self.issue_via(name, at, None)
+    }
+    pub fn issue_via(
+        &mut self,
+        name: &str,
+        at: u64,
+        route: Option<za_operator::RelayRoute>,
+    ) -> Result<(Zeroizing<String>, String)> {
         let mut hub = self.identity.empty_view();
-        let ticket = hub.invite(name, at)?;
+        let ticket = hub.invite_via(name, at, route)?;
         let record = hub.take_records().remove(name).ok_or(Error::Invitation)?;
         let tx = self
             .db

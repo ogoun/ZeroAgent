@@ -411,3 +411,67 @@ test('busy port stays visible and enrollment alone is not a startup confirmation
     },{script:true,operatorListen});
   }finally{socket.close()}
 });
+
+test('external node selects a live Relay and keeps the result after closing the installer',async({page},info)=>{
+  await page.setViewportSize({width:390,height:720});
+  await withLocalModel(page,info,()=>{throw Error('No chat expected')},async()=>{
+    const button=(panel,name)=>panel.getByRole('button',{name,exact:true});
+    const relays=[
+      {alias:'legacy',id:'old',online:true,operators:false},
+      {alias:'edge',id:'edge',online:true,operators:true}
+    ];
+    let installations=[],preview,submitted,release;
+    const pending=new Promise(resolve=>{release=resolve});
+    await page.route('**/api/operators',async route=>{
+      const response=await route.fetch();
+      const body=await response.json();
+      await route.fulfill({response,json:{...body,relays,installations}});
+    });
+    await page.route('**/api/operator-preview',async route=>{
+      preview=route.request().postDataJSON();
+      await route.fulfill({json:{agent:'192.0.2.9:7744',fingerprint:'SHA256:'+'x'.repeat(43),known:false,proof:'preview'}});
+    });
+    await page.route('**/api/operator-install',async route=>{
+      const request=route.request().postDataJSON();
+      submitted=request.relay;
+      installations=[{name:request.name,relay:true,pending:true}];
+      await pending;
+      const result={error:'HTTPS · test failure'};
+      installations=[{name:request.name,relay:true,result}];
+      await route.fulfill({json:result});
+    });
+    const menu=page.getByLabel('Меню',{exact:true});
+    if(await menu.isVisible())await menu.click();
+    await button(page,'Настройки').click();
+    await button(page.getByRole('dialog',{name:'Настройки',exact:true}),'Узлы').click();
+    const d=page.getByRole('dialog',{name:'Узлы',exact:true});
+    await button(d,'Установить по SSH').click();
+    const ssh=page.getByRole('dialog',{name:'Установка по SSH'});
+    const via=ssh.getByLabel('Связь с агентом');
+    await expect(via.locator('option[value=old]')).toHaveJSProperty('disabled',true);
+    await via.selectOption('edge');
+    const endpoint=ssh.getByLabel('Адрес Relay для узла');
+    await endpoint.fill('http://relay.example.org');
+    await button(ssh,'Проверить параметры').click();
+    await expect(ssh).toContainText('Укажите HTTPS-адрес');
+    expect(preview).toBeUndefined();
+    await endpoint.fill('https://relay.example.org/');
+    await ssh.getByLabel('IP узла или IP:порт').fill('192.0.2.5');
+    await ssh.getByLabel('Логин').fill('tester');
+    await ssh.getByLabel('Пароль',{exact:true}).fill(['test','only'].join('-'));
+    await button(ssh,'Проверить параметры').click();
+    await expect(ssh).toContainText('Relay · https://relay.example.org');
+    await expect(ssh).not.toContainText('192.0.2.9:7744');
+    expect(preview).toEqual({id:preview.id,address:'192.0.2.5:22',listen:'0.0.0.0:7744',start:true,relay:{id:'edge',origin:'https://relay.example.org'}});
+    await button(ssh,'Доверять и установить').click();
+    await expect.poll(()=>submitted).toEqual(preview.relay);
+    await button(ssh,'Закрыть установку').click();
+    await expect(d).toContainText('Установка выполняется');
+    release();
+    await expect(d.locator('summary[role=alert]')).toContainText('Relay · HTTPS · test failure');
+    await page.keyboard.press('Escape');
+    await expect(d).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+  });
+});

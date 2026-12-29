@@ -38,7 +38,8 @@ impl Receiver {
 }
 
 pub(super) struct Panel {
-    installing: tokio::sync::Mutex<Option<install::Approval>>,
+    installing: std::sync::Arc<tokio::sync::Mutex<Option<install::Approval>>>,
+    attempts: Mutex<std::collections::VecDeque<Value>>,
     home: PathBuf,
     serving: Mutex<Receiver>,
 }
@@ -121,7 +122,8 @@ impl Panel {
     pub fn new(home: PathBuf) -> Self {
         let (active, failed) = listener::startup(&home);
         Self {
-            installing: tokio::sync::Mutex::new(None),
+            installing: Default::default(),
+            attempts: Default::default(),
             home,
             serving: Mutex::new(Receiver { active, failed }),
         }
@@ -249,6 +251,7 @@ impl Panel {
         page["now"] = operator::now()?.into();
         page["listen"] = json!(current.active.as_ref().map(|s| s.address));
         page["failed"] = json!(current.failed);
+        page["installations"] = json!(*self.attempts.lock().map_err(|_| Error::Storage)?);
         page["invitation"] = json!(code.as_ref().map(|s| s.as_str()));
         Ok(page)
     }
@@ -320,6 +323,7 @@ pub(super) async fn settings(
             .operators
             .apply(op, &project, trust.as_deref(), &query, offset, &view)
             .unwrap_or_else(|e| json!({"error":e.to_string()}));
+        data["relays"] = super::gateway::routes_for_nodes(&app);
         if app.session.visible_project(id).ok_or(Code::CONFLICT)?.1 != path {
             return Err(Code::CONFLICT);
         }
@@ -332,10 +336,11 @@ pub(super) async fn settings(
         if current != path {
             return (Code::CONFLICT.into_response(), false);
         }
-        let body = app
+        let mut body = app
             .operators
             .apply(op, &project, trust.as_deref(), &query, offset, &view)
             .unwrap_or_else(|e| json!({"error":e.to_string()}));
+        body["relays"] = super::gateway::routes_for_nodes(&app);
         (
             (
                 [(header::CONTENT_TYPE, "application/json")],

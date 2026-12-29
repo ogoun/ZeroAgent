@@ -194,6 +194,11 @@ pub(super) async fn apply(home: &Path, exe: &Path, change: Change) -> Result<boo
     }
     match change {
         Change::Status => verify(scope, &path).await,
+        Change::Stop => {
+            verify_unit(scope, &path).await?;
+            scope.control(&["stop", NAME]).await?;
+            Ok(true)
+        }
         Change::Start => {
             if !verify(scope, &path).await? {
                 return Err(BootIssue::Enable.into());

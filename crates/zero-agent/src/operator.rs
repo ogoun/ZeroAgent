@@ -89,6 +89,8 @@ pub enum Command {
         /// Зарегистрировать запуск при загрузке узла и сразу запустить Оператор.
         #[arg(long, conflicts_with = "start")]
         autostart: bool,
+        #[arg(long, hide = true, requires = "autostart")]
+        replace: bool,
     },
     /// Настроить или проверить запуск Оператора при загрузке узла.
     Autostart { action: autostart::Action },
@@ -196,6 +198,33 @@ pub(crate) fn issue(home: &Path, name: &str) -> Result<(Zeroizing<String>, Strin
     Registry::open(home, true)?.issue(name, now()?)
 }
 
+pub(crate) fn setup_ticket(
+    home: &Path,
+    name: &str,
+    route: Option<za_operator::RelayRoute>,
+) -> Result<(Zeroizing<String>, String, bool)> {
+    let mut registry = Registry::open(home, true)?;
+    let now = now()?;
+    if let Ok(hub) = registry.node(name)
+        && let Some(s) = hub.node_status(name)
+        && s.expires.is_none()
+    {
+        let ticket = Operator::repair_code(s.binding.clone(), route, now)?;
+        return Ok((ticket, s.binding, true));
+    }
+    let (ticket, binding) = registry.issue_via(name, now, route)?;
+    Ok((ticket, binding, false))
+}
+
+pub(crate) fn setup_seen(home: &Path, name: &str, binding: &str, repair: bool) -> Option<u64> {
+    if !repair {
+        return installed_seen(home, name, binding);
+    }
+    let hub = Registry::open(home, false).ok()?.node(name).ok()?;
+    hub.check_binding(name, binding).ok()?;
+    hub.node_status(name)?.last_seen
+}
+
 pub(crate) fn ssh_key(
     home: &Path,
     address: SocketAddr,
@@ -294,7 +323,7 @@ type Contact = (
     oneshot::Sender<Result<za_operator::Response>>,
 );
 
-struct Host {
+pub(crate) struct Host {
     home: std::path::PathBuf,
     listener: za_operator::Listener,
     sender: mpsc::Sender<Contact>,
@@ -302,7 +331,7 @@ struct Host {
 }
 
 impl Host {
-    fn open(home: &Path) -> Result<Self> {
+    pub(crate) fn open(home: &Path) -> Result<Self> {
         let mut registry = Registry::open(home, false)?;
         let listener = registry.listener(home)?;
         let (sender, mut inbox) = mpsc::channel::<Contact>(IN_FLIGHT);
@@ -336,7 +365,13 @@ impl Host {
     }
 
     async fn session(self: Arc<Self>, socket: TcpStream) -> Result<()> {
-        let request = self.listener.receive(socket).await?;
+        self.respond(self.listener.receive(socket).await?).await
+    }
+
+    pub(crate) async fn relay(&self, stream: tokio::io::DuplexStream) -> Result<()> {
+        self.respond(self.listener.relayed(stream).await?).await
+    }
+    async fn respond(&self, request: za_operator::Request) -> Result<()> {
         let (reply, received) = oneshot::channel();
         self.sender
             .send((request, reply))
@@ -507,7 +542,14 @@ pub async fn command(home: &Path, action: Command) -> Result<()> {
             agent,
             start,
             autostart,
-        } => autostart::join(home, agent, start, autostart).await?,
+            replace,
+        } => {
+            if replace {
+                autostart::replace(home, agent).await?
+            } else {
+                autostart::join(home, agent, start, autostart).await?
+            }
+        }
         Command::Autostart { action } => autostart::manage(home, action).await?,
         Command::Updates { action } => update::manage(home, action)?,
         Command::CheckRecipes { path } => {

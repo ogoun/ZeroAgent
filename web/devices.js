@@ -100,6 +100,8 @@ function draw(services,instances,port){
       }
     });
     btn(tools,"Отключить",()=>change('remove'));
+    if(s.online)load('relaySetup').then(module=>module.nodes(s,card,add));
+    if(s.ssh&&!s.operators)btn(tools,"Обновить службу",()=>setup({...s,upgrade:true}));
     if(s.ssh)btn(tools,"Удалить службу",()=>setup(s));
   }
 }

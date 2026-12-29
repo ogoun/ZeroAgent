@@ -31,6 +31,17 @@ impl Listener {
             .map_err(|_| Error::Offline)?
             .ip()
             .to_canonical();
+        self.receive_from(socket, Some(address)).await
+    }
+
+    pub async fn relayed(&self, stream: tokio::io::DuplexStream) -> Result<Request> {
+        self.receive_from(stream, None).await
+    }
+    async fn receive_from(
+        &self,
+        socket: impl crate::transport::Stream,
+        address: Option<IpAddr>,
+    ) -> Result<Request> {
         let (mut channel, peer) = Channel::accept(socket, &self.acceptor, &self.registered).await?;
         let message = channel.recv().await?;
         Ok(Request {
@@ -52,6 +63,8 @@ struct Invitation {
     name: String,
     controller: Vec<u8>,
     ticket: Identity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay: Option<crate::RelayRoute>,
     until: u64,
 }
 
@@ -142,7 +155,7 @@ enum Ack {
 
 /// Validated TLS peer. Authorization is checked again inside the write lock.
 pub struct Request {
-    address: IpAddr,
+    address: Option<IpAddr>,
     channel: Channel,
     peer: Vec<u8>,
     message: Message,
@@ -589,6 +602,14 @@ impl Controller {
     }
 
     pub fn invite(&mut self, name: &str, now: u64) -> Result<Zeroizing<String>> {
+        self.invite_via(name, now, None)
+    }
+    pub fn invite_via(
+        &mut self,
+        name: &str,
+        now: u64,
+        relay: Option<crate::RelayRoute>,
+    ) -> Result<Zeroizing<String>> {
         self.nodes
             .retain(|_, r| !matches!(r.phase,Phase::Pending{until} if until <= now));
         if !valid_name(name) || self.nodes.keys().any(|n| n.eq_ignore_ascii_case(name)) {
@@ -599,6 +620,7 @@ impl Controller {
             name: name.into(),
             controller: self.auth.cert.clone(),
             ticket: Identity::new()?,
+            relay,
             until,
         };
         let raw = Zeroizing::new(serde_json::to_vec(&invite).map_err(|_| Error::Invitation)?);
@@ -779,7 +801,7 @@ impl Controller {
                 Ack::Saved
             }
         };
-        self.nodes.get_mut(&name).ok_or(Error::Invitation)?.last_ip = Some(address);
+        self.nodes.get_mut(&name).ok_or(Error::Invitation)?.last_ip = address;
         Ok(Response {
             channel,
             ack,
@@ -793,6 +815,8 @@ impl Controller {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Operator {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay: Option<crate::RelayRoute>,
     address: SocketAddr,
     name: String,
     controller: Vec<u8>,
@@ -812,7 +836,69 @@ pub struct Operator {
     command: Option<crate::Console>,
 }
 
+/// Repair codes prove no permissions. The old private key must still match
+/// the enrolled node and the pinned controller must accept it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Repair {
+    binding: String,
+    route: Option<crate::RelayRoute>,
+    until: u64,
+}
+
 impl Operator {
+    pub fn repair_code(
+        binding: String,
+        route: Option<crate::RelayRoute>,
+        at: u64,
+    ) -> Result<Zeroizing<String>> {
+        let v = Repair {
+            binding,
+            route,
+            until: at.checked_add(LIFETIME).ok_or(Error::Invitation)?,
+        };
+        let raw = Zeroizing::new(serde_json::to_vec(&v).map_err(|_| Error::Invitation)?);
+        let mut code = Zeroizing::new("repair1.".to_owned());
+        BASE64.encode_string(raw.as_slice(), &mut code);
+        if code.len() > CODE_LIMIT {
+            return Err(Error::Invitation);
+        }
+        Ok(code)
+    }
+    pub fn replace_route(&mut self, agent: SocketAddr, code: &str, now: u64) -> Result<()> {
+        if self.receipt.is_some() || self.recovery.is_some() || self.command.is_some() {
+            return Err(Error::Busy);
+        }
+        if let Some(raw) = code.strip_prefix("repair1.") {
+            let bytes = Zeroizing::new(BASE64.decode(raw).map_err(|_| Error::Invitation)?);
+            let v: Repair = serde_json::from_slice(&bytes).map_err(|_| Error::Invitation)?;
+            if self.pending.is_some()
+                || v.until <= now
+                || v.until - now > LIFETIME
+                || blake3::hash(&self.auth.cert).to_hex().as_str() != v.binding
+            {
+                return Err(Error::Untrusted);
+            }
+            self.address = agent;
+            self.relay = v.route;
+        } else {
+            let fresh = Self::from_invite(agent, code, now)?;
+            if fresh.controller != self.controller || !fresh.name.eq_ignore_ascii_case(&self.name) {
+                return Err(Error::Untrusted);
+            }
+            *self = fresh;
+        }
+        Ok(())
+    }
+    /// Validate the path and pinned controller without polling or accepting a job.
+    pub async fn probe_connection(&self) -> Result<()> {
+        let identity = self
+            .pending
+            .as_ref()
+            .map(|(_, id)| id)
+            .unwrap_or(&self.auth);
+        self.connect(identity).await.map(drop)
+    }
     pub fn from_invite(address: SocketAddr, code: &str, now: u64) -> Result<Self> {
         if address.port() == 0
             || address.ip().is_unspecified()
@@ -834,6 +920,7 @@ impl Operator {
         Ok(Self {
             address,
             name: invite.name,
+            relay: invite.relay,
             controller: invite.controller,
             auth: Identity::new()?,
             pending: Some((invite.until, invite.ticket)),
@@ -849,12 +936,21 @@ impl Operator {
         &self.name
     }
 
-    async fn call(&self, identity: &Identity, msg: Message) -> Result<Ack> {
+    async fn connect(&self, identity: &Identity) -> Result<Channel> {
+        if let Some(route) = &self.relay {
+            let stream = timeout(Duration::from_secs(15), route.connect())
+                .await
+                .map_err(|_| Error::Timeout)??;
+            return Channel::connect(stream, identity, &self.controller).await;
+        }
         let socket = timeout(Duration::from_secs(8), TcpStream::connect(self.address))
             .await
             .map_err(|_| Error::Timeout)?
             .map_err(|_| Error::Offline)?;
-        let mut channel = Channel::connect(socket, identity, &self.controller).await?;
+        Channel::connect(socket, identity, &self.controller).await
+    }
+    async fn call(&self, identity: &Identity, msg: Message) -> Result<Ack> {
+        let mut channel = self.connect(identity).await?;
         channel.send(&msg).await?;
         match channel.recv().await? {
             Ack::Stage(job, platform, n)
@@ -899,11 +995,7 @@ impl Operator {
         if self.pending.is_some() || self.receipt.is_some() {
             return Err(Error::Job);
         }
-        let socket = timeout(Duration::from_secs(8), TcpStream::connect(self.address))
-            .await
-            .map_err(|_| Error::Timeout)?
-            .map_err(|_| Error::Offline)?;
-        let mut channel = Channel::connect(socket, &self.auth, &self.controller).await?;
+        let mut channel = self.connect(&self.auth).await?;
         channel.send(&Message::Update).await?;
         match channel.recv::<Ack>().await? {
             Ack::Current => Ok(None),

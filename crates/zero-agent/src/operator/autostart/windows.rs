@@ -23,6 +23,7 @@ pub(super) async fn apply(home: &Path, exe: &Path, change: Change) -> Result<boo
         Change::Enable => "enable",
         Change::Status => "status",
         Change::Start => "start",
+        Change::Stop => "stop",
         Change::Disable => "disable",
     };
     spec.env_set = [

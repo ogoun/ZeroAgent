@@ -424,6 +424,12 @@ async fn trust(
         for path in set.files.keys() {
             eprintln!("  {}", plain(path));
         }
+        if crate::ui::dialog::connected() && set.files.contains_key(crate::memory::SOLUTION_FILE) {
+            notice!(
+                "An existing ZeroAIMemory link can use the server's read or write access after trust. Saved preferences take priority.",
+                "После подтверждения существующая привязка ZeroAIMemory получит доступ по правам на сервере. Сохранённые настройки имеют приоритет."
+            );
+        }
         notice!(
             "Trust enables project instructions, settings and commands allowed by your mode. It lasts until the files change or you revoke it.",
             "Доверие разрешит инструкции и настройки проекта, а также команды по выбранному режиму. Решение сохранится до изменения файлов или отзыва."
@@ -1437,7 +1443,7 @@ async fn in_project(
     if ui {
         preferences::restore_model(home, &project, &cfg, &mut model).await?;
         if !disconnected {
-            memory_mode = preferences::restore_memory(home, &project, &cfg).await?;
+            memory_mode = preferences::linked_memory(home, &project, &cfg).await?;
         }
     }
     if !ui {
@@ -2012,6 +2018,8 @@ async fn in_project(
                 checked = true;
                 if !trusted {
                     memory_mode = MemoryMode::Off;
+                } else if ui && !without_memory {
+                    memory_mode = preferences::linked_memory(home, &project, &cfg).await?;
                 }
                 continue;
             }
@@ -2116,7 +2124,12 @@ async fn in_project(
                     continue;
                 }
                 if options == ["trust"] {
-                    show_picker = "setup";
+                    if !without_memory {
+                        memory_mode = preferences::linked_memory(home, &project, &cfg).await?;
+                    }
+                    if memory_mode == MemoryMode::Off {
+                        show_picker = "setup";
+                    }
                     continue;
                 }
                 let [access, target, transfer] = options.as_slice() else {
@@ -3080,9 +3093,13 @@ async fn in_project(
                     text
                 };
                 if !checked && dialog.history.route(&text).is_none() {
-                    let Some(_) = trust(home, &project, false, &mut dialog.history).await? else {
+                    let Some(trusted) = trust(home, &project, false, &mut dialog.history).await?
+                    else {
                         break;
                     };
+                    if ui && trusted && !without_memory && memory_mode == MemoryMode::Off {
+                        memory_mode = preferences::linked_memory(home, &project, &cfg).await?;
+                    }
                     checked = true;
                 }
                 let review = text == "/review" || text.starts_with("/review ");

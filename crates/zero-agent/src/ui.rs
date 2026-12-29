@@ -654,6 +654,7 @@ fn inner_routes(app: Shared) -> Router {
         "models.js",
         "operatorAlerts.js",
         "operatorInstall.js",
+        "operatorRoute.js",
         "operatorNodes.js",
         "operatorDirectory.js",
         "operatorTasks.js",

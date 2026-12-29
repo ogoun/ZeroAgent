@@ -67,7 +67,10 @@ pub(super) trait Stream:
 {
 }
 impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> Stream for T {}
-pub(super) async fn open(target: &Target) -> Result<Socket, Problem> {
+pub(super) async fn open(target: &Target) -> Result<(Socket, bool), Problem> {
+    dial(target, None).await
+}
+async fn dial(target: &Target, ticket: Option<&str>) -> Result<(Socket, bool), Problem> {
     let endpoint = target.endpoint();
     let url = origin(&endpoint).ok_or(Problem::Protocol)?;
     let secure = url.scheme() == "https";
@@ -105,7 +108,12 @@ pub(super) async fn open(target: &Target) -> Result<Socket, Problem> {
         } else {
             Box::new(tcp)
         };
-        let mut req = format!("{}/_bfg/connect", endpoint.replacen("http", "ws", 1))
+        let path = if ticket.is_some() {
+            "return"
+        } else {
+            "connect"
+        };
+        let mut req = format!("{}/_bfg/{path}", endpoint.replacen("http", "ws", 1))
             .into_client_request()
             .map_err(|_| Problem::Protocol)?;
         req.headers_mut().insert(
@@ -118,11 +126,23 @@ pub(super) async fn open(target: &Target) -> Result<Socket, Problem> {
             "x-bfg-agent",
             target.alias.parse().map_err(|_| Problem::Protocol)?,
         );
+        req.headers_mut()
+            .insert("x-bfg-operator", "1".parse().unwrap());
+        if let Some(id) = ticket {
+            req.headers_mut()
+                .insert("x-bfg-return", id.parse().map_err(|_| Problem::Protocol)?);
+        }
+        let limit = if ticket.is_some() {
+            65536
+        } else {
+            LIMIT + 16384
+        };
         let config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
-            .max_message_size(Some(LIMIT + 16384));
+            .max_message_size(Some(limit))
+            .max_frame_size(Some(limit));
         tokio_tungstenite::client_async_with_config(req, stream, Some(config))
             .await
-            .map(|p| p.0)
+            .map(|(socket, res)| (socket, single(res.headers(), "x-bfg-operator") == Some("1")))
             .map_err(|e| match e {
                 tokio_tungstenite::tungstenite::Error::Http(r) => match r.status().as_u16() {
                     401 | 403 => Problem::Key,
@@ -138,7 +158,10 @@ pub(super) async fn open(target: &Target) -> Result<Socket, Problem> {
 async fn attempt(app: &Weak<App>, target: &Target) -> Problem {
     match open(target).await {
         Err(problem) => problem,
-        Ok(ws) => {
+        Ok((ws, operators)) => {
+            if let Some(active) = app.upgrade() {
+                active.relay.operators(&target.id, operators);
+            }
             let _ = connected(app, target, ws).await;
             Problem::Disconnected
         }
@@ -150,6 +173,8 @@ async fn connected(app: &Weak<App>, target: &Target, mut ws: Socket) -> io::Resu
     let router = super::super::routes(active.clone());
     let (tx, mut rx) = mpsc::channel::<Bytes>(32);
     let mut jobs = tokio::task::JoinSet::new();
+    let mut nodes = tokio::task::JoinSet::new();
+    let mut controller = None;
     let mut cancel = HashMap::<u64, tokio::task::AbortHandle>::new();
     let mut tick = tokio::time::interval(HEARTBEAT);
     let mut last = Instant::now();
@@ -159,6 +184,7 @@ async fn connected(app: &Weak<App>, target: &Target, mut ws: Socket) -> io::Resu
                 if last.elapsed()>HEARTBEAT*3 || crate::ui::instances::newer(&active.home){break}
                 Message::Ping(Bytes::new())
             }
+            Some(_)=nodes.join_next()=>continue,
             Some(result)=jobs.join_next()=>{
                 if let Ok(id)=result{cancel.remove(&id);}
                 continue
@@ -172,6 +198,14 @@ async fn connected(app: &Weak<App>, target: &Target, mut ws: Socket) -> io::Resu
                     Some(Ok(Message::Binary(data)))=>{
                         let (frame,body)=Frame::unpack(data).ok_or_else(err)?;
                         match frame{
+                            Frame::Operator(id)=>{
+                                if nodes.len()>=MAX_IN_FLIGHT || !valid_key(&id) || !active.operators.listening(){continue}
+                                if controller.is_none(){controller=crate::operator::Host::open(&active.home).ok().map(Arc::new);}
+                                if let Some(host)=controller.clone(){
+                                    let target=target.clone();
+                                    nodes.spawn(async move{relay_session(&target,&id,host).await;});
+                                }
+                            }
                             Frame::Certificate(cert)=>active.relay.certificate(&target.id,cert),
                             Frame::Cancel(id)=>if let Some(h)=cancel.remove(&id){h.abort()},
                             Frame::Request{id,..}=>{
@@ -202,6 +236,17 @@ async fn connected(app: &Weak<App>, target: &Target, mut ws: Socket) -> io::Resu
     }
     Ok(())
 }
+pub(super) async fn relay_session(target: &Target, id: &str, host: Arc<crate::operator::Host>) {
+    let Ok((ws, _)) = dial(target, Some(id)).await else {
+        return;
+    };
+    let (socket, local) = tokio::io::duplex(128 * 1024);
+    // Let the bridge drain the final TLS records after the RPC has ended.
+    tokio::join!(za_operator::bridge(ws, socket), async {
+        let _ = host.relay(local).await;
+    });
+}
+
 async fn forward(res: Response, id: u64, tx: mpsc::Sender<Bytes>) {
     let headers = select_headers(
         res.headers(),

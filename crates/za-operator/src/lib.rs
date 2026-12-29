@@ -7,6 +7,8 @@ pub mod install;
 mod inventory;
 pub use inventory::{Details, Inventory, Management, Platform, RecipeId, ServiceName, label};
 mod pairing;
+mod relay;
+pub use relay::{RelayRoute, bridge};
 mod paths;
 pub use paths::{ServicePaths, UnitPaths, location_key, location_path};
 mod queue;

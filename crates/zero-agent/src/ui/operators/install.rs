@@ -14,6 +14,7 @@ struct Request {
     listen: SocketAddr,
     agent: SocketAddr,
     start: bool,
+    relay: Option<super::super::gateway::Selection>,
     credentials: Login,
     autostart: bool,
 }
@@ -55,6 +56,7 @@ struct Preview {
     address: SocketAddr,
     listen: SocketAddr,
     start: bool,
+    relay: Option<super::super::gateway::Selection>,
 }
 
 pub(super) struct Approval {
@@ -73,6 +75,7 @@ impl Approval {
             && self.form.address == req.credentials.address()
             && self.form.listen == req.listen
             && self.form.start == req.start
+            && self.form.relay == req.relay
             && self.agent == req.agent
             && self.proof == req.proof
             && self.fingerprint == req.credentials.fingerprint()
@@ -89,6 +92,21 @@ fn trust_error(error: za_operator::Error) -> String {
     }
 }
 
+// SSH preview and login must agree on the route of the SSH socket.
+// A relay node will not dial the agent's TCP address. Do not require a
+// public listener, or a matching address family on its direct listener.
+fn ssh_bind(listen: SocketAddr, address: SocketAddr, via: bool) -> SocketAddr {
+    if !via {
+        return listen;
+    }
+    let ip = if address.is_ipv4() {
+        std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)
+    } else {
+        std::net::IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED)
+    };
+    SocketAddr::new(ip, listen.port())
+}
+
 pub(in crate::ui) async fn preview(
     State(app): State<Shared>,
     headers: HeaderMap,
@@ -100,10 +118,14 @@ pub(in crate::ui) async fn preview(
         address,
         listen,
         start,
+        ..
     } = serde_json::from_str(&input).map_err(|_| Code::BAD_REQUEST)?;
     let panel = &app.operators;
     let mut guard = panel.installing.try_lock().map_err(|_| Code::CONFLICT)?;
     *guard = None;
+    if let Some(ref route) = form.relay {
+        super::super::gateway::node_route(&app, route)?;
+    }
     let ready = app.session.with_ready(id, |_| {
         let ok = panel.serving.lock().ok().is_some_and(|mut s| {
             s.check();
@@ -117,7 +139,12 @@ pub(in crate::ui) async fn preview(
     if !ready {
         return Err(Code::CONFLICT);
     }
-    let (agent, fingerprint) = match za_operator::install::preview(address, listen).await {
+    let (agent, fingerprint) = match za_operator::install::preview(
+        address,
+        ssh_bind(listen, address, form.relay.is_some()),
+    )
+    .await
+    {
         Ok(v) => v,
         Err(e) => return Ok(reply(Some(e.to_string()))),
     };
@@ -145,10 +172,20 @@ pub(in crate::ui) async fn submit(
     let req: Request = serde_json::from_str(&input).map_err(|_| Code::BAD_REQUEST)?;
     drop(input);
     let panel = &app.operators;
-    let mut guard = panel.installing.try_lock().map_err(|_| Code::CONFLICT)?;
+    let mut guard = panel
+        .installing
+        .clone()
+        .try_lock_owned()
+        .map_err(|_| Code::CONFLICT)?;
     if !guard.take().is_some_and(|p| p.matches(&req)) {
         return Err(Code::CONFLICT);
     }
+    let relay = req
+        .relay
+        .as_ref()
+        .map(|route| super::super::gateway::node_route(&app, route))
+        .transpose()?;
+    let via = relay.is_some();
     let Request {
         id,
         name,
@@ -184,43 +221,71 @@ pub(in crate::ui) async fn submit(
                 credentials.fingerprint(),
                 true,
             )?;
-            operator::issue(&panel.home, &name)
+            operator::setup_ticket(&panel.home, &name, relay)
         };
         (issue(), false)
     })?;
-    let (ticket, binding) = match issued {
+    let (ticket, binding, repair) = match issued {
         Ok(v) => v,
         Err(err) => return Ok(reply(Some(trust_error(err)))),
     };
-    let pending = Pending {
-        home: &panel.home,
-        name: &name,
-        binding,
-    };
-    let result = install(credentials, listen, agent, &ticket, || {
-        operator::installed_seen(&panel.home, &name, &pending.binding).is_some()
-    })
-    .await;
-    drop(ticket);
-    Ok(match result {
-        Ok(installed) => {
-            // join itself also checks in. Only a later authenticated heartbeat
-            // from this enrollment proves the Operator survived SSH disconnect.
-            let running =
-                confirmed(|| operator::installed_seen(&panel.home, &name, &pending.binding)).await;
-            response(
-                serde_json::json!({"linux":installed.linux,"running":running,"autostart":installed.autostart}),
-            )
-        }
-        Err(za_operator::install::Failure::Boot(issue))
-            if !headers
-                .get("x-zeroagent-lang")
-                .is_some_and(|lang| lang == "ru") =>
+    {
+        let mut records = panel
+            .attempts
+            .lock()
+            .map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+        records.push_front(serde_json::json!({"name":name,"relay":via,"pending":true}));
+        records.truncate(12);
+    }
+    // A disconnected browser must not cancel an in-progress SSH install.
+    let english = !headers
+        .get("x-zeroagent-lang")
+        .is_some_and(|lang| lang == "ru");
+    let job = async move {
+        let _guard = guard;
+        let panel = &app.operators;
+        let _pending = (!repair).then(|| Pending {
+            home: &panel.home,
+            name: &name,
+            binding: binding.clone(),
+        });
+        let bind = ssh_bind(listen, credentials.address(), via);
+        let result = install(credentials, bind, agent, &ticket, || {
+            operator::setup_seen(&panel.home, &name, &binding, repair).is_some()
+        })
+        .await;
+        drop(ticket);
+        let body = match result {
+            Ok(installed) => {
+                // join itself also checks in. Only a later authenticated heartbeat
+                // from this enrollment proves the Operator survived SSH disconnect.
+                let running =
+                    confirmed(|| operator::setup_seen(&panel.home, &name, &binding, repair)).await;
+                serde_json::json!({"linux":installed.linux,"running":running,"autostart":installed.autostart})
+            }
+            Err(za_operator::install::Failure::Boot(issue)) if english => {
+                serde_json::json!({"error":issue.english()})
+            }
+            Err(za_operator::install::Failure::Join) if via => {
+                let message = if english {
+                    "No registration through Relay. Check outbound HTTPS, DNS, certificate and WebSocket routing on the node."
+                } else {
+                    "Нет регистрации через Relay. Проверьте исходящий HTTPS, DNS, сертификат и маршрут WebSocket с узла."
+                };
+                serde_json::json!({"error":message})
+            }
+            Err(error) => serde_json::json!({"error":error.to_string()}),
+        };
+        if let Ok(mut records) = panel.attempts.lock()
+            && let Some(entry) = records.front_mut()
         {
-            reply(Some(issue.english().to_owned()))
+            *entry = serde_json::json!({"name":name,"relay":via,"result":body});
         }
-        Err(error) => reply(Some(error.to_string())),
-    })
+        response(body)
+    };
+    tokio::spawn(job)
+        .await
+        .map_err(|_| Code::INTERNAL_SERVER_ERROR)
 }
 
 async fn confirmed(seen: impl Fn() -> Option<u64>) -> bool {

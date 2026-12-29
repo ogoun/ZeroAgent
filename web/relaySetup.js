@@ -1,7 +1,7 @@
 window.relaySetup=({parent,s,add,btn,row,request,done})=>{
   const d=add(parent,'dialog');
   d.className='palette relay';
-  const heading=s?"Удалить службу Relay":"Добавить Relay";
+  const heading=s?.upgrade?"Обновить службу Relay":s?"Удалить службу Relay":"Добавить Relay";
   d.setAttribute('aria-label',heading);
   const title=row(d);
   add(title,'h2',heading);
@@ -57,8 +57,8 @@ window.relaySetup=({parent,s,add,btn,row,request,done})=>{
     for(const el of [address,login,auth])show(el,ssh);
     show(pass,ssh&&auth.value==='pass');
     for(const el of [pem,phrase])show(el,ssh&&auth.value==='key');
-    go.textContent=s?"Удалить службу":install?"Установить":"Подключить";
-    note.textContent=s?"Служба остановится для всех агентов. Данные и задачи агентов останутся на их компьютерах.":
+    go.textContent=s?.upgrade?"Обновить службу":s?"Удалить службу":install?"Установить":"Подключить";
+    note.textContent=s?.upgrade?"Relay перезапустится. Подключения всех агентов ненадолго прервутся. Настройки и зарегистрированные устройства сохранятся.":s?"Служба остановится для всех агентов. Данные и задачи агентов останутся на их компьютерах.":
       !install?(legacy?"Для ключа старой версии нужен адрес Relay.":"Ключ новой версии уже содержит адрес подключения."):
       proxy?"Домен и HTTPS настройте только в Traefik. Направьте трафик на внутренний IP сервера и этот порт по HTTP. Разрешите доступ к порту только Traefik и агентам.":
       "Пробросьте внешний TCP-порт 443 на этот порт Relay. Relay сам получит и продлит сертификат. Установка означает согласие с условиями Let’s Encrypt.";
@@ -106,7 +106,7 @@ window.relaySetup=({parent,s,add,btn,row,request,done})=>{
         const credentials={address:address.value,fingerprint,login:login.value,...(auth.value==='pass'?{password:pass.value}:{key:pem.value,passphrase:phrase.value||null})};
         const proxy=mode.value==='proxy';
         status.textContent="Выполняется…";
-        await submit(s?{op:'uninstall',id:s.id,credentials}:{op:'install',credentials,config:{...data,listen:listen.value.trim(),behind_proxy:proxy}});
+        await submit(s?{op:s.upgrade?'upgrade':'uninstall',id:s.id,credentials}:{op:'install',credentials,config:{...data,listen:listen.value.trim(),behind_proxy:proxy}});
       }
       d.close();
     }catch(error){status.textContent=errors[error]||"Проверьте адрес, имя, ключ и существующие подключения."}
@@ -116,6 +116,7 @@ window.relaySetup=({parent,s,add,btn,row,request,done})=>{
   update();d.showModal();
 };
 
+window.relaySetup.nodes=(s,card,add)=>add(card,'small',s.operators?"Подключение узлов через Relay доступно":"Для подключения узлов обновите службу Relay.");
 window.relaySetup.problem=code=>({
   refused:"Сервер отклонил соединение. Проверьте запуск службы Relay и доступ к порту.",
   timeout:"Сервер не ответил вовремя. Проверьте адрес, маршрут и правила сети.",

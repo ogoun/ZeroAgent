@@ -1,5 +1,5 @@
 // Deliberately separate from chat, drafts, telemetry and settings persistence.
-window.operatorInstall=(parent,id,request,el,active,alias,refresh,bind)=>{
+window.operatorInstall=(parent,id,request,el,active,alias,refresh,bind,relays=[])=>{
   const listen=active||bind||'0.0.0.0:7744';
   if(document.querySelector('.ssh-install'))return;
   const d=el(document.body,'dialog','','palette prefs ssh-install');
@@ -24,6 +24,7 @@ window.operatorInstall=(parent,id,request,el,active,alias,refresh,bind)=>{
     input.style.cssText='display:block;width:100%;max-width:100%;margin:4px 0 12px;box-sizing:border-box';
     return input;
   }
+  const getRoute=window.operatorRoute.pick(box,el,relays,field);
   const address=field('IP узла или IP:порт');
   address.placeholder='192.0.2.1';
   const user=field('Логин');
@@ -63,6 +64,8 @@ window.operatorInstall=(parent,id,request,el,active,alias,refresh,bind)=>{
   async function confirm(){
     if(busy)return;
     address.value=address.value.trim();user.value=user.value.trim();
+    const relay=getRoute(error);
+    if(relay===null)return;
     const ip=address.value;
     const remote=ip.includes(':')&&!ip.endsWith(']')?ip:ip+':22';
     const node=name.value.trim()||suggested;
@@ -73,22 +76,23 @@ window.operatorInstall=(parent,id,request,el,active,alias,refresh,bind)=>{
       return error('Укажите пароль или файл ключа до 16 КиБ.');
     busy=true;box.hidden=true;actions.replaceChildren();info.textContent='Получаю ключ SSH…';
     try{
-      const data=await request({id,address:remote,listen,start:!active},undefined,'operator-preview');
+      const data=await request({id,...(relay?{relay}:{}),address:remote,listen,start:!active},undefined,'operator-preview');
       if(!d.open)return;
       if(data.error){edit();error(data.error);return}
       const {fingerprint,agent,known,proof}=data;
       if(!/^SHA256:[a-zA-Z0-9+/]{43}$/.test(fingerprint)||!agent||!proof)throw Error();
       info.textContent=node+' · '+user.value+'@'+remote+'\n'+
         (known?'Ключ SSH уже проверен.':'Сверьте ключ Ed25519 с консолью узла.')+'\n'+fingerprint+'\n\n'+
-        (active?'':'Включить приём на '+listen+'\n')+'Адрес для связи с агентом · '+agent+'\n'+
+        (active?'':'Включить приём на '+listen+'\n')+(relay?'Relay · '+relay.origin:'Адрес для связи с агентом · '+agent)+'\n'+
+        'Проверенная предыдущая установка на этом узле будет заменена. Активные задания прерываться не будут.'+'\n'+
         'Агент создаст папку ZeroAgent-Operator и запустит Оператор под учётной записью SSH сейчас и при загрузке узла. В Linux для root создаётся системная служба с правами root, для остальных пользователей включается linger. В Windows добавляется задание. Оператор будет получать подписанные обновления в простое. По умолчанию изменения требуют подтверждения.';
       const back=button(actions,'Назад',edit);
-      button(actions,known?'Установить':'Доверять и установить',()=>submit(node,remote,agent,fingerprint,proof),true);
+      button(actions,known?'Установить':'Доверять и установить',()=>submit(node,remote,agent,fingerprint,proof,relay),true);
       back.focus();
     }catch{if(d.open){edit();error('Проверьте IP, порт и состояние приёма.')}}
     finally{busy=false;if(submitted&&!d.open&&parent.open)refresh()}
   }
-  async function submit(node,remote,agent,fingerprint,proof){
+  async function submit(node,remote,agent,fingerprint,proof,relay){
     if(busy)return;
     busy=true;actions.replaceChildren();info.textContent='Устанавливаю Оператор и жду ответа после запуска… Окно можно закрыть.';
     info.focus();
@@ -102,7 +106,7 @@ window.operatorInstall=(parent,id,request,el,active,alias,refresh,bind)=>{
       clear();
       if(!d.open)return;
       submitted=true;
-      const response=request({id,listen,start:!active,agent,name:node,credentials,proof,autostart:true},undefined,'operator-install');
+      const response=request({id,...(relay?{relay}:{}),listen,start:!active,agent,name:node,credentials,proof,autostart:true},undefined,'operator-install');
       credentials=null;
       const result=await response;
       if(!d.open)return;
@@ -122,6 +126,6 @@ window.operatorInstall=(parent,id,request,el,active,alias,refresh,bind)=>{
       if(!d.open&&parent.open)refresh();
     }
   }
-  d.onclose=()=>{clear();d.remove();if(submitted&&!busy&&parent.open)refresh()};
+  d.onclose=()=>{clear();d.remove();if(submitted&&parent.open)refresh()};
   edit();d.showModal();address.focus();
 };

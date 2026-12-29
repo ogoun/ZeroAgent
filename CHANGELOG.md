@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [0.0.21] - 2026-12-29
+
+- **External nodes.** Select an online Relay during SSH setup. The node connects over outbound HTTPS and retains mutual TLS with the agent. Update an older SSH-managed Relay from its card.
+- **Внешние узлы.** При установке по SSH можно выбрать доступный Relay. Узел подключается по исходящему HTTPS со сквозной взаимной проверкой сертификатов. Обновить прежнюю службу Relay, установленную по SSH, можно из её карточки.
+- **Reinstallation.** Verify the existing Operator and its route before replacement. Preserve enrolled identities and show recent installation results after the dialog closes.
+- **Переустановка.** Агент проверяет прежний Оператор и маршрут связи до замены, сохраняет регистрацию и показывает результаты последних установок даже после закрытия окна.
+- **Existing memory links.** After project trust, the UI checks the server and adopts the available access on first use. Explicit opt-outs and narrower choices take precedence.
+- **Подключённые проекты.** После подтверждения доверия интерфейс проверяет права на сервере и включает доступ при первом открытии. Ранее выбранные ограничения и отключение памяти сохраняются.
+
 ## [0.0.20] - 2026-12-29
 
 - **New project** opens a form for the parent folder, project name, model, permission mode, optional README and ZeroAIMemory. Save the parent for later projects.

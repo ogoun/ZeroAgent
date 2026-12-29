@@ -1733,5 +1733,22 @@
   "Создать README.md": "Create README.md",
   "После создания подтвердите доверие к папке. Доступ к памяти подтверждается отдельно.": "Confirm folder trust after creation. Memory access requires separate approval.",
   "Создаём проект…": "Creating project…",
-  "Не удалось создать проект. Проверьте имя, модель, права и наличие свободного места. Родительский каталог должен существовать, а папка проекта должна быть новой.": "Could not create the project. Check the name, model, permissions and free space. Choose an existing parent folder and a new project folder."
+  "Не удалось создать проект. Проверьте имя, модель, права и наличие свободного места. Родительский каталог должен существовать, а папка проекта должна быть новой.": "Could not create the project. Check the name, model, permissions and free space. Choose an existing parent folder and a new project folder.",
+  "Связь с агентом": "Connection to agent",
+  "Напрямую · локальная сеть": "Direct · LAN",
+  "· обновите Relay": "· update Relay",
+  "· нет связи": "· offline",
+  "Адрес Relay для узла": "Relay address for the node",
+  "Узлу нужен исходящий HTTPS к Relay с поддержкой WebSocket. Укажите адрес, доступный с узла.": "The node needs outbound HTTPS with WebSocket support. Use a Relay address reachable from the node.",
+  "Для внешнего узла выберите Relay. Сначала добавьте его в разделе Relay и обновите до 0.0.21 или новее.": "For an external node, select Relay. First add it under Relay and update it to 0.0.21 or later.",
+  "Укажите HTTPS-адрес Relay без пути, параметров и данных входа.": "Use the Relay HTTPS origin without a path, query or credentials.",
+  "Проверенная предыдущая установка на этом узле будет заменена. Активные задания прерываться не будут.": "A verified prior installation will be replaced. Running jobs will not be interrupted.",
+  "Установка выполняется…": "Installing…",
+  "Запуск не подтверждён. Проверьте службу на узле.": "Startup unconfirmed. Check the service on the node.",
+  "Здесь сохраняются последние 12 установок до перезапуска агента.": "The last 12 installations are shown here until the agent restarts.",
+  "Подключение узлов через Relay доступно": "Node connections through Relay are available",
+  "Для подключения узлов обновите службу Relay.": "Update the Relay service to connect nodes.",
+  "Обновить службу": "Update service",
+  "Обновить службу Relay": "Update Relay service",
+  "Relay перезапустится. Подключения всех агентов ненадолго прервутся. Настройки и зарегистрированные устройства сохранятся.": "Relay will restart, briefly disconnecting all agents. Settings and registered devices will be kept."
 }

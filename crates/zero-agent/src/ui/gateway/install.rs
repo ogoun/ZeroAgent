@@ -87,6 +87,30 @@ pub(super) async fn deploy(app: &Shared, setup: Setup, login: Login) -> Result<R
     }
     Ok(response(json!({"installed":true})))
 }
+pub(super) async fn upgrade(app: &Shared, id: &str, login: Login) -> Result<Response, Code> {
+    let guard = app
+        .relay
+        .installing
+        .clone()
+        .try_lock_owned()
+        .map_err(|_| Code::CONFLICT)?;
+    let target = registry::target(app, id)?;
+    if target.ssh != Some(login.address()) {
+        return Err(Code::CONFLICT);
+    }
+    pin(app, &login)?;
+    // The local UI may disconnect while the SSH job replaces the daemon.
+    let result = tokio::spawn(async move {
+        let _guard = guard;
+        relay::upgrade(login, &target.key).await
+    })
+    .await
+    .map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+    if let Err(e) = result {
+        return Ok(fail(e));
+    }
+    Ok(response(json!({"upgraded":true})))
+}
 pub(super) async fn uninstall(app: &Shared, id: &str, login: Login) -> Result<Response, Code> {
     let _guard = app
         .relay

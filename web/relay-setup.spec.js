@@ -58,3 +58,30 @@ test('only direct HTTPS needs a public name, even after switching modes',async({
     await ready();
   });
 });
+
+test('upgrade an existing service without requesting deletion or another registration', async({page},info)=>{
+  await withLocalModel(page,info,()=>{},async()=>{
+    let calls=[];
+    const service={id:'legacy',alias:'office',online:true,operators:false,ssh:'192.0.2.10:22',clients:[]};
+    await page.route('**/api/relay',route=>{
+      const body=route.request().postDataJSON();
+      if(body.op!=='status')calls.push([body.op,body.id]);
+      if(body.op==='upgrade')service.operators=true;
+      return route.fulfill({json:{services:[service],fingerprint:'test',upgraded:true}});
+    });
+    page.on('dialog',d=>d.accept());
+    await page.getByRole('button',{name:'Relay',exact:true}).click();
+    const d=page.getByRole('dialog',{name:'Relay',exact:true});
+    await d.getByRole('button',{name:'Обновить службу',exact:true}).click();
+    const f=page.getByRole('dialog',{name:'Обновить службу Relay',exact:true});
+    await expect(f.locator('[name=address]')).toHaveValue(service.ssh);
+    await f.locator('[name=login]').fill('relay');
+    await f.locator('[name=pass]').fill('test'+'-only');
+    await f.locator('button.primary').click();
+    await expect(f).toHaveCount(0);
+    await expect(d).toContainText('Подключение узлов через Relay доступно');
+    expect(calls).toEqual([['preview',undefined],['upgrade','legacy']]);
+    await page.keyboard.press('Escape');
+    await expect(d).toHaveCount(0);
+  });
+});

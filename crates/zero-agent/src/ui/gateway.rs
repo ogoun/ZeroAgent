@@ -34,6 +34,7 @@ type Headers = Vec<(String, String)>;
 #[derive(Serialize, Deserialize)]
 enum Frame {
     Certificate(Certificate),
+    Operator(String),
     Request {
         id: u64,
         path: String,
@@ -75,6 +76,23 @@ impl Frame {
         ))
     }
 }
+// A per-installation pass admits only the specified relay alias, never a UI
+// or a control socket. Revocation of the inner certificate blocks all RPCs.
+fn pass(key: &str, alias: &str, nonce: &str) -> String {
+    let key = blake3::derive_key("ZeroAgent Operator Relay admission v1", key.as_bytes());
+    blake3::keyed_hash(&key, format!("{alias}/{nonce}").as_bytes())
+        .to_hex()
+        .to_string()
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(in crate::ui) struct Selection {
+    id: String,
+    origin: String,
+}
+pub(in crate::ui) use registry::{node_route, routes_for_nodes};
+
 fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 48

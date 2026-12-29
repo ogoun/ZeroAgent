@@ -18,6 +18,7 @@ pub enum Action {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Change {
+    Stop,
     Enable,
     Status,
     Disable,
@@ -37,6 +38,9 @@ async fn change(home: &Path, change: Change) -> Result<bool> {
 async fn change(_: &Path, _: Change) -> Result<bool> {
     Err(Error::Autostart)
 }
+
+mod replacement;
+pub(super) use replacement::replace;
 
 async fn enable(home: &Path) -> Result<()> {
     let marker = BOOT.read(home).map_err(|_| Error::Storage)?;

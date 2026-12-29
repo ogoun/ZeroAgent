@@ -5,6 +5,20 @@ use super::Failure;
     Debug, Copy, Clone, thiserror::Error, serde::Serialize, serde::Deserialize, PartialEq, Eq,
 )]
 pub enum BootIssue {
+    #[error("Замена отменена. На узле выполняется задание или ожидается доставка его результата.")]
+    Busy,
+    #[error(
+        "Нет подтверждённой установки этого Оператора. Проверьте учётную запись SSH, имя узла и службу автозапуска."
+    )]
+    Ownership,
+    #[error(
+        "Связь с агентом не подтверждена. Проверьте обратный маршрут или HTTPS и WebSocket через Relay."
+    )]
+    Route,
+    #[error(
+        "Не удалось восстановить прежнюю установку. Проверьте службу и резервный файл bfg.previous на узле."
+    )]
+    Rollback,
     #[error(
         "Системный systemd недоступен. Проверьте на узле командой systemctl --system show -p Version."
     )]
@@ -38,6 +52,16 @@ pub enum BootIssue {
 impl BootIssue {
     pub fn english(self) -> &'static str {
         match self {
+            Self::Busy => "An active job or a pending receipt prevents replacement.",
+            Self::Ownership => {
+                "Could not verify the previous installation. Check the SSH account, node name and boot service."
+            }
+            Self::Route => {
+                "Could not contact the agent. Check the return route or HTTPS and WebSocket via Relay."
+            }
+            Self::Rollback => {
+                "Could not restore the previous installation. Check the service and bfg.previous on the node."
+            }
             Self::SystemManager => {
                 "The system manager is unavailable. Check systemctl --system show -p Version on the node."
             }

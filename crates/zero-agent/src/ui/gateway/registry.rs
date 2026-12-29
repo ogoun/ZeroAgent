@@ -57,6 +57,7 @@ struct Invitation {
 }
 #[derive(Default)]
 struct Live {
+    operators: bool,
     certificate: Option<Certificate>,
     stop: Option<watch::Sender<()>>,
     online: bool,
@@ -181,7 +182,7 @@ pub(in crate::ui) struct Manager {
     pub(super) home: PathBuf,
     dir: PathBuf,
     state: Mutex<Registry>,
-    pub(super) installing: tokio::sync::Mutex<()>,
+    pub(super) installing: Arc<tokio::sync::Mutex<()>>,
 }
 fn protect(value: &[u8], save: bool) -> Result<Vec<u8>, ()> {
     #[cfg(windows)]
@@ -254,12 +255,18 @@ impl Manager {
         state.entries = entries;
         Ok(())
     }
+    pub(super) fn operators(&self, id: &str, enabled: bool) {
+        if let Some(live) = self.state.lock().unwrap().live.get_mut(id) {
+            live.operators = enabled;
+        }
+    }
     pub(super) fn status(&self, id: &str, problem: Option<agent::Problem>) {
         if let Some(live) = self.state.lock().unwrap().live.get_mut(id) {
             live.problem = problem;
             live.online = problem.is_none();
             if problem.is_some() {
                 live.certificate = None;
+                live.operators = false;
                 live.invite = None;
                 live.seen.clear()
             }
@@ -339,6 +346,43 @@ pub(super) fn add(
     connect(app, target, &mut reg);
     Ok(id)
 }
+pub(in crate::ui) fn routes_for_nodes(app: &App) -> serde_json::Value {
+    let reg = app.relay.state.lock().unwrap();
+    json!(reg.entries.iter().map(|e|{
+        let t=&e.target;
+        let live=reg.live.get(&t.id);
+        json!({"id":t.id,"alias":t.alias,"url":t.url,"online":live.is_some_and(|s|s.online),"operators":live.is_some_and(|s|s.operators)})
+    }).collect::<Vec<_>>())
+}
+
+pub(in crate::ui) fn node_route(
+    app: &App,
+    selection: &Selection,
+) -> Result<za_operator::RelayRoute, Code> {
+    let reg = app.relay.state.lock().unwrap();
+    let t = &reg
+        .entries
+        .iter()
+        .find(|e| e.target.id == selection.id)
+        .ok_or(Code::CONFLICT)?
+        .target;
+    if !reg
+        .live
+        .get(&t.id)
+        .is_some_and(|live| live.online && live.operators)
+        || (!t.url.is_empty() && t.url != selection.origin)
+        || origin(&selection.origin).is_none_or(|u| u.scheme() != "https")
+    {
+        return Err(Code::CONFLICT);
+    }
+    let nonce = secret()?;
+    Ok(za_operator::RelayRoute {
+        origin: selection.origin.clone(),
+        alias: t.alias.clone(),
+        pass: format!("{nonce}.{}", pass(&t.key, &t.alias, &nonce)),
+    })
+}
+
 pub(super) fn target(app: &App, id: &str) -> Result<Target, Code> {
     app.relay
         .state
@@ -552,6 +596,10 @@ enum RequestBody {
         config: install::Setup,
         credentials: za_operator::install::Login,
     },
+    Upgrade {
+        id: String,
+        credentials: za_operator::install::Login,
+    },
     Uninstall {
         id: String,
         credentials: za_operator::install::Login,
@@ -594,6 +642,9 @@ pub(in crate::ui) async fn manage(
             config,
             credentials,
         } => return install::deploy(&app, config, credentials).await,
+        RequestBody::Upgrade { id, credentials } => {
+            return install::upgrade(&app, &id, credentials).await;
+        }
         RequestBody::Uninstall { id, credentials } => {
             return install::uninstall(&app, &id, credentials).await;
         }
@@ -640,7 +691,7 @@ pub(in crate::ui) async fn manage(
                 "id":target.id, "url":target.url, "alias":target.alias, "ssh":target.ssh,
                 "channel":target.channel.as_ref().map(|c|c.address),
                 "certificate":live.and_then(|v|v.certificate),
-                "clients":clients, "online":live.is_some_and(|v|v.online),
+                "clients":clients, "online":live.is_some_and(|v|v.online), "operators":live.is_some_and(|v|v.online && v.operators),
                 "problem":live.and_then(|v|v.problem),
                 "code":live.and_then(|v|v.invite.as_ref()).map(|i|&i.code)
             })

@@ -17,7 +17,6 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpStream,
     time::timeout,
 };
 use tokio_rustls::{TlsAcceptor, TlsConnector, TlsStream};
@@ -201,15 +200,21 @@ fn verify(state: &CommonState, pinned: impl FnOnce(&[u8]) -> bool) -> Result<Vec
     Ok(cert.to_vec())
 }
 
-pub(crate) struct Channel(TlsStream<TcpStream>);
+pub(crate) trait Stream:
+    tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Sync + Unpin + 'static
+{
+}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Sync + Unpin + 'static> Stream for T {}
+type Pipe = Box<dyn Stream>;
+pub(crate) struct Channel(TlsStream<Pipe>);
 
 impl Channel {
     pub async fn accept(
-        socket: TcpStream,
+        socket: impl Stream,
         acceptor: &TlsAcceptor,
         registered: &Arc<Registered>,
     ) -> Result<(Self, Vec<u8>)> {
-        let stream = timeout(WAIT, acceptor.accept(socket))
+        let stream = timeout(WAIT, acceptor.accept(Box::new(socket) as Pipe))
             .await
             .map_err(|_| Error::Timeout)?
             .map_err(|_| Error::Untrusted)?;
@@ -217,12 +222,12 @@ impl Channel {
         Ok((Self(stream.into()), cert))
     }
 
-    pub async fn connect(socket: TcpStream, node: &Identity, controller: &[u8]) -> Result<Self> {
+    pub async fn connect(socket: impl Stream, node: &Identity, controller: &[u8]) -> Result<Self> {
         let stream = timeout(
             WAIT,
             client(node, controller, provider())?.connect(
                 ServerName::try_from(DOMAIN).map_err(|_| Error::Untrusted)?,
-                socket,
+                Box::new(socket) as Pipe,
             ),
         )
         .await

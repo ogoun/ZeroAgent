@@ -57,12 +57,20 @@ fn listen(address: SocketAddr) -> SocketAddr {
 pub async fn inspect(address: SocketAddr) -> Result<String> {
     preview(address, listen(address)).await.map(|p| p.1)
 }
-async fn execute(ssh: &client::Handle<Host>, os: Target, remove: bool) -> Result<()> {
-    let command = match (os, remove) {
-        (Target::Linux, false) => include_str!("relay-start.sh"),
-        (Target::Linux, true) => include_str!("relay-stop.sh"),
-        (Target::Windows, false) => include_str!("relay-start.ps1"),
-        (Target::Windows, true) => include_str!("relay-stop.ps1"),
+#[derive(Clone, Copy)]
+enum Change {
+    Install,
+    Upgrade,
+    Remove,
+}
+async fn execute(ssh: &client::Handle<Host>, os: Target, change: Change) -> Result<()> {
+    let command = match (os, change) {
+        (Target::Linux, Change::Upgrade) => include_str!("relay-update.sh"),
+        (Target::Windows, Change::Upgrade) => include_str!("relay-update.ps1"),
+        (Target::Linux, Change::Install) => include_str!("relay-start.sh"),
+        (Target::Linux, Change::Remove) => include_str!("relay-stop.sh"),
+        (Target::Windows, Change::Install) => include_str!("relay-start.ps1"),
+        (Target::Windows, Change::Remove) => include_str!("relay-stop.ps1"),
     };
     let mut ch = ssh
         .channel_open_session()
@@ -93,7 +101,7 @@ async fn execute(ssh: &client::Handle<Host>, os: Target, remove: bool) -> Result
     }
     Err(Failure::Autostart)
 }
-async fn apply(login: Login, key: &str, config: Option<&[u8]>) -> Result<()> {
+async fn apply(login: Login, key: &str, config: Option<&[u8]>, change: Change) -> Result<()> {
     let address = login.address();
     let bind = listen(address);
     let (callback, pin) = preview(address, bind).await?;
@@ -149,9 +157,17 @@ async fn apply(login: Login, key: &str, config: Option<&[u8]>) -> Result<()> {
             let _ = fs.remove_dir(FOLDER).await;
             return Err(e);
         }
-        execute(&ssh, os, false).await
+        execute(&ssh, os, Change::Install).await
     } else {
         // Never stop an unrelated installation under a reused hostname.
+        if !fs.symlink_metadata(FOLDER).await.is_ok_and(|m| m.is_dir())
+            || !fs
+                .symlink_metadata(CONFIG)
+                .await
+                .is_ok_and(|m| m.is_regular())
+        {
+            return Err(Failure::Directory);
+        }
         let mut data = Vec::new();
         fs.open(CONFIG)
             .await
@@ -168,7 +184,26 @@ async fn apply(login: Login, key: &str, config: Option<&[u8]>) -> Result<()> {
         {
             return Err(Failure::Input);
         }
-        execute(&ssh, os, true).await?;
+        if matches!(change, Change::Upgrade) {
+            if !fs.symlink_metadata(exe).await.is_ok_and(|m| m.is_regular()) {
+                return Err(Failure::Directory);
+            }
+            let next = match os {
+                Target::Linux => "ZeroAgent-Relay/bfg.next",
+                Target::Windows => "ZeroAgent-Relay/bfg.next.exe",
+            };
+            let mut created = false;
+            let result = async {
+                upload(&fs, os, os.source().await?, &mut created, FOLDER, next).await?;
+                execute(&ssh, os, change).await
+            }
+            .await;
+            if created && result.is_err() {
+                let _ = fs.remove_file(next).await;
+            }
+            return result;
+        }
+        execute(&ssh, os, Change::Remove).await?;
         if config.get("auto_tls").and_then(|v| v.as_bool()) == Some(true) {
             remove_tls_cache(&fs).await?;
         }
@@ -183,14 +218,28 @@ pub async fn deploy(login: Login, config: &[u8]) -> Result<()> {
     if config.len() > 8192 {
         return Err(Failure::Input);
     }
-    tokio::time::timeout(Duration::from_secs(300), apply(login, "", Some(config)))
-        .await
-        .map_err(|_| Failure::Timeout)?
+    tokio::time::timeout(
+        Duration::from_secs(300),
+        apply(login, "", Some(config), Change::Install),
+    )
+    .await
+    .map_err(|_| Failure::Timeout)?
+}
+pub async fn upgrade(login: Login, key: &str) -> Result<()> {
+    tokio::time::timeout(
+        Duration::from_secs(300),
+        apply(login, key, None, Change::Upgrade),
+    )
+    .await
+    .map_err(|_| Failure::Timeout)?
 }
 pub async fn uninstall(login: Login, key: &str) -> Result<()> {
-    tokio::time::timeout(Duration::from_secs(60), apply(login, key, None))
-        .await
-        .map_err(|_| Failure::Timeout)?
+    tokio::time::timeout(
+        Duration::from_secs(60),
+        apply(login, key, None, Change::Remove),
+    )
+    .await
+    .map_err(|_| Failure::Timeout)?
 }
 
 #[cfg(test)]

@@ -14,9 +14,9 @@ To work with code you need the agent and a model. Add the Operator for a remote 
 
 ### Install the agent
 
-Copy the entire block for your OS. It downloads [ZeroAgent 0.0.19](https://github.com/ogoun/ZeroAgent/releases/tag/v0.0.19), checks SHA-256, adds `bfg` to your user `PATH` and prints `bfg 0.0.19`. These commands are for a fresh installation under a regular user account. If you already have another version, check `Get-Command bfg` or `command -v bfg` first.
+Copy the entire block for your OS. It downloads [ZeroAgent 0.0.20](https://github.com/ogoun/ZeroAgent/releases/tag/v0.0.20), checks SHA-256, adds `bfg` to your user `PATH` and prints `bfg 0.0.20`. These commands are for a fresh installation under a regular user account. If you already have another version, check `Get-Command bfg` or `command -v bfg` first.
 
-For an additional [signature check](https://github.com/ogoun/ZeroAgent/blob/v0.0.19/docs/en/release.md), omit `bfg --version` from the block and run it after verification.
+For an additional [signature check](https://github.com/ogoun/ZeroAgent/blob/v0.0.20/docs/en/release.md), omit `bfg --version` from the block and run it after verification.
 
 <details>
 <summary><strong>Windows x64 · PowerShell 5.1 or later</strong></summary>
@@ -26,15 +26,15 @@ You need `curl.exe`. The command works immediately in this window. Restart the t
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $pkg = 'ZeroAgent-0.0.19-windows-x86_64'
-  $url = 'https://github.com/ogoun/ZeroAgent/releases/download/v0.0.19'
+  $pkg = 'ZeroAgent-0.0.20-windows-x86_64'
+  $url = 'https://github.com/ogoun/ZeroAgent/releases/download/v0.0.20'
   $root = Join-Path $env:LOCALAPPDATA 'Programs'
   $bin = Join-Path $root $pkg
   $zip = Join-Path $env:TEMP "$pkg.zip"
   if (Test-Path -LiteralPath $bin) { throw 'Already installed' }
   curl.exe -fL --retry 2 "$url/$pkg.zip" -o $zip
   if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
-  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '8d0409cbd671e212fba81be6709363067ba436661c47d4c275b61baba0690734') { throw 'SHA256' }
+  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '7e64b0c66b4a7fe9cfd04962f3ece34e31e4d564010cb6c20807dc7f46e0d055') { throw 'SHA256' }
   Expand-Archive -LiteralPath $zip -DestinationPath $root
   $old = [Environment]::GetEnvironmentVariable('Path', 'User')
   if ($bin -notin ($old -split ';')) {
@@ -56,17 +56,17 @@ You need `curl`, `tar`, `gzip` and `coreutils`. On minimal Debian or Ubuntu, run
 export PATH="$HOME/.local/bin:$PATH"
 (
   set -eu
-  pkg=ZeroAgent-0.0.19-linux-x86_64
-  url=https://github.com/ogoun/ZeroAgent/releases/download/v0.0.19
+  pkg=ZeroAgent-0.0.20-linux-x86_64
+  url=https://github.com/ogoun/ZeroAgent/releases/download/v0.0.20
   mkdir -p "$HOME/.local/opt"
   cd "$HOME/.local/opt"
-  dist="$HOME/.local/bin/versions/0.0.19"
+  dist="$HOME/.local/bin/versions/0.0.20"
   if [ -e "$HOME/.local/bin/bfg" ] || [ -L "$HOME/.local/bin/bfg" ] || [ -e "$dist" ]; then
     echo 'Already installed' >&2
     exit 1
   fi
   curl -fL --retry 2 "$url/$pkg.tar.gz" -o "$pkg.tar.gz"
-  echo "56d6ede94e691cb05aeebc715e341f51410731158bc96c055cdf91fae6210110  $pkg.tar.gz" | sha256sum -c -
+  echo "3e10dc85da398b124d8a8f6e4a4bb1fdb3e726e9e8512701c88ae762fb027328  $pkg.tar.gz" | sha256sum -c -
   mkdir -p "$HOME/.local/bin/versions"
   mkdir -m 755 "$dist"
   tar -xzf "$pkg.tar.gz" --strip-components=1 -C "$dist"
@@ -80,7 +80,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 </details>
 
-Keep the installation folder on Windows and `~/.local/bin/versions/0.0.19` on Linux. They contain signed Operator updates for both operating systems.
+Keep the installation folder on Windows and `~/.local/bin/versions/0.0.20` on Linux. They contain signed Operator updates for both operating systems.
 
 **First run.** Open a terminal in your project folder. By default the agent uses a running llama.cpp server at `http://127.0.0.1:8080`. Chat requires a model that supports tool calls. You can set up nodes and memory before starting a model.
 
@@ -101,7 +101,7 @@ The owner’s browser checks GitHub when opened and hourly while visible. The ch
 <details>
 <summary><strong>Upgrade from 0.0.1 or 0.0.2</strong></summary>
 
-Let work finish, close the running agent instances and keep the profile. On Windows run the installation block above. It prepends the new folder to your user PATH. Verify the path with `Get-Command bfg`. For an existing Linux installation in `~/.local/bin`, use this block in place of the first installation. It saves the previous binary in `versions/0.0.19/previous`.
+Let work finish, close the running agent instances and keep the profile. On Windows run the installation block above. It prepends the new folder to your user PATH. Verify the path with `Get-Command bfg`. For an existing Linux installation in `~/.local/bin`, use this block in place of the first installation. It saves the previous binary in `versions/0.0.20/previous`.
 
 ```bash
 (
@@ -112,14 +112,14 @@ Let work finish, close the running agent instances and keep the profile. On Wind
     "bfg 0.0.1"|"bfg 0.0.2") ;;
     *) echo 'Check the installed version' >&2; exit 1 ;;
   esac
-  pkg=ZeroAgent-0.0.19-linux-x86_64.tar.gz
-  dist="$bin/versions/0.0.19"
+  pkg=ZeroAgent-0.0.20-linux-x86_64.tar.gz
+  dist="$bin/versions/0.0.20"
   mkdir -p "$bin/versions"
   mkdir -m 755 "$dist"
-  curl -fL --retry 2 "https://github.com/ogoun/ZeroAgent/releases/download/v0.0.19/$pkg" -o "$dist/$pkg"
-  echo "56d6ede94e691cb05aeebc715e341f51410731158bc96c055cdf91fae6210110  $dist/$pkg" | sha256sum -c -
+  curl -fL --retry 2 "https://github.com/ogoun/ZeroAgent/releases/download/v0.0.20/$pkg" -o "$dist/$pkg"
+  echo "3e10dc85da398b124d8a8f6e4a4bb1fdb3e726e9e8512701c88ae762fb027328  $dist/$pkg" | sha256sum -c -
   tar -xzf "$dist/$pkg" --strip-components=1 -C "$dist"
-  test "$("$dist/bfg" --version)" = "bfg 0.0.19"
+  test "$("$dist/bfg" --version)" = "bfg 0.0.20"
   install -Dm755 "$bin/bfg" "$dist/previous/bfg"
   install -m755 "$dist/bfg" "$dist/next"
   mv -T "$dist/next" "$bin/bfg"
@@ -133,7 +133,7 @@ Let work finish, close the running agent instances and keep the profile. On Wind
 
 **Install via SSH in the current build.** Open **Settings → Nodes → Install via SSH**. On small screens with an existing node, select **Add node** first. Enter the node IP (default port 22), username and password or an Ed25519 OpenSSH key. You can edit the suggested alias. The first step retrieves the host key without sending credentials. Compare it with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on Debian or `ssh-keygen -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"` in PowerShell on the node. Choose **Trust and install** within five minutes. The agent remembers the host key for that IP and port and blocks changed keys. It does not store passwords or private keys.
 
-`bfg`, `bfg ui` and `bfg daemon` start the Operator listener on `0.0.0.0:7744` by default. This includes all IPv4 interfaces. The web UI stays local. If the port is busy, check **Settings → Nodes** and choose a free address. Stopping the listener in the UI lasts until restart. Set `ZA_OPERATOR_LISTEN` to `off` or a specific `IP:port` before starting the agent to override the default. The node connects back to the local IP selected by the SSH route. Restrict inbound TCP access to the node in your firewall. The installer needs SSH and SFTP with a shared home directory. It selects a compatible executable, verifies the transfer and registers the node. Windows builds that include the Linux x86-64 binary can install on Debian x86-64. An existing installation directory will not be overwritten.
+`bfg`, `bfg ui` and `bfg daemon` start the Operator listener on `0.0.0.0:7744` by default. This includes all IPv4 interfaces. The web UI stays local. If the port is busy, check **Settings → Nodes** and choose a free address. Stopping the listener in the UI lasts until restart. Set `ZA_OPERATOR_LISTEN` to `off` or a specific `IP:port` before starting the agent to override the default. The node connects back to the local IP selected by the SSH route. Restrict inbound TCP access to the node in your firewall. The installer needs SSH and SFTP with a shared home directory. It selects a compatible executable, verifies the transfer and registers the node. Windows builds that include the Linux x86-64 binary can install on Debian x86-64. Only a matching managed installation can be replaced.
 
 SSH installation configures startup at boot under the SSH account. On Linux, a new installation as `root` uses a system service with root privileges, even on appliances without a user session. Standard accounts use a systemd user service and need permission to enable lingering. Existing user services keep their original scope. Windows requires permission to create a Task Scheduler boot task. It runs with limited privileges and stores no password. The installer checks the OS registration and waits for the node to check in after SSH closes. Try [a one-time request in chat](#one-node-from-chat). Grant [job permissions](#group-tasks-and-local-commands) on the node. Groups need separate project access.
 
@@ -189,6 +189,15 @@ bfg operator updates status
 
 To run in the foreground, omit `--autostart` on first registration and run `bfg operator run` on the node. For an existing registration, use `bfg operator autostart enable` to start at boot. To disconnect, stop the worker, run `bfg operator revoke node-1` on the agent machine and `bfg operator forget node-1` on the node.
 
+**External nodes through Relay** (0.0.21 and later)
+
+1. Run `bfg ui` in the folder where you added Relay. Under **Relay**, check that the service is online and supports nodes. For an older SSH installation, choose **Update service** and sign in with the same SSH account. A restart briefly interrupts connections. Settings and registered devices are preserved. For a manually installed service, replace its executable and restart with the same `relay.json`.
+2. Open **Nodes → Install via SSH → Connection to agent** and choose the Relay. With Traefik, enter the public origin the node can reach, such as `https://relay.example.org`. Use a valid certificate and forward the whole host, including WebSocket upgrades for `/_bfg/operator`, preserving Host and `X-Forwarded-Proto: https`. The installer needs SSH and SFTP access to the node.
+3. Keep the Operator listener enabled. The external node connects to Relay over outbound HTTPS. Keep port 7744 and the bfg UI private. The agent and Operator verify each other's certificates inside the connection. If the public origin changes, repeat the installation with the new origin.
+4. Wait for **Online**. You can close the installer. **Nodes** lists the last 12 attempts until bfg restarts. For failed registration, check DNS, the certificate, outbound HTTPS on the node and WebSocket forwarding.
+
+**Reinstalling.** Use the same node name and SSH account. The installer checks the existing service, the new binary and connectivity. Replacing a registered Operator preserves its identity and settings. If startup fails, the installer attempts to restore the prior binary and profile. If the node is busy, wait for the job to finish. A mismatched owner or service configuration stops the installation. Keep the working directory intact.
+
 #### Update the Operator
 
 Update the agent first. **Settings → Nodes** shows the version and update mode for each node. If the version is missing, replace `bfg` once under the original account and restart the service. On Debian after SSH installation, run `systemctl --user restart zeroagent-operator.service`. Keep the same profile and executable path. No new `join` is needed.
@@ -229,21 +238,21 @@ Use the server root URL, such as `http://127.0.0.1:7700` on the same machine or 
 <details>
 <summary><strong>Need a server? Install ZeroAIMemory on Windows or Linux</strong></summary>
 
-Run one block on the server machine. It downloads [ZeroAIMemory 0.0.45 for CPU](https://github.com/ogoun/ZeroAIMemory/releases/tag/v0.0.45), checks SHA-256 and starts the server with full-text search. Set the `admin` password when prompted. Only its hash goes into `config.toml`. The server listens on loopback. For remote access, configure HTTPS through a reverse proxy.
+Run one block on the server machine. It downloads [ZeroAIMemory 0.0.46 for CPU](https://github.com/ogoun/ZeroAIMemory/releases/tag/v0.0.46), checks SHA-256 and starts the server with full-text search. Set the `admin` password when prompted. Only its hash goes into `config.toml`. The server listens on loopback. For remote access, configure HTTPS through a reverse proxy.
 
 **Windows x64 · PowerShell**
 
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $pkg = 'zam-server-0.0.45-windows-x64-cpu'
-  $url = 'https://github.com/ogoun/ZeroAIMemory/releases/download/v0.0.45'
+  $pkg = 'zam-server-0.0.46-windows-x64-cpu'
+  $url = 'https://github.com/ogoun/ZeroAIMemory/releases/download/v0.0.46'
   $zip = Join-Path $env:TEMP "$pkg.zip"
   $dir = Join-Path $env:LOCALAPPDATA $pkg
   if (Test-Path -LiteralPath $dir) { throw 'Already installed' }
   curl.exe -fL --retry 2 "$url/$pkg.zip" -o $zip
   if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
-  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'daae19beb0787ceb975d1023e9751017d4d46313d70b8eb7d71cdfe9321dd01e') { throw 'SHA256' }
+  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '6eb142713598401c4a31a2db8ae98b55ce383477614edd1550cd4e07ace170c6') { throw 'SHA256' }
   Expand-Archive -LiteralPath $zip -DestinationPath $env:LOCALAPPDATA
   Set-Location -LiteralPath $dir
   $hash = .\zam-server.exe hash-password
@@ -260,15 +269,15 @@ Run one block on the server machine. It downloads [ZeroAIMemory 0.0.45 for CPU](
 (
   set -eu
   umask 077
-  pkg=zam-server-0.0.45-linux-x64-cpu
-  url=https://github.com/ogoun/ZeroAIMemory/releases/download/v0.0.45
+  pkg=zam-server-0.0.46-linux-x64-cpu
+  url=https://github.com/ogoun/ZeroAIMemory/releases/download/v0.0.46
   cd "$HOME"
   if [ -e "$pkg" ]; then
     echo 'Already installed' >&2
     exit 1
   fi
   curl -fL --retry 2 "$url/$pkg.tar.gz" -o "$pkg.tar.gz"
-  echo "51beeb240252089226e7a6120082a8f4d6c60e77546e6fd742de12baa9ae422b  $pkg.tar.gz" | sha256sum -c -
+  echo "771a7ed80c6d9129df242e1e47217e9df1152456d56f77c529edb6f1e769ebcc  $pkg.tar.gz" | sha256sum -c -
   tar -xzf "$pkg.tar.gz"
   cd "$pkg"
   hash=$(./zam-server hash-password)
@@ -284,14 +293,14 @@ After Ctrl+C, restart from the same directory. It contains `config.toml` and you
 **Windows**
 
 ```powershell
-Set-Location -LiteralPath "$env:LOCALAPPDATA\zam-server-0.0.45-windows-x64-cpu"
+Set-Location -LiteralPath "$env:LOCALAPPDATA\zam-server-0.0.46-windows-x64-cpu"
 .\zam-server.exe serve --config config.toml
 ```
 
 **Linux**
 
 ```bash
-cd "$HOME/zam-server-0.0.45-linux-x64-cpu" && ./zam-server serve --config config.toml
+cd "$HOME/zam-server-0.0.46-linux-x64-cpu" && ./zam-server serve --config config.toml
 ```
 
 </details>
@@ -351,6 +360,8 @@ finally:
 </details>
 
 **2. Connect the current folder.** Choose either the browser or the terminal.
+
+**Already linked?** With the server and token configured, open the existing folder and confirm project trust. bfg checks `.zeroaimemory/solution.toml` against the server. On first use it selects full access for `rw` or read access for `ro`. An explicit choice, including disconnecting, takes precedence. After changes to the token, server or trusted files, verify access again in **Project → ZeroAgentMemory settings**.
 
 **In the browser**, start `bfg ui` in the project folder. Open **Project → Connect ZeroAgentMemory → Connect server**. Fill in the address and token, test the connection and save it. Select the existing solution or **Create here using the folder name**. Review the directory, confirm trust and select **Read only** or **Full access**. Change access later under **Project → ZeroAgentMemory settings**.
 
@@ -829,13 +840,13 @@ To download a file, open **Files**, select the file and use the down arrow in th
 
 To deploy a file you just created, ask for it in the same chat and name the node. In a trusted project, ZeroAgent can check a project-relative path with `project_file` and use `operator_task` with `upload`. The destination needs Operator 0.0.20 or newer with write access and no mandatory recovery plan. A transfer sends one file of up to 8 MiB to a new temporary path on one node. The bytes travel over the authenticated Operator connection. Check the SHA-256 receipt, ask for deployment and verification, then remove the temporary copy. Inspection, deployment commands and previews can still expose file contents to the selected model.
 
-Open **Projects → All projects** in the sidebar and choose a folder. The tree starts collapsed. Starting `bfg` or `bfg ui` in a folder adds it to the current profile. On upgrade, ZeroAgent recovers available folders from local journals with matching project IDs. Choose **+ Add folder** to register another folder. Registration alone grants no trust or memory access.
+Open **Projects → All projects** in the sidebar and choose a folder. The tree starts collapsed. Starting `bfg` or `bfg ui` in a folder adds it to the current profile. On upgrade, ZeroAgent recovers available folders from local journals with matching project IDs. A project used through Codex or another ZeroAIMemory client may have no local bfg journal. Choose **+ Add folder** and enter its existing local path to include it in this profile. Registration alone grants no trust or memory access.
 
 Each open project has its own conversation, model selection, draft and running task. Other projects keep working when you switch. The counter shows how many open projects need attention. Expand the tree to see which ones need an answer, approval or a result check. Old pauses do not change the status of the latest conversation.
 
 After reopening a project, ZeroAgent restores the last compatible conversation from its local journal. The project, trust, memory access and model settings must still allow reuse. Private turns and restricted node sessions stay separate. Use `/new` to clear the conversation or `/resume` to review interrupted tasks. Drafts are held in the current tab while you switch projects. Use `/projects` for the detailed overview.
 
-Use `/history` to choose a completed conversation. If a paused task has changed in ZeroAIMemory and full memory access is enabled, review its current step in `/resume` and choose **Continue from memory**. This starts a new run at the current step without replaying old commands. Use `/project forget 2` to remove project 2 from the list while keeping its files and journal.
+Use `/history` to choose a completed conversation. If a paused task has changed in ZeroAIMemory and full memory access is enabled, review its current step in `/resume` and choose **Continue from memory**. This starts a new run at the current step without replaying old commands. To remove a demo from the list, open `/projects` from a different folder and find its number. For `@2`, close the list with Esc, send `/project forget 2` and confirm the path. Collapse and reopen the tree to refresh it. Open conversations stay visible while they run. The files and journal are kept.
 
 Try “Check my Relay connection” or “Show the scheduler and active model for this project”. The agent can inspect its [built-in component guide](docs/en/components.md) and current state. The local owner confirms device removal and session resets.
 

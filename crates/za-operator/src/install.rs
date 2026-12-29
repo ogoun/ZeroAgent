@@ -22,6 +22,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use zeroize::Zeroize;
 
 const DIR: &str = "ZeroAgent-Operator";
+const SETUP: &str = "ZeroAgent-Operator-Setup";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -217,15 +218,19 @@ async fn enroll(
     target: Target,
     agent: SocketAddr,
     invite: &str,
+    replace: bool,
 ) -> Result<()> {
     let mut ch = ssh
         .channel_open_session()
         .await
         .map_err(|_| Failure::Join)?;
-    let executable = target.executable();
+    let executable = target
+        .executable()
+        .replace(DIR, if replace { SETUP } else { DIR });
+    let mode = if replace { " --replace" } else { "" };
     ch.exec(
         true,
-        format!("{executable} operator join --agent {agent} --autostart"),
+        format!("{executable} operator join --agent {agent} --autostart{mode}"),
     )
     .await
     .map_err(|_| Failure::Join)?;
@@ -282,7 +287,7 @@ pub async fn install(
     {
         return Err(Failure::Input);
     }
-    let (ssh, fs, target, source) = tokio::time::timeout(Duration::from_secs(35), async {
+    let (ssh, fs, target, source, replace) = tokio::time::timeout(Duration::from_secs(35), async {
         let ssh = login.connect(listen, agent).await?;
         let target = platform::detect(&ssh).await?;
         let source = target.source().await?;
@@ -296,23 +301,68 @@ pub async fn install(
         let fs = SftpSession::new(ch.into_stream())
             .await
             .map_err(|_| Failure::Sftp)?;
-        fs.create_dir(DIR).await.map_err(|_| Failure::Directory)?;
-        Ok((ssh, fs, target, source))
+        let repair = invite.starts_with("repair1.");
+        let replace = if fs.symlink_metadata(DIR).await.is_ok_and(|m| m.is_dir()) {
+            if fs
+                .read_dir(DIR)
+                .await
+                .map_err(|_| Failure::Directory)?
+                .next()
+                .is_none()
+            {
+                if repair {
+                    return Err(Failure::Boot(BootIssue::Ownership));
+                }
+                // An interrupted upload may have left an empty folder.
+                fs.remove_dir(DIR).await.map_err(|_| Failure::Directory)?;
+                false
+            } else {
+                if !fs
+                    .symlink_metadata(target.file())
+                    .await
+                    .is_ok_and(|m| m.is_regular())
+                {
+                    return Err(Failure::Directory);
+                }
+                true
+            }
+        } else {
+            if repair {
+                return Err(Failure::Boot(BootIssue::Ownership));
+            }
+            false
+        };
+        fs.create_dir(if replace { SETUP } else { DIR })
+            .await
+            .map_err(|_| Failure::Directory)?;
+        Ok((ssh, fs, target, source, replace))
     })
     .await
     .map_err(|_| Failure::Timeout)??;
     let mut created = false;
     let mut joining = false;
+    let dir = if replace { SETUP } else { DIR };
+    let file = target.file().replace(DIR, dir);
     let result = tokio::time::timeout(Duration::from_secs(300), async {
-        upload(&fs, target, source, &mut created, DIR, target.file()).await?;
+        upload(&fs, target, source, &mut created, dir, &file).await?;
         joining = true;
-        enroll(&ssh, target, agent, invite).await
+        enroll(&ssh, target, agent, invite, replace).await
     })
     .await
     .unwrap_or(Err(Failure::Timeout));
     // A lost SSH acknowledgement must not remove a working installation.
     // Conversely, exit status alone is not proof of registration.
-    if joining && registered() {
+    let success = joining && (!replace || result.is_ok()) && registered();
+    if replace || !success {
+        let _ = tokio::time::timeout(Duration::from_secs(5), async {
+            if created {
+                let _ = fs.remove_file(file).await;
+            }
+            let _ = fs.remove_dir(dir).await;
+        })
+        .await;
+    }
+    if success {
         drop(fs);
         let _ = tokio::time::timeout(Duration::from_secs(2), async {
             let _ = ssh
@@ -326,12 +376,5 @@ pub async fn install(
             autostart: result.is_ok(),
         });
     }
-    let _ = tokio::time::timeout(Duration::from_secs(5), async {
-        if created {
-            let _ = fs.remove_file(target.file()).await;
-        }
-        let _ = fs.remove_dir(DIR).await;
-    })
-    .await;
     Err(result.err().unwrap_or(Failure::Join))
 }

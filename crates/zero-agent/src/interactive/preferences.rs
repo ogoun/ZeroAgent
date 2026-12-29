@@ -206,6 +206,57 @@ pub(super) async fn remember_memory(
     save(home, project, MEMORY, json!({"access":access,"scope":key})).await
 }
 
+/// Adopt an existing, verified link once. An explicit setting (including
+/// "off") or any change to an earlier grant takes precedence. Do not copy
+/// consent between servers, accounts or versions of the trusted files.
+pub(super) async fn linked_memory(
+    home: &Path,
+    project: &Path,
+    cfg: &AgentConfig,
+) -> Result<MemoryMode, RunError> {
+    let current = restore_memory(home, project, cfg).await?;
+    if current != MemoryMode::Off
+        || !project.join(crate::memory::SOLUTION_FILE).is_file()
+        || projects::disconnected(home, project).unwrap_or(true)
+        || !run::journal_dir(home, project)?
+            .join(run::JOURNAL_FILE)
+            .is_file()
+    {
+        return Ok(current);
+    }
+    let store = run::open_existing(home, project).await?;
+    if store.last_audit(MEMORY).await?.is_some() {
+        return Ok(current);
+    }
+    let Some(key) = binding(&store, project, cfg).await? else {
+        return Ok(current);
+    };
+    // The access check uses a read-only journal. Release the writer first.
+    drop(store);
+    let access = match crate::memory::project_access_for_ui(home, project).await {
+        Ok(crate::memory::UiAccess::Writable) => "full",
+        Ok(crate::memory::UiAccess::ReadOnly) => "read",
+        _ => return Ok(current),
+    };
+    let store = run::open_existing(home, project).await?;
+    if projects::disconnected(home, project).unwrap_or(true)
+        || binding(&store, project, &config(home)?).await?.as_ref() != Some(&key)
+        || store.last_audit(MEMORY).await?.is_some()
+    {
+        return Ok(current);
+    }
+    store
+        .append_audit(AuditNew {
+            action: MEMORY.into(),
+            actor: "bfg".into(),
+            target: run::display_path(project),
+            payload: json!({"access":access,"scope":key,"source":"existing_solution"}),
+        })
+        .await?;
+    drop(store);
+    restore_memory(home, project, cfg).await
+}
+
 pub(super) async fn restore_memory(
     home: &Path,
     project: &Path,
@@ -221,7 +272,8 @@ pub(super) async fn restore_memory(
     let Some(row) = store.last_audit(MEMORY).await? else {
         return Ok(MemoryMode::Off);
     };
-    if row.actor != "user"
+    let adopted = row.actor == "bfg" && row.payload["source"] == "existing_solution";
+    if (row.actor != "user" && !adopted)
         || row.action != MEMORY
         || row.payload["access"] == "off"
         || !binding(&store, project, cfg)

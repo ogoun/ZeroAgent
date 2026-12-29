@@ -4,7 +4,7 @@ window.operators=async(parent,id,request,el,load)=>{
   if(parent&&!parent.open||document.querySelector('.operators'))return;
   if(!document.querySelector('link[href="/operators.css"]'))
     document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href:'./operators.css'}));
-  const [render,alerts,directory]=await Promise.all([load('operatorNodes'),load('operatorAlerts'),load('operatorDirectory')]);
+  const [render,alerts,directory]=await Promise.all([load('operatorNodes'),load('operatorAlerts'),load('operatorDirectory'),load('operatorRoute')]);
   if(parent&&!parent.open||document.querySelector('.operators'))return;
   alerts(request);
   const abort=new AbortController();
@@ -52,6 +52,7 @@ window.operators=async(parent,id,request,el,load)=>{
       clearTimeout(timer);
       timer=setTimeout(()=>{secret='';if(d.open)call()},600000);
     }
+    window.operatorRoute.history(body,data,el);
     const tools=controls(body);
     if(data.read_only){
       receiverStatus(tools,listen);
@@ -100,7 +101,7 @@ window.operators=async(parent,id,request,el,load)=>{
         button(nav,'Создать приглашение',invite);
         button(nav,'Установить по SSH',async()=>{
           const open=await load('operatorInstall');
-          if(d.open)open(d,id,request,el,listen,name.value,call,bind?.value.trim());
+          if(d.open)open(d,id,request,el,listen,name.value,call,bind?.value.trim(),data.relays);
         },true);
       }
       body.append(tools);

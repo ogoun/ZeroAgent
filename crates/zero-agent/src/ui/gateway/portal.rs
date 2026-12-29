@@ -14,6 +14,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::net::TcpListener;
 
 #[cfg(test)]
+mod operator_tests;
+mod operators;
+#[cfg(test)]
 mod tests;
 
 #[derive(Deserialize, Serialize)]
@@ -70,6 +73,8 @@ struct Server {
     inflight: tokio::sync::Semaphore,
 }
 struct Link {
+    operators: bool,
+    joins: Mutex<HashMap<String, tokio::sync::oneshot::Sender<WebSocket>>>,
     send: mpsc::Sender<Bytes>,
     waiting: Mutex<HashMap<u64, mpsc::Sender<(Frame, Bytes)>>>,
     next: AtomicU64,
@@ -87,6 +92,7 @@ impl Drop for Presence {
     fn drop(&mut self) {
         self.0.agents.lock().unwrap().remove(&self.1);
         self.2.waiting.lock().unwrap().clear();
+        self.2.joins.lock().unwrap().clear();
     }
 }
 async fn attach(
@@ -105,6 +111,8 @@ async fn attach(
     }
     let (send, recv) = mpsc::channel(16);
     let link = Arc::new(Link {
+        operators: single(&headers, "x-bfg-operator") == Some("1"),
+        joins: Mutex::default(),
         send,
         waiting: Mutex::default(),
         next: AtomicU64::new(1),
@@ -116,9 +124,12 @@ async fn attach(
     agents.insert(alias.into(), link.clone());
     drop(agents);
     let presence = Presence(hub, alias.into(), link);
-    Ok(ws
+    let mut res = ws
         .max_message_size(256 * 1024)
-        .on_upgrade(move |socket| bridge(socket, presence, recv)))
+        .on_upgrade(move |socket| bridge(socket, presence, recv));
+    res.headers_mut()
+        .insert("x-bfg-operator", axum::http::HeaderValue::from_static("1"));
+    Ok(res)
 }
 async fn bridge(mut ws: WebSocket, session: Presence, mut rx: mpsc::Receiver<Bytes>) {
     let mut cert = session.0.certificate.subscribe();
@@ -400,13 +411,16 @@ async fn serve_bound(path: &Path, tcp: TcpListener, cfg: Config) -> io::Result<(
         agents: Mutex::default(),
         inflight: tokio::sync::Semaphore::new(MAX_IN_FLIGHT),
     });
-    let control = Router::new().route("/_bfg/connect", get(attach));
+    let control = Router::new()
+        .route("/_bfg/connect", get(attach))
+        .route("/_bfg/return", get(operators::accept));
     let browser = if hub.cfg.channel.is_none() {
         control.clone()
     } else {
         Router::new()
     };
     let browser = browser
+        .route("/_bfg/operator", get(operators::node))
         .fallback(portal)
         .layer(middleware::from_fn_with_state(hub.clone(), boundary))
         .with_state(hub.clone());

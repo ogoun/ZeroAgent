@@ -50,6 +50,13 @@ try {
         Write-Output 'disabled'
         exit 0
     }
+    if ($op -eq 'stop' -and $existing.State -eq 'Running') {
+        Stop-ScheduledTask -TaskName $name -TaskPath '\'
+        for ($count=0; $count -lt 50 -and (Get-ZeroAgentBootTask).State -eq 'Running'; $count++) {
+            Start-Sleep -Milliseconds 100
+        }
+        if ((Get-ZeroAgentBootTask).State -eq 'Running') { throw 'Still running' }
+    }
     if ($op -eq 'start') {
         Start-ScheduledTask -TaskName $name -TaskPath '\'
     }

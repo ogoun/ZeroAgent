@@ -9,6 +9,10 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+futures-util = { workspace = true, features = ["sink"] }
+tokio-tungstenite.workspace = true
+webpki-roots.workspace = true
+url.workspace = true
 russh.workspace = true
 russh-sftp.workspace = true
 rustls = { workspace = true, features = ["aws_lc_rs", "prefer-post-quantum"] }

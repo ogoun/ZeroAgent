@@ -1543,3 +1543,64 @@ for(const [lostResponse,command] of [[false,'/resume'],[true,'/resume'],[false,'
     },{script:true,memory:srv});
   }finally{srv.stop()}
 });
+
+for(const limited of [false,true]){
+  test('existing solution follows verified project access after trust '+(limited?'read':'write'),async({page},info)=>{
+    const srv=await fixture();
+    srv.state.limited=limited;
+    try{
+      await withLocalModel(page,info,()=>{throw Error('No model expected')},async({ready})=>{
+        await ready();
+        const menu=page.getByRole('button',{name:'Меню',exact:true});
+        if(await menu.isVisible())await menu.click();
+        await page.getByRole('button',{name:'Настройки ZeroAgentMemory',exact:true}).click();
+        const status=page.locator('dialog.project-memory output[role="status"]').first();
+        await expect(status).toContainText(limited?'Только чтение':'Полный доступ');
+        await page.keyboard.press('Escape');
+        await ready();
+      },{memory:srv});
+    }finally{srv.stop()}
+  });
+}
+
+test('adding a linked folder only asks for trust before the first task and records recall',async({page},info)=>{
+  const srv=await fixture();
+  const path=info.outputPath('already-linked');
+  const link=resolve(path,'.zeroaimemory','solution.toml');
+  const data='agent_solution_id="'+srv.solution.agent_solution_id+'"\nname="Test"\n';
+  mkdirSync(resolve(path,'.zeroaimemory'),{recursive:true});
+  writeFileSync(link,data,{flag:'wx'});
+  const seen=[];
+  try{
+    await withLocalModel(page,info,(messages,res)=>{
+      seen.push(JSON.stringify(messages));
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content:'Ответ готов'},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    },async({ready})=>{
+      const input=page.getByLabel('Задача',{exact:true});
+      const send=async text=>{await input.fill(text);await input.press('Enter')};
+      await send('/project open');
+      await page.locator('#answer').fill(path);
+      await page.getByText('Ответить',{exact:true}).click();
+      await expect(page.locator('.answer')).toContainText('Сохранить оба пути');
+      await page.getByText('Да (y)',{exact:true}).click();
+      await expect(page.locator('.path strong')).toHaveText('already-linked');
+      await ready();
+      const before=srv.state.recalls.length;
+      await send('Расскажи о календарях');
+      await expect(page.locator('.answer')).toContainText('[y/N]');
+      expect(srv.state.recalls.length).toBe(before);
+      await page.getByText('Да (y)',{exact:true}).click();
+      await expect(page.locator('.feed')).toContainText('Ответ готов');
+      await ready();
+      expect(seen.join(' ')).toContain('FROST-ORCHARD-731');
+      expect(srv.state.recalls.length).toBeGreaterThan(before);
+      expect(readFileSync(link,'utf8')).toBe(data);
+      await send('/exit');
+      await expect(page.locator('.path strong')).toHaveText('workspace');
+      await ready();
+    },{memory:srv});
+  }finally{srv.stop()}
+});
