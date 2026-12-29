@@ -6,7 +6,7 @@ dialog label>input:is([type=checkbox],[type=radio]){margin:0;width:19px;height:1
 .palette.prefs footer.prefs-actions:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .palette.prefs footer.prefs-actions button{padding-inline:3px}
 .palette.prefs footer.prefs-actions :is(label,span){grid-column:1/-1}
-.palette.prefs footer span:empty{display:none}
+.palette.prefs footer span:empty{position:absolute}
 @media(max-height:460px){.palette.prefs footer.prefs-actions{position:static}}
 /* Size the keyboard shortcut and the project controls before the narrow layout overrides. */
 .shortcut{white-space:nowrap;color:var(--muted);background:var(--side);padding:4px 10px;font-size:18px}
