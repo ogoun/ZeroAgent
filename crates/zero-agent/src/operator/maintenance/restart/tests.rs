@@ -17,7 +17,7 @@ impl Machine for Fake {
     fn instance(&self) -> String {
         self.instance.to_string()
     }
-    async fn boot(&self, _: &Console) -> Option<String> {
+    async fn boot(&self, _: &Console, _: Option<&str>) -> Option<String> {
         Some(self.boot.into())
     }
     async fn apply(&self, _: &Console) -> bool {
@@ -218,9 +218,9 @@ async fn native_boot_identity_is_stable() {
         },
         text: String::new(),
     };
-    let first = Host.boot(&cmd).await;
+    let first = Host.boot(&cmd, None).await;
     assert!(first.is_some());
-    assert_eq!(first, Host.boot(&cmd).await);
+    assert_eq!(first, Host.boot(&cmd, first.as_deref()).await);
 }
 
 #[tokio::test]

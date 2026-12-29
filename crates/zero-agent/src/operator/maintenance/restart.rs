@@ -6,19 +6,22 @@ use super::{
 use crate::operator::{autostart, now};
 use za_operator::{Error, ResumeAfter};
 
+#[cfg(windows)]
+mod windows;
+
 const SHUTDOWN_GRACE: u64 = 120;
 
 trait Machine {
     async fn ready(&self, home: &Path) -> bool;
-    async fn boot(&self, cmd: &Console) -> Option<String>;
+    async fn boot(&self, cmd: &Console, prior: Option<&str>) -> Option<String>;
     fn instance(&self) -> String {
         static INSTANCE: std::sync::LazyLock<uuid::Uuid> =
             std::sync::LazyLock::new(uuid::Uuid::now_v7);
         INSTANCE.to_string()
     }
-    async fn identity(&self, cmd: &Console) -> Option<String> {
+    async fn identity(&self, cmd: &Console, prior: Option<&str>) -> Option<String> {
         match cmd.maintenance.as_ref()?.resume_after? {
-            ResumeAfter::NewBoot => self.boot(cmd).await,
+            ResumeAfter::NewBoot => self.boot(cmd, prior).await,
             ResumeAfter::OperatorRestart => Some(self.instance()),
         }
     }
@@ -34,34 +37,19 @@ impl Machine for Host {
     }
 
     #[cfg(target_os = "linux")]
-    async fn boot(&self, _: &Console) -> Option<String> {
+    async fn boot(&self, _: &Console, _: Option<&str>) -> Option<String> {
         let id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
         let id = uuid::Uuid::parse_str(id.trim()).ok()?;
         (!id.is_nil()).then(|| id.to_string())
     }
 
     #[cfg(windows)]
-    async fn boot(&self, cmd: &Console) -> Option<String> {
-        let query = Console {
-            stage: None, maintenance: None, platform: cmd.platform,
-            text: "(Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime.ToUniversalTime().ToString('yyyy-MM-dd_HH-mm-ss',[Globalization.CultureInfo]::InvariantCulture)".into()
-        };
-        let Report::Command(out) = crate::operator::console::execute_with_timeout(query, 20).await
-        else {
-            return None;
-        };
-        let id = out.stdout.trim();
-        (out.code == 0
-            && !out.truncated
-            && id.len() == 19
-            && id
-                .bytes()
-                .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b'_')))
-        .then(|| id.to_owned())
+    async fn boot(&self, cmd: &Console, prior: Option<&str>) -> Option<String> {
+        windows::boot(cmd, prior).await
     }
 
     #[cfg(not(any(windows, target_os = "linux")))]
-    async fn boot(&self, _: &Console) -> Option<String> {
+    async fn boot(&self, _: &Console, _: Option<&str>) -> Option<String> {
         None
     }
 
@@ -93,7 +81,7 @@ async fn start_with(
     if !machine.ready(home).await {
         return Ok(outcome(70, "autostart_unverified apply_not_started"));
     }
-    let Some(identity) = machine.identity(cmd).await else {
+    let Some(identity) = machine.identity(cmd, None).await else {
         return Ok(outcome(
             70,
             "restart_identity_unavailable apply_not_started",
@@ -143,7 +131,7 @@ async fn resume_with(
         SHUTDOWN_GRACE.saturating_sub(now()?.saturating_sub(at))
     };
     loop {
-        let current = machine.identity(cmd).await;
+        let current = machine.identity(cmd, Some(previous)).await;
         if current.as_deref().is_some_and(|id| id != previous) {
             break;
         }
