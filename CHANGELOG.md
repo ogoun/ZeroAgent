@@ -6,6 +6,9 @@
 
 ## [0.0.23] - 2026-12-30
 
+- **Projects.** Remove a project from the list with confirmation, including a folder that no longer exists. Files, history, schedules and memory stay intact.
+- **Проекты.** Из списка можно удалить проект с подтверждением, даже если его папки уже нет. Файлы, история, расписания и память сохраняются.
+
 - **Browser and Relay.** The composer keeps the approval mode, plan, queue and send actions aligned across desktop, tablet and phone widths. Dialogs, file lists, node controls and Relay sign-in adapt to narrow screens and touch input. If the browser loses the delivery receipt for a clarification, resending it unchanged in the same tab checks the original delivery.
 - **Интерфейс и Relay.** Выбор режима, план и кнопки отправки и очереди выровнены на компьютере, планшете и телефоне. Окна, файлы, управление узлами и вход в Relay адаптированы для узких экранов и сенсорного ввода. При потере ответа на уточнение повторная отправка того же текста в той же вкладке проверяет исходную доставку.
 - **Task progress.** The agent checks outstanding Operator receipts before continuing and reports the wait. Memory handoffs distinguish user corrections, versions of local files and outstanding operations. Task details show tool use, errors, questions and retries.

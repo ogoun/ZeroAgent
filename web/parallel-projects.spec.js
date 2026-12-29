@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {DatabaseSync} from 'node:sqlite';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {withLocalModel} from './test-model.js';
 
@@ -204,13 +204,66 @@ for (const legacy of [false,true]) test('direct launches share the tree and resp
     await rows.filter({hasText:'Second project'}).click();
     await expect(page.locator('.path strong')).toHaveText('Second project');
     await ready();
-    await send(page,'/project forget '+number);
-    await page.getByText('Да (y)').click();
-    await ready();
+    if(legacy){
+      await send(page,'/project forget '+number);
+      await page.getByText('Да (y)').click();
+      await ready();
+    }else{
+      const marker=join(first,'keep.txt');
+      writeFileSync(marker,'keep');
+      const remove=page.getByRole('button',{name:'Удалить из списка · First project',exact:true});
+      await remove.click();
+      const d=page.locator('dialog.forget-project');
+      await expect(d).toContainText(first);
+      await expect(d.getByText('Отмена')).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(other).toHaveCount(1);
+      await remove.click();
+      await d.getByText('Удалить из списка',{exact:true}).click();
+      await expect(rows).toHaveCount(1);
+      await page.reload();
+      await ready();
+      await tree.click();
+      await expect(rows).toHaveCount(1);
+      expect(readFileSync(marker,'utf8')).toBe('keep');
+    }
   },{script:true,cwd:second,modelPort});
   await withLocalModel(page,info,answer,async()=>{
     await tree.click();
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText('Second project');
   },{script:true,cwd:second,modelPort,trusted:true});
+});
+
+test('phone forgets missing folders and keeps an active project',async({page},info)=>{
+  const pending=[];
+  await page.setViewportSize({width:344,height:660});
+  await withLocalModel(page,info,(_,res)=>{pending.push(res)},async({home,ready})=>{
+    const db=new DatabaseSync(join(home,'projects.db'));
+    const gone=info.outputPath('missing');
+    try {db.prepare('INSERT INTO projects(path) VALUES(?)').run(gone)} finally {db.close()}
+    const tree=page.locator('.catalog>button');
+    const menu=page.locator('.toggle');
+    await menu.click();
+    await tree.click();
+    await expect(page.locator('.catalog [data-project]').filter({hasText:'missing'})).toBeDisabled();
+    await page.getByRole('button',{name:'Удалить из списка · missing'}).click();
+    const d=page.locator('dialog.forget-project');
+    await expect(d).toBeInViewport({ratio:0.99});
+    await d.getByText('Удалить из списка',{exact:true}).click();
+    await expect(page.locator('.catalog [data-project]')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await send(page,'Что такое HTTP?');
+    await expect.poll(()=>pending.length).toBe(1);
+    await menu.click();
+    await expect(page.locator('.catalog .unlist')).toBeDisabled({timeout:8000});
+    finish(pending.shift(),'Ready');
+    await ready();
+    await expect(page.locator('.catalog .unlist')).toBeEnabled({timeout:8000});
+    await page.locator('.catalog .unlist').click();
+    await d.getByText('Удалить из списка',{exact:true}).click();
+    await expect(page.locator('.catalog [data-project]')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.feed')).toContainText('Ready');
+  },{script:true});
 });

@@ -54,7 +54,8 @@ mod preferences;
 mod projects;
 pub(crate) mod sessions;
 pub(crate) use projects::{
-    NewProject, Selection, create_project, default_parent, overview, select_known,
+    NewProject, Selection, create_project, default_parent, forget_saved, overview, saved_ids,
+    saved_path, select_known,
 };
 mod setup;
 mod study;

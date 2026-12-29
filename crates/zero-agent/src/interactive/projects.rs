@@ -39,6 +39,48 @@ pub(crate) fn select_known(home: &Path, current: &Path, id: i64) -> Result<Selec
     Ok(Selection { path, draft: None })
 }
 
+// The launch directory has display id 0, and a live room may be on a
+// different page of the catalogue. Resolve the real bookmark in one snapshot.
+pub(crate) fn saved_ids(home: &Path, paths: &[PathBuf]) -> Result<Vec<Option<String>>> {
+    use rusqlite::OptionalExtension;
+    let mut db = Connection::open_with_flags(
+        home.join("projects.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    db.busy_timeout(std::time::Duration::from_millis(250))?;
+    let tx = db.transaction()?;
+    let mut select = tx.prepare("SELECT id FROM projects WHERE path=?1 AND id>0")?;
+    let mut ids = Vec::with_capacity(paths.len());
+    for path in paths {
+        ids.push(
+            select
+                .query_row([path.to_str()], |row| row.get::<_, i64>(0))
+                .optional()?
+                .map(|id| id.to_string()),
+        );
+    }
+    Ok(ids)
+}
+
+pub(crate) fn saved_path(home: &Path, id: &str, display: &str) -> Result<(i64, PathBuf)> {
+    let id: i64 = id.parse()?;
+    if id <= 0 {
+        return Err("Invalid project id".into());
+    }
+    // An unavailable folder can still be removed. Never resolve a supplied
+    // path on disk, nor treat the catalogue number as a path.
+    let db = catalog(home)?;
+    let path: String = db.query_row("SELECT path FROM projects WHERE id=?1", [id], |r| r.get(0))?;
+    if plain(&path).chars().take(512).ne(display.chars()) {
+        return Err("Project changed".into());
+    }
+    Ok((id, path.into()))
+}
+
+pub(crate) fn forget_saved(home: &Path, id: i64, path: &Path) -> Result<()> {
+    discovery::forget(home, id, path)
+}
+
 fn open_catalog(home: &Path) -> Result<Connection> {
     std::fs::create_dir_all(home)?;
     let db = Connection::open(home.join("projects.db"))?;

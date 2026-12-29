@@ -1,5 +1,10 @@
 {
   "+ Добавить папку": "+ Add folder",
+  "Удалить проект из списка?": "Remove project from the list?",
+  "Удалить из списка": "Remove from list",
+  "Папка, история, расписания и данные ZeroAIMemory сохранятся. Вернуть проект можно через «Добавить папку».": "The folder, history, schedules and ZeroAIMemory data will be kept. Use Add folder to bring the project back.",
+  "Дождитесь завершения задачи в этом проекте.": "Wait for this project’s task to finish.",
+  "Список изменился. Откройте «Все проекты» заново.": "The list changed. Reopen All projects.",
   "Не удалось открыть проект.": "Could not open project.",
   "Дождитесь завершения задач и ответьте на запросы в других проектах.": "Wait for tasks to finish and answer any prompts in the other projects.",
   "Удалить устройство": "Remove device",

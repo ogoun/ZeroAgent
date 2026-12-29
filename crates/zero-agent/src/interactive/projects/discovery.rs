@@ -91,9 +91,11 @@ pub(super) fn forget(home: &Path, id: i64, path: &Path) -> Result<()> {
     if tx.execute(
         "DELETE FROM projects WHERE id=?1 AND path=?2",
         params![id, path.to_str()],
-    )? == 1
-        && let Some(key) = key
+    )? != 1
     {
+        return Err("Project changed".into());
+    }
+    if let Some(key) = key {
         tx.execute(
             "INSERT OR IGNORE INTO seen_journals(project) VALUES(?1)",
             [key],

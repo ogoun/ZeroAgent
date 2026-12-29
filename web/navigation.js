@@ -29,14 +29,58 @@ function tree(root,request,current,choose,addProject){
   let alive=true,busy=false,page=0,rows=[],sessions=[],timer,last='',versionId=0;
   const post=body=>request(body,undefined,'rooms');
   const waiting=r=>r.state==='input'||r.state==='approval'||!!r.attention;
+  const inUse=r=>!!r.room||r.room==='';
+  function removeProject(r,id){
+    if(busy)return;
+    const d=element(document.body,'dialog');
+    d.className='forget-project';
+    const title=element(d,'h2','Удалить проект из списка?');
+    title.id='forget-title';d.setAttribute('aria-labelledby',title.id);
+    element(d,'strong',r.label||r.path);
+    element(d,'small',r.path);
+    element(d,'p','Папка, история, расписания и данные ZeroAIMemory сохранятся. Вернуть проект можно через «Добавить папку».');
+    const buttons=element(d,'div');
+    const cancel=element(buttons,'button','Отмена');
+    const remove=element(buttons,'button','Удалить из списка');
+    cancel.autofocus=true;
+    cancel.onclick=()=>d.close();
+    d.onclose=()=>d.remove();
+    remove.onclick=async()=>{
+      if(busy||!alive)return;
+      busy=true;error.textContent='';
+      d.close();
+      try{
+        const reply=await post({op:'forget',id,path:[...r.path].slice(0,512).join('')});
+        if(!alive)return;
+        if(reply.busy){
+          error.textContent='Дождитесь завершения задачи в этом проекте.';
+          return;
+        }
+        rows=rows.filter(item=>item.path!==r.path);
+        sessions=sessions.filter(item=>item.path!==r.path);
+        last='';draw();
+        await refresh();
+        // Deleting an earlier row changes the offset of every later page.
+        if(!more.hidden){
+          const data=await post({op:'list',page});
+          rows.push(...data.rows.filter(item=>!rows.some(r=>r.id===item.id)));
+          more.hidden=!data.more;draw();
+        }
+        button.focus({preventScroll:true});
+      }catch{error.textContent='Список изменился. Откройте «Все проекты» заново.'}
+      finally{busy=false}
+    };
+    d.showModal();
+  }
   function draw(){
     const need=sessions.filter(waiting).length;
     badge.textContent=need?'● '+need:'';
     badge.title=need?'Нужен ответ':'';
     document.querySelector('.toggle')?.classList.toggle('needs-reply',!!need);
     if(branch.hidden)return;
-    const items=rows.map(r=>({...r,...sessions.find(s=>r.path===s.path)}));
-    for(const s of sessions)if(!items.some(r=>r.path===s.path))
+    const visible=r=>r.saved!==null||!['ready','paused','closed'].includes(r.state);
+    const items=rows.map(r=>({...r,...sessions.find(s=>r.path===s.path)})).filter(visible);
+    for(const s of sessions)if(visible(s)&&!items.some(r=>r.path===s.path))
       items.push({...s,available:true,label:s.path.split(/[/\\]/).pop()});
     const version=JSON.stringify([items.map(({cursor,...r})=>r),current()]);
     if(last===version)return;
@@ -44,7 +88,9 @@ function tree(root,request,current,choose,addProject){
     const focus=list.contains(document.activeElement)?document.activeElement.title:null;
     list.replaceChildren();
     for(const r of items.sort((a,b)=>Number(waiting(b))-Number(waiting(a)))){
-      const b=element(list,'button');
+      const row=element(list,'div');
+      row.className='catalog-row';
+      const b=element(row,'button');
       b.title=r.path;b.disabled=!r.available;
       b.dataset.project=r.id??'';
       if(r.room===current())b.setAttribute('aria-current','page');
@@ -65,6 +111,16 @@ function tree(root,request,current,choose,addProject){
         finally{busy=false}
       };
       if(focus===b.title)b.focus({preventScroll:true});
+      const id=r.saved??(r.id!=='0'?r.id:null);
+      if(id){
+        const remove=element(row,'button','×');
+        remove.className='unlist';
+        remove.title='Удалить из списка'+' · '+(r.label||r.path);
+        remove.setAttribute('aria-label',remove.title);
+        remove.disabled=inUse(r)&&!['ready','paused'].includes(r.state);
+        if(remove.disabled)remove.title='Дождитесь завершения задачи в этом проекте.';
+        remove.onclick=()=>removeProject(r,id);
+      }
     }
   }
   async function refresh(){
@@ -82,7 +138,7 @@ function tree(root,request,current,choose,addProject){
     busy=true;error.textContent='';
     try{
       const data=await post({op:'list',page:n});
-      rows=n?rows.concat(data.rows):data.rows;
+      rows=n?rows.concat(data.rows.filter(item=>!rows.some(r=>r.id===item.id))):data.rows;
       page=n;more.hidden=!data.more;last='';
       await refresh();
     }catch{error.textContent='Не удалось открыть проект.'}

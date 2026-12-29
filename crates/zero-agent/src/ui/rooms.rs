@@ -163,6 +163,7 @@ pub(super) enum Query {
     Status,
     List { page: u16 },
     Open { id: i64, project: String },
+    Forget { id: String, path: String },
 }
 
 pub(super) async fn handle(
@@ -193,13 +194,32 @@ pub(super) async fn handle(
                     .lock()
                     .map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
                 let mut rows = vec![status(&app.session, "", &root)];
-                rows.extend(
-                    rooms
-                        .iter()
-                        .filter(|(_, r)| !r.worker.is_finished())
-                        .map(|(key, r)| status(&r.app.session, key, &r.root)),
-                );
+                let mut paths = vec![root];
+                for (key, r) in rooms.iter().filter(|(_, r)| !r.worker.is_finished()) {
+                    rows.push(status(&r.app.session, key, &r.root));
+                    paths.push(r.root.clone());
+                }
+                drop(rooms);
+                if let Ok(ids) = interactive::saved_ids(&app.home, &paths) {
+                    for (row, id) in rows.iter_mut().zip(ids) {
+                        row["saved"] = json!(id);
+                    }
+                }
                 Ok(json!({"rows":rows}))
+            }
+            Query::Forget { id, path } => {
+                let (number, folder) = interactive::saved_path(&app.home, &id, &path)
+                    .map_err(|_| Code::CONFLICT)?;
+                {
+                    let rooms = app.rooms.0.lock().map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+                    if (root == folder && !app.session.idle()) || rooms.values().any(|r| {
+                        r.root == folder && !r.worker.is_finished() && !r.app.session.idle()
+                    }) {
+                        return Ok(json!({"busy":true}));
+                    }
+                }
+                interactive::forget_saved(&app.home, number, &folder).map_err(|_| Code::CONFLICT)?;
+                Ok(json!({"removed":true}))
             }
             Query::List { page } => {
                 interactive::overview(&app.home, &root, page, false).map_err(|_| Code::CONFLICT)

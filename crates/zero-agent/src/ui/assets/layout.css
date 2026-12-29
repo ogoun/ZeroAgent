@@ -1,4 +1,13 @@
 /* Sizing follows the workspace and available reply area, including a split screen. */
+.catalog-row{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center}
+.catalog-row button.unlist{padding:0;text-align:center;font-size:21px;color:var(--muted);height:44px}
+.catalog-row button.unlist:hover,.catalog-row button.unlist:focus-visible{color:var(--warning);background:var(--tint)}
+.forget-project{width:min(420px,94vw);margin:auto;padding:20px;overflow-wrap:anywhere}
+.forget-project h2{margin:0 0 16px;font-size:18px}
+.forget-project small{display:block;color:var(--muted)}
+.forget-project>div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.forget-project button{min-height:44px;padding:8px 14px;background:var(--tint)}
+.forget-project button:last-child{color:var(--warning)}
 .shell .workspace{container:workspace / inline-size}
 .shell .workspace>footer{container:reply / inline-size;min-width:0;max-height:76dvh;overflow:auto;overscroll-behavior:contain;padding:4px}
 .workspace header .path{order:-1;flex:1}
