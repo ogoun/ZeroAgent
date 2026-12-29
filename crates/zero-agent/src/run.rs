@@ -3493,7 +3493,7 @@ pub(crate) async fn drive(
     // У нового запуска до первого опроса fut ещё нет строки в runs.
     // После running сразу доступны и дерево, и адресные команды.
     // У возобновляемого запуска запись уже есть до чтения плана.
-    let ui = crate::ui::dialog::connected();
+    let ui = crate::ui::dialog::connected() || (interactive && crate::terminal::enabled());
     let activate = |masker: &SecretMasker| {
         crate::ui::dialog::active(
             ctl,

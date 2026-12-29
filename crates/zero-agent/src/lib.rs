@@ -44,6 +44,7 @@ pub mod secret;
 pub mod skills;
 mod split;
 pub mod subscription;
+mod terminal;
 pub mod trust;
 pub mod web;
 

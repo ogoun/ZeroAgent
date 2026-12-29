@@ -1084,6 +1084,7 @@ pub(crate) fn output(kind: &'static str, text: std::fmt::Arguments<'_>) -> bool 
     // отправлять в открытую вкладку другого проекта или в stdout службы.
     crate::schedule::daemon::background()
         || CURRENT.try_with(|s| s.emit(kind, text.to_string())).is_ok()
+        || crate::terminal::output(kind, text)
 }
 pub(crate) fn number_warning() {
     let message = crate::interactive::copy(
@@ -1303,11 +1304,49 @@ pub(crate) struct Active {
     stops: channel::Receiver<Stop>,
     rx: channel::Receiver<Input>,
     tx: Option<channel::Sender<Input>>,
+    terminal: bool,
+}
+
+/// Each pair belongs to just one run. Dropping Active closes both receivers,
+/// so late keystrokes cannot be routed to a subsequent run.
+pub(crate) struct TerminalControl {
+    stops: channel::Sender<Stop>,
+    inputs: channel::Sender<Input>,
+}
+
+impl TerminalControl {
+    pub fn pause(&self) -> Option<oneshot::Receiver<bool>> {
+        let (ack, rx) = oneshot::channel();
+        self.stops
+            .try_send(Stop {
+                action: za_store::StopAction::Pause,
+                worker: None,
+                correction: None,
+                ack,
+            })
+            .ok()?;
+        Some(rx)
+    }
+    pub fn message(&self, text: String, mode: InputMode) -> Option<oneshot::Receiver<bool>> {
+        let (ack, rx) = oneshot::channel();
+        self.inputs
+            .try_send(Input {
+                mode: Steering::Message(mode),
+                text,
+                ack,
+            })
+            .ok()?;
+        Some(rx)
+    }
 }
 
 impl Active {
     pub fn enable(&mut self) {
         if let Some(tx) = self.tx.take() {
+            if self.terminal {
+                crate::terminal::enable_input();
+                return;
+            }
             let _ = CURRENT.try_with(|s| {
                 let mut log = s.lock();
                 if log.closed {
@@ -1363,6 +1402,21 @@ pub(crate) fn active(
     masker: &za_secrets::SecretMasker,
     helper: Option<&crate::split::Choice>,
 ) -> Option<Active> {
+    if !connected() && crate::terminal::enabled() {
+        let (inputs, rx) = channel::channel(8);
+        let (stop_tx, stops) = channel::channel(4);
+        let tx = steer.then(|| inputs.clone());
+        crate::terminal::running(TerminalControl {
+            stops: stop_tx,
+            inputs,
+        });
+        return Some(Active {
+            rx,
+            stops,
+            tx,
+            terminal: true,
+        });
+    }
     CURRENT
         .try_with(|s| {
             let models = gateway
@@ -1406,6 +1460,7 @@ pub(crate) fn active(
                 stops,
                 rx,
                 tx: steer.then_some(tx),
+                terminal: false,
             }
         })
         .ok()
@@ -1413,6 +1468,10 @@ pub(crate) fn active(
 
 impl Drop for Active {
     fn drop(&mut self) {
+        if self.terminal {
+            crate::terminal::ended();
+            return;
+        }
         let _ = CURRENT.try_with(|s| {
             let mut log = s.lock();
             log.active.take();

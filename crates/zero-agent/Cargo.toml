@@ -20,6 +20,9 @@ name = "mcp_stdio"
 harness = false
 
 [dependencies]
+crossterm.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
 za-protocol = { path = "../za-protocol" }
 za-store = { path = "../za-store" }
 za-core = { path = "../za-core" }

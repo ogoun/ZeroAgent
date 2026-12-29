@@ -424,7 +424,23 @@ The browser opens in English and follows your system theme. Select **EN** or **�
 
 For the first sign-in, open the terminal link and enter the eight-digit code within five minutes. Keep both private. If you close the tab while the same server is running, open the terminal link or the address from your history in the same browser profile. Your conversation returns without another code. If a tab is still connected, close it and select **Return to project**. Keep the site's browser data. The sign-in cookie lasts seven days from sign-in or recovery. After restarting the server, use its new link and code. On shared computers, stop the server with Ctrl+C when finished.
 
-### Repeat a message
+### Work in the terminal
+
+Run `bfg` without arguments in an interactive terminal. The line above the draft shows the model, mode and available keys. The transcript stays in the terminal scrollback.
+
+| Action | Keys |
+|---|---|
+| Send a task or add a line | **Enter** sends. **Alt+Enter** adds a line. You can paste several lines and edit them before sending. |
+| Complete a command | Type `/mod` and press **Tab** to cycle through `/mode` and `/model`. **Esc** restores the prefix. |
+| Recall a message | Use **↑** and **↓** in an empty draft. **Ctrl+R** searches by text. Press it again for an older match. **Enter** selects the match for editing, **Esc** restores your draft. |
+| Answer a prompt marked “Action required” | Press **F2** or **Tab** to focus the answer field. Your draft stays separate. For `[y/N]` enter `y` to allow or press **Enter** to decline. |
+| Change an active task when the input hint is visible | **Enter** interrupts generation with your clarification. **Tab** queues it for the next step. **Ctrl+C** requests a pause. Use `/resume` to continue a paused task. |
+
+“Input queued” means the journal received your message. Look for “Input applied” with the same number. If the task ends or pauses first, check the run before sending the same instruction again. Pausing does not undo commands that have already started.
+
+Editor history holds up to 200 distinct consecutive entries in process memory. Switching project or chat clears it. Commands, form answers, lines starting with `@` and messages over 16 KiB are excluded. The task journal and ZeroAIMemory have their own retention settings. For plain line input set `ZA_PLAIN=1`. Redirected streams and `TERM=dumb` also select plain input.
+
+### Repeat a message in the browser
 
 In the empty message box, press **↑** to recall the last message you sent. Press **↑** again for older messages and **↓** for newer ones. Press **↓** past the latest message to clear the box. Repeating “Continue” takes just **↑** then **Enter**.
 
@@ -835,7 +851,7 @@ max_entries = 1000
 
 ### Web search
 
-Web search is on by default for new tasks. Ask “Find the Python itertools documentation on the web and verify the link.” No API key or search server is required. With no `[web.search]` section, public queries go to DuckDuckGo Lite, GitHub and Crossref. Keep confidential information out of searches. Check actual requests with `/network`.
+Web search is on by default for new tasks with the `standard` or `full` toolset (normally at least 32,768 context tokens). Ask “Find the Python itertools documentation on the web and verify the link.” No API key or search server is required. With no `[web.search]` section, public queries go to DuckDuckGo Lite, GitHub and Crossref. Keep confidential information out of searches. Check actual requests with `/network`.
 
 ```toml
 [web]

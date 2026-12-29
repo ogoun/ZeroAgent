@@ -76,7 +76,7 @@ pub const WEB_MAX_BYTES_CEILING: u64 = za_core::extract::PDF_MAX_BYTES as u64;
 
 /// Раздел `[web]` глобальной конфигурации (D107, D122). Значения по умолчанию — D107:
 /// веб включён, `robots.txt` соблюдается, 5 МиБ тела, 60 запросов в минуту, порты 80, 443,
-/// 8080, 8443; поиска нет.
+/// 8080, 8443. При отсутствии [web.search] используется встроенный метапоиск.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WebSettings {
     /// `false` — `web_fetch` и `web_search` не регистрируются ни в одном run.

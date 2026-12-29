@@ -186,10 +186,13 @@ pub(crate) fn line(prompt: &str) -> io::Result<Option<String>> {
     if let Some(reply) = crate::ui::dialog::read(prompt) {
         return Ok(reply);
     }
-    terminal_line(prompt)
+    terminal_line(prompt, crate::terminal::Kind::Form)
 }
 
-fn terminal_line(prompt: &str) -> io::Result<Option<String>> {
+fn terminal_line(prompt: &str, kind: crate::terminal::Kind) -> io::Result<Option<String>> {
+    if let Some(result) = crate::terminal::read(prompt, kind) {
+        return result;
+    }
     eprint!("{prompt}");
     io::stderr().flush()?;
     let mut s = String::new();
@@ -212,7 +215,7 @@ fn permission_line(question: &str) -> io::Result<Option<String>> {
     if let Some(reply) = crate::ui::dialog::permission(&prompt) {
         return Ok(reply);
     }
-    terminal_line(&prompt)
+    terminal_line(&prompt, crate::terminal::Kind::Approval)
 }
 
 pub(crate) fn confirm(prompt: &str) -> io::Result<Option<bool>> {
@@ -1138,6 +1141,7 @@ fn resume(run: RunId, explicit: bool) -> RunAction {
 
 /// Без аргументов. По умолчанию ни доверия, ни передачи подсказок.
 pub async fn start(home: &Path) -> Result<ExitCode, RunError> {
+    let _terminal = crate::terminal::start();
     start_selected(home, None).await
 }
 
@@ -1386,7 +1390,11 @@ async fn in_project(
     let ui = crate::ui::dialog::connected();
     // Keep the project visible in the launching console, even when the
     // browser owns the conversation. Leave stdout for the sign-in link.
-    std::eprintln!("ZeroAgent  ·  {}", plain(&project.to_string_lossy()));
+    if ui {
+        std::eprintln!("ZeroAgent  ·  {}", plain(&project.to_string_lossy()));
+    } else {
+        eprintln!("ZeroAgent  ·  {}", plain(&project.to_string_lossy()));
+    }
     let mut disconnected = ui && projects::disconnected(home, &project).unwrap_or(true);
     let mut without_memory = disconnected;
     // A form can request a prompt, never permission. Both values are scoped to
@@ -1448,6 +1456,16 @@ async fn in_project(
             );
         }
 
+        if crate::terminal::enabled()
+            && cfg.web.enabled
+            && let Some(s) = &cfg.web.search
+            && s.provider == crate::config::NATIVE_SEARCH
+        {
+            notice!(
+                "Default search · public queries to DuckDuckGo, GitHub and Crossref · /network",
+                "Поиск · публичные запросы к DuckDuckGo, GitHub и Crossref · /network"
+            );
+        }
         notice!(
             "Type a task and press Enter. To continue a paused task, enter /resume.",
             "Напишите задачу и нажмите Enter. Для продолжения отложенной задачи введите /resume."
@@ -1586,7 +1604,28 @@ async fn in_project(
         } else {
             match crate::ui::dialog::user_line(prompt) {
                 Some(row) => row,
-                None => line(prompt)?.map(|text| crate::ui::dialog::UserLine {
+                None => terminal_line(
+                    prompt,
+                    crate::terminal::Kind::Task {
+                        general,
+                        project: project.clone(),
+                        status: format!(
+                            "{} · {} · {}",
+                            model.as_deref().unwrap_or("—"),
+                            show_mode(if next_unattended {
+                                RunMode::Unattended
+                            } else {
+                                dialog.mode
+                            }),
+                            if general {
+                                copy("chat", "чат")
+                            } else {
+                                copy("project", "проект")
+                            }
+                        ),
+                    },
+                )?
+                .map(|text| crate::ui::dialog::UserLine {
                     text,
                     attachment: None,
                 }),
@@ -1759,6 +1798,12 @@ async fn in_project(
             "" => continue,
             "/exit" | "/quit" => break,
             "/help" | "/?" => {
+                if crate::terminal::enabled() {
+                    notice!(
+                        "↑ ↓ history · Ctrl+R search · Alt+Enter new line · Tab complete command\nDuring a task, Enter interrupts with a clarification and Tab queues it for the next step when available. Ctrl+C requests a pause.\nPress F2 or Tab when asked to focus an answer. Your draft is kept.",
+                        "↑ ↓ история · Ctrl+R поиск · Alt+Enter новая строка · Tab дополнить команду\nВо время задачи при доступном вводе Enter прерывает ответ для уточнения, Tab ставит его в очередь к следующему шагу. Ctrl+C запрашивает паузу.\nПо приглашению нажмите F2 или Tab для перехода к ответу. Черновик сохранится."
+                    );
+                }
                 eprintln!("{}", copy(include_str!("interactive/help.en.txt"), HELP));
                 continue;
             }

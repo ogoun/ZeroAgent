@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+- **Web search** defaults to DuckDuckGo Lite, GitHub and Crossref for new tasks with web tools when `[web.search]` is absent. Existing explicit providers and disabled settings stay in effect. Optional Firecrawl fallback, package registries and project page indexing remain opt-in.
+- **Веб-поиск** в новых задачах с веб-инструментами по умолчанию использует DuckDuckGo Lite, GitHub и Crossref, если раздел `[web.search]` отсутствует. Явный выбор источника или отключение сохраняются. Резервный поиск Firecrawl, реестры пакетов и индекс страниц проекта включаются отдельно.
+- **Terminal** adds multiline editing, command completion, in-process history and Ctrl+R search. While a task runs, you can send a clarification now, queue it for the next step or request a pause. A separate answer field protects drafts and approvals.
+- **Терминал** поддерживает многострочный ввод, дополнение команд, историю в пределах процесса и поиск по Ctrl+R. Во время работы можно уточнить задачу сразу, поставить сообщение в очередь к следующему шагу или запросить паузу. Отдельное поле ответа защищает черновик и подтверждения от случайного ввода.
+
 ## [0.0.17] - 2026-12-29
 
 - Built-in search combines DuckDuckGo Lite, GitHub and Crossref. It ranks links and passages locally, accounting for Russian word forms, spelling and proximity.
