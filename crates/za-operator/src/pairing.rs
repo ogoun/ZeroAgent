@@ -58,14 +58,9 @@ const LIFETIME: u64 = 600;
 const CODE_LIMIT: usize = 12288;
 const PREFIX: &str = "bfg1.";
 
-fn check_window(until: u64, now: u64) -> Result<()> {
-    if now >= until {
-        return Err(BootIssue::InvitationExpired.into());
-    }
-    if until - now > LIFETIME {
-        return Err(BootIssue::InvitationEarly.into());
-    }
-    Ok(())
+// Only the issuer has a clock in the same time domain as the expiry.
+fn valid_window(until: u64, now: u64) -> bool {
+    now < until && until - now <= LIFETIME
 }
 
 #[derive(Serialize, Deserialize)]
@@ -87,6 +82,8 @@ pub struct Record {
     last_ip: Option<IpAddr>,
     #[serde(default)]
     enrolled_from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    repair: Option<RepairPermit>,
     phase: Phase,
     #[serde(default)]
     projects: BTreeMap<String, Grant>,
@@ -146,6 +143,7 @@ pub struct Status {
 #[serde(deny_unknown_fields)]
 enum Message {
     Enroll { cert: Vec<u8> },
+    Repair { proof: [u8; 32] },
     Poll,
     CheckIn(crate::Inventory),
     Update,
@@ -155,6 +153,8 @@ enum Message {
 #[derive(Serialize, Deserialize)]
 enum Ack {
     Enrolled,
+    Repaired,
+    RepairDenied,
     Ready(Option<Job>),
     Command(Job, crate::Console),
     Stage(Job, crate::Platform, u32),
@@ -255,7 +255,7 @@ impl Record {
 
     fn valid(&self, now: u64) -> bool {
         match self.phase {
-            Phase::Pending { until } => now < until && until - now <= LIFETIME,
+            Phase::Pending { until } => valid_window(until, now),
             Phase::Paired { .. } => true,
         }
     }
@@ -655,6 +655,7 @@ impl Controller {
                 cert: invite.ticket.cert.clone(),
                 last_ip: None,
                 enrolled_from: None,
+                repair: None,
                 phase: Phase::Pending { until },
                 projects: BTreeMap::new(),
                 queue: Queue::default(),
@@ -708,7 +709,31 @@ impl Controller {
             .map(|(name, _)| name.clone())
             .ok_or(Error::Invitation)?;
         let mut package = None;
-        let ack = match message {
+        let mut ack = match message {
+            Message::Repair { proof } => {
+                let record = self.nodes.get_mut(&name).ok_or(Error::Invitation)?;
+                if !matches!(record.phase, Phase::Paired { .. }) {
+                    return Err(Error::Invitation);
+                }
+                // Consume before acknowledging. A stale request must not
+                // burn a newer permit or cause a queued job to be dispatched.
+                let allowed = record
+                    .repair
+                    .as_ref()
+                    .is_some_and(|permit| permit.proof == proof && valid_window(permit.until, now));
+                if allowed {
+                    record.repair = None;
+                }
+                return Ok(Response {
+                    channel,
+                    ack: if allowed {
+                        Ack::Repaired
+                    } else {
+                        Ack::RepairDenied
+                    },
+                    package: None,
+                });
+            }
             Message::Update => {
                 let record = &self.nodes[&name];
                 let info = &record.details.inventory;
@@ -741,6 +766,7 @@ impl Controller {
                         last_ip: None,
                         cert,
                         enrolled_from: Some(blake3::hash(&peer).to_hex().to_string()),
+                        repair: None,
                         phase: Phase::Paired { seen: None },
                         projects: BTreeMap::new(),
                         queue: Queue::default(),
@@ -821,7 +847,19 @@ impl Controller {
                 Ack::Saved
             }
         };
-        self.nodes.get_mut(&name).ok_or(Error::Invitation)?.last_ip = address;
+        let node = self.nodes.get_mut(&name).ok_or(Error::Invitation)?;
+        node.last_ip = address;
+        // Annotate only the wire copy. Redelivery preserves the queue's
+        // original deadline. Legacy peers reject extra fields.
+        if node
+            .details
+            .inventory
+            .version
+            .is_some_and(|v| v >= [0, 0, 25])
+            && let Ack::Ready(Some(job)) | Ack::Command(job, _) = &mut ack
+        {
+            job.issued_at = Some(now);
+        }
         Ok(Response {
             channel,
             ack,
@@ -866,26 +904,44 @@ pub struct Operator {
     command: Option<crate::Console>,
 }
 
-/// Repair codes prove no permissions. The old private key must still match
-/// the enrolled node and the pinned controller must accept it.
+/// Only a digest is persisted, tied to the enrolled identity. Route and
+/// Relay credentials stay out of the controller's enrollment record.
+#[derive(Serialize, Deserialize)]
+struct RepairPermit {
+    until: u64,
+    proof: [u8; 32],
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Repair {
     binding: String,
     route: Option<crate::RelayRoute>,
-    until: u64,
+    nonce: [u8; 32],
 }
 
-impl Operator {
-    pub fn repair_code(
-        binding: String,
+impl Controller {
+    pub fn issue_repair(
+        &mut self,
+        name: &str,
+        binding: &str,
         route: Option<crate::RelayRoute>,
-        at: u64,
+        now: u64,
     ) -> Result<Zeroizing<String>> {
+        self.check_binding(name, binding)?;
+        let record = self.nodes.get_mut(name).ok_or(Error::Invitation)?;
+        if !matches!(record.phase, Phase::Paired { .. }) {
+            return Err(Error::Invitation);
+        }
+        let mut nonce = [0; 32];
+        rustls::crypto::aws_lc_rs::default_provider()
+            .secure_random
+            .fill(&mut nonce)
+            .map_err(|_| Error::Storage)?;
         let v = Repair {
-            binding,
+            binding: binding.into(),
             route,
-            until: at.checked_add(LIFETIME).ok_or(Error::Invitation)?,
+            nonce,
         };
         let raw = Zeroizing::new(serde_json::to_vec(&v).map_err(|_| Error::Invitation)?);
         let mut code = Zeroizing::new("repair1.".to_owned());
@@ -893,28 +949,54 @@ impl Operator {
         if code.len() > CODE_LIMIT {
             return Err(Error::Invitation);
         }
+        record.repair = Some(RepairPermit {
+            until: now.checked_add(LIFETIME).ok_or(Error::Invitation)?,
+            proof: *blake3::hash(code.as_bytes()).as_bytes(),
+        });
         Ok(code)
     }
-    pub fn replace_route(&mut self, agent: SocketAddr, code: &str, now: u64) -> Result<()> {
+}
+
+impl Operator {
+    /// Check the staged route before touching an existing service. A repair
+    /// is authorized once by the original controller over the pinned channel.
+    pub async fn replace_route(&mut self, agent: SocketAddr, code: &str) -> Result<()> {
         if self.receipt.is_some() || self.recovery.is_some() || self.command.is_some() {
             return Err(Error::Busy);
         }
         if let Some(raw) = code.strip_prefix("repair1.") {
+            if code.len() > CODE_LIMIT {
+                return Err(Error::Invitation);
+            }
             let bytes = Zeroizing::new(BASE64.decode(raw).map_err(|_| Error::Invitation)?);
             let v: Repair = serde_json::from_slice(&bytes).map_err(|_| Error::Invitation)?;
-            check_window(v.until, now)?;
             if self.pending.is_some()
                 || blake3::hash(&self.auth.cert).to_hex().as_str() != v.binding
             {
                 return Err(Error::Untrusted);
             }
+            let proof = *blake3::hash(code.as_bytes()).as_bytes();
+            let previous = (self.address, std::mem::replace(&mut self.relay, v.route));
             self.address = agent;
-            self.relay = v.route;
+            let response = self.call(&self.auth, Message::Repair { proof }).await;
+            if !matches!(response, Ok(Ack::Repaired)) {
+                (self.address, self.relay) = previous;
+                return Err(match response {
+                    Ok(Ack::RepairDenied) => BootIssue::InvitationExpired.into(),
+                    Err(Error::Untrusted) => BootIssue::ControllerTls.into(),
+                    Err(e) => e,
+                    _ => Error::Protocol,
+                });
+            }
         } else {
-            let fresh = Self::from_invite(agent, code, now)?;
+            let fresh = Self::from_invite(agent, code)?;
             if fresh.controller != self.controller || !fresh.name.eq_ignore_ascii_case(&self.name) {
                 return Err(Error::Untrusted);
             }
+            fresh.probe_connection().await.map_err(|e| match e {
+                Error::Untrusted => Error::from(BootIssue::ControllerTls),
+                _ => e,
+            })?;
             *self = fresh;
         }
         Ok(())
@@ -928,7 +1010,7 @@ impl Operator {
             .unwrap_or(&self.auth);
         self.connect(identity).await.map(drop)
     }
-    pub fn from_invite(address: SocketAddr, code: &str, now: u64) -> Result<Self> {
+    pub fn from_invite(address: SocketAddr, code: &str) -> Result<Self> {
         if address.port() == 0 || address.ip().is_unspecified() || address.ip().is_multicast() {
             return Err(BootIssue::InvitationAddress.into());
         }
@@ -944,7 +1026,6 @@ impl Operator {
                 .map_err(|_| Error::Invitation)?,
         );
         let invite: Invitation = serde_json::from_slice(&raw).map_err(|_| Error::Invitation)?;
-        check_window(invite.until, now)?;
         if !valid_name(&invite.name) {
             return Err(Error::Invitation);
         }
@@ -1166,10 +1247,9 @@ impl Operator {
     }
 
     async fn poll(&mut self, now: u64, poll: Message) -> Result<Option<Job>> {
-        if let Some((until, ticket)) = &self.pending
-            && now < *until
-            && until - now <= LIFETIME
-        {
+        // Keep the tuple for compatibility with saved profiles. Only the
+        // controller checks the ticket's lifetime and single-use binding.
+        if let Some((_, ticket)) = &self.pending {
             match self
                 .call(
                     ticket,
@@ -1193,7 +1273,7 @@ impl Operator {
             Message::CheckIn(inv) => Some(inv.clone()),
             _ => None,
         };
-        let job = match self.call(&self.auth, poll).await? {
+        let mut job = match self.call(&self.auth, poll).await? {
             Ack::Command(job, cmd)
                 if job.kind == Kind::Command(cmd.id())
                     && permissions.is_some_and(|inv| cmd.permitted(&inv)) =>
@@ -1209,6 +1289,17 @@ impl Operator {
             _ => return Err(Error::Protocol),
         };
         self.pending = None;
+        // now is sampled before the request. Network and file transfer
+        // time therefore count against the remaining execution window.
+        if let Some(ref mut task) = job
+            && let Some(issued) = task.issued_at.take()
+        {
+            let remaining = task.deadline.saturating_sub(issued);
+            if remaining > 3600 {
+                return Err(Error::Job);
+            }
+            task.deadline = now.checked_add(remaining).ok_or(Error::Job)?;
+        }
         if let Some(task) = job {
             if task.id <= self.last_id || task.deadline > now.saturating_add(3660) {
                 return Err(Error::Job);

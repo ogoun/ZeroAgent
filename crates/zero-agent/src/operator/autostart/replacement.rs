@@ -1,7 +1,7 @@
 //! Run from a verified SSH staging directory. Never execute the old binary
 //! to discover its owner. Only a matching managed service can be replaced.
 use super::{BOOT, Change, Error, NODE, Path, Result};
-use crate::operator::{Operator, Profile, exclusive, now, read_code, update};
+use crate::operator::{Operator, Profile, exclusive, read_code, update};
 use std::{fs, net::SocketAddr, path::PathBuf, time::Duration};
 use za_operator::install::BootIssue;
 
@@ -116,18 +116,14 @@ async fn run(home: &Path, agent: SocketAddr) -> Result<()> {
     control(home, &exe, Change::Status).await?;
     let read = || Profile::<Operator>::open(home, NODE, || Err(Error::Storage));
     let mut candidate = read()?;
-    super::validate_invitation(|| candidate.data.replace_route(agent, code.trim_end(), now()?))
-        .await?;
-    candidate
-        .data
-        .probe_connection()
-        .await
-        .map_err(|e| super::registration_issue(&e))?;
-    // Re-read under the same lock as poll, maintenance, recovery and update.
-    // In particular a pending report must not disappear during a re-enrollment.
+    candidate.data.replace_route(agent, code.trim_end()).await?;
+    // Do not probe twice or overwrite a concurrent job or recovery receipt.
     let guard = exclusive(home)?;
     let mut profile = read()?;
-    profile.data.replace_route(agent, code.trim_end(), now()?)?;
+    if profile.original != candidate.original {
+        return Err(Error::Busy);
+    }
+    profile.data = candidate.data;
     let old = profile.original.clone().ok_or(Error::Storage)?;
     let backup = exe.with_file_name("bfg.previous");
     control(home, &exe, Change::Stop).await?;

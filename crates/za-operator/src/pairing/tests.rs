@@ -182,7 +182,7 @@ async fn fixture() -> (TcpListener, Controller, Operator, Operator) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let mut hub = Controller::new().unwrap();
     let code = hub.invite("lab", NOW).unwrap();
-    let worker = || Operator::from_invite(listener.local_addr().unwrap(), &code, NOW).unwrap();
+    let worker = || Operator::from_invite(listener.local_addr().unwrap(), &code).unwrap();
     let (a, b) = (worker(), worker());
     (listener, hub, a, b)
 }
@@ -324,33 +324,16 @@ fn validate_invitation_and_public_status() {
     let code = hub.invite("A-1", NOW).unwrap();
     let addr = "127.0.0.1:42".parse().unwrap();
     assert_eq!(
-        Operator::from_invite(addr, &code, NOW + LIFETIME).err(),
-        Some(BootIssue::InvitationExpired.into())
-    );
-    assert_eq!(
-        Operator::from_invite(addr, &code, NOW - 1).err(),
-        Some(BootIssue::InvitationEarly.into())
-    );
-    assert_eq!(
-        Operator::from_invite(addr, "", NOW).err(),
+        Operator::from_invite(addr, "").err(),
         Some(BootIssue::InvitationInput.into())
     );
     assert_eq!(
-        Operator::from_invite("0.0.0.0:42".parse().unwrap(), &code, NOW).err(),
+        Operator::from_invite("0.0.0.0:42".parse().unwrap(), &code).err(),
         Some(BootIssue::InvitationAddress.into())
     );
-    let mut node = Operator::from_invite(addr, &code, NOW + LIFETIME - 1).unwrap();
-    let repair = Operator::repair_code("any".into(), None, NOW).unwrap();
+    assert!(Operator::from_invite(addr, &code).is_ok());
     assert_eq!(
-        node.replace_route(addr, &repair, NOW - 1),
-        Err(BootIssue::InvitationEarly.into())
-    );
-    assert_eq!(
-        node.replace_route(addr, &repair, NOW + LIFETIME),
-        Err(BootIssue::InvitationExpired.into())
-    );
-    assert_eq!(
-        Operator::from_invite(addr, "bfg1.invalid", NOW).err(),
+        Operator::from_invite(addr, "bfg1.invalid").err(),
         Some(Error::Invitation)
     );
     let status = hub.status().remove(0);
@@ -361,6 +344,88 @@ fn validate_invitation_and_public_status() {
     );
     assert!(hub.invite("A-1", NOW + LIFETIME).is_ok());
     assert_eq!(hub.check_binding("A-1", &status.binding), Err(Error::Job));
+}
+
+#[tokio::test]
+async fn issuer_controls_enrollment_and_remaining_job_time_in_both_directions() {
+    let at = 1_800_000_000;
+    for (worker_time, kind, ttl) in [
+        (at - 10_800, Kind::Listeners, 3600),
+        (at + 10_800, Kind::PackageCheck, 60),
+        (at + 86400 * 9, Kind::Listeners, 3600),
+    ] {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let mut hub = Controller::new().unwrap();
+        let code = hub.invite("lab", at).unwrap();
+        let mut worker = Operator::from_invite(listener.local_addr().unwrap(), &code).unwrap();
+        let info = crate::Inventory {
+            platform: crate::Platform::Debian,
+            packages: true,
+            listeners: true,
+            ..updating(crate::release::current())
+        };
+        let accept = async {
+            step(&listener, &mut hub, at).await.unwrap();
+            step(&listener, &mut hub, at).await.unwrap();
+        };
+        let (_, result) = tokio::join!(accept, worker.check_in(worker_time, info.clone()));
+        assert!(result.unwrap().is_none());
+        assert_eq!(hub.status()[0].last_seen, Some(at));
+        hub.schedule("lab", kind, Frequency::Once, at).unwrap();
+        let old = serde_json::to_vec(&worker).unwrap();
+        let (res, result) = tokio::join!(
+            step(&listener, &mut hub, at),
+            worker.check_in(worker_time, info.clone())
+        );
+        res.unwrap();
+        let job = result.unwrap().unwrap();
+        assert_eq!(job.deadline, worker_time + ttl);
+        assert!(job.issued_at.is_none());
+        // Losing a response can't restart the lease.
+        let mut retried: Operator = serde_json::from_slice(&old).unwrap();
+        let (res, result) = tokio::join!(
+            step(&listener, &mut hub, at + 47),
+            retried.check_in(worker_time + 47, info)
+        );
+        res.unwrap();
+        assert_eq!(result.unwrap(), Some(job));
+        assert_eq!(
+            hub.overview("lab").unwrap().active.unwrap().deadline,
+            at + ttl
+        );
+    }
+}
+
+#[tokio::test]
+async fn controller_rejects_used_replaced_and_expired_repairs() {
+    let (listener, mut hub, mut worker, _) = fixture().await;
+    let addr = listener.local_addr().unwrap();
+    let accept = async {
+        step(&listener, &mut hub, NOW).await.unwrap();
+        step(&listener, &mut hub, NOW).await.unwrap();
+    };
+    let (_, contact) = tokio::join!(accept, worker.contact(NOW + 100_000));
+    contact.unwrap();
+    let binding = hub.status()[0].binding.clone();
+    let first = hub.issue_repair("lab", &binding, None, NOW).unwrap();
+    let second = hub.issue_repair("lab", &binding, None, NOW).unwrap();
+    assert_ne!(first.as_str(), second.as_str());
+    for (code, ok) in [(&first, false), (&second, true), (&second, false)] {
+        let (res, result) = tokio::join!(
+            step(&listener, &mut hub, NOW + 1),
+            worker.replace_route(addr, code)
+        );
+        res.unwrap();
+        assert_eq!(result.is_ok(), ok);
+    }
+    let code = hub.issue_repair("lab", &binding, None, NOW).unwrap();
+    let (res, result) = tokio::join!(
+        step(&listener, &mut hub, NOW + LIFETIME),
+        worker.replace_route(addr, &code)
+    );
+    res.unwrap();
+    assert_eq!(result, Err(BootIssue::InvitationExpired.into()));
+    assert_eq!(hub.status()[0].last_seen, Some(NOW));
 }
 
 fn updating(version: crate::release::Version) -> crate::Inventory {

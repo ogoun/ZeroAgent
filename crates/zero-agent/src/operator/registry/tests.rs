@@ -72,7 +72,7 @@ async fn migrate_preserves_identity_grants_jobs_and_live_invitations() {
     let mut old = Profile::open(home, CONTROLLER, Controller::new).unwrap();
     let at = now().unwrap();
     let code = old.data.invite("old", at).unwrap();
-    let mut worker = Operator::from_invite(address, &code, at).unwrap();
+    let mut worker = Operator::from_invite(address, &code).unwrap();
     let accept = async {
         for _ in 0..2 {
             let req = old
@@ -107,7 +107,7 @@ async fn migrate_preserves_identity_grants_jobs_and_live_invitations() {
     });
     let job = worker.contact(at).await.unwrap().unwrap();
     assert_eq!(job.kind, Kind::Listeners);
-    let mut pending = Operator::from_invite(address, &ticket, at).unwrap();
+    let mut pending = Operator::from_invite(address, &ticket).unwrap();
     pending.contact(at).await.unwrap();
     assert!(
         change(home, "pending", &before[1].binding, |hub| hub
@@ -205,7 +205,7 @@ async fn rename_preserves_worker_grants_and_schedules_and_keeps_ip_private() {
     let at = now().unwrap();
     let (ticket, stale) = db.issue("old", at).unwrap();
     let _ = db.issue("taken", at).unwrap();
-    let mut worker = Operator::from_invite(address, &ticket, at).unwrap();
+    let mut worker = Operator::from_invite(address, &ticket).unwrap();
     let service = tokio::spawn({
         let home = dir.clone();
         async move { serve(&home, socket).await }
@@ -315,7 +315,7 @@ async fn exercise_independent(count: usize) {
     let at = now().unwrap() - 900;
     let mut profile = Profile::open(dir, CONTROLLER, Controller::new).unwrap();
     let ticket = profile.data.invite("absent", at).unwrap();
-    let mut absent = Operator::from_invite(address, &ticket, at).unwrap();
+    let mut absent = Operator::from_invite(address, &ticket).unwrap();
     let accept = async {
         for _ in 0..2 {
             let req = profile
@@ -342,7 +342,7 @@ async fn exercise_independent(count: usize) {
         let at = now().unwrap();
         let name = format!("lab-{i:05}");
         let token = db.issue(&name, at).unwrap().0;
-        workers.push(Operator::from_invite(address, &token, at).unwrap());
+        workers.push(Operator::from_invite(address, &token).unwrap());
     }
     let server = tokio::spawn({
         let home = dir.clone();
@@ -566,7 +566,7 @@ async fn exercise_fleet(count: usize) {
         let at = now().unwrap();
         let name = format!("lab-{n:05}");
         let (ticket, _) = db.issue(&name, at).unwrap();
-        workers.push(Operator::from_invite(address, &ticket, at).unwrap());
+        workers.push(Operator::from_invite(address, &ticket).unwrap());
     }
     eprintln!("{count} invitations + worker profiles {:?}", t.elapsed());
     assert_eq!(
@@ -662,7 +662,7 @@ async fn query_service_locations_on_an_enrolled_node_by_tag() {
     let mut db = Registry::open(dir, true).unwrap();
     let at = now().unwrap();
     let token = db.issue("lab", at).unwrap().0;
-    let mut node = Operator::from_invite(address, &token, at).unwrap();
+    let mut node = Operator::from_invite(address, &token).unwrap();
     let server = tokio::spawn({
         let home = dir.clone();
         async move { serve(&home, socket).await }
@@ -802,7 +802,7 @@ async fn exercise_console_receipt(delayed: bool) {
     for name in ["first", "second"] {
         let at = now().unwrap();
         let token = db.issue(name, at).unwrap().0;
-        let mut op = Operator::from_invite(addr, &token, at).unwrap();
+        let mut op = Operator::from_invite(addr, &token).unwrap();
         op.check_in(at, info.clone()).await.unwrap();
         db.change(name, |hub| hub.assign(name, &id, Some(("trust", "grant"))))
             .unwrap();
@@ -1054,7 +1054,7 @@ async fn group_review_is_atomic_and_tracks_mixed_os_results() {
         let name = format!("lab-{i:02}");
         let at = now().unwrap();
         let token = db.issue(&name, at).unwrap().0;
-        let mut op = Operator::from_invite(addr, &token, at).unwrap();
+        let mut op = Operator::from_invite(addr, &token).unwrap();
         let platform = if i < 20 {
             Platform::Debian
         } else {
@@ -1359,7 +1359,7 @@ async fn package_check_diagnoses_a_legacy_debian_worker_and_recovers_the_cached_
     let mut db = Registry::open(dir, true).unwrap();
     let t = now().unwrap();
     let ticket = db.issue("lab", t).unwrap().0;
-    let mut worker = Operator::from_invite(socket.local_addr().unwrap(), &ticket, t).unwrap();
+    let mut worker = Operator::from_invite(socket.local_addr().unwrap(), &ticket).unwrap();
     let server = tokio::spawn({
         let home = dir.clone();
         async move { serve(&home, socket).await }
@@ -1444,7 +1444,7 @@ async fn redundant_independent_hint_checks_only_the_requested_workers_once() {
     for name in &names {
         let at = now().unwrap();
         let token = db.issue(name, at).unwrap().0;
-        let mut op = Operator::from_invite(server.address, &token, at).unwrap();
+        let mut op = Operator::from_invite(server.address, &token).unwrap();
         op.check_in(at, info.clone()).await.unwrap();
         db.change(name, |hub| {
             hub.assign(name, &project, Some(("trust", "grant")))
@@ -1574,7 +1574,7 @@ async fn group_checks_wait_for_selected_workers_and_never_resubmit() {
     let mut workers = Vec::new();
     for name in ["first", "later", "unrelated"] {
         let token = profile.data.invite(name, at).unwrap();
-        let mut node = Operator::from_invite(addr, &token, at).unwrap();
+        let mut node = Operator::from_invite(addr, &token).unwrap();
         let accept = async {
             for _ in 0..2 {
                 let req = profile
@@ -1872,7 +1872,7 @@ async fn stale_operator_rejoins_during_a_single_read_after_restart() {
     let at = now().unwrap() - 900;
     let mut profile = Profile::open(dir, CONTROLLER, Controller::new).unwrap();
     let token = profile.data.invite("lab", at).unwrap();
-    let mut node = Operator::from_invite(address, &token, at).unwrap();
+    let mut node = Operator::from_invite(address, &token).unwrap();
     let accept = async {
         for _ in 0..2 {
             let req = profile
@@ -1981,7 +1981,7 @@ async fn reboot_notice_reconciles_on_contact_and_dismissal_checks_the_receipt() 
     let mut db = Registry::open(dir, true).unwrap();
     let t = now().unwrap();
     let ticket = db.issue("lab", t).unwrap().0;
-    let mut worker = Operator::from_invite(socket.local_addr().unwrap(), &ticket, t).unwrap();
+    let mut worker = Operator::from_invite(socket.local_addr().unwrap(), &ticket).unwrap();
     let service = tokio::spawn({
         let home = dir.clone();
         async move { serve(&home, socket).await }
@@ -2094,7 +2094,7 @@ async fn management_follows_enrollment_and_mixed_groups_still_ask() {
     for name in ["lab", "stage", "prod"] {
         let t = now().unwrap();
         let ticket = db.issue(name, t).unwrap().0;
-        let mut worker = Operator::from_invite(addr, &ticket, t).unwrap();
+        let mut worker = Operator::from_invite(addr, &ticket).unwrap();
         worker.check_in(t, info.clone()).await.unwrap();
         db.change(name, |hub| {
             hub.tag(name, vec!["site".to_owned()])?;
@@ -2246,7 +2246,7 @@ async fn management_follows_enrollment_and_mixed_groups_still_ask() {
         .issue("prod", t)
         .unwrap()
         .0;
-    let mut replacement = Operator::from_invite(addr, &token, t).unwrap();
+    let mut replacement = Operator::from_invite(addr, &token).unwrap();
     replacement.check_in(t, info).await.unwrap();
     assert!(
         !db.node("prod")

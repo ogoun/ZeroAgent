@@ -70,6 +70,8 @@ pub struct Job {
     pub kind: Kind,
     pub deadline: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) issued_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub batch: Option<u64>,
 }
 
@@ -426,6 +428,7 @@ impl Queue {
         let next = self.schedules.remove(index);
         self.sequence = self.sequence.checked_add(1).ok_or(Error::Job)?;
         let job = Job {
+            issued_at: None,
             id: self.sequence,
             kind: next.kind,
             batch: next.batch,

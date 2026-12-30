@@ -119,6 +119,7 @@ impl Queue {
         }
         self.sequence = self.sequence.checked_add(1).ok_or(Error::Job)?;
         let job = Job {
+            issued_at: None,
             id: self.sequence,
             kind: Kind::Command(cmd.id()),
             deadline: now.saturating_add(TTL),

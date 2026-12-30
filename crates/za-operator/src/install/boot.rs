@@ -40,13 +40,9 @@ pub enum BootIssue {
     )]
     InvitationInput,
     #[error(
-        "Срок приглашения истёк по часам узла. Сверьте UTC с агентом и повторите подключение с новым приглашением. Срок действия 10 минут."
+        "Агент отклонил код переподключения. Он истёк, использован или заменён. Повторите подключение с новым приглашением."
     )]
     InvitationExpired,
-    #[error(
-        "По часам узла приглашение ещё не выдано. Узел отстаёт от агента. Сверьте UTC и синхронизацию времени на обеих сторонах."
-    )]
-    InvitationEarly,
     #[error("Оператор получил недопустимый адрес агента. Проверьте адрес и порт подключения.")]
     InvitationAddress,
     #[error(
@@ -138,10 +134,7 @@ impl BootIssue {
                 "No invitation arrived on the Operator's standard input. Check whether an SSH login script consumes it."
             }
             Self::InvitationExpired => {
-                "The invitation has expired according to the node. Compare UTC clocks and retry with a new invitation. Invitations last 10 minutes."
-            }
-            Self::InvitationEarly => {
-                "The node clock is behind the agent. The invitation is not yet valid. Check UTC and clock synchronization at both ends."
+                "The agent rejected an expired, consumed or superseded repair code. Reconnect with a new invitation."
             }
             Self::InvitationAddress => {
                 "The Operator received an invalid agent address. Check the connection address and port."
@@ -240,7 +233,6 @@ fn only_known_ssh_diagnostics_leave_the_installer() {
         BootIssue::Invitation,
         BootIssue::InvitationInput,
         BootIssue::InvitationExpired,
-        BootIssue::InvitationEarly,
         BootIssue::InvitationAddress,
         BootIssue::RelayAddress,
         BootIssue::Profile,

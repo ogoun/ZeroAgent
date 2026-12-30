@@ -209,7 +209,7 @@ pub(crate) fn setup_ticket(
         && let Some(s) = hub.node_status(name)
         && s.expires.is_none()
     {
-        let ticket = Operator::repair_code(s.binding.clone(), route, now)?;
+        let ticket = registry.change(name, |hub| hub.issue_repair(name, &s.binding, route, now))?;
         return Ok((ticket, s.binding, true));
     }
     let (ticket, binding) = registry.issue_via(name, now, route)?;

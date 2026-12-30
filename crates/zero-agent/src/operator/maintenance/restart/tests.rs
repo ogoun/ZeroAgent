@@ -58,7 +58,7 @@ async fn scenario(
     let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let invite = hub.invite("lab", now().unwrap()).unwrap();
     let mut profile = Profile::open(&home, NODE, || {
-        Operator::from_invite(socket.local_addr().unwrap(), &invite, now()?)
+        Operator::from_invite(socket.local_addr().unwrap(), &invite)
     })
     .unwrap();
     let inv = Inventory {

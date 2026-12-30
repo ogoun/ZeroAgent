@@ -118,8 +118,8 @@ async fn relay_pairs_resumes_repairs_and_revokes_without_a_direct_listener() {
             }
         };
         let work = async {
-            let now = operator::now().unwrap();
-            let mut node = Operator::from_invite(endpoint, &invite, now).unwrap();
+            let now = operator::now().unwrap() + 10420;
+            let mut node = Operator::from_invite(endpoint, &invite).unwrap();
             assert!(node.contact(now).await.unwrap().is_none());
             assert!(operator::installed_seen(&home, "outside", &binding).is_some());
             let mut node: Operator =
@@ -129,7 +129,8 @@ async fn relay_pairs_resumes_repairs_and_revokes_without_a_direct_listener() {
             assert!(existing);
             assert!(operator::setup_seen(&home, "outside", &saved, true).is_some());
             let now = operator::now().unwrap();
-            node.replace_route(endpoint, &repair, now).unwrap();
+            node.replace_route(endpoint, &repair).await.unwrap();
+            assert!(node.replace_route(endpoint, &repair).await.is_err());
             assert!(node.contact(now).await.unwrap().is_none());
             assert!(operator::setup_seen(&home, "outside", &saved, true).is_some());
             operator::revoke(&home, "outside").unwrap();
