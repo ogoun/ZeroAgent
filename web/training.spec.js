@@ -20,7 +20,8 @@ for(const [width,height,lang] of [[1280,800,'ru'],[390,720,'ru'],[740,360,'en'],
         if(req.method()!=='POST')return;
         const path=new URL(req.url()).pathname;
         if(path.endsWith('/rooms')&&req.postDataJSON().op==='status')return;
-        if(path.endsWith('/upgrade')&&req.postDataJSON().action==='check')return;
+        // The app checks for saved drafts and newer builds asynchronously on reload.
+        if(path.endsWith('/upgrade')&&['restore','check'].includes(req.postDataJSON().action))return;
         calls.push(path);
       });
       const enter=page.locator('aside .learn-toggle');

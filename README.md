@@ -437,7 +437,7 @@ The browser opens in English and follows your system theme. Select **EN** or **�
 
 ### Return to a chat
 
-For the first sign-in, open the terminal link and enter the eight-digit code within five minutes. Keep both private. If you close the tab while the same server is running, open the terminal link or the address from your history in the same browser profile. Your conversation returns without another code. If a tab is still connected, close it and select **Return to project**. Keep the site's browser data. The sign-in cookie lasts seven days from sign-in or recovery. After restarting the server, use its new link and code. On shared computers, stop the server with Ctrl+C when finished.
+For the first sign-in, open the terminal link and enter the eight-digit code within five minutes. Keep both private. If you close the tab while the same server is running, open the terminal link or the address from your history in the same browser profile. Your conversation returns without another code. You can keep several tabs open in the paired browser profile. Select a different conversation in each tab to work in parallel. Keep the site's browser data. The sign-in cookie lasts seven days from sign-in or recovery. After restarting the server, use its new link and code. On shared computers, stop the server with Ctrl+C when finished.
 
 ### Work in the terminal
 
@@ -986,7 +986,7 @@ In a current source build, open **Settings → Nodes** and check the last respon
 
 Only the Operator tool for that node is available. Inventory, reports, service status and cached package counts normally require no confirmation. By default, updates, scripts and schedule changes require your approval even in Auto. Check the operation and targets before approving. Declining cancels dispatch. Once approved, a schedule runs on its own. The request grants no project access. Project instructions, local shell tools and SSH discovery are excluded. To disconnect the node itself choose **Revoke**.
 
-Continue in the same chat with “Access granted” or “Check again”. The agent keeps the original goal and recent replies for this node during the session. You can switch between the name and a unique tag for the same node. The agent checks the registration and available actions each time. Moving the tag to another node does not transfer the conversation. **Grant project access** enables group tasks. For a current count from the node’s APT cache, ask for a package check. To change nodes, name the new target. For a local task choose **New chat** (`/new`).
+Continue in the same chat with “Access granted” or “Check again”. The agent keeps the original goal and recent replies for this node during the session. You can switch between the name and a unique tag for the same node. The agent checks the registration and available actions each time. Moving the tag to another node does not transfer the conversation. **Grant project access** enables group tasks. For a current count from the node’s APT cache, ask for a package check. To change nodes, name the new target. For a local task choose **Clear context** (`/new`).
 
 **Adding nodes during a group conversation.** Give the new nodes project access in **Nodes**, then send “I added the missing nodes. Check again.” The chat shows the new count and keeps your goal and recent replies. A new task uses the current permissions. Earlier approvals never cover additional nodes. If an existing registration, grant or group assignment changes, specify the target again.
 
