@@ -132,7 +132,8 @@ async fn health_without_version_or_5xx_is_l0() {
 
 #[tokio::test]
 async fn connection_refused_is_l0_offline() {
-    let c = client(&fake_zam::closed_port_url(), Some(token()));
+    let (_socket, url) = fake_zam::closed_port_url();
+    let c = client(&url, Some(token()));
     let d = discovered(&c).await;
     assert_eq!(d.level, Level::L0);
     assert_eq!(d.error, Some(ErrorKind::Offline));
@@ -231,12 +232,8 @@ async fn status_without_token_or_server() {
     let seen = fake.seen();
     assert_eq!(seen.len(), 1, "{seen:?}");
 
-    let st = within(
-        WAIT,
-        "status",
-        status(&client(&fake_zam::closed_port_url(), Some(token())), None),
-    )
-    .await;
+    let (_socket, url) = fake_zam::closed_port_url();
+    let st = within(WAIT, "status", status(&client(&url, Some(token())), None)).await;
     assert_eq!(st.discovery.level, Level::L0);
     assert!(matches!(st.token, TokenState::Unchecked(_)), "{st:?}");
 }

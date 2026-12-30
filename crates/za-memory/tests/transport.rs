@@ -537,7 +537,8 @@ async fn interrupted_mid_request_vs_offline() {
     assert_eq!(mid.seen(), vec!["GET /api/v1/spaces".to_owned()]);
 
     // Закрытый порт — не соединились: `Offline`, не `Interrupted`.
-    let c = client(&fake_zam::closed_port_url());
+    let (_socket, url) = fake_zam::closed_port_url();
+    let c = client(&url);
     let e = within(
         WAIT,
         "offline",
@@ -560,7 +561,8 @@ async fn interrupted_mid_request_vs_offline() {
 /// Нет соединения — `Offline`; срок вышел — `Timeout`; не JSON в ответе 2xx — `NotZam`.
 #[tokio::test]
 async fn offline_timeout_and_not_json() {
-    let c = client(&fake_zam::closed_port_url());
+    let (_socket, url) = fake_zam::closed_port_url();
+    let c = client(&url);
     let e = within(
         WAIT,
         "offline",

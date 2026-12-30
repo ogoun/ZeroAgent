@@ -795,7 +795,7 @@ async fn review_not_queued_when_offline() {
         body: json!({"outcome": "decline", "summary": "s".repeat(200)}),
     };
     // Известный L0: без попытки.
-    let url = closed_port_url();
+    let (_socket, url) = closed_port_url();
     let client = Arc::new(ZamClient::new(&MemoryConfig::new(&url), None).unwrap());
     let d = discover(&client).await;
     let link = Arc::new(Link::new(client.clone(), &d, Arc::new(TokioClock)));
@@ -1063,7 +1063,7 @@ impl WriteQueue for Keep {
 
 #[tokio::test]
 async fn supersede_at_l0_goes_to_queue_only_in_clean_context() {
-    let url = closed_port_url();
+    let (_socket, url) = closed_port_url();
     let client = Arc::new(ZamClient::new(&MemoryConfig::new(&url), None).unwrap());
     let d = discover(&client).await;
     let link = Arc::new(Link::new(client, &d, Arc::new(TokioClock)));

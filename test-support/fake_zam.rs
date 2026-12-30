@@ -980,12 +980,13 @@ fn read_request(s: &mut std::net::TcpStream) -> Option<String> {
     Some(first.rsplit_once(' ').map_or(first, |(l, _)| l).to_owned())
 }
 
-/// Адрес `http://127.0.0.1:<порт>`, на котором никто не слушает: порт занят и освобождён.
-pub fn closed_port_url() -> String {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = l.local_addr().unwrap();
-    drop(l);
-    format!("http://{addr}")
+/// Резервируем порт без listen до конца проверки. Иначе параллельный
+/// FakeZam может занять его между discover и записью и вернуть HTTP-ответ.
+pub fn closed_port_url() -> (tokio::net::TcpSocket, String) {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind(([127, 0, 0, 1], 0).into()).unwrap();
+    let addr = socket.local_addr().unwrap();
+    (socket, format!("http://{addr}"))
 }
 
 async fn handle(

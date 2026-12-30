@@ -112,7 +112,8 @@ async fn doctor_memory_line() {
 #[tokio::test]
 async fn doctor_memory_unreachable_is_warn() {
     zero_agent::ui::in_language(true, async {
-        let cfg = MemoryConfig::new(&fake_zam::closed_port_url());
+        let (_socket, url) = fake_zam::closed_port_url();
+        let cfg = MemoryConfig::new(&url);
         let c = within(WAIT, "offline", check_memory_live(Some(&cfg), token())).await;
         assert!(
             matches!(&c, Check::Warn(t) if t.contains("память недоступна") && t.contains("L0")),
@@ -168,7 +169,8 @@ async fn doctor_memory_unchecked_is_warn() {
 #[tokio::test]
 async fn doctor_memory_plaintext_warned_at_l0() {
     zero_agent::ui::in_language(true, async {
-    let client = ZamClient::new(&MemoryConfig::new(&fake_zam::closed_port_url()), token()).unwrap();
+    let (_socket, url) = fake_zam::closed_port_url();
+    let client = ZamClient::new(&MemoryConfig::new(&url), token()).unwrap();
     let st = within(WAIT, "status", za_memory::status(&client, None)).await;
     assert_eq!(st.discovery.level, za_memory::Level::L0);
     let public = MemoryConfig::new("http://example.org:7700");
