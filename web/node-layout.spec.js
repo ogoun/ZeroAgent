@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {withLocalModel} from './test-model.js';
+import {assertPinnedClose,withLocalModel} from './test-model.js';
 
 test('a live worker can have an outstanding or unknown result',async({page},info)=>{
   await withLocalModel(page,info,()=>{},async({ready})=>{
@@ -118,6 +118,7 @@ test('node dialog adapts to narrow screens, long names, tags and project control
     }
     await d.screenshot({path:info.outputPath('dark.png')});
     await page.setViewportSize({width:320,height:550});
+    await assertPinnedClose(d,{requireScroll:true});
     await button(d,'Отозвать').last().click();
     await expect(button(d,'Отмена')).toBeFocused();
     await fits(d);
@@ -131,6 +132,7 @@ test('node dialog adapts to narrow screens, long names, tags and project control
     await fits(ssh);
     await button(ssh,'Ключ').click();
     await fits(ssh);
+    await assertPinnedClose(ssh,{requireScroll:true});
     await page.keyboard.press('Escape');
     await button(d,'Групповое задание').click();
     await expect(button(d,'Показать')).toBeVisible();

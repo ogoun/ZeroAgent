@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
-import {withLocalModel} from './test-model.js';
+import {assertPinnedClose,withLocalModel} from './test-model.js';
 
 test('settings use only trusted restrictions and show origins without raw configuration',async({page},info)=>{
   const home=info.outputPath('profile'),local=info.outputPath('workspace','.zero-agent');
@@ -44,6 +44,7 @@ test('settings use only trusted restrictions and show origins without raw config
     await expect(row('Шаги')).toContainText('7config.toml');
     await expect(row('Доступ разрешён')).toContainText('Нет.zero-agent/config.toml');
     await dlg.screenshot({path:info.outputPath('details.png')});
+    await assertPinnedClose(dlg,{requireScroll:true});
     await dlg.getByLabel('Закрыть настройки').click();
     // Any local edit invalidates trust, even if the restrictive values remain.
     writeFileSync(project,readFileSync(project,'utf8')+'# '+marker+'\n');
@@ -97,6 +98,12 @@ test('model settings add only a keyless local llama.cpp and select connections b
       expect(new Set(buttons.map(b=>b.top)).size).toBe(1);
       expect(await bar.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&getComputedStyle(el).boxShadow==='none')).toBe(true);
       await expect(bar.locator('input')).toBeVisible();
+      await assertPinnedClose(dlg,{requireScroll:true});
+      expect(await input.evaluate(field=>{
+        field.scrollIntoView({block:'start'});
+        const r=field.getBoundingClientRect();
+        return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===field;
+      })).toBe(true);
     }
     await input.fill('65536');
     const probe=dlg.getByRole('button',{name:'Проверить llama.cpp'});

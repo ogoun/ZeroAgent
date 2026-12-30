@@ -175,7 +175,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           ./node_modules/.bin/playwright install --with-deps chromium --only-shell
-          BFG_TEST_BIN="$GITHUB_WORKSPACE/target/debug/bfg" npm test -- composerHistory.spec.js search-default.spec.js memory-settings.spec.js settings.spec.js table-replies.spec.js operators.spec.js upgrade.spec.js
+          BFG_TEST_BIN="$GITHUB_WORKSPACE/target/debug/bfg" npm test -- composerHistory.spec.js search-default.spec.js memory-settings.spec.js settings.spec.js table-replies.spec.js operators.spec.js upgrade.spec.js conversations.spec.js training.spec.js access.spec.js
           BFG_TEST_BIN="$GITHUB_WORKSPACE/target/debug/bfg" npm test -- goal.spec.js node-chat.spec.js -g 'continuous goal|ordinary plan|route by tag'
           BFG_TEST_BIN="$GITHUB_WORKSPACE/target/debug/bfg" npm test -- layout.spec.js reconnect.spec.js during-run.spec.js new-project.spec.js parallel-projects.spec.js -g 'active tasks keep|reconnect twice|Relay code joins|form keeps each option|phone forgets'
       # Ядро отдельно: при --workspace функции объединяются, и za-core видел бы za-llm

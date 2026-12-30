@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {withLocalModel} from './test-model.js';
+import {assertPinnedClose,withLocalModel} from './test-model.js';
 
 test('only direct HTTPS needs a public name, even after switching modes',async({page},info)=>{
   await withLocalModel(page,info,()=>{},async({ready})=>{
@@ -27,6 +27,7 @@ test('only direct HTTPS needs a public name, even after switching modes',async({
       await expect(f.locator('[name=cert],[name=private_key]')).toHaveCount(0);
       await expect(f).toContainText('Traefik');
       await page.setViewportSize({width:360,height:800});
+      await assertPinnedClose(f,{requireScroll:true});
       await field('listen').fill('0.0.0.0:8788');
       await field('mode').selectOption('tls');
       await expect(field('listen')).toHaveValue('0.0.0.0:8443');

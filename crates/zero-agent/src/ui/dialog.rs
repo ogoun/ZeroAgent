@@ -32,6 +32,7 @@ pub(crate) struct UserLine {
 
 #[derive(Default)]
 struct Log {
+    reset_requested: bool,
     counters: super::metrics::Counters,
     id: u64,
     bytes: usize,
@@ -157,6 +158,8 @@ impl Log {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Restart {
+    #[serde(default)]
+    pub(super) thread: Option<String>,
     pub(super) project: PathBuf,
     conversation: String,
     events: Vec<Item>,
@@ -165,6 +168,7 @@ pub(super) struct Restart {
 
 #[derive(Clone)]
 pub(super) struct Session {
+    pub(super) thread: Option<String>,
     russian: Arc<std::sync::atomic::AtomicBool>,
     pub(super) memory: Arc<super::memory::Profile>,
     pub(super) preferences: Arc<Mutex<super::settings::Profile>>,
@@ -275,6 +279,7 @@ impl Session {
 
     pub fn new(home: PathBuf) -> Self {
         Self {
+            thread: None,
             russian: Arc::default(),
             memory: Arc::new(super::memory::Profile::open(&home)),
             preferences: Arc::new(Mutex::new(super::settings::Profile::open(&home))),
@@ -769,6 +774,7 @@ impl Session {
             e.id = i as u64 + 1;
         }
         Some(Restart {
+            thread: self.thread.clone(),
             project: log.catalog_root.clone()?,
             conversation: String::from_utf8(log.conversation.clone()?).ok()?,
             events,
@@ -789,6 +795,46 @@ impl Session {
     pub(super) fn idle(&self) -> bool {
         let log = self.lock();
         log.waiting.as_ref().is_some_and(|w| log.ready_for(w.0)) && log.active.is_none()
+    }
+
+    pub(super) fn reset_idle(&self, cursor: u64) -> Result<(), super::Code> {
+        let mut log = self.lock();
+        if log.id != cursor
+            || log.active.is_some()
+            || !log.waiting.as_ref().is_some_and(|w| log.ready_for(w.0))
+        {
+            return Err(super::Code::CONFLICT);
+        }
+        let (_, tx) = log.waiting.take().ok_or(super::Code::CONFLICT)?;
+        log.reset_requested = true;
+        tx.send(UserLine {
+            text: "/new".into(),
+            attachment: None,
+        })
+        .map_err(|_| super::Code::CONFLICT)?;
+        let seq = log.push("reset_dialog", String::new());
+        self.changed.send_replace(seq);
+        Ok(())
+    }
+
+    // Consume this exact prompt under the same lock as submit. If a browser
+    // already started a task, leave both the worker and its bookmark alone.
+    pub(super) fn remove_idle(
+        &self,
+        cursor: u64,
+        remove: impl FnOnce() -> Result<(), super::Code>,
+    ) -> Result<(), super::Code> {
+        let mut log = self.lock();
+        if log.id != cursor
+            || log.active.is_some()
+            || !log.waiting.as_ref().is_some_and(|w| log.ready_for(w.0))
+        {
+            return Err(super::Code::CONFLICT);
+        }
+        remove()?;
+        log.closed = true;
+        log.waiting.take();
+        Ok(())
     }
 
     pub(super) fn ready_id(&self) -> Option<u64> {
@@ -981,6 +1027,43 @@ pub(crate) fn opened_from_tree() -> bool {
 
 pub(crate) fn connected() -> bool {
     CURRENT.try_with(|_| ()).is_ok()
+}
+
+pub(crate) fn thread_id() -> Option<String> {
+    CURRENT.try_with(|s| s.thread.clone()).ok().flatten()
+}
+
+pub(crate) fn take_reset() -> bool {
+    CURRENT
+        .try_with(|s| std::mem::take(&mut s.lock().reset_requested))
+        .unwrap_or(false)
+}
+
+static LIVE: Mutex<Vec<za_protocol::RunId>> = Mutex::new(Vec::new());
+
+pub(crate) fn run_active(run: za_protocol::RunId) -> bool {
+    LIVE.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&run)
+}
+
+pub(crate) fn claim_run(run: za_protocol::RunId) -> Result<impl Drop, crate::run::RunError> {
+    struct Claim(za_protocol::RunId);
+    impl Drop for Claim {
+        fn drop(&mut self) {
+            LIVE.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retain(|r| *r != self.0);
+        }
+    }
+    let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    if live.contains(&run) {
+        return Err(crate::run::RunError::Dialogue(
+            "Run is already active in another conversation",
+        ));
+    }
+    live.push(run);
+    Ok(Claim(run))
 }
 
 tokio::task_local! {
@@ -1531,6 +1614,17 @@ impl Drop for Active {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concurrent_resume_cannot_take_a_live_run() {
+        let id = za_protocol::RunId::new();
+        let claim = claim_run(id).unwrap();
+        assert!(run_active(id));
+        assert!(claim_run(id).is_err());
+        drop(claim);
+        assert!(!run_active(id));
+        assert!(claim_run(id).is_ok());
+    }
 
     #[test]
     fn background_updates_preserve_the_prompt_and_do_not_accept_a_notice_as_input() {

@@ -1,4 +1,4 @@
-//! One conversation per opened project, one listener and one device registry.
+//! Independent conversations per project, one listener and one device registry.
 //! Only known catalogue entries can be opened via HTTP. A room key is a
 //! routing hint, never a credential or a filesystem path.
 use super::{
@@ -32,7 +32,7 @@ type Saved = Vec<(String, dialog::Restart)>;
 
 fn status(session: &dialog::Session, room: &str, path: &Path) -> Value {
     let (state, model, cursor, attention) = session.room_status();
-    json!({"room":room,"path":crate::interactive::plain(&path.to_string_lossy()),"state":state,"model":model,"cursor":cursor,"attention":attention})
+    json!({"room":room,"path":crate::interactive::plain(&path.to_string_lossy()),"state":state,"model":model,"cursor":cursor,"attention":attention,"thread":session.thread.is_some()})
 }
 
 impl Rooms {
@@ -51,6 +51,18 @@ impl Rooms {
         selection: Option<Selection>,
         saved: Option<dialog::Restart>,
     ) -> io::Result<String> {
+        let thread = saved.as_ref().is_some_and(|s| s.thread.is_some());
+        self.start_room(parent, key, selection, saved, thread)
+    }
+
+    fn start_room(
+        &self,
+        parent: &Shared,
+        key: String,
+        selection: Option<Selection>,
+        saved: Option<dialog::Restart>,
+        thread: bool,
+    ) -> io::Result<String> {
         let mut rooms = self
             .0
             .lock()
@@ -61,18 +73,34 @@ impl Rooms {
             .or_else(|| saved.as_ref().map(|s| &s.project))
             .ok_or_else(|| io::Error::other("project missing"))?
             .clone();
-        if saved.is_none() && parent.session.root().as_ref() == Some(&root) {
+        if !thread && saved.is_none() && parent.session.root().as_ref() == Some(&root) {
             parent.session.focus_project();
             return Ok(String::new());
         }
-        if let Some((id, room)) = rooms
-            .iter()
-            .find(|(_, r)| r.root == root && !r.worker.is_finished())
-        {
-            room.app.session.focus_project();
+        if let Some((id, room)) = rooms.iter().find(|(id, r)| {
+            r.root == root
+                && !r.worker.is_finished()
+                && if thread {
+                    **id == key
+                } else {
+                    r.app.session.thread.is_none()
+                }
+        }) {
+            if !thread {
+                room.app.session.focus_project();
+            }
             return Ok(id.clone());
         }
-        let session = parent.session.sibling(parent.home.clone());
+        if thread
+            && (!threads::exists(&parent.home, &root, &key)?
+                || rooms.get(&key).is_some_and(|r| !r.worker.is_finished()))
+        {
+            return Err(io::Error::other("conversation unavailable"));
+        }
+        let mut session = parent.session.sibling(parent.home.clone());
+        if thread {
+            session.thread = Some(key.clone());
+        }
         if let Some(saved) = saved {
             session.install(saved)
         }
@@ -159,11 +187,37 @@ pub(crate) fn open_project(next: Selection) -> io::Result<()> {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Query {
     Defaults,
-    Create { settings: interactive::NewProject },
+    Create {
+        settings: interactive::NewProject,
+    },
     Status,
-    List { page: u16 },
-    Open { id: i64, project: String },
-    Forget { id: String, path: String },
+    Threads {
+        room: String,
+    },
+    AddThread {
+        room: String,
+        name: String,
+    },
+    OpenThread {
+        room: String,
+        key: String,
+    },
+    DeleteThread {
+        room: String,
+        key: String,
+        cursor: u64,
+    },
+    List {
+        page: u16,
+    },
+    Open {
+        id: i64,
+        project: String,
+    },
+    Forget {
+        id: String,
+        path: String,
+    },
 }
 
 pub(super) async fn handle(
@@ -176,6 +230,10 @@ pub(super) async fn handle(
     let root = app.session.root().ok_or(Code::CONFLICT)?;
     let value = tokio::task::spawn_blocking(move || -> Result<Value, Code> {
         match query {
+            Query::Threads {room}=>threads::list(&app,&root,&room),
+            Query::AddThread {room,name}=>threads::create(&app,&root,&room,name),
+            Query::OpenThread {room,key}=>threads::open(&app,&root,&room,key),
+            Query::DeleteThread {room,key,cursor}=>threads::delete(&app,&root,&room,key,cursor),
             Query::Defaults => {
                 let cfg=interactive::config(&app.home).map_err(|_| Code::CONFLICT)?;
                 let default=cfg.models.as_ref().and_then(|m|m.roles.get("top").or(m.default.as_ref())).map(|i|i.0.as_str());
@@ -292,3 +350,5 @@ pub(super) async fn dispatch(
         .map_err(|_| Code::BAD_REQUEST)?;
     Ok(router.call(req).await.expect("infallible UI router"))
 }
+
+mod threads;

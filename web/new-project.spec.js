@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
 import {mkdirSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
-import {withLocalModel} from './test-model.js';
+import {assertPinnedClose,withLocalModel} from './test-model.js';
 
 test('the project form keeps each option beside its caption at every width',async({page},info)=>{
   await page.setViewportSize({width:1280,height:840});
@@ -41,6 +41,7 @@ test('the project form keeps each option beside its caption at every width',asyn
           }
           return issues;
         }),lang+' '+width).toEqual([]);
+        await assertPinnedClose(dialog,{requireScroll:height===375});
         const submit=dialog.locator('button.primary');
         await submit.scrollIntoViewIfNeeded();
         await expect(submit).toBeInViewport({ratio:0.99});

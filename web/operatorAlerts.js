@@ -74,7 +74,7 @@ window.operatorAlerts=read=>{
 
 // Display the update that actually raised the notice. Dismissal is scoped to
 // this enrollment and receipt, even if another update finishes mid-dialog.
-window.operatorReboot=(card,{name,binding,reboot:r,details:{inventory}},el,button,call,focus)=>{
+window.operatorReboot=(card,{name,binding,reboot:r,details:{inventory}},el,button,call)=>{
   if(!r||r.dismissed||r.status==='clear')return;
   const box=el(card,'div','','node-reboot');
   box.dataset.name=name;
@@ -83,5 +83,5 @@ window.operatorReboot=(card,{name,binding,reboot:r,details:{inventory}},el,butto
   if(['debian','ubuntu','windows'].includes(inventory.platform)&&inventory.console==='confirm')
     el(box,'p','Когда система перестанет требовать перезагрузку, предупреждение исчезнет автоматически.');
   if(button)button(box,'Скрыть уведомление',()=>call({action:'dismiss_reboot',name,binding,update:r.id}));
-  if(focus)box.scrollIntoView({block:'center'});
+  return box;
 };

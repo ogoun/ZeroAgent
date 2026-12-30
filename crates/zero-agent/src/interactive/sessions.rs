@@ -520,16 +520,18 @@ pub(super) async fn pick_pause(
     let mut saved = Vec::new();
     let mut direct = false;
     let pending = store.pending_stops().await?;
-    // inspect_resume holds the exclusive project journal lock. A running
-    // snapshot here has no active writer, even after an abrupt shutdown.
+    // The UI can share its exclusive journal writer across conversations.
+    // Omit live runs here and recheck ownership when executing a resume.
     let resumable = store.resume_candidates().await?;
     let cancelled = store.interrupted_cancellations().await?;
     for (id, action, fork) in pending
         .into_iter()
         .map(|(id, a)| (id, Some(a), None))
         .chain(resumable.into_iter().map(|id| (id, None, None)))
+        .filter(|(id, _, _)| !crate::ui::dialog::run_active(*id))
         .take(if intent.is_some() { usize::MAX } else { 10 })
         .chain(cancelled.into_iter().map(|(id, seq)| (id, None, Some(seq))))
+        .filter(|(id, _, _)| !crate::ui::dialog::run_active(*id))
     {
         if ids.iter().any(|&(seen, _)| seen == id) {
             continue;

@@ -1,0 +1,13 @@
+.threads section{margin-left:10px;padding-left:4px;border-left:1px solid var(--line)}
+.threads section button{min-height:44px;display:block;overflow-wrap:anywhere;line-height:1.35}
+.threads [aria-current]{background:var(--tint);color:var(--accent)}
+.threads small{font-size:12px;display:block;color:var(--muted)}
+.threads>button small,.threads .attention small{color:var(--warning);margin-left:auto;font-weight:650}
+.thread-form header{height:auto;justify-content:space-between;padding:8px 0}
+.thread-form header h2{font-size:19px;margin:0}
+.thread-form input{margin-top:7px;display:block;width:100%;border:1px solid var(--line);border-radius:8px;color:var(--ink);background:var(--bg);padding:10px}
+.thread-form strong,.thread-form label{display:block;margin-top:12px}
+.thread-form p{line-height:1.45;color:var(--muted)}
+.thread-form [role=alert],.threads [role=alert],.thread-form .remove-thread{color:var(--warning)}
+.thread-form [role=alert]:not(:empty){display:block;margin-bottom:12px}
+.thread-form>div{justify-content:flex-end;flex-wrap:wrap}

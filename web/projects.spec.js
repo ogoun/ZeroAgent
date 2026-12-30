@@ -30,7 +30,7 @@ test('projects keep drafts private and use stable numbers for namesakes in gener
     await expect(page.locator('.path strong')).toHaveText('Общий разговор');
     await ready();
     await field.fill('Что запланировано?');
-    const before=await page.locator('.feed').innerText();
+    await expect(page.locator('.feed')).toHaveCount(0);
     await page.locator('header .path').click();
     await expect(dialog).toContainText('Личный <b>проект</b>');
     await expect(dialog.locator('b')).toHaveCount(0);
@@ -64,7 +64,7 @@ test('projects keep drafts private and use stable numbers for namesakes in gener
     await expect(dialog).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
-    expect(await page.locator('.feed').innerText()).toBe(before);
+    await expect(page.locator('.feed')).toHaveCount(0);
     await expect(field).toHaveValue('@2 Что запланировано?');
     await field.clear();
     await menu('/projects');

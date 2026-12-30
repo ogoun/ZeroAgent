@@ -5,10 +5,7 @@
   max-height:min(92dvh,calc(var(--screen,100dvh) - 16px));overflow-wrap:anywhere
 }
 .palette.prefs.ssh-install{width:min(552px,96vw)}
-:is(.operators,.ssh-install)>header{
-  position:sticky;top:0;z-index:2;background:var(--paper);
-  padding-block:12px;border-bottom:1px solid var(--line);margin-bottom:16px
-}
+:is(.operators,.ssh-install)>header{margin-bottom:16px}
 :is(.operators,.ssh-install)>header button{width:40px;height:40px;color:var(--muted)}
 :is(.operators,.ssh-install) :is(input,select,button){min-height:40px;font-size:14px;line-height:1.35}
 :is(.operators,.ssh-install) label{display:block;font-size:14px;font-weight:550;min-width:0}
@@ -87,11 +84,8 @@
   .node-access{flex-direction:column;gap:3px}
 }
 @media(max-width:420px){
-  :is(.operators,.ssh-install)>header{padding-block:5px;margin-bottom:12px}
+  :is(.operators,.ssh-install)>header{margin-bottom:12px}
   .node-add{margin-top:14px}
   .operators .node-add button,.operators .node-links button{flex-basis:100%}
   .operators .node-count{margin-top:12px}
-}
-@media(max-height:460px){
-  :is(.operators,.ssh-install)>header{position:static;padding-block:4px}
 }

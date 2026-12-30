@@ -1,7 +1,10 @@
+import {threads} from './threads.js';
+import {confirmCorrection,finishRequests,stopEvent} from './receipts.js';
+import {composerHistory} from './composerHistory.js';
 const groups = session=>[
     ['Проекты', [['✓','Настроить текущую папку','/project here'],['+','Новый проект','/project draft'],['+','Пустая папка','/project new']]],
-    ['Разговор', [['+','Новый диалог','/new'],['✓','Составить план','/plan'],['◷','История','/history'],['↻','Продолжить','/resume'],['≡','Ход работы','/progress'],['▤','Журнал событий','/journal'],['◴','Расходы','/cost']]],
-    ['Проект', [['⌁',session.entry,'/memory project'],['▤','Файлы','/files'],['▥','Проверить обновления базы','/migrations'],['◷','Контрольные точки','/checkpoints'],['✓','Команды проекта','/checks'],['◇','Доверие','/trust'],['▱','Навыки','/skills'],['▤','Утилиты','/utilities'],['◎','Модель','/model'],['✓','Сохранить режим','/mode save']]],
+    ['Активный проект', [['⌁',session.entry,'/memory project'],['▤','Файлы','/files'],['▥','Проверить обновления базы','/migrations'],['◷','Контрольные точки','/checkpoints'],['✓','Команды проекта','/checks'],['◇','Доверие','/trust'],['▱','Навыки','/skills'],['▤','Утилиты','/utilities'],['◎','Модель','/model'],['✓','Сохранить режим','/mode save']]],
+    ['Разговор', [['+','Очистить контекст','/new'],['✓','Составить план','/plan'],['◷','История','/history'],['↻','Продолжить','/resume'],['≡','Ход работы','/progress'],['▤','Журнал событий','/journal'],['◴','Расходы','/cost']]],
     ['Модель', [['≡','Состав контекста','/inspect'],['✓','План и проверки','/evidence'],['◴','Метрики ответа','/stats'],['↗','Сетевые запросы','/network'],['▥','Ресурсы','/resources']]],
     ['Расписание', [['◷','Задания','/schedule'],['◉','Планировщик','/schedule status'],['▦','Календарь','/schedule calendar'],['◇','Проверить даты','/schedule preview'],['+','Добавить задание','/schedule add'],['≡','Журнал запусков','/schedule history']]],
     ['ZeroAIMemory', [['◉','Состояние','/memory status'],['⌁','Подключить','/memory setup'],['◇','Решение проекта','/memory bind'],['↓','Только чтение','/memory read'],['⇅','Полный доступ','/memory full'],['◴','Расход памяти','/cost memory'],['◷','История памяти','/memory activity'],['↗','Сеанс в ZeroAIMemory','/memory session'],['≡','Очередь памяти','/memory outbox'],['↑','Отправить очередь','/memory retry'],['○','Выключить','/memory off']]]
@@ -9,6 +12,7 @@ const groups = session=>[
 
 // Room ids select conversations, never paths. Render all labels as text.
 function tree(root,request,current,choose,addProject){
+  const lastRoom=new Map();
   const element=(parent,tag,text='')=>{
     const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;
   };
@@ -73,15 +77,25 @@ function tree(root,request,current,choose,addProject){
     d.showModal();
   }
   function draw(){
+    const here=sessions.find(s=>s.room===current());
+    if(here)lastRoom.set(here.path,here.room);
+    root.parentElement?.querySelector('.threads')?.update?.(sessions);
     const need=sessions.filter(waiting).length;
     badge.textContent=need?'● '+need:'';
     badge.title=need?'Нужен ответ':'';
     document.querySelector('.toggle')?.classList.toggle('needs-reply',!!need);
     if(branch.hidden)return;
     const visible=r=>r.saved!==null||!['ready','paused','closed'].includes(r.state);
-    const items=rows.map(r=>({...r,...sessions.find(s=>r.path===s.path)})).filter(visible);
-    for(const s of sessions)if(visible(s)&&!items.some(r=>r.path===s.path))
+    const primaries=sessions.filter(s=>!s.thread);
+    const items=rows.map(r=>({...r,...primaries.find(s=>r.path===s.path)})).filter(visible);
+    for(const s of primaries)if(visible(s)&&!items.some(r=>r.path===s.path))
       items.push({...s,available:true,label:s.path.split(/[/\\]/).pop()});
+    for(const item of items){
+      const peers=sessions.filter(s=>s.path===item.path);
+      const urgent=peers.find(waiting)||peers.find(s=>s.state==='running');
+      if(urgent)Object.assign(item,{state:urgent.state,attention:urgent.attention,model:urgent.model});
+      item.selected=peers.some(s=>s.room===current());
+    }
     const version=JSON.stringify([items.map(({cursor,...r})=>r),current()]);
     if(last===version)return;
     last=version;
@@ -93,7 +107,7 @@ function tree(root,request,current,choose,addProject){
       const b=element(row,'button');
       b.title=r.path;b.disabled=!r.available;
       b.dataset.project=r.id??'';
-      if(r.room===current())b.setAttribute('aria-current','page');
+      if(r.selected)b.setAttribute('aria-current','page');
       const duplicate=r.label&&items.some(other=>other!==r&&other.label===r.label);
       element(b,'div',duplicate?r.path:r.label||r.path);
       const state=({input:'Нужен ответ',approval:'Нужно разрешение',running:'В работе',ready:'Готов к работе',paused:'На паузе',blocked:'Заблокировано',failed:'Ошибка'})[r.state];
@@ -105,7 +119,8 @@ function tree(root,request,current,choose,addProject){
         if(busy)return;
         busy=true;
         try{
-          const key=r.id!=null&&r.project?(await post({op:'open',id:Number(r.id),project:r.project})).room:r.room;
+          const previous=sessions.find(s=>s.thread&&s.path===r.path&&s.room===lastRoom.get(r.path));
+          const key=previous?previous.room:r.id!=null&&r.project?(await post({op:'open',id:Number(r.id),project:r.project})).room:r.room;
           if(alive){choose(key);last='';await refresh()}
         }catch{error.textContent='Не удалось открыть проект.'}
         finally{busy=false}
@@ -164,4 +179,39 @@ function component(node,text,open,remote){
   node.onclick=()=>open(topic,q);
 }
 
-window.projectNav={groups,tree,component};
+const starters = [
+  ['Изучить проект', 'Покажи структуру и точку входа без правок.'],
+  ['Проверить код', '/review Проверь изменения. Укажи ошибки, файлы и проверки.'],
+  ['Найти в сети', '/skill research-with-citations Найди первоисточники по теме '],
+];
+
+function trainingSwitch(side,load,sheet){
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='learn-toggle';
+  button.role='switch';
+  button.setAttribute('aria-checked','false');
+  button.setAttribute('aria-label','Режим обучения');
+  button.title='Перейти в режим обучения';
+  button.textContent=import.meta.env.MODE==='ru'?'Режим работы':'Work mode';
+  side.append(button);
+  let dismiss,warning;
+  button.onclick=async()=>{
+    button.disabled=true;
+    warning?.remove();
+    try{
+      sheet('palette');
+      sheet('training');
+      const open=await load('training');
+      if(button.isConnected&&!document.querySelector('dialog[open]'))dismiss=open(side,button);
+    }catch{
+      warning=document.createElement('small');
+      warning.role='alert';
+      warning.textContent='Не удалось открыть обучение. Повторите попытку.';
+      button.before(warning);
+    }finally{button.disabled=false}
+  };
+  return ()=>{dismiss?.();button.remove();warning?.remove()};
+}
+
+window.projectNav={groups,tree,threads,component,starters,trainingSwitch,confirmCorrection,finishRequests,stopEvent,composerHistory};

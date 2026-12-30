@@ -6,6 +6,27 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
 
+// Measure before Playwright can scroll the close button back into view for a click.
+// Leave the dialog at the end so callers can also exercise dismissal there.
+export async function assertPinnedClose(dialog,{requireScroll=false}={}){
+  await expect.poll(()=>dialog.evaluate((d,required)=>{
+    const close=d.querySelector(':scope > :first-child > button:last-of-type');
+    if(!close)return 'missing dismiss button';
+    const end=d.scrollHeight-d.clientHeight;
+    if(required&&end<2)return 'form did not scroll';
+    d.scrollTop=0;
+    const top=close.getBoundingClientRect().top;
+    for(const fraction of [0,0.5,1]){
+      d.scrollTop=Math.round(end*fraction);
+      const r=close.getBoundingClientRect();
+      const target=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+      if(Math.abs(r.top-top)>1||!close.contains(target))return {fraction,top,actual:r.top};
+    }
+    if(Math.abs(d.scrollTop-end)>1)return 'end is not reachable';
+    return 'pinned';
+  },requireScroll)).toBe('pinned');
+}
+
 export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,operatorListen='off',home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits,memory,cloudFilter=false,twoModels=false,helperUrl,modelPort=0}={}) {
   await page.context().addInitScript(() => {
     if (window === window.top && !localStorage.getItem('zero.appearance.v1'))

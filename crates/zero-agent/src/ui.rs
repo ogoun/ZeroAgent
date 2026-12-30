@@ -279,10 +279,8 @@ async fn pair(
 async fn reopen(State(app): State<Shared>, headers: HeaderMap) -> Result<Response, Code> {
     let mut devices = app.auth.lock().map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
     let auth = devices.authorize(&headers, Credential::Reopen)?;
-    if auth.viewers.receiver_count() > 0 {
-        return Err(Code::CONFLICT);
-    }
-    auth.proof = token().map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+    // Tabs of the paired profile share a device proof. Rotating it here would
+    // invalidate a sibling tab between reconnects or during a room switch.
     Ok(auth.signed_in())
 }
 
@@ -625,6 +623,7 @@ fn inner_routes(app: Shared) -> Router {
         Router::new(),
         "access.js",
         "projectNav.js",
+        "training.js",
         "newProject.js",
         "upgrade.js",
         "answerChoices.js",
@@ -812,6 +811,24 @@ fn inner_routes(app: Shared) -> Router {
                 asset(
                     "text/css; charset=utf-8",
                     include_str!("ui/assets/templates.css"),
+                )
+            }),
+        )
+        .route(
+            "/threads.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/threads.css"),
+                )
+            }),
+        )
+        .route(
+            "/training.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/training.css"),
                 )
             }),
         )

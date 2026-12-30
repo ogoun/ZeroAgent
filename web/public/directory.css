@@ -5,7 +5,7 @@
 .directory-filters button{background:var(--side);font-size:18px}
 .operators .node-count{margin-top:20px}
 .node-count small{margin-right:auto}
-.operators .directory-select{position:sticky;top:66px;z-index:1;background:var(--paper);padding:4px 0;gap:6px}
+.operators .directory-select{position:sticky;top:60px;z-index:1;background:var(--paper);padding:4px 0;gap:6px}
 .operators .directory-select:empty{display:none}
 .operators .directory-select button{font-size:13px;color:var(--accent);padding:6px 10px;min-height:34px}
 .operators .directory-select button:first-child{margin-right:auto}

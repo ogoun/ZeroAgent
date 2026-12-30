@@ -27,5 +27,6 @@ export function composerHistory(){
     cursor=Math.max(0,(value?cursor:entries.length)+(up?-1:1));
     return entries[cursor]??'';
   }
-  return {select,record,navigate,reset:()=>{cursor=null}};
+  const clear=(key,general)=>{chats.delete((general?'g':'p')+key);entries=cursor=null};
+  return {select,record,navigate,clear,reset:()=>{cursor=null}};
 }

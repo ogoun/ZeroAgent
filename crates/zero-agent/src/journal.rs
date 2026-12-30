@@ -65,6 +65,9 @@ pub fn open_retrying(dir: &Path) -> Result<ProjectStore, StoreError> {
 
 /// [`open_retrying`] для команд: открытие — вне потоков рантайма, пауза — асинхронная.
 pub async fn open_retrying_async(dir: &Path) -> Result<ProjectStore, StoreError> {
+    if crate::ui::dialog::connected() {
+        return retry_async(dir, ProjectStore::open_interactive).await;
+    }
     retry_async(dir, ProjectStore::open).await
 }
 
@@ -79,8 +82,14 @@ pub(crate) async fn open_for_resume_async(
     dir: &Path,
     recover: Option<za_protocol::RunId>,
 ) -> Result<ProjectStore, StoreError> {
+    let interactive = crate::ui::dialog::connected();
     retry_async(dir, move |path| {
-        ProjectStore::open_for_resume(path, recover)
+        match ProjectStore::open_for_resume(path, recover) {
+            Err(StoreError::Locked) if interactive && path.join("journal.db").is_file() => {
+                ProjectStore::open_interactive(path)
+            }
+            result => result,
+        }
     })
     .await
 }

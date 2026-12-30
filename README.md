@@ -854,7 +854,11 @@ To deploy a file you just created, ask for it in the same chat and name the node
 
 Open **Projects → All projects** in the sidebar and choose a folder. The tree starts collapsed. Starting `bfg` or `bfg ui` in a folder adds it to the current profile. On upgrade, ZeroAgent recovers available folders from local journals with matching project IDs. A project used through Codex or another ZeroAIMemory client may have no local bfg journal. Choose **+ Add folder** and enter its existing local path to include it in this profile. Registration alone grants no trust or memory access.
 
-Each open project has its own conversation, model selection, draft and running task. Other projects keep working when you switch. The counter shows how many open projects need attention. Expand the tree to see which ones need an answer, approval or a result check. Old pauses do not change the status of the latest conversation.
+**Active project → Conversations → + Add conversation** starts a separate task in the same folder. Give it a name. Each tab or device can select a different conversation. Switching leaves other tasks running. The counter shows conversations that need attention. Expand the list to see which task needs an answer. Tasks share files and any connected project memory. Coordinate edits to the same files.
+
+Choose **×** beside an idle conversation to remove it on all devices. Removing the main conversation replaces it with a blank one. Files, run logs and project memory remain. **Clear context** (`/new`) clears the current context. Use **Add conversation** to keep both tasks available.
+
+**General chat** switches to a separate message history. Switch back to return to the project, including your draft, attachment and reading position in this tab. The **Work mode** button at the bottom of the sidebar opens **Learning mode**. Explore the sample screens and field descriptions without running commands or saving changes. Switch back to work to use the controls.
 
 After reopening a project, ZeroAgent restores the last compatible conversation from its local journal. The project, trust, memory access and model settings must still allow reuse. Private turns and restricted node sessions stay separate. Use `/new` to clear the conversation or `/resume` to review interrupted tasks. Drafts are held in the current tab while you switch projects. Use `/projects` for the detailed overview.
 

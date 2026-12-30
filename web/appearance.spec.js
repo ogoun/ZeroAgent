@@ -73,10 +73,9 @@ test('reopen a closed tab and keep appearance across new ports and restarts',asy
         await expect(tab.locator('.answer')).toContainText('[y/N]');
         const replacement=await context.newPage();
         await replacement.goto(url);
-        const resume=replacement.getByRole('button',{name:'Вернуться в проект'});
-        await expect(resume).toBeVisible();
+        await expect(replacement.locator('.answer')).toContainText('[y/N]');
+        await expect(tab.locator('.answer')).toContainText('[y/N]');
         await tab.close();
-        await resume.click();
         await expect(replacement.locator('.answer')).toContainText('[y/N]');
         await replacement.getByRole('button',{name:'Нет (N)',exact:true}).click();
         await ready(replacement);

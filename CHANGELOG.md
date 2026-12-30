@@ -6,6 +6,13 @@
 
 ## [0.0.23] - 2026-12-30
 
+- **Conversations.** Run tasks in parallel in one project. Each device can select its own conversation. General chat has its own feed. Returning to the project restores your draft, attachment and reading position.
+- **Диалоги.** В одном проекте можно вести несколько задач одновременно. На каждом устройстве выбирается свой диалог. У общего разговора отдельная лента. При возврате к проекту восстанавливаются черновик, вложение и позиция чтения.
+- **Learning mode.** Explore the sidebar and field examples in English or Russian without making changes.
+- **Режим обучения.** Меню и примеры заполнения полей доступны на русском и английском языках без изменения рабочих настроек.
+
+- **Long forms.** The title and Close button stay in view when scrolling, including over Relay. On short screens and with the on-screen keyboard open, settings leave more room for the active field.
+- **Длинные формы.** Заголовок и кнопка закрытия остаются на экране при прокрутке, в том числе через Relay. На низких экранах и с открытой экранной клавиатурой в настройках больше места для активного поля.
 - **Forms.** Checkboxes stay beside their captions. New Project previews the path once a name is entered. Settings controls leave the help text visible and memory history filters fit small screens.
 - **Формы.** Флажки выровнены с подписями. В окне «Новый проект» полный путь появляется после ввода названия. Кнопки настроек оставляют подсказку видимой. Фильтры истории памяти размещаются в два ряда на телефоне.
 

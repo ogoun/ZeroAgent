@@ -2,10 +2,8 @@
   import { tick } from 'svelte';
   let treeModule;
   const treeView=()=>treeModule??=import('./Tree.svelte');
-  import { confirmCorrection, finishRequests, stopEvent } from './receipts.js';
   import { act, activeTree, hasLink, pair, paired, listen, remote,room,selectRoom } from './session.js';
-  import { composerHistory } from './composerHistory.js';
-  const history=composerHistory();
+  let history;
 
   let code = $state(''), connection = $state(paired ? 'connecting' : 'login');
   let updateError = $state('');
@@ -13,13 +11,15 @@
   let project = $state(''), session = $state.raw({});
   let general = $state(false), offline = $state(false);
   let drafts = $state([]);
-  let saved = $derived(drafts.filter(d=>d.project===project && d.general===general));
+  let selected=$state(room());
+  let saved = $derived(drafts.filter(d=>d.project===project && d.general===general && (d.room||'')===selected));
   let file=$state(null), reading=$state(false);
   let canSubmit=$derived(taskReady && (!!draft.trim() || file?.some(f=>f.image)));
   let canSave = $derived(!file && !reading && !!project && !!draft.trim() && !sending && drafts.length<20 && draft.length<=32768);
   let impact = $state('');
   let choices = $state(null), approval = $state(false), reason = $state('');
-  let feed = $state([]), question = $state(null), active = $state(0), menu = $state(false);
+  let feeds=$state([[],[]]);
+  let feed = $derived(feeds[+general]), question = $state(null), active = $state(0), menu = $state(false);
   let acceptsInput = $state(false), correction = $state(false), liveMode = $state('');
   let stopRequest = $state(null);
   let stopping = $derived(stopRequest?.action ?? '');
@@ -49,10 +49,11 @@
   }
   $effect(()=>{
     if(!stream || !messages)return;
-    const resize=new ResizeObserver(follow);
+    let frame;
+    const resize=new ResizeObserver(()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(follow)});
     resize.observe(stream);
     resize.observe(messages);
-    return ()=>resize.disconnect();
+    return ()=>{resize.disconnect();cancelAnimationFrame(frame)};
   });
   let joined = $state(false);
   let online = $derived(connection === 'online');
@@ -74,7 +75,7 @@
 
   let navigation=$state.raw();
   const groups=$derived(navigation?.groups(session)??[]);
-  loadModule('projectNav').then(m=>navigation=m);
+  const navLoaded=loadModule('projectNav').then(m=>{history=m.composerHistory();navigation=m});
   function modeSelect(node,mode){
     loadModule('taskMode').then(render=>{
       if(node.isConnected)render(node,!!active,()=>mode,send);
@@ -135,7 +136,7 @@
   }
   function save() {
     if (!canSave) return;
-    drafts.push({project,general,text:draft});
+    drafts.push({project,general,text:draft,room:room()});
     draft='';
   }
   function restore(item) {
@@ -167,11 +168,6 @@
       if (e.code==='KeyS' && e.target===field) {e.preventDefault();save();}
     }
   }
-  const starters = [
-    ['Изучить проект', 'Покажи структуру и точку входа без правок.'],
-    ['Проверить код', '/review Проверь изменения. Укажи ошибки, файлы и проверки.'],
-    ['Найти в сети', '/skill research-with-citations Найди первоисточники по теме '],
-  ];
 
   // A ready event can beat the reply POST. Open the picker for that
   // question once it can accept changes, never as a read-only task view.
@@ -195,20 +191,29 @@
   });
 
   const buffers=new Map();
+  let other={},positions=[];
   let loaded,opening=false,cursor=0,replay=0;
+  function forget(key){
+    buffers.delete(key);
+    drafts=drafts.filter(d=>(d.room||'')!==key);
+  }
   function choose(key){
     if(reading||sending&&!opening)return;
     menu=false;
     if(key===room())return;
-    buffers.set(room(),{draft,file,cursor});
+    const old=room();
+    buffers.set(old,{draft,file,cursor,other});
     replay=cursor=buffers.get(key)?.cursor||0;
     selectRoom(key);
-    feed=[];active=0;question=choices=latestPlan=stopRequest=null;
+    selected=key;
+    find('.threads')?.changed?.();
+    feeds=[[],[]];positions=[];active=0;question=choices=latestPlan=stopRequest=null;
     session={};project=reply=reason=impact=error=liveMode='';
     showTree=general=correction=approval=acceptsInput=opening=sending=false;
     focusInput=followTail=true;
     history.select();
     draft=buffers.get(key)?.draft||'';file=buffers.get(key)?.file;
+    other=buffers.get(key)?.other||{};
     buffers.delete(key);
     begin();
   }
@@ -220,13 +225,14 @@
     else navigate(topic==='models'?'/model':'/schedule');
   }
   function begin() {
+    if(!navigation){navLoaded.then(begin).catch(()=>connection='denied');return}
     connection='connecting';
     listen(receive, v=>{
       connection=v;
       if(v==='online')joined=true;
       if(!remote&&v==='online'&&!loaded)loaded=loadModule('upgrade').then(start=>start(
-        activeTree,()=>taskReady&&question.id,()=>reading||file||[...buffers.values()].some(b=>b.file),
-        ()=>({draft,drafts,room:room(),buffers:[...buffers]}),saved=>{if(saved.room)choose(saved.room);for(const [k,v] of saved.buffers||[])buffers.set(k,v);draft=saved.draft;drafts=saved.drafts},
+        activeTree,()=>taskReady&&question.id,()=>reading||file||other.file||[...buffers.values()].some(b=>b.file||b.other?.file),
+        ()=>({draft,drafts,other,room:room(),buffers:[...buffers]}),saved=>{if(saved.room)choose(saved.room);for(const [k,v] of saved.buffers||[])buffers.set(k,v);draft=saved.draft;drafts=saved.drafts;other=saved.other||{}},
         text=>updateError=text,lock=>sending=lock
       )).catch(()=>{});
     },()=>loadModule('operatorAlerts').then(show=>show(activeTree)).catch(()=>{}),loadModule,()=>loadModule('devices').then(open=>open(null,activeTree,true,null,loadModule)));
@@ -247,22 +253,43 @@
     if(kind==='closedRoom'){
       const old=room();
       reading=sending=false;
-      choose('');
-      buffers.delete(old);
+      const key=find('.threads')?.primary;
+      choose(key&&key!==old?key:'');
+      forget(old);
       return;
     }
     if(kind==='room'){if(opening)choose(text);return}
+    if(kind==='reset_dialog'){
+      feeds=[[],[]];positions=[];question=latestPlan=null;followTail=true;
+      history.clear(room()+project,false);history.clear(room()+project,true);
+      if(id>replay){forget(room());draft='';other={};file=null}
+      return;
+    }
+    if(kind==='clear_chat'){feeds[1]=[];positions[1]=null;history.clear(room()+project,true);return}
     if (kind==='state') {
       const row=JSON.parse(text);
       if(import.meta.env.MODE!=='ru')row.entry=row.entry_en;
+      if(project && row.project!==project){
+        feeds=[[],[]];positions=[];
+      }
       if (id>replay && project && (row.project!==project || row.general!==general)) {
         find('.explorer,.projects,.knowledge,.agenda')?.close();
-        if (draft.trim() && drafts.length<20 && draft.length<=32768) drafts.push({project,general,text:draft});
-        draft='';
+        if(row.project!==project){
+          if(draft.trim()&&drafts.length<20&&draft.length<=32768)drafts.push({project,general,text:draft,room:room()});
+          other={};draft='';file=null;
+        }else{
+          const next=other;
+          other={draft:/^\/(chat|back)$/.test(draft.trim())?'':draft,file};
+          draft=next.draft||'';file=next.file;
+          positions[+general]=followTail?null:stream?.scrollTop;
+          const top=positions[+row.general];
+          followTail=top==null;
+          tick().then(()=>{if(stream&&general===row.general){if(followTail)follow();else stream.scrollTop=top}});
+        }
       }
       general=row.general;
       project=row.project; session=row;
-      history.select(project,general);
+      history.select(room()+project,general);
     } else if (kind==='choices') choices=JSON.parse(text);
     else if (kind==='approval') approval=text==='edit'?'edit':true;
     else if (['ready','question','confirm','form'].includes(kind)) {
@@ -277,7 +304,7 @@
     else if (kind==='memory_l0') offline=text || 'без чтения в этой задаче';
     else if (kind==='steer') { acceptsInput=true; liveMode=text; }
     else if (kind==='stopping' || kind==='stop_ack') {
-      stopRequest=stopEvent(feed,active,stopRequest,id,kind,JSON.parse(text));
+      stopRequest=navigation.stopEvent(feed,active,stopRequest,id,kind,JSON.parse(text));
     }
     else if (kind==='calendar') feed.push(item);
     else if (kind==='brief') {
@@ -303,7 +330,7 @@
       feed.push({id,kind:'accepted',...input,run:active,
         pending:true,state:input.command?'Поправка в очереди':'В очереди'});
     } else if (kind==='corrected') {
-      confirmCorrection(feed,active,id,JSON.parse(text));
+      navigation.confirmCorrection(feed,active,id,JSON.parse(text));
     } else if (kind==='applied') {
       const row=feed.findLast(x=>x.pending && x.run===active && !x.command && x.seq===Number(text));
       if(row){
@@ -312,7 +339,7 @@
         row.state='Добавлено в контекст';
       }
     } else if (kind==='ended') {
-      finishRequests(feed,active);
+      navigation.finishRequests(feed,active);
       active=0;acceptsInput=false;
     }
     else {
@@ -322,9 +349,10 @@
         question=null; menu=false; error=''; impact='';
       }
       if (kind==='impact') impact=text;
-      if (kind==='gap' || kind==='exit') {history.select();finishRequests(feed,active); acceptsInput=false;}
+      if (kind==='gap' || kind==='exit') {history.select();navigation.finishRequests(feed,active); acceptsInput=false;}
       if (kind==='gap') {question=null;active=0;impact='';}
       if (kind==='exit') {question=null; active=0; connection='exit';drafts=[];draft='';}
+      if(kind==='accepted'&&/^\/(chat|back)$/.test(text.trim()))return;
       const tail=feed.at(-1);
       if (kind==='delta' && tail?.kind==='delta' && tail.run===active) tail.text+=text;
       else if (kind==='note' && tail?.kind==='note' && tail.text.length<16000) tail.text+='\n'+text;
@@ -455,17 +483,18 @@
   </main>
 {:else}
 <div class="shell">
-  <aside class:open={menu}>
+  <aside class:open={menu} {@attach node=>navigation?.trainingSwitch(node,loadModule,sheet)}>
     {@render brand()}
     <nav>
-      <button disabled={!allowed} onclick={()=>send(general?'/back':'/chat')}><span aria-hidden="true">◎</span>{general?'К проекту':'Общий разговор'}</button>
-      <button disabled={!viewId} onclick={()=>panel('timeline')}><span aria-hidden="true">≡</span>Лента событий</button>
-      <button disabled={!viewId} onclick={()=>panel('settings',navigate)}><span aria-hidden="true">⚙</span>Настройки</button>
-      {#if remote}<a href="/">← Relay</a>{:else}<button disabled={!online} onclick={()=>panel('devices')}><span aria-hidden="true">⇄</span>Relay</button>{/if}
-      <button id="operators-panel" disabled={!viewId} onclick={()=>panel('settings',null)}><span aria-hidden="true">▣</span>Узлы</button>
+      <button data-guide="/chat" disabled={!taskReady} onclick={()=>send(general?'/back':'/chat')}><span aria-hidden="true">◎</span>{general?'К проекту':'Общий разговор'}</button>
+      <button data-guide="timeline" disabled={!viewId} onclick={()=>panel('timeline')}><span aria-hidden="true">≡</span>Лента событий</button>
+      <button data-guide="settings" disabled={!viewId} onclick={()=>panel('settings',navigate)}><span aria-hidden="true">⚙</span>Настройки</button>
+      {#if remote}<a data-guide="relay" href="/">← Relay</a>{:else}<button data-guide="relay" disabled={!online} onclick={()=>panel('devices')}><span aria-hidden="true">⇄</span>Relay</button>{/if}
+      <button data-guide="nodes" id="operators-panel" disabled={!viewId} onclick={()=>panel('settings',null)}><span aria-hidden="true">▣</span>Узлы</button>
       {#each groups as [group,items], i}
         <h3>{group}</h3>
         {#if !i && joined}<div class="catalog" {@attach node=>navigation.tree(node,activeTree,room,choose,()=>navigate('/project open'))}></div>{/if}
+        {#if i===1 && joined}<div class="threads" {@attach node=>navigation.threads(node,activeTree,room,choose,forget,sheet)}></div>{/if}
         {#each items as [icon,label,command]}
           <button disabled={!available(command)} title={command} onclick={()=>navigate(command)}><span aria-hidden="true">{icon}</span>{label}</button>
         {/each}
@@ -493,20 +522,25 @@
     </div>
     <section class="stream" bind:this={stream} aria-label="Диалог"
         onscroll={scrolled}>
-      {#if feed.length===0 && ready}
+      {#if general && !feed.length && ready}
+        <div class="welcome"><h1>Общий разговор</h1><p>Без файлов, инструментов и памяти проекта. Можно приложить материалы к сообщению.</p></div>
+      {:else if feed.length===0 && ready}
         <div class="welcome">
           <div class="eyebrow">РАБОЧАЯ ПАПКА</div>
           <h1>{folder}</h1>
           <p>{project}</p>
           <div class="starters">
-            {#each starters as [label,example]}
+            {#each navigation?.starters??[] as [label,example]}
               <button onclick={()=>{draft=example;field?.focus()}}>{label}<span>↘</span></button>
             {/each}
           </div>
         </div>
-      {:else}
-        <div class="feed" bind:this={messages}>
-          {#each feed as item (item.id)}
+      {/if}
+      <div bind:this={messages}>
+        {#each feeds as rows,index}
+          {#if rows.length}
+          <div class:feed={index===+general} hidden={index!==+general}>
+          {#each rows as item (item.id)}
             <article class={item.kind}>
               {#if item.kind==='delta'}
                 <strong>ZeroAgent</strong>
@@ -569,8 +603,10 @@
               {/if}
             </article>
           {/each}
-        </div>
-      {/if}
+          </div>
+          {/if}
+        {/each}
+      </div>
     </section>
     <footer>
       {#if error}<p role="alert">{error}</p>{/if}
@@ -631,7 +667,7 @@
         {/if}
         <form class="composer" use:uploads={file} onsubmit={submit}>
           <div class="attachments"></div>
-          <textarea aria-label="Задача" rows="3" bind:this={field} bind:value={draft} oninput={history.reset} onkeydown={enter} placeholder={file?'Что сделать с файлом?':allowed?'Опишите задачу или введите /help':steering?'Уточните текущую задачу…':'Черновик без отправки'}></textarea>
+          <textarea aria-label="Задача" rows="3" bind:this={field} bind:value={draft} oninput={()=>history?.reset()} onkeydown={enter} placeholder={file?'Что сделать с файлом?':allowed?'Опишите задачу или введите /help':steering?'Уточните текущую задачу…':'Черновик без отправки'}></textarea>
           <div class="tools" class:steering={active && steering}>
             {#key active}
               {#if !general && (!active || steering && liveMode)}

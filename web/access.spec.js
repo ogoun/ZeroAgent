@@ -92,7 +92,14 @@ test('active tab keeps its session and a fresh profile cannot reopen it',async({
     const base=new URL(page.url()).origin;
     const guest=await browser.newContext({serviceWorkers:'block'});
     try{
+      const sibling=await context.newPage();
+      await sibling.goto(base);
+      await expect(sibling.locator('.badge')).toHaveText('Готов к работе');
+      await sibling.close();
       const otherTab=await context.newPage();
+      // Cookie alone cannot join, even in a tab of the same browser.
+      const handle=await page.evaluate(()=>localStorage.getItem('zeroagent.reopen'));
+      await page.evaluate(()=>localStorage.removeItem('zeroagent.reopen'));
       const otherProfile=await guest.newPage();
       for(const other of [otherTab,otherProfile]){
         let outgoing=0,roomRequests=0;
@@ -105,7 +112,7 @@ test('active tab keeps its session and a fresh profile cannot reopen it',async({
         await other.goto(base+'/?server=https%3A%2F%2Fexample.invalid&peer=example.invalid');
         const fresh=other===otherProfile;
         await expect(other.getByRole('heading',{name:fresh?'Sign in to project':'Вход в проект'})).toBeVisible();
-        await expect(other.getByRole('button',{name:'Вернуться в проект'})).toHaveCount(fresh ? 0 : 1);
+        await expect(other.getByRole('button',{name:'Вернуться в проект'})).toHaveCount(0);
         await expect(other.getByLabel(fresh?'One-time code':'Одноразовый код')).toHaveCount(0);
         await expect(other.locator('.feed')).toHaveCount(0);
         const result=await other.evaluate(async()=>{
@@ -131,6 +138,7 @@ test('active tab keeps its session and a fresh profile cannot reopen it',async({
         await other.close();
       }
       // The public error limit never disables the original paired tab.
+      await page.evaluate(saved=>localStorage.setItem('zeroagent.reopen',saved),handle);
       expect(await page.evaluate(async()=> (await fetch('/api/tree',{method:'POST'})).status)).toBe(429);
       await page.reload();
       await ready();

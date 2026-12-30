@@ -9,12 +9,16 @@ const MODEL: &str = "ui.primary";
 const MEMORY: &str = "ui.memory_access";
 const CHAT: &str = "ui.conversation";
 
+fn chat_key() -> String {
+    crate::ui::dialog::thread_id().map_or_else(|| CHAT.into(), |key| format!("ui.thread.{key}"))
+}
+
 pub(super) async fn remember_chat(
     home: &Path,
     project: &Path,
     id: Option<RunId>,
 ) -> Result<(), RunError> {
-    save(home, project, CHAT, json!({"last":id})).await
+    save(home, project, &chat_key(), json!({"last":id})).await
 }
 
 pub(super) async fn reopen_chat(
@@ -37,13 +41,16 @@ pub(super) async fn reopen_chat(
         return Ok(());
     };
     let store = run::open_existing(home, project).await?;
-    let id = match store.last_audit(CHAT).await? {
-        Some(row) if row.actor == "user" && row.action == CHAT => {
+    let key = chat_key();
+    let id = match store.last_audit(&key).await? {
+        Some(row) if row.actor == "user" && row.action == key => {
             serde_json::from_value::<Option<RunId>>(row.payload["last"].clone()).unwrap_or_default()
         }
         // A project from an earlier version has no cursor. Only consider
         // the latest task, never fall back to an older, unrelated one.
-        None => za_store::progress::task_root(&dir, None)?,
+        None if key == CHAT && store.last_audit("ui.thread.").await?.is_none() => {
+            za_store::progress::task_root(&dir, None)?
+        }
         _ => None,
     };
     if let Some(id) = id {

@@ -4,7 +4,7 @@ import {randomBytes} from 'node:crypto';
 import {createServer} from 'node:net';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {once} from 'node:events';
-import {withLocalModel} from './test-model.js';
+import {assertPinnedClose,withLocalModel} from './test-model.js';
 
 const button=(root,name)=>root.getByRole('button',{name,exact:true});
 const draft=page=>page.getByLabel('Задача',{exact:true});
@@ -217,9 +217,28 @@ test('Relay code joins the active desktop, remembers the browser, and resets liv
         const settings=phone.getByRole('dialog',{name:'Настройки',exact:true});
         await expect(settings.locator('details').first()).toBeVisible();
         await expect.poll(()=>settings.evaluate(d=>d.scrollWidth-d.clientWidth)).toBeLessThan(2);
+        await assertPinnedClose(settings,{requireScroll:true});
         await expect(button(settings,'Закрыть настройки')).toBeInViewport({ratio:0.99});
         await button(settings,'Закрыть настройки').click();
         await expect(settings).toHaveCount(0);
+        await phone.getByLabel('Меню',{exact:true}).click();
+        await phone.locator('aside .learn-toggle').click();
+        const training=phone.locator('dialog.tutorial');
+        await training.locator('nav [data-guide="threads"]').click();
+        await expect(training.locator('.lesson')).toContainText('На разных устройствах');
+        await phone.keyboard.press('Escape');
+        await training.locator('.learn-toggle').click();
+        await phone.locator('.threads>button').click();
+        await phone.locator('.threads section>button').click();
+        await phone.locator('.thread-form input').fill('Mobile');
+        await phone.locator('.thread-form .primary').click();
+        await expect(phone.locator('.threads [aria-current]')).toContainText('Mobile');
+        await expect(phone.locator('.badge')).toHaveText('Готов к работе');
+        await expect(page.locator('.badge')).toHaveText('В работе');
+        await phone.getByLabel('Меню',{exact:true}).click();
+        await phone.locator('.threads .catalog-row button:first-child').filter({hasText:'Основной диалог'}).click();
+        await expect(phone.locator('aside.open')).toHaveCount(0);
+        await expect(phone.locator('.badge')).toHaveText('В работе');
         // Drop the HTTP acknowledgement after the desktop has journaled the
         // phone input. Retrying the identical request must share its receipt.
         const tickets=[];

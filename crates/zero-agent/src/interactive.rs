@@ -1523,6 +1523,12 @@ async fn in_project(
             "Не удалось восстановить диалог. Проверьте /history."
         );
     }
+    if crate::ui::dialog::thread_id().is_some()
+        && dialog.history.bookmark().is_none()
+        && dialog.paused.is_none()
+    {
+        dialog.fresh = true;
+    }
     let mut bookmark = (dialog.history.bookmark(), dialog.paused, dialog.fresh);
     'session: loop {
         if disconnected {
@@ -1643,6 +1649,12 @@ async fn in_project(
         let Some(crate::ui::dialog::UserLine { text, attachment }) = input else {
             break;
         };
+        if crate::ui::dialog::take_reset() {
+            chat.clear();
+            general = false;
+            dialog.fresh = false;
+            bookmark.2 = false;
+        }
         if attachment.is_some() && (text.is_empty() || text.starts_with(['/', '@'])) {
             notice!(
                 "Attach a file to a regular project task.",
@@ -1696,6 +1708,11 @@ async fn in_project(
         if text == "/chat" || text == "/back" {
             next_unattended = false;
             general = text == "/chat";
+            // The browser switches transcripts on the next state event. A notice here
+            // would be appended to the conversation the user just left.
+            if crate::ui::dialog::connected() {
+                continue;
+            }
             if general {
                 notice!(
                     "General chat without files or tools. Use /new to clear the conversation, /projects to list projects or /back to return.",
@@ -1720,6 +1737,9 @@ async fn in_project(
         if general && !matches!(first, "" | "/exit" | "/quit" | "/help" | "/?" | "/model") {
             if text == "/new" {
                 chat.clear();
+                if crate::ui::dialog::connected() {
+                    crate::ui::dialog::output("clear_chat", format_args!(""));
+                }
                 notice!("General chat cleared.", "Общий разговор очищен.");
             } else if first.starts_with('/') {
                 notice!(
@@ -1912,6 +1932,9 @@ async fn in_project(
                         }
                     }
                     chat.clear();
+                    if crate::ui::dialog::connected() {
+                        crate::ui::dialog::output("clear_chat", format_args!(""));
+                    }
                     if !carry {
                         dialog.history.clear();
                     }
@@ -2459,6 +2482,9 @@ async fn in_project(
                                 );
                             }
                             chat.clear();
+                            if crate::ui::dialog::connected() {
+                                crate::ui::dialog::output("clear_chat", format_args!(""));
+                            }
                             dialog.history.clear();
                         }
                         cfg = fresh;

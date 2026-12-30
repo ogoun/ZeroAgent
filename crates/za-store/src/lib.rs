@@ -256,6 +256,26 @@ enum Opening {
 }
 
 impl ProjectStore {
+    /// UI conversations in one process share the same writer and transaction
+    /// queue. No second OS lock or connection, and no lock held between uses.
+    /// CLI, backup and maintenance opens remain exclusive.
+    pub fn open_interactive(dir: &Path) -> Result<Self, StoreError> {
+        use std::{
+            collections::BTreeMap,
+            path::PathBuf,
+            sync::{Mutex, Weak},
+        };
+        static OPEN: Mutex<BTreeMap<PathBuf, Weak<Inner>>> = Mutex::new(BTreeMap::new());
+        let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+        open.retain(|_, entry| entry.strong_count() > 0);
+        if let Some(inner) = open.get(dir).and_then(Weak::upgrade) {
+            return Ok(Self { inner });
+        }
+        let store = Self::open(dir)?;
+        open.insert(dir.to_owned(), Arc::downgrade(&store.inner));
+        Ok(store)
+    }
+
     /// Открывает журнал в каталоге `dir` (создаёт каталог при необходимости).
     pub fn open(dir: &Path) -> Result<Self, StoreError> {
         Self::open_with(dir, StoreOptions::default())
@@ -484,6 +504,26 @@ impl ProjectStore {
 mod tests {
     use super::*;
     use rusqlite::ffi;
+
+    #[test]
+    fn interactive_sessions_share_only_the_same_live_writer() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/za-store-unit/shared")
+            .join(RunId::new().0.to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = ProjectStore::open_interactive(&dir).unwrap();
+        let second = ProjectStore::open_interactive(&dir).unwrap();
+        assert!(Arc::ptr_eq(&first.inner, &second.inner));
+        drop(first);
+        assert!(matches!(ProjectStore::open(&dir), Err(StoreError::Locked)));
+        drop(second);
+        let other = ProjectStore::open(&dir).unwrap();
+        assert!(matches!(
+            ProjectStore::open_interactive(&dir),
+            Err(StoreError::Locked)
+        ));
+        drop(other);
+    }
 
     #[tokio::test]
     async fn local_stop_does_not_wait_for_busy_history_readers() {

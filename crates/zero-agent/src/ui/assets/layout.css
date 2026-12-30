@@ -48,7 +48,18 @@
 .workspace .feed details summary{line-height:1.42;cursor:pointer}
 .palette :is(h2,h3,label,summary,header,section,button){overflow-wrap:anywhere}
 .palette :is(select,textarea,input){min-width:0;max-width:100%}
-.palette>header{gap:8px;align-items:center}
+/* Keep the title and dismiss control in the dialog's own scrollport. */
+dialog:is(.palette,.peers,.artifact-dialog,.timeline)[open]:has(>:first-child:is(header,div)>button){
+  padding-top:0;scroll-padding-top:72px
+}
+dialog:is(.palette,.peers,.artifact-dialog,.timeline)[open]>:first-child:is(header,div):has(>button){
+  position:sticky;top:0;z-index:3;flex:none;min-height:60px;height:auto;
+  padding:7px 0;gap:8px;align-items:center;background:inherit;border-bottom:1px solid var(--line);
+  box-shadow:4px 0 var(--paper),-4px 0 var(--paper)
+}
+.palette[open]>header{flex-wrap:nowrap}
+.palette[open]>header>button:last-child{min-width:40px;min-height:40px}
+.palette[open]>:first-child>h2{margin:0}
 .palette>header>h2{font-size:clamp(18px,3vw,22px);line-height:1.25}
 .palette .prefs-actions{gap:8px;align-items:stretch}
 @container workspace (max-width:655px){

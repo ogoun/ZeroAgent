@@ -1555,6 +1555,10 @@ pub(crate) async fn run_checked(
     if dialog.is_none() {
         announce(run);
     }
+    // Sharing a journal must never allow two controllers to drive the same run.
+    let _run_guard = crate::ui::dialog::connected()
+        .then(|| crate::ui::dialog::claim_run(run))
+        .transpose()?;
     // Resume: run есть в журнале, эндпоинт run — из последнего снимка (ключ, нужный без
     // `--model`). Журнал закрывается до ожидания Vault (D160).
     let interactive_owner = scheduled.is_none()
@@ -2059,7 +2063,11 @@ async fn launch(
                 eprintln!("bfg: {line}");
             }
             let dir = journal_dir(home, &project)?;
-            let store = ProjectStore::open(&dir)?;
+            let store = if crate::ui::dialog::connected() {
+                open_retrying_async(&dir).await?
+            } else {
+                ProjectStore::open(&dir)?
+            };
             if let Some(refresh) = dialog.as_deref().and_then(|d| d.refresh.as_ref()) {
                 for &(id, seq) in &refresh.anchors {
                     check_anchor(&store, id, seq).await?;

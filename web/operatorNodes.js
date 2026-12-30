@@ -21,7 +21,14 @@ window.operatorNodes=({body,el,controls,button,call,confirmation,open,ask,manage
         const meta=el(main,'div','','node-meta');
         el(meta,'span',inventory.platform);
         if(tags.length)el(meta,'span',tags.join(' · '));
-        window.operatorReboot(card,node,el,readOnly?null:button,call,query===name);
+        const box=window.operatorReboot(card,node,el,readOnly?null:button,call);
+        // Center in the dialog once the rest of the directory is laid out.
+        if(box&&query===name)requestAnimationFrame(()=>requestAnimationFrame(()=>{
+          const dialog=box.closest('dialog[open]');
+          if(!dialog||!box.isConnected)return;
+          const item=box.getBoundingClientRect();
+          dialog.scrollTop+=item.top-dialog.getBoundingClientRect().top+(item.height-dialog.clientHeight)/2;
+        }));
         const access=el(card,'div','','node-access');
         jobState(access,node,stamp);
         el(access,'span',node.enabled?'Проект подключён':node.assigned?'Доверие изменилось':node.trusted?'Без доступа проекта':'Для групп подтвердите доверие к папке');

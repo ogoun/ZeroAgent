@@ -31,6 +31,10 @@ impl Drop for Automatic {
 }
 
 pub(crate) fn for_chat(home: &Path, project: &Path) -> io::Result<Option<Automatic>> {
+    // The primary conversation already owns this folder's scheduler.
+    if crate::ui::dialog::thread_id().is_some() {
+        return Ok(None);
+    }
     if crate::ui::dialog::scheduler().is_some_and(|s| s.contains(project)) {
         return Ok(None);
     }

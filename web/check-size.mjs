@@ -11,6 +11,8 @@ if(gzipSync(layout,{level:9}).length>2500) throw Error('Workspace layout exceeds
 if(gzipSync(phone,{level:9}).length>2400) throw Error('Phone layout exceeds 2.4 KB compressed');
 for(const lang of ['en','ru']) {
 const read = name => readFileSync(new URL(lang==='ru' && name.endsWith('.js') ? 'ru/'+name : name,assets));
+const guide = ['training.js','training.css'].reduce((size,path)=>size+gzipSync(read(path),{level:9}).length,0);
+if(guide>14*1024)throw Error('Learning mode exceeds 14 KiB compressed');
 let size=0, compressed=0;
 for(const name of ['app.js','app.css','index.html']) {
   const file=read(name);
