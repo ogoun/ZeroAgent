@@ -638,6 +638,14 @@ pub async fn run_tools(
     Ok(out)
 }
 
+// An ambiguous file write should be replanned, never approved by inference.
+// Explicit destructive operations, a known overwrite and other risks keep their gate.
+fn opaque_write(flags: &[&str]) -> bool {
+    flags.contains(&"unparsed")
+        && flags.contains(&"overwrite")
+        && flags.iter().all(|f| matches!(*f, "unparsed" | "overwrite"))
+}
+
 /// Вызовы пакета по порядку (тело [`run_tools`]).
 #[allow(clippy::too_many_arguments)]
 async fn batch(
@@ -1165,9 +1173,13 @@ async fn prepare(
                             )
                         })
                         && (subjects.irreversible.is_empty()
-                            || subjects.irreversible == ["unparsed"])
+                            || subjects.irreversible == ["unparsed"]
+                            || opaque_write(&subjects.irreversible))
                         && policy_spec.risk < RiskClass::Irreversible
                     {
+                        if opaque_write(&subjects.irreversible) {
+                            return Ok(Prep::Done(result(call, "Not executed. Unverified shell overwrite. For requested text edits, read each target first, then use edit or multi_edit with exact old text and explicit paths. Verify the diff. Do not retry the script, bypass restrictions or overwrite unknown data. Continue independent work.".into(), true)));
+                        }
                         return Ok(Prep::Done(result(call, "Not executed. Shell syntax could not be verified. Continue autonomously using a native tool or simple direct commands, one per call, with explicit paths. Do not repeat this command, wrap it, or bypass a safety check.".into(), true)));
                     }
                     let mut int = approval_interrupt(env, call, &key, &subjects, reasons, classes);
@@ -1211,7 +1223,8 @@ async fn prepare(
                             &planned,
                         ) == Decision::Allow
                             || (call.name == "bash"
-                                && subjects.irreversible == ["unparsed"]
+                                && (subjects.irreversible == ["unparsed"]
+                                    || opaque_write(&subjects.irreversible))
                                 && policy_spec.approval != Approval::Always
                                 && policy_spec.risk < RiskClass::Irreversible
                                 && int.payload["reasons"].as_array().is_some_and(|rs| {
@@ -2328,7 +2341,7 @@ async fn run_one(mut jb: Job, sig: &mut Signals, out: &mut ToolsOutcome) -> Opti
     // A remote worker owns its job after dispatch. Pause and correction can
     // still release the local receipt wait and journal its batch as pending.
     let mut foreground = None;
-    if jb.tool == "operator_task"
+    if matches!(jb.tool.as_str(), "operator_task" | "bash")
         && let Action::Tool(t) = &mut jb.action
     {
         let guard = Arc::new(());

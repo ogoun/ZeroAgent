@@ -1759,7 +1759,7 @@ fn local_permissions(setup: &RunSetup, grants: &[Grant], project: &std::path::Pa
     }
 }
 
-const TASK_AUTONOMY: &str = "The owner chose unattended execution for this task only. Make routine decisions autonomously within the requested scope. Use direct tools with explicit local paths, including outside this project when needed. Do not ask for routine confirmations. Respect critical safeguards, explicit policy, separate node permissions and denials. Verify results. If one item is blocked, continue independent safe work and report unresolved items. Never retry a change with an uncertain result.";
+const TASK_AUTONOMY: &str = "The owner chose unattended execution for this task only. Make routine decisions autonomously within the requested scope. Use direct tools with explicit local paths, including outside this project when needed. For text changes, read each file then use edit or multi_edit with exact matches instead of shell rewrites. For background jobs, check status briefly, then wait using a separate sleep N command in seconds. Avoid blocking watch commands. Answer follow-ups promptly and continue the task. Do not ask for routine confirmations. Respect critical safeguards, explicit policy, separate node permissions and denials. Verify results. If one item is blocked, continue independent safe work and report unresolved items. Never retry a change with an uncertain result.";
 
 /// Узел `boundary` (D32).
 async fn boundary(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopError> {
@@ -2148,6 +2148,7 @@ async fn push_inbox(
                     st.conv.push_user(message)?;
                 }
                 push_input(&store_of(deps), st, &text, false).await?;
+                st.counters.followup = Some(*seq);
                 received = true;
                 st.last_seq = append(
                     &deps.journal,
@@ -4246,6 +4247,24 @@ async fn model_output(
             return Ok(Transition::Goto(BOUNDARY));
         }
         if let Some(next) = goal_gate(deps, st, Some(&rev.text)).await? {
+            // Only a reviewed, complete reply can be shown mid-task. A retry of
+            // the plan must not swallow a reply or expose earlier draft deltas.
+            if matches!(next, Transition::Goto(BOUNDARY))
+                && !st.sig.stop_children()
+                && let Some(input) = st.counters.followup.take()
+            {
+                let text = deps
+                    .masker
+                    .as_ref()
+                    .map_or_else(|| rev.text.clone(), |m| m.mask(&rev.text).into_owned());
+                st.last_seq = append_tainted(
+                    &deps.journal,
+                    st.run,
+                    EventKind::FollowupAnswered,
+                    json!({"turn":st.turn,"input":input,"text":text}),
+                )
+                .await?;
+            }
             return Ok(next);
         }
         if crate::session_notes::nudge(deps, st)? {

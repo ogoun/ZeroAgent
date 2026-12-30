@@ -664,6 +664,32 @@ fn finish(
     (content, digest, o.exit == Exit::Timeout)
 }
 
+// A literal, standalone timer is the only shell request that can finish early
+// on new user input. Never run or cancel a trailing command as part of a timer.
+fn leading_delay(cmd: &str) -> Option<(u64, bool)> {
+    let cmd = cmd.trim();
+    let split = cmd.find([';', '&', '|', '\n', '\r']).unwrap_or(cmd.len());
+    let mut args = cmd[..split].split_ascii_whitespace();
+    let name = args.next()?;
+    let mut amount = args.next()?;
+    if name.eq_ignore_ascii_case("Start-Sleep") {
+        if amount.eq_ignore_ascii_case("-Seconds") {
+            amount = args.next()?;
+        }
+    } else if name != "sleep" {
+        return None;
+    }
+    if args.next().is_some() || !amount.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Some((
+        amount.parse().ok()?,
+        !cmd[split..]
+            .trim_matches([';', ' ', '\r', '\n', '\t'])
+            .is_empty(),
+    ))
+}
+
 impl Tool for BashTool {
     fn prepare_migration(
         &self,
@@ -675,6 +701,55 @@ impl Tool for BashTool {
 
     fn spec(&self) -> &ToolSpec {
         &self.spec
+    }
+
+    fn call_in_run(
+        &self,
+        args: Value,
+        cx: ToolCx,
+        _basis: Option<String>,
+        facts: za_core::RunFacts,
+    ) -> BoxFuture<'static, ToolOutput> {
+        let Some(guard) = facts.foreground else {
+            return self.call(args, cx);
+        };
+        let Ok(request) = serde_json::from_value::<Args>(args.clone()) else {
+            return self.call(args, cx);
+        };
+        let Some((secs, compound)) = leading_delay(&request.cmd) else {
+            return self.call(args, cx);
+        };
+        if compound && secs > 5 {
+            return Box::pin(async {
+                ToolOutput::error(
+                    "Nothing ran. Use a separate sleep N call for the delay, then a short status check in a new call. This keeps the conversation responsive.",
+                )
+            });
+        }
+        let timeout = request.timeout.unwrap_or(BASH_DEFAULT_TIMEOUT_S);
+        if compound || !(1..=BASH_MAX_TIMEOUT_S).contains(&timeout) {
+            return self.call(args, cx);
+        }
+        Box::pin(async move {
+            let until = tokio::time::Instant::now() + Duration::from_secs(secs.min(timeout));
+            while tokio::time::Instant::now() < until {
+                if guard.strong_count() == 0 {
+                    return ToolOutput::ok(
+                        "Wait ended early on user input or pause. Check current status before continuing.",
+                    );
+                }
+                tokio::time::sleep_until(
+                    until.min(tokio::time::Instant::now() + Duration::from_millis(100)),
+                )
+                .await;
+            }
+            if secs > timeout {
+                return ToolOutput::error(format!(
+                    "Wait timed out after {timeout} seconds. Check current status."
+                ));
+            }
+            ToolOutput::ok(format!("Waited {secs} seconds."))
+        })
     }
 
     fn call(&self, args: Value, cx: ToolCx) -> BoxFuture<'static, ToolOutput> {
@@ -889,6 +964,26 @@ impl Tool for BashTool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standalone_timer_does_not_consume_a_following_command() {
+        assert_eq!(leading_delay("sleep 30"), Some((30, false)));
+        assert_eq!(
+            leading_delay("Start-Sleep -Seconds 550; check"),
+            Some((550, true))
+        );
+        assert_eq!(leading_delay("sleep 8\ncheck"), Some((8, true)));
+        assert_eq!(leading_delay("sleep 9 && change"), Some((9, true)));
+        for cmd in [
+            "echo sleep 90",
+            "sleep $time",
+            "sleep 5 >file",
+            "change; sleep 60",
+            "sleep 1 2",
+        ] {
+            assert_eq!(leading_delay(cmd), None);
+        }
+    }
 
     #[test]
     fn base64_known_vectors() {

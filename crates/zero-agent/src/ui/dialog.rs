@@ -1246,6 +1246,7 @@ impl Input {
         ctl: &RunControl,
         masker: &za_secrets::SecretMasker,
         corrections: &mut Corrections,
+        running_secs: Option<u64>,
     ) {
         let text = masker.mask(self.text.trim());
         let queued = match self.mode {
@@ -1286,6 +1287,13 @@ impl Input {
             return;
         };
         output("queued", format_args!("{data}"));
+        if let Some(seconds) = running_secs {
+            let message = crate::interactive::message!(
+                "Message received. A tool has been running for {seconds} s. Your message will be processed at the next safe step.",
+                "Сообщение принято. Инструмент работает {seconds} с. Агент прочтёт сообщение на ближайшем безопасном шаге."
+            );
+            note(format_args!("{message}"));
+        }
         let _ = self.ack.send(true);
     }
 }

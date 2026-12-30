@@ -1,15 +1,15 @@
 import {test,expect} from '@playwright/test';
 import {DatabaseSync} from 'node:sqlite';
-import {readdirSync,writeFileSync} from 'node:fs';
+import {readdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {withLocalModel} from './test-model.js';
 
-function batch(res,names) {
+function batch(res,names,answer='Проверка завершена') {
   const calls=names.map((name,index)=>typeof name==='object'?{...name,index}:{index,id:name,type:'function',
     function:{name:'bash',arguments:JSON.stringify({cmd:'echo '+name})}});
   res.writeHead(200,{'Content-Type':'text/event-stream'});
   const data=calls.length ? [[{role:'assistant',content:null},null],[{tool_calls:calls},null],[{},'tool_calls']]
-    : [[{role:'assistant',content:'Проверка завершена'},null],[{},'stop']];
+    : [[{role:'assistant',content:answer},null],[{},'stop']];
   for(const [delta,finish_reason] of data)
     res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
   res.end('data: [DONE]\n\n');
@@ -299,6 +299,59 @@ for(const entry of ['grant','outside','auto','goal']){
     },{script:true});
   });
 }
+
+test('unattended replan of a compound overwrite uses exact edits without opening approval',async({page},info)=>{
+  test.skip(process.platform!=='win32','PowerShell classification');
+  const seen=[];
+  const cmd=`foreach($file in 'demo.txt','other.txt'){ $p=(Resolve-Path $file).Path; $txt=[IO.File]::ReadAllText($p); [IO.File]::WriteAllText($p,$txt.Replace('before','unexpected')) }; git diff --stat`;
+  const calls=[
+    [tool('replace','bash',{cmd})],
+    [tool('read','read',{path:'demo.txt'})],
+    [tool('edit','edit',{path:'demo.txt',old:'before',new:'after'})],
+  ];
+  await withLocalModel(page,info,(m,res)=>{
+    seen.push(JSON.stringify(m));
+    batch(res,calls.shift()??[]);
+  },async({ready,home,cwd})=>{
+    for (const f of ['demo.txt','other.txt'])writeFileSync(resolve(cwd,f),'before');
+    await page.getByLabel('Режим работы').selectOption('unattended');
+    await start(page,'Замени текст в файле demo.txt.');
+    await expect(page.locator('.feed')).toContainText('Проверка завершена',{timeout:15000});
+    await ready();
+    expect(seen.join(' ')).toContain('Unverified shell overwrite');
+    expect(inspect(home).prompts).toBe(0);
+    expect(readFileSync(resolve(cwd,'demo.txt'),'utf8')).toBe('after');
+    expect(readFileSync(resolve(cwd,'other.txt'),'utf8')).toBe('before');
+  },{script:true});
+});
+
+test('unattended follow-up interrupts a timer and shows the answer before the plan finishes',async({page},info)=>{
+  let turn=0,held;
+  const plan=status=>[tool('plan'+turn,'plan_update',{items:[{step:'Проверить сборку',status}]})];
+  await withLocalModel(page,info,(m,res)=>{
+    turn++;
+    if(turn===1)return batch(res,plan('in_progress'));
+    if(turn===2)return batch(res,[tool('delay','bash',{cmd:'sleep 80'})]);
+    if(turn===3)return batch(res,plan('in_progress'));
+    if(turn===4)return batch(res,[],'Сборка ещё идёт, продолжаю проверку.');
+    if(turn===5){held=res;return}
+    batch(res,[]);
+  },async({home,ready})=>{
+    await page.getByLabel('Режим работы').selectOption('unattended');
+    await start(page,'Проверь сборку.');
+    await expect.poll(()=>inspect(home).actions.length).toBeGreaterThanOrEqual(2);
+    await page.getByLabel('Задача',{exact:true}).fill('Что ты делаешь?');
+    await page.getByRole('button',{name:'Уточнить сейчас',exact:true}).click();
+    await expect.poll(()=>!!held,{timeout:10000}).toBe(true);
+    const feed=page.locator('.feed');
+    await expect(feed).toContainText('Сборка ещё идёт');
+    batch(held,plan('completed'));
+    await ready();
+    await expect(feed).toContainText('Проверка завершена');
+    expect(inspect(home).prompts).toBe(0);
+    expect((await feed.innerText()).split('Сборка ещё идёт').length).toBe(2);
+  },{script:true});
+});
 
 test('task access survives pause and opaque syntax triggers replanning without approval',async({page},info)=>{
   test.setTimeout(80000);

@@ -373,6 +373,9 @@ pub struct Snapshot {
 /// Счётчики цикла, переживающие resume.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Counters {
+    /// A user message accepted while this run was active, awaiting a reviewed answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub followup: Option<u64>,
     /// Goal and outstanding Operator receipts survive a pause or compaction.
     #[serde(
         default,

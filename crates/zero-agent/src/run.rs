@@ -3290,6 +3290,7 @@ pub(crate) async fn report_sources(store: &ProjectStore, run: RunId, text: &str)
 /// после отставания — целиком.
 #[derive(Default)]
 pub(crate) struct Printer {
+    active_calls: std::collections::HashMap<String, std::time::Instant>,
     final_only: bool,
     editor: bool,
     goal: bool,
@@ -3381,6 +3382,23 @@ impl Printer {
                 }
             }
             EventKind::TurnStarted => self.begin_turn(p),
+            EventKind::FollowupAnswered
+                if ev.event.actor == Actor::Runtime
+                    && self.interactive
+                    && !self.final_only
+                    && !self.editor
+                    && self.goal
+                    && !self.research
+                    && !self.searched
+                    && !self.compacting
+                    && !self.lagged =>
+            {
+                if let Some(text) = p["text"].as_str() {
+                    let safe = self.masker.mask(text).into_owned();
+                    self.write(&safe);
+                    self.write("\n\n");
+                }
+            }
             EventKind::ContextAlert
                 if ev.event.actor == Actor::Runtime
                     && !ev.event.tainted
@@ -3417,6 +3435,14 @@ impl Printer {
             }
             // D106, Ruling I1 ревью задачи 5: отметка `rule_of_two` вызова.
             EventKind::ToolStarted | EventKind::ToolFinished => {
+                if let Some(id) = p["call_id"].as_str() {
+                    if ev.event.kind == EventKind::ToolStarted {
+                        self.active_calls
+                            .insert(id.to_owned(), std::time::Instant::now());
+                    } else {
+                        self.active_calls.remove(id);
+                    }
+                }
                 self.searched |= p["name"] == "web_search";
                 if self.rule_of_two.on_event(&ev.event.kind, p) {
                     eprintln!("{RULE_OF_TWO_LINE}");
@@ -3634,7 +3660,10 @@ pub(crate) async fn drive(
             },
             Some(command)=crate::ui::dialog::Active::next(&mut active)=>{
                 match command {
-                    crate::ui::dialog::Command::Input(input)=>input.submit(ctl,&printer.masker,&mut corrections).await,
+                    crate::ui::dialog::Command::Input(input)=>{
+                        let running = printer.active_calls.values().min().map(|t| t.elapsed().as_secs());
+                        input.submit(ctl,&printer.masker,&mut corrections,running).await
+                    },
                     crate::ui::dialog::Command::Stop(stop)=>{
                         if let Some(request)=stop.submit(ctl,&printer.masker).await && !stops.contains(&request) {
                             stops.push(request);

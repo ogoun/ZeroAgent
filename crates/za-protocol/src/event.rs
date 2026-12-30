@@ -54,6 +54,8 @@ pub enum EventKind {
     ReviewMeasured,
     /// Ввод пользователя в run (actor `user`).
     TurnInput,
+    /// Reviewed reply to an in-run message. The main task is continuing.
+    FollowupAnswered,
     /// Итог хода модели.
     TurnFinished,
     /// Запрошена управляющая команда, применяется на границе шага.
@@ -150,6 +152,7 @@ impl EventKind {
             Self::ReviewPlanned => "review.planned",
             Self::ReviewMeasured => "review.measured",
             Self::TurnInput => "turn.input",
+            Self::FollowupAnswered => "followup.answered",
             Self::TurnFinished => "turn.finished",
             Self::ControlRequested => "control.requested",
             Self::ControlApplied => "control.applied",
@@ -212,6 +215,7 @@ impl EventKind {
             "review.planned" => Self::ReviewPlanned,
             "review.measured" => Self::ReviewMeasured,
             "turn.input" => Self::TurnInput,
+            "followup.answered" => Self::FollowupAnswered,
             "turn.finished" => Self::TurnFinished,
             "control.requested" => Self::ControlRequested,
             "control.applied" => Self::ControlApplied,
@@ -338,6 +342,7 @@ mod tests {
             ReviewPlanned,
             ReviewMeasured,
             TurnInput,
+            FollowupAnswered,
             TurnFinished,
             ControlRequested,
             ControlApplied,
