@@ -81,6 +81,11 @@ test('upgrade an existing service without requesting deletion or another registr
     await f.locator('button.primary').click();
     await expect(f).toHaveCount(0);
     await expect(d).toContainText('Подключение узлов через Relay доступно');
+    // Operator support is a capability, not a check for later Relay releases.
+    await d.getByRole('button',{name:'Обновить службу',exact:true}).click();
+    await expect(f.locator('[name=address]')).toHaveValue(service.ssh);
+    await f.getByRole('button',{name:'Отмена',exact:true}).click();
+    await expect(f).toHaveCount(0);
     expect(calls).toEqual([['preview',undefined],['upgrade','legacy']]);
     await page.keyboard.press('Escape');
     await expect(d).toHaveCount(0);

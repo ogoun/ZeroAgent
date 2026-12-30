@@ -6,6 +6,8 @@
 
 ## [0.0.24] - 2026-12-30
 
+- **Relay.** The **Update service** button remains available for SSH installations after the service gains Operator support.
+- **Relay.** Если служба установлена через SSH, кнопка «Обновить службу» остаётся доступной и после подключения узлов.
 - **Operator.** A new enrollment preserves a pre-existing startup entry even when the profile is missing from the SSH account's data directory.
 - **Оператор.** Если в каталоге данных учётной записи SSH нет профиля, при новой регистрации сохраняется уже существующая запись автозапуска.
 
