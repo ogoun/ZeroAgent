@@ -37,6 +37,10 @@ pub struct RunSetup {
     pub tier: Tier,
     pub work_mode: Option<WorkMode>,
     pub run_mode: RunMode,
+    /// Bind task-mode permissions to the original run and Operator scope.
+    /// Legacy snapshots granted local access only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_node_scope: Option<(za_protocol::RunId, String)>,
     pub endpoint: EndpointId,
     pub n_ctx: u32,
     pub reasoning: ReasoningMode,

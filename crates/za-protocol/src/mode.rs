@@ -17,8 +17,8 @@ pub enum RunMode {
     AcceptEdits,
     /// Без одобрений.
     Auto,
-    /// Explicit owner consent for local work, including resolved paths outside
-    /// the project, in one trusted task. Never a saved folder default.
+    /// One trusted task, including local paths outside the project and
+    /// eligible one-time actions on the task's original Operator targets.
     Unattended,
     /// Без одобрений режима и меток недоверенного содержимого (R1-C1 D80): разрешён
     /// только при `[policy] allow_bypass = true` глобального конфига. Защищённые пути,

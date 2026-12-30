@@ -2,7 +2,7 @@
 mod console;
 mod stage;
 pub use console::{Console, ConsoleMode, ConsoleResult, Maintenance, Observation, ResumeAfter};
-pub use stage::Stage;
+pub use stage::{Stage, Transfer};
 pub mod install;
 mod inventory;
 pub use inventory::{Details, Inventory, Management, Platform, RecipeId, ServiceName, label};

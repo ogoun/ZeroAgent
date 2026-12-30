@@ -1,5 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {DatabaseSync} from 'node:sqlite';
+import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {readdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {withLocalModel} from './test-model.js';
@@ -29,6 +31,112 @@ async function start(page,text){
   await page.getByLabel('Задача',{exact:true}).fill(text);
   await page.getByLabel('Отправить',{exact:true}).click();
 }
+
+for(const when of ['before','live','prompt','confirm','download'])test('node task mode · '+when,async({page},info)=>{
+  test.setTimeout(65000);
+  const replies=[], mode=page.getByLabel('Режим работы');
+  const btn=name=>page.getByRole('button',{name,exact:true});
+  const marker=info.outputPath('marker');
+  const win=process.platform==='win32';
+  const put=v=>win?"[IO.File]::WriteAllText('"+marker.replaceAll("'","''")+"','"+v+"')":
+    "printf %s "+v+" > '"+marker.replaceAll("'","'\\''")+"'";
+  const turns=[];
+  await withLocalModel(page,info,(messages,res,tools)=>{turns.push({messages,tools});replies.push(res)},async({cwd,home,ready})=>{
+    const worker=(args,input)=>spawnSync(process.env.BFG_TEST_BIN||'bfg',['operator',...args],{
+      cwd,input,windowsHide:true,timeout:20000,env:{...process.env,ZA_HOME:info.outputPath('worker')}
+    }).status;
+    const opening=page.waitForRequest(r=>r.url().endsWith('/api/operators'));
+    await btn('Узлы').click();
+    const {id}=(await opening).postDataJSON();
+    const api=op=>page.evaluate(async({id,op})=>(await fetch('/api/operators',{
+      method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify({id,op})
+    })).json(),{id,op});
+    const addr=(await page.getByText(/Приём включён/).textContent()).split(' · ')[1];
+    const {invitation}=await api({action:'invite',name:'lab'});
+    expect(worker(['join','--agent',addr],invitation)).toBe(0);
+    const tick=()=>expect(worker(['run','--once'])).toBe(0);
+    tick();
+    if(when==='confirm'){
+      const {revision}=await api({action:'list'});
+      await api({action:'manage',revision,edit:{kind:'override',names:['lab'],mode:'confirm'}});
+    }
+    await page.keyboard.press('Escape');
+    if(when==='before'||when==='confirm'||when==='download'){
+      await mode.selectOption('unattended');
+      await expect(mode).toHaveValue('unattended');
+    }
+    await start(page,when==='download'?'Скачай резервную копию с узла lab в проект':'Создай тестовый файл на узле lab');
+    await expect.poll(()=>replies.length).toBe(1);
+    if(when==='live')await mode.selectOption('unattended');
+    await expect(mode).toHaveValue(when==='prompt'?'auto':'unattended');
+    if(when==='download'){
+      const path='backups/snapshot.bin', dest=resolve(cwd,path);
+      const bytes=Buffer.alloc(131093,0xab);
+      const digest=createHash('sha256').update(bytes).digest('hex');
+      expect(turns[0].tools.find(t=>t.function.name==='operator_task').function.parameters.properties.action.enum).toContain('download');
+      for(let i=0;i<2;i++){
+        writeFileSync(marker,i?'changed':bytes);
+        batch(replies[i],[{id:'copy'+i,type:'function',function:{name:'operator_task',
+          arguments:JSON.stringify({node:'lab',action:'download',remote_path:marker,path})}}]);
+        await expect.poll(()=>{
+          if(replies.length===i+1)tick();
+          return replies.length;
+        },{timeout:20000,intervals:[300,650]}).toBe(i+2);
+        const result=turns[i+1].messages.at(-1).content;
+        if(!i){
+          expect(result).toContain(digest);
+          expect(result).toContain(path);
+          expect(result).toContain(String(bytes.length));
+          expect(result).not.toContain(bytes.toString('base64').slice(0,40));
+        }else expect(result).toMatch(/not overwritten|NEW file/);
+        expect(readFileSync(dest).equals(bytes)).toBe(true);
+      }
+      batch(replies.at(-1),[]);
+      await ready();
+      expect(inspect(home).prompts).toBe(0);
+      return;
+    }
+    for(let i=0;i<3;i++){
+      const command=put('step'+i);
+      if(when==='confirm'||i===2){
+        if(i===2){
+          await page.reload();
+          await expect(mode).toHaveValue('unattended');
+          await mode.selectOption('auto');
+          await expect(mode).toHaveValue('auto');
+        }
+        await page.getByLabel('Задача',{exact:true}).fill('черновик');
+      }
+      batch(replies[i],[{id:'node'+i,type:'function',function:{name:'operator_task',
+        arguments:JSON.stringify({node:'lab',action:'command',command})}}]);
+      if(when==='confirm'||i===2){
+        await expect(btn('Нет (N)')).toBeVisible();
+        await expect(mode).toHaveValue(i===2?'auto':'unattended');
+        const card=page.locator('.answer');
+        if(when==='confirm'){
+          await expect(card).toContainText('узла или группы');
+          await expect(card.locator('summary')).toHaveCount(0);
+        }
+        await btn('Нет (N)').click();
+        await expect.poll(()=>replies.length).toBe(i+2);
+        break;
+      }
+      if(when==='prompt'&&i===0){
+        await page.locator('.answer summary').click();
+        await btn('Не спрашивать до конца задачи').click();
+      }
+      await expect.poll(async()=>{
+        if(await btn('Нет (N)').isVisible())return 'approval';
+        if(replies.length===i+1)tick();
+        return replies.length;
+      },{timeout:20000,intervals:[300,650]}).toBe(i+2);
+      expect(readFileSync(marker,'utf8')).toBe('step'+i);
+    }
+    batch(replies.at(-1),[]);
+    await ready();
+    expect(inspect(home).prompts).toBe(when==='prompt'?2:1);
+  },{script:true,operatorListen:'127.0.0.1:0'});
+});
 
 test('switch a running task in both directions without restarting the model or sending the draft',async({page},info)=>{
   test.setTimeout(50000);

@@ -1,8 +1,53 @@
 import {DatabaseSync} from 'node:sqlite';
-import {readdirSync} from 'node:fs';
+import {mkdirSync,readdirSync,writeFileSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
 import {resolve} from 'node:path';
 import {test,expect} from '@playwright/test';
 import {withLocalModel} from './test-model.js';
+
+for(const enabled of [true,false])test('general chat web search enabled='+enabled,async({page},info)=>{
+  const home=info.outputPath('profile'), calls=[], queries=[];
+  const search=createServer((req,res)=>{
+    queries.push(new URL(req.url,'http://localhost').searchParams.get('q'));
+    res.writeHead(200,{'Content-Type':'application/json'});
+    res.end(JSON.stringify({results:[{title:'Fixture weekly',url:'https://example.org/news',content:'News marker 4179'}]}));
+  });
+  search.listen(0,'127.0.0.1');
+  await once(search,'listening');
+  try{
+    mkdirSync(home,{recursive:true});
+    writeFileSync(resolve(home,'config.toml'),'[web]\nenabled='+enabled+'\n[web.search]\nprovider="searxng"\nurl="http://127.0.0.1:'+search.address().port+'/search"\n',{mode:0o600});
+    await withLocalModel(page,info,(messages,response,tools)=>{
+      calls.push({messages,tools});
+      if(enabled&&calls.length===1)return {index:0,id:'news',type:'function',
+        function:{name:'web_search',arguments:JSON.stringify({query:'public releases'})}};
+      response.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content:'Ответ готов'},null],[{},'stop']])
+        response.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      response.end('data: [DONE]\n\n');
+    },async({ready})=>{
+      const field=page.getByLabel('Задача',{exact:true});
+      await field.fill('/chat');
+      await field.press('Enter');
+      await expect(page.locator('.path strong')).toHaveText('Общий разговор');
+      await ready();
+      await field.fill('Какие открытые модели вышли за последнюю неделю?');
+      await field.press('Enter');
+      await expect(page.locator('.feed')).toContainText('Ответ готов');
+      await ready();
+      expect(calls.at(-1).tools??[]).toEqual([]);
+      if(enabled){
+        expect(calls[0].tools.map(t=>t.function.name)).toEqual(['web_search']);
+        const result=calls.at(-1).messages.at(-1);
+        expect(result.role).toBe('tool');
+        expect(result.content).toContain('News marker 4179');
+        expect(result.content).toContain('https://example.org/news');
+      }else expect(calls[0].messages[0].content).toContain('no tools');
+      expect(queries).toEqual(enabled?['public releases']:[]);
+    },{home,script:true});
+  }finally{search.close()}
+});
 
 test('general chat knows its host across turns without project tools or project data',async({page},info)=>{
   const calls=[];
@@ -32,10 +77,10 @@ test('general chat knows its host across turns without project tools or project 
     const system=calls[0].messages[0];
     expect(system.role).toBe('system');
     expect(system.content).toMatch(/ZeroAgent \(bfg\) version \d+\.\d+\.\d+/);
-    for(const item of ['ZeroAIMemory','Operator','Relay','/back','no tools'])expect(system.content).toContain(item);
+    for(const item of ['ZeroAIMemory','Operator','Relay','/back','web_search'])expect(system.content).toContain(item);
     for(const {messages,tools} of calls){
       expect(messages.filter(m=>m.role==='system')).toEqual([system]);
-      expect(tools??[]).toEqual([]);
+      expect(tools.map(t=>t.function.name)).toEqual(['web_search']);
       for(const value of [home,cwd,endpointUrl])expect(messages.map(m=>m.content).join(' ')).not.toContain(value);
     }
     expect(calls[1].messages.slice(1).map(m=>[m.role,m.content])).toEqual([

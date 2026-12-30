@@ -576,6 +576,16 @@ async fn step_zero(
         tier,
         work_mode: spec.work_mode,
         run_mode: spec.run_mode,
+        task_node_scope: spec
+            .operator_scope
+            .as_ref()
+            .filter(|_| {
+                spec.trusted
+                    && !spec.from_peer
+                    && spec.role == RunRole::Top
+                    && spec.work_mode == Some(WorkMode::Operator)
+            })
+            .map(|scope| (run, scope.clone())),
         endpoint: spec.endpoint.clone(),
         n_ctx,
         reasoning: deps
@@ -4343,6 +4353,14 @@ async fn tools_node(sh: &Shared, st: &mut LoopState) -> Result<Transition, LoopE
         return stop_blocked(st, "loop");
     }
     let env = ToolEnv {
+        task_nodes: st
+            .setup
+            .task_node_scope
+            .as_ref()
+            .is_some_and(|(run, scope)| {
+                *run == st.run && st.operator_scope.as_ref() == Some(scope)
+            })
+            && !st.taint.contains(taint_origin::PEER),
         replay_operator: deps
             .operator_refresh
             .as_ref()

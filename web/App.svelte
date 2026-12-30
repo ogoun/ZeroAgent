@@ -291,7 +291,11 @@
       project=row.project; session=row;
       history.select(room()+project,general);
     } else if (kind==='choices') choices=JSON.parse(text);
-    else if (kind==='approval') approval=text==='edit'?'edit':true;
+    else if (kind==='approval') {
+      const meta=text.startsWith('{')?JSON.parse(text):{edit:text==='edit'};
+      approval=meta.edit?'edit':true;
+      liveMode=meta.mode||'';
+    }
     else if (['ready','question','confirm','form'].includes(kind)) {
       item.hold=kind==='confirm' && field && (document.activeElement===field || !!draft);
       reply=''; question=item;
@@ -523,7 +527,7 @@
     <section class="stream" bind:this={stream} aria-label="Диалог"
         onscroll={scrolled}>
       {#if general && !feed.length && ready}
-        <div class="welcome"><h1>Общий разговор</h1><p>Без файлов, инструментов и памяти проекта. Можно приложить материалы к сообщению.</p></div>
+        <div class="welcome"><h1>Общий разговор</h1><p>Без доступа к проекту, памяти и узлам. Можно прикреплять файлы и искать в интернете, если включён веб-поиск.</p></div>
       {:else if feed.length===0 && ready}
         <div class="welcome">
           <div class="eyebrow">РАБОЧАЯ ПАПКА</div>
@@ -671,7 +675,7 @@
           <div class="tools" class:steering={active && steering}>
             {#key active}
               {#if !general && (!active || steering && liveMode)}
-                <select aria-label="Режим работы" use:modeSelect={active?liveMode:session.mode} disabled={active?busy:!allowed}></select>
+                <select aria-label="Режим работы" use:modeSelect={(active||approval)&&liveMode?liveMode:session.mode} disabled={active?busy:!allowed}></select>
               {/if}
             {/key}
             {#if active && steering}

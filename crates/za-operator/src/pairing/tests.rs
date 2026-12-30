@@ -13,7 +13,9 @@ async fn staged_file_is_digest_bound_and_uses_the_binary_channel() {
         ..Default::default()
     };
     let mut cmd = crate::Console {
-        stage: Some(crate::Stage::new(vec![0xab; 128 * 1024 + 17]).unwrap()),
+        stage: Some(crate::Transfer::Upload(
+            crate::Stage::new(vec![0xab; 128 * 1024 + 17]).unwrap(),
+        )),
         platform: inv.platform,
         text: String::new(),
         maintenance: None,
@@ -24,7 +26,9 @@ async fn staged_file_is_digest_bound_and_uses_the_binary_channel() {
     assert!(cmd.permitted(&inv));
     assert!(crate::Stage::new(vec![1; crate::Stage::MAX + 1]).is_err());
     let mut other = cmd.clone();
-    other.stage = Some(crate::Stage::new(vec![0xac; 128 * 1024 + 17]).unwrap());
+    other.stage = Some(crate::Transfer::Upload(
+        crate::Stage::new(vec![0xac; 128 * 1024 + 17]).unwrap(),
+    ));
     assert_ne!(other.id(), cmd.id());
     cmd.text = "run".into();
     assert!(!cmd.valid());
@@ -42,6 +46,53 @@ async fn staged_file_is_digest_bound_and_uses_the_binary_channel() {
     s.unwrap();
     r.unwrap().unwrap();
     assert_eq!(worker.take_command(), Some(cmd));
+}
+
+#[tokio::test]
+async fn download_is_versioned_binary_and_consumed_once_by_the_requesting_run() {
+    let (listener, mut hub, mut worker, _) = fixture().await;
+    let mut inv = crate::Inventory {
+        platform: crate::Platform::Debian,
+        console: Some(crate::ConsoleMode::Confirm),
+        version: Some([0, 0, 25]),
+        ..Default::default()
+    };
+    let cmd = crate::Console {
+        stage: Some(crate::Transfer::Download {
+            source: "/opt/snap.bin".into(),
+        }),
+        platform: inv.platform,
+        text: String::new(),
+        maintenance: None,
+    };
+    assert!(cmd.valid());
+    assert!(!cmd.permitted(&inv));
+    inv.version = Some([0, 0, 26]);
+    assert!(cmd.permitted(&inv));
+    let pair = async {
+        for _ in 0..2 {
+            step(&listener, &mut hub, NOW).await.unwrap();
+        }
+    };
+    let (_, joined) = tokio::join!(pair, worker.check_in(NOW, inv.clone()));
+    assert!(joined.unwrap().is_none());
+    hub.console("lab", cmd.clone(), NOW, 1, None, "owner")
+        .unwrap();
+    let (s, r) = tokio::join!(step(&listener, &mut hub, NOW), worker.check_in(NOW, inv));
+    s.unwrap();
+    let job = r.unwrap().unwrap();
+    assert_eq!(worker.take_command(), Some(cmd));
+    let data = crate::Stage::new(vec![0xab; 128 * 1024 + 17]).unwrap();
+    let (s, r) = tokio::join!(
+        step(&listener, &mut hub, NOW),
+        worker.send_download(job, &data)
+    );
+    s.unwrap();
+    r.unwrap();
+    assert!(hub.take_download("lab", 1, "other").is_err());
+    assert!(hub.take_download("lab", 2, "owner").is_err());
+    assert_eq!(hub.take_download("lab", 1, "owner").unwrap(), data);
+    assert!(hub.take_download("lab", 1, "owner").is_err());
 }
 
 #[tokio::test]

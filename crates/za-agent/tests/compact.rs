@@ -881,6 +881,7 @@ async fn emergency_input_fits_window() {
         .await
         .unwrap();
     let setup = RunSetup {
+        task_node_scope: None,
         role: RunRole::Top,
         tier: Tier::Small,
         work_mode: None,
@@ -1537,6 +1538,7 @@ async fn direct_compact(
         .await
         .unwrap();
     let setup = RunSetup {
+        task_node_scope: None,
         role: RunRole::Top,
         tier: Tier::Small,
         work_mode: None,

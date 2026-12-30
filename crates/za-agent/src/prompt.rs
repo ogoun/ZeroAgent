@@ -864,6 +864,7 @@ pub fn standard_tools_cases(
             tier: Tier::Standard,
             work_mode: None,
             run_mode: za_protocol::RunMode::Ask,
+            task_node_scope: None,
             endpoint: za_llm::EndpointId("budget".into()),
             n_ctx,
             reasoning: reasoning_for(Tier::Standard),

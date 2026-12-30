@@ -51,6 +51,9 @@ pub(super) fn rejected_arguments(value: &Value) -> Option<&'static str> {
 }
 
 pub(super) fn denial(args: &Value, fallback: &'static str) -> &'static str {
+    if args["action"] == "download" {
+        return "Download not queued. Use one exact eligible node with Operator 0.0.26+, console enabled, an absolute remote_path and a new relative path in the trusted project. Never print or encode the file in a command.";
+    }
     if args["action"] == "upload" {
         return "Upload not queued. Use one exact eligible node with Operator 0.0.20+, console enabled, a project_file path and matching sha256. Never embed file bytes in a command.";
     }
@@ -274,7 +277,11 @@ impl Scope {
         if self.lookup && args.action != super::fleet::Action::ServiceStatus {
             return None;
         }
-        if args.action == super::fleet::Action::Upload && self.workspace.is_none() {
+        if matches!(
+            args.action,
+            super::fleet::Action::Upload | super::fleet::Action::Download
+        ) && self.workspace.is_none()
+        {
             return None;
         }
         args.approval(&self.nodes)?;
@@ -368,6 +375,11 @@ impl Tool for Task {
             .parse(args)
             .is_some_and(|a| a.preapproved(&self.scope.nodes))
     }
+    fn remote_task_eligible(&self, args: &Value) -> bool {
+        self.scope
+            .parse(args)
+            .is_some_and(|a| a.task_eligible(&self.scope.nodes))
+    }
     fn approval_for(&self, args: &Value) -> Option<String> {
         serde_json::from_value::<Args>(args.clone())
             .ok()?
@@ -411,6 +423,21 @@ impl Tool for Task {
                 super::workspace::prepare(scope.workspace.as_ref(), &mut args, &cx).await
             {
                 return ToolOutput::error(msg);
+            }
+            if args.action == super::fleet::Action::Download {
+                return super::workspace::download(
+                    scope.workspace.as_ref(),
+                    &scope.home,
+                    &scope.nodes,
+                    true,
+                    args,
+                    &cx,
+                    super::probe::CommandWait {
+                        deadline: cx.deadline,
+                        foreground: facts.foreground,
+                    },
+                )
+                .await;
             }
             outcome(
                 tokio::task::spawn_blocking(move || {
@@ -632,7 +659,7 @@ pub(crate) fn register(
     };
     let workspace = workspace.filter(|_| !lookup);
     if let Some(files) = &workspace {
-        files.extend(&mut spec.schema);
+        files.extend(&mut spec.schema, true);
         reg.register(files.clone().inspector()).ok()?;
     }
     let scope = Scope {
@@ -802,6 +829,26 @@ fn group_permissions_are_checked_for_all_5000_members() {
     }
     assert_eq!(args.selected(&nodes).unwrap().len(), 5000);
     assert!(args.preapproved(&nodes));
+    assert!(args.task_eligible(&nodes));
+    let all: Args = serde_json::from_value(
+        serde_json::json!({"node":"*","action":"command","command":"echo verify"}),
+    )
+    .unwrap();
+    assert!(!all.preapproved(&nodes));
+    assert!(all.task_eligible(&nodes));
+    nodes
+        .get_mut("node-1")
+        .unwrap()
+        .details
+        .management
+        .group_auto = false;
+    assert!(!all.task_eligible(&nodes));
+    nodes
+        .get_mut("node-1")
+        .unwrap()
+        .details
+        .management
+        .group_auto = true;
     nodes
         .get_mut("node-5000")
         .unwrap()
@@ -809,6 +856,7 @@ fn group_permissions_are_checked_for_all_5000_members() {
         .management
         .node_auto = Some(false);
     assert!(!args.preapproved(&nodes));
+    assert!(!args.task_eligible(&nodes));
     let mut independent = args;
     independent.independent = true;
     assert!(!independent.preapproved(&nodes));

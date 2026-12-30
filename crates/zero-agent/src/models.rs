@@ -15,6 +15,7 @@
 //! на терминале — текст по мере стрима, при повторе (D20) — пометка в stderr и ответ
 //! заново с новой строки; вне терминала — только итог последней попытки.
 
+mod chat_search;
 use crate::interactive::{copy, message};
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -589,23 +590,32 @@ async fn ask_with(
         }
     }
     messages.push(part(Role::User, prompt));
+    let run = RunId::new();
+    let mut search = chat
+        .as_ref()
+        .and_then(|_| chat_search::Search::open(home, cfg, run));
     let call = ModelCall {
         endpoint: id.clone(),
         meta: RequestMeta {
-            run_id: RunId::new(),
+            run_id: run,
             priority: args.priority,
             session: None,
             max_wait: None,
         },
         request: ChatRequest {
             system: chat.as_ref().map_or_else(String::new, |_| {
-                crate::ui::components::general_chat_context()
+                crate::ui::components::general_chat_context(search.is_some())
             }),
+            tools: search
+                .iter()
+                .map(|s| s.tool.spec().schema.clone())
+                .collect(),
             images,
             messages,
             ..ChatRequest::default()
         },
     };
+    let mut continuation = search.take().map(|web| (web, call.clone()));
     let mut stream = match g.stream(call).await {
         Ok(st) => st,
         Err(e) => {
@@ -647,6 +657,31 @@ async fn ask_with(
                 finish,
                 usage,
             }) => {
+                if chat.is_some() && message.parts.iter().any(|p| matches!(p, Part::ToolCall(_))) {
+                    let Some((web, mut call)) = continuation.take() else {
+                        eprintln!(
+                            "bfg: {}",
+                            copy(
+                                "Unexpected tool call in general chat.",
+                                "Неожиданный вызов инструмента в общем разговоре."
+                            )
+                        );
+                        return Ok(ExitCode::FAILURE);
+                    };
+                    drop(stream);
+                    let results = web.results(run, &message, &masker).await;
+                    call.request.messages.extend([message, results]);
+                    call.request.tools.clear();
+                    call.request.tool_choice = za_llm::ToolChoice::None;
+                    stream = match g.stream(call).await {
+                        Ok(st) => st,
+                        Err(e) => {
+                            eprintln!("bfg: ошибка модели: {:?}: {}", e.class, e.message);
+                            return Ok(ExitCode::FAILURE);
+                        }
+                    };
+                    continue;
+                }
                 if !live {
                     let reply: String = message
                         .parts

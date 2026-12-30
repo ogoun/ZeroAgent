@@ -377,6 +377,12 @@ pub trait Tool: Send + Sync {
         false
     }
 
+    /// A one-time Operator action for which every target permits the task
+    /// mode to decide. The caller still checks trust, scope and policy.
+    fn remote_task_eligible(&self, _args: &Value) -> bool {
+        false
+    }
+
     /// Дополнительный локальный запрет до разрешения путей, запроса
     /// подтверждения и чекпоинта. Разрешить вызов в обход политики нельзя.
     fn scope_denial(&self, _args: &Value) -> Option<&'static str> {

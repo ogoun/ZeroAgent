@@ -25,6 +25,8 @@ pub(crate) struct Args {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
     #[serde(skip)]
     pub(super) stage: Option<za_operator::Stage>,
@@ -58,6 +60,7 @@ pub(crate) enum Action {
     ServicePaths,
     Command,
     Upload,
+    Download,
     PackagesCheck,
     PackagesUpdateOnce,
     ListenersOnce,
@@ -321,14 +324,20 @@ impl Args {
     }
 
     pub(super) fn console(&self, nodes: &Members) -> Option<za_operator::Console> {
-        if self.action == Upload {
+        if matches!(self.action, Upload | Download) {
             let selected = self.selected(nodes).ok()?;
             let inv = &selected.first()?.1.details.inventory;
             let cmd = za_operator::Console {
                 platform: inv.platform,
                 text: String::new(),
                 maintenance: None,
-                stage: Some(self.stage.clone()?),
+                stage: Some(if self.action == Download {
+                    za_operator::Transfer::Download {
+                        source: self.remote_path.clone()?,
+                    }
+                } else {
+                    za_operator::Transfer::Upload(self.stage.clone()?)
+                }),
             };
             return (cmd.permitted(inv) && selected[0].1.details.management.allows_console(&cmd))
                 .then_some(cmd);
@@ -377,11 +386,25 @@ impl Args {
     }
 
     pub(super) fn preapproved(&self, nodes: &Members) -> bool {
+        self.allowed_by_targets(nodes, false)
+    }
+
+    pub(super) fn task_eligible(&self, nodes: &Members) -> bool {
+        // A task ends. It cannot grant ongoing authority to a schedule.
+        matches!(
+            self.action,
+            Command | Upload | Download | PackagesUpdateOnce | SecurityUpdatesOnce | RecipeOnce
+        ) && self.allowed_by_targets(nodes, true)
+    }
+
+    fn allowed_by_targets(&self, nodes: &Members, task: bool) -> bool {
         self.selected(nodes).is_ok_and(|selected| {
             !selected.is_empty()
-                && selected
-                    .iter()
-                    .all(|(_, n)| n.details.management.automatic())
+                && selected.iter().all(|(_, n)| {
+                    let policy = &n.details.management;
+                    policy.automatic()
+                        || (task && policy.node_auto.is_none() && policy.group.is_none())
+                })
         })
     }
 
@@ -446,7 +469,25 @@ impl Args {
     // Validate the request shape without consulting grants or contacting a node.
     // These fixed messages can be sent to a model even for untrusted arguments.
     pub(super) fn argument_error(&self) -> Option<&'static str> {
-        if self.action == Upload {
+        if self.action == Download {
+            if !self.single()
+                || self.sha256.is_some()
+                || !self
+                    .remote_path
+                    .as_ref()
+                    .is_some_and(|s| !s.is_empty() && s.len() <= 2048)
+                || !self
+                    .path
+                    .as_deref()
+                    .is_some_and(|p| p.len() <= 1024 && crate::interactive::files::visible(p))
+            {
+                return Some(
+                    "Download needs one exact node, absolute remote_path and a new project-relative destination path. Do not include file contents.",
+                );
+            }
+        } else if self.remote_path.is_some() {
+            return Some("remote_path is only valid for download.");
+        } else if self.action == Upload {
             if !self.single()
                 || !self
                     .path
@@ -463,7 +504,7 @@ impl Args {
                 );
             }
         } else if self.path.is_some() || self.sha256.is_some() {
-            return Some("path and sha256 are only valid for upload.");
+            return Some("path is for transfers only. sha256 is for upload only.");
         }
         let recipe = matches!(self.action, RecipeOnce | RecipeDaily | RecipeWeekly);
         if self.maintenance.is_some()
@@ -572,6 +613,21 @@ impl Args {
 
     pub(super) fn approval(&self, nodes: &Members) -> Option<String> {
         let selected = self.selected(nodes).ok()?;
+        if self.action == Download {
+            self.console(nodes)?;
+            let node = selected.first()?.0;
+            let source = self.remote_path.as_ref()?;
+            let dest = self.path.as_ref()?;
+            return Some(if crate::ui::dialog::russian() {
+                format!(
+                    "Скачать «{source}» с узла «{node}» в новый файл проекта «{dest}»? Содержимое не передаётся модели."
+                )
+            } else {
+                format!(
+                    "Download {source} from {node} to new project file {dest}? Contents are not sent to the model."
+                )
+            });
+        }
         if self.action == Upload {
             let (node, member) = selected.first()?;
             let inv = &member.details.inventory;
@@ -648,7 +704,7 @@ impl Args {
         }
         let action: String = if !ru {
             match self.action {
-                Command | Upload=>unreachable!(),
+                Command | Upload | Download=>unreachable!(),
                 ServicePaths => format!("Locate directories for service '{}'",String::from(self.service?)),
                 ServiceStatus => format!("Check service '{}'",String::from(self.service?)),
                 PackagesCheck => "Read cached APT updates".into(),
@@ -674,7 +730,7 @@ impl Args {
             }
         } else {
             match self.action {
-                Command | Upload=>unreachable!(),
+                Command | Upload | Download=>unreachable!(),
                 ServicePaths => format!("Найти каталоги службы «{}»",String::from(self.service?)),
                 ServiceStatus => format!("Проверить службу «{}»",String::from(self.service?)),
                 PackagesCheck => "Прочитать кэш APT".into(),
@@ -943,7 +999,7 @@ pub(crate) fn panel(
     args: &Args,
     expected: Option<&str>,
 ) -> Result<Value> {
-    if matches!(args.action, Command | Upload)
+    if matches!(args.action, Command | Upload | Download)
         || (args.probe().is_some() && args.action != ListenersOnce)
     {
         return Err(Error::Job);

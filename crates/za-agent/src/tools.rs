@@ -208,6 +208,7 @@ pub type TrustSetFn = Arc<dyn Fn(&Path) -> Value + Send + Sync>;
 /// Окружение пакета.
 #[derive(Clone)]
 pub struct ToolEnv {
+    pub(crate) task_nodes: bool,
     pub(crate) replay_operator: Option<Arc<dyn za_core::Tool>>,
     pub images: Option<za_core::vision::Inputs>,
     pub(crate) tool_docs: Vec<ToolSchema>,
@@ -302,6 +303,7 @@ impl ToolEnv {
     ) -> Self {
         let roots = Arc::new(fallback_roots(&project_dir));
         Self {
+            task_nodes: false,
             replay_operator: None,
             images: None,
             indexed_reads: Vec::new(),
@@ -1093,14 +1095,23 @@ async fn prepare(
             let mut d = decide(&cx, policy_spec, &subjects, &planned);
             // Keep a remote write a write. In particular, Plan/ReadOnly, deny,
             // explicit ask rules, scope and path checks always take precedence.
-            let operator_auto = call.name == "operator_task"
+            let operator_prompt = call.name == "operator_task"
                 && policy_spec.kind == ToolKind::Remote
                 && subjects.irreversible.is_empty()
                 && subjects.segments.is_empty()
-                && matches!(&d, Decision::Ask { reasons } if reasons.iter().all(|r|
-                    matches!(*r, approval_reason::MODE | approval_reason::IRREVERSIBLE)))
-                && tool.remote_preapproved(&call.arguments);
-            if operator_auto {
+                && matches!(&d, Decision::Ask { reasons } if !reasons.is_empty() && reasons.iter().all(|r|
+                    matches!(*r, approval_reason::MODE | approval_reason::IRREVERSIBLE)));
+            let operator_auto = operator_prompt && tool.remote_preapproved(&call.arguments);
+            let task_eligible = operator_prompt
+                && !operator_auto
+                && env.task_nodes
+                && cx.trusted
+                && !rejected
+                && !changed
+                && !impact::required(&subjects)
+                && tool.remote_task_eligible(&call.arguments);
+            let task_auto = task_eligible && cx.mode == RunMode::Unattended;
+            if operator_auto || task_auto {
                 d = Decision::Allow;
             }
             if impact::required(&subjects) {
@@ -1145,6 +1156,9 @@ async fn prepare(
                     let mut decision = json!({"action": "allow"});
                     if operator_auto {
                         decision["operator_auto"] = true.into();
+                    }
+                    if task_auto {
+                        decision["operator_task_auto"] = true.into();
                     }
                     if let Some(basis) = basis {
                         decision["read_basis"] = json!(basis);
@@ -1204,6 +1218,14 @@ async fn prepare(
                         );
                     }
                     int.payload["task_eligible"] = false.into();
+                    if task_eligible
+                        && matches!(cx.mode, RunMode::Ask | RunMode::AcceptEdits | RunMode::Auto)
+                    {
+                        int.payload["node_task_eligible"] = true.into();
+                    }
+                    if operator_prompt && cx.mode == RunMode::Unattended {
+                        int.payload["node_task_scope"] = json!(env.task_nodes && cx.trusted);
+                    }
                     if cx.trusted
                         && matches!(cx.mode, RunMode::Ask | RunMode::AcceptEdits | RunMode::Auto)
                         && matches!(
@@ -1716,6 +1738,7 @@ fn approval_interrupt(
         "name": call.name,
         "arguments": mask_value(env.masker.as_deref(), &call.arguments),
         "reasons": reasons,
+        "task_mode": env.mode,
         "paths": paths,
     });
     if !s.irreversible.is_empty()

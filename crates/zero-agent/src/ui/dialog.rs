@@ -1260,8 +1260,8 @@ impl Input {
                     output("steer", format_args!("{}", mode_name(to)));
                     let label = crate::interactive::show_mode(to);
                     let message = crate::interactive::message!(
-                        "This task will use “{label}” from the next batch of commands. Node permissions stay unchanged.",
-                        "Для этой задачи со следующей группы команд — «{label}». Права узлов не изменились."
+                        "This task will use “{label}” from the next batch of commands. Explicit node and group rules still apply.",
+                        "Для этой задачи со следующей группы команд — «{label}». Явные правила узлов и групп сохраняются."
                     );
                     note(format_args!("{message}"));
                 } else {

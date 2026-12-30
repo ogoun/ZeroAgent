@@ -39,6 +39,10 @@ pub(super) fn description(mask: &SecretMasker, args: &Value) -> String {
         return copy("Operator task", "Задание Оператора").into();
     };
     let title = match action {
+        Download => copy(
+            "Download node file to project",
+            "Скачивание файла с узла в проект",
+        ),
         Upload => copy(
             "Stage project file on node",
             "Передача файла проекта на узел",
@@ -67,6 +71,12 @@ pub(super) fn description(mask: &SecretMasker, args: &Value) -> String {
     };
     let mut parts = vec![title.to_owned()];
     match action {
+        Download => parts.push(format!(
+            "{} → {}",
+            field(mask, &args["remote_path"], 512),
+            field(mask, &args["path"], 512)
+        )),
+        Upload => parts.push(field(mask, &args["path"], 512)),
         ServiceStatus | ServicePaths => parts.push(field(mask, &args["service"], 128)),
         RecipeOnce | RecipeDaily | RecipeWeekly => parts.push(field(mask, &args["recipe"], 128)),
         _ => {}

@@ -7,7 +7,7 @@ window.taskMode=(select,live,current,send)=>{
   for(const [key,label] of modes){
     if(live && ['read-only','plan','auto save'].includes(key))continue;
     const option=new Option(label,key);
-    if(key==='unattended')option.title='Локальные команды и файлы, включая доступ за пределами проекта, до конца задачи. Права узлов не меняются.';
+    if(key==='unattended')option.title='Локальная работа даже вне проекта и разовые действия на выбранных узлах до конца задачи. Явные правила узлов и групп сохраняются.';
     select.add(option);
   }
   if(live)select.title='Режим этой задачи со следующей группы команд. Уже начатые операции продолжатся.';

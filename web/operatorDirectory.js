@@ -89,7 +89,7 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
       mode=select(label,setting?'Режим узла':'Режим группы',setting?[['inherit',inherit],...modes]:modes,
         setting?personal==null?'inherit':personal?'auto':'confirm':info?.auto?'auto':'confirm');
     }
-    el(box,'p',setting?'Если выбрать наследование, действует режим группы. Вне группы потребуется подтверждение.':
+    el(box,'p',setting?'Наследовать режим группы, а вне группы — задачи.':
       'У узла одна группа. Индивидуальный режим имеет приоритет. Пустая группа исчезнет автоматически.');
     if(info?.overrides)el(box,'p','Индивидуальные настройки сохранятся · '+info.overrides);
     if(individual)el(box,'p',group?group+' · '+(groups[group]?.auto?automatic:confirm):'Без группы');
@@ -110,7 +110,7 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
       },true);
       if(updating)button(row,'Расформировать',()=>{
         row.replaceChildren();
-        el(row,'strong','Убрать группу? Узлы останутся подключёнными. Для наследуемого режима снова потребуется подтверждение.');
+        el(row,'strong','Убрать группу? Узлы останутся. Вместо режима группы действует режим задачи.');
         button(row,'Отмена',preview);
         button(row,'Расформировать',()=>call({action:'manage',revision,edit:{kind:'disband',group}}));
       }).className='revoke';
@@ -198,7 +198,7 @@ window.operatorDirectory=({state,data,body,alert,controls,button,call,field,el,q
       input.onchange=()=>{if(input.checked)selected.add(name);else selected.delete(name);draw()};
       checkboxes.set(name,input);
     }
-    const text=auto?automatic:confirm;
+    const text=auto?automatic:!group&&node_auto==null?'По режиму задачи':confirm;
     const mode=data.read_only?el(main,'span',text):button(main,text,()=>edit('override',[name],group,node_auto,true));
     mode.className='directory-mode'+(auto?' auto':'');
     if(node.recovery_unverified)el(main,'strong','срочно проверьте восстановление сервиса','directory-warning');

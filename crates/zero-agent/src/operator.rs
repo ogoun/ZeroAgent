@@ -485,7 +485,24 @@ async fn contact(
                                 || (console == Some(za_operator::ConsoleMode::Read)
                                     && cmd.observation().is_some())) =>
                     {
-                        if cmd.maintenance.is_some() {
+                        if let Some(za_operator::Transfer::Download { source }) = cmd.stage {
+                            let root = home.to_owned();
+                            if let Some(file) = tokio::task::spawn_blocking(move || {
+                                workspace::read_download(&root, &source)
+                            })
+                            .await
+                            .ok()
+                            .flatten()
+                            {
+                                profile.data.send_download(job, &file).await?;
+                                profile.save(home)?;
+                                return Ok((false, true));
+                            }
+                            za_operator::Report::Command(za_operator::ConsoleResult {
+                                code:1, stdout:String::new(), truncated:false,
+                                stderr:"Download failed. Check source is a readable, stable, regular local file, not a link or private Operator path, up to 8 MiB.".into(),
+                            })
+                        } else if cmd.maintenance.is_some() {
                             maintenance::run(&mut profile, home, job, cmd).await?
                         } else {
                             console::execute(cmd).await

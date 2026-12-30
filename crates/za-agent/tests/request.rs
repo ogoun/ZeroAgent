@@ -17,6 +17,7 @@ use za_protocol::{Priority, RunMode, RunRole, Tier};
 
 fn setup(role: RunRole, tier: Tier, work_mode: Option<WorkMode>) -> RunSetup {
     RunSetup {
+        task_node_scope: None,
         role,
         tier,
         work_mode,

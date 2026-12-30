@@ -466,6 +466,7 @@ async fn trust(
 struct Question {
     id: String,
     kind: String,
+    task_mode: Option<RunMode>,
     auto_trust: Option<String>,
     task_trust: Option<String>,
     // Only the masked text shown in the feed, never the raw interrupt payload.
@@ -500,6 +501,24 @@ fn approval_hint(p: &Value, auto: bool) -> &'static str {
             "Доступ за пределами проекта требует отдельного разрешения.",
         )
     } else if p["name"] == crate::operator::tool::NAME {
+        if p["node_task_scope"] == true {
+            return copy(
+                "Don't ask is active. The node or group setting or the type of operation requires separate approval. See Nodes.",
+                "Режим «Не спрашивать» включён. Для этой операции требуется отдельное подтверждение из-за настройки узла или группы либо типа операции. Проверьте раздел «Узлы».",
+            );
+        }
+        if p["node_task_scope"] == false {
+            return copy(
+                "Don't ask is active. This node is outside the task's original trusted scope. Start a new task for the current targets to apply this mode.",
+                "Режим «Не спрашивать» включён. Для текущих узлов нет разрешения в этой задаче. Чтобы применить режим к ним, начните новую задачу с этими узлами.",
+            );
+        }
+        if p["node_task_eligible"] == true {
+            return copy(
+                "Node action. Choose Don't ask for this task to allow one-time actions on eligible nodes.",
+                "Действие на узле. Выберите «Не спрашивать до конца задачи», чтобы разрешить разовые действия на узлах, где это допускается.",
+            );
+        }
         copy(
             "Node action. Set the node or group approval mode under Operator. Project Auto does not change it.",
             "Действие на узле. Режим узла или группы меняется в разделе «Узлы». Авто для проекта на него не влияет.",
@@ -650,7 +669,8 @@ impl Question {
                         "Для правок этого файла до паузы или конца задачи введите /rule."
                     );
                 }
-                let option = if self.file_rule.is_some() { "edit" } else { "" };
+                let option =
+                    serde_json::json!({"edit":self.file_rule.is_some(),"mode":self.task_mode});
                 if (self.auto_trust.is_some() || self.task_trust.is_some())
                     && crate::ui::dialog::connected()
                 {
@@ -659,8 +679,8 @@ impl Question {
                 }
                 if self.task_trust.is_some() && !crate::ui::dialog::connected() {
                     notice!(
-                        "To approve and allow local commands and files, including outside this project, for this task only, enter /mode unattended.",
-                        "Разрешить действие, локальные команды и файлы, в том числе вне проекта, до конца задачи — /mode unattended."
+                        "To approve and allow local work even outside the project and one-time actions on eligible nodes for this task, enter /mode unattended.",
+                        "Разрешить действие, локальную работу даже вне проекта и разовые операции на доступных узлах до конца задачи — /mode unattended."
                     );
                 }
                 if self.auto_trust.is_some() && !crate::ui::dialog::connected() {
@@ -1079,6 +1099,7 @@ impl Dialog {
                         self.question = Some(Question {
                             id: row.id,
                             kind: row.kind,
+                            task_mode: serde_json::from_value(p["task_mode"].clone()).ok(),
                             auto_trust,
                             task_trust,
                             input_prompt,
@@ -1715,8 +1736,8 @@ async fn in_project(
             }
             if general {
                 notice!(
-                    "General chat without files or tools. Use /new to clear the conversation, /projects to list projects or /back to return.",
-                    "Общий разговор. Без файлов и инструментов. /new очистит разговор, /projects покажет список, /back вернёт к проекту."
+                    "General chat has no project access. Web search follows your global settings. Use /new to clear the conversation, /projects to list projects or /back to return.",
+                    "Общий разговор без доступа к проекту. Веб-поиск зависит от общих настроек. /new очистит разговор, /projects покажет список, /back вернёт к проекту."
                 );
             } else {
                 notice!(
@@ -2017,8 +2038,8 @@ async fn in_project(
                     if trust(home, &project, true, &mut dialog.history).await? == Some(true) {
                         next_unattended = true;
                         notice!(
-                            "Don't ask for the next task. Local commands and file access include paths outside this project. Critical operations, explicit rules and node policies still apply.",
-                            "Не спрашивать до конца следующей задачи. Доступны команды и файлы за пределами проекта. Сохраняются проверки критичных действий, явные правила и права узлов."
+                            "Don't ask for the next task. Includes local work outside the project and one-time actions on selected nodes. Critical actions and explicit node, group and project rules still apply.",
+                            "Не спрашивать до конца следующей задачи. Доступны локальные команды и файлы вне проекта и разовые действия на выбранных узлах. Сохраняются проверки критичных действий и явные правила узлов, групп и проекта."
                         );
                     }
                     continue;

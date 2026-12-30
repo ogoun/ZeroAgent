@@ -47,7 +47,7 @@ pub(crate) fn route(task: &str) -> Option<Route> {
                 |with\s+(?:the\s+)?node
                 |(?:check|update|upgrade|restart|reboot|inspect)\s+(?:the\s+)?node
                 |node:
-            ):?\s+(?:(?:с\s+(?:меткой|именем)|по\s+метке|tagged|named|with\s+tag)\s+)?[«"'“\x60@]?([a-z0-9_-]+)\b"#,
+            ):?\s+(?:(?:(?P<tag>с\s+меткой|по\s+метке|tagged|with\s+tag)|(?P<name>с\s+именем|named))\s+)?[«"'“\x60@]?([a-z0-9_-]+)\b"#,
         )
         .unwrap()
     });
@@ -102,7 +102,7 @@ pub(crate) fn route(task: &str) -> Option<Route> {
             Route::Project
         });
     };
-    let name = first.get(1)?;
+    let name = first.get(3)?;
     let target = name.as_str().to_ascii_lowercase();
     if named_group && target == "group" && found.next().is_none() {
         return Some(Route::Project);
@@ -124,21 +124,50 @@ pub(crate) fn route(task: &str) -> Option<Route> {
     {
         return Some(Route::Unclear);
     }
-    Some(Route::One(target))
+    // Keep the selector type in the frozen scope, including on resume.
+    Some(Route::One(if first.name("tag").is_some() {
+        format!("tag:{target}")
+    } else if first.name("name").is_some() {
+        format!("name:{target}")
+    } else {
+        target
+    }))
 }
 
 fn resolve(hub: &Controller, target: &str) -> Result<String, Error> {
-    let mut name = None;
-    for status in hub.status() {
-        let matches = status.name.eq_ignore_ascii_case(target)
-            || hub
-                .details(&status.name)
-                .is_some_and(|d| d.tags.iter().any(|tag| tag.eq_ignore_ascii_case(target)));
-        if matches && name.replace(status.name).is_some() {
-            return Err(Error::Name);
+    resolve_names(
+        hub.status().into_iter().map(|s| s.name),
+        target,
+        |name, tag| {
+            hub.details(name)
+                .is_some_and(|d| d.tags.iter().any(|t| t.eq_ignore_ascii_case(tag)))
+        },
+    )
+}
+
+fn resolve_names(
+    names: impl Iterator<Item = String>,
+    target: &str,
+    tagged: impl Fn(&str, &str) -> bool,
+) -> Result<String, Error> {
+    let (kind, key) = target.split_once(':').unwrap_or(("", target));
+    let mut exact = None;
+    let mut tag = None;
+    let mut ambiguous_tag = false;
+    for name in names {
+        if kind != "tag" && name.eq_ignore_ascii_case(key) {
+            if exact.replace(name).is_some() {
+                return Err(Error::Name);
+            }
+        } else if kind != "name" && exact.is_none() && tagged(&name, key) {
+            ambiguous_tag |= tag.replace(name).is_some();
         }
     }
-    name.ok_or(Error::Offline)
+    match (exact, ambiguous_tag) {
+        (Some(name), _) => Ok(name),
+        (_, true) => Err(Error::Name),
+        _ => tag.ok_or(Error::Offline),
+    }
 }
 
 #[derive(Clone)]
@@ -155,10 +184,15 @@ impl Selection {
     fn parse(&self, value: &Value) -> Option<Args> {
         let mut args = serde_json::from_value::<Args>(value.clone()).ok()?;
         if args.node.eq_ignore_ascii_case(&self.target)
+            || self
+                .target
+                .split_once(':')
+                .is_some_and(|(_, key)| args.node.eq_ignore_ascii_case(key))
             || args.node.eq_ignore_ascii_case(&self.name)
         {
             args.node.clone_from(&self.name);
-            if (args.action != fleet::Action::Upload || self.workspace.is_some())
+            if (!matches!(args.action, fleet::Action::Upload | fleet::Action::Download)
+                || self.workspace.is_some())
                 && args.direct_allowed(&self.nodes)
             {
                 return Some(args);
@@ -287,14 +321,21 @@ impl Tool for Direct {
             .parse(args)
             .is_some_and(|a| a.preapproved(&self.selection.nodes))
     }
+    fn remote_task_eligible(&self, args: &Value) -> bool {
+        self.selection
+            .parse(args)
+            .is_some_and(|a| a.task_eligible(&self.selection.nodes))
+    }
     fn approval_for(&self, args: &Value) -> Option<String> {
         let s = &self.selection;
         let action = s.parse(args)?.approval(&s.nodes)?;
-        Some(if s.target.eq_ignore_ascii_case(&s.name) {
-            action
-        } else {
-            format!("{} «{}» → {action}", copy("Tag", "Метка"), s.target)
-        })
+        Some(
+            if s.target.starts_with("name:") || s.target.eq_ignore_ascii_case(&s.name) {
+                action
+            } else {
+                format!("{} «{}» → {action}", copy("Tag", "Метка"), s.target)
+            },
+        )
     }
     fn scope_denial(&self, args: &Value) -> Option<&'static str> {
         self.selection.parse(args).is_none().then(|| super::tool::denial(args, "Outside the selected node or its allowed actions. Explain the limitation. Never switch to SSH."))
@@ -331,6 +372,18 @@ impl Tool for Direct {
                 deadline: cx.deadline,
                 foreground: facts.foreground,
             };
+            if args.action == fleet::Action::Download {
+                return super::workspace::download(
+                    selection.workspace.as_ref(),
+                    &selection.home,
+                    &selection.nodes,
+                    false,
+                    args,
+                    &cx,
+                    wait,
+                )
+                .await;
+            }
             let result =
                 tokio::task::spawn_blocking(move || selection.perform(args, &cx, wait)).await;
             super::tool::outcome(result)
@@ -410,8 +463,8 @@ pub(crate) async fn register_project(
     .await;
     let (selection, actions) = result.unwrap_or(Err(Error::Storage)).map_err(|e| match e {
         Error::Name => copy(
-            "Several nodes match. Use the unique name shown in Settings → Nodes.",
-            "Подходят несколько узлов. Укажите уникальное имя из «Настройки → Узлы».",
+            "Several nodes match. Use an exact name from Nodes, e.g. “on node named …”.",
+            "Подходят несколько узлов. Укажите точное имя из раздела «Узлы», например «на узле с именем …».",
         ),
         Error::Offline => copy(
             "No enrolled node matches this name or tag. Check Settings → Nodes.",
@@ -496,7 +549,10 @@ pub(crate) async fn register_project(
             && inv.console == Some(za_operator::ConsoleMode::Confirm)
             && inv.version.is_some_and(|v| v >= [0, 0, 20])
         {
-            files.extend(&mut spec.schema);
+            files.extend(
+                &mut spec.schema,
+                inv.version.is_some_and(|v| v >= [0, 0, 26]),
+            );
         }
         reg.register(files.clone().inspector())
             .map_err(|_| changed())?;
@@ -711,17 +767,29 @@ fn explicit_targets_only() {
     for task in [
         "Обнови Debian на узле «Office-1», сохрани данные",
         "Check node office-1",
-        "На узле с именем office-1 проверь отчёт",
         "На узле: office-1",
-        "On node named office-1",
-        "Run on the host tagged OFFICE-1",
-        "Узла с меткой office-1 нет в списке",
         "Нужно разобраться с узлом Office-1, почему не отвечает сервис?",
-        "Подключись к узлу с именем office-1",
         "Investigate the problem with node office-1",
     ] {
         assert_eq!(route(task), Some(Route::One("office-1".into())));
     }
+    for task in [
+        "На узле с именем office-1 проверь отчёт",
+        "On node named office-1",
+        "Подключись к узлу с именем office-1",
+    ] {
+        assert_eq!(route(task), Some(Route::One("name:office-1".into())));
+    }
+    for task in [
+        "Run on the host tagged OFFICE-1",
+        "Узла с меткой office-1 нет в списке",
+    ] {
+        assert_eq!(route(task), Some(Route::One("tag:office-1".into())));
+    }
+    assert_eq!(
+        route("Проведи проверку узла Edge, выполни на нем обновления, проверь конфигурацию."),
+        Some(Route::One("edge".into()))
+    );
     for task in [
         "Исправь обработку узлов в UI",
         "Update Node.js",
@@ -774,4 +842,25 @@ fn explicit_targets_only() {
         route("Обнови Debian и пакеты на узле photos, сохрани сервис"),
         Some(Route::One("photos".into()))
     );
+}
+
+#[test]
+fn exact_name_beats_shared_tags_regardless_of_order() {
+    for names in [["a", "b", "Edge"], ["Edge", "a", "b"]] {
+        let find = |target| {
+            resolve_names(names.into_iter().map(String::from), target, |n, t| {
+                (t == "edge" && n != "Edge") || (t == "lab" && n == "a") || (t == "a" && n == "b")
+            })
+        };
+        assert_eq!(find("edge").unwrap(), "Edge");
+        assert_eq!(find("name:edge").unwrap(), "Edge");
+        assert!(matches!(find("tag:edge"), Err(Error::Name)));
+        assert_eq!(find("tag:a").unwrap(), "b");
+        assert_eq!(find("lab").unwrap(), "a");
+        assert!(matches!(find("name:lab"), Err(Error::Offline)));
+    }
+    assert!(matches!(
+        resolve_names(["x", "X"].into_iter().map(String::from), "x", |_, _| false),
+        Err(Error::Name)
+    ));
 }

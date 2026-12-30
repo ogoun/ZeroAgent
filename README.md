@@ -461,6 +461,8 @@ Editor history holds up to 200 distinct consecutive entries in process memory. S
 
 Enter `/chat` and ask what ZeroAgent can do. The model receives the running version, a brief built-in guide and up to eight previous exchanges (16 KiB total). It can discuss attachments you provide. It has no project tools, project memory or live component status in this mode.
 
+General chat uses the global **Web** settings. When search is enabled, the model can use `web_search` to check recent information and cite links. It can submit up to three queries in one batch per message. Only use public search terms. The model receives the search results for this answer, and the conversation retains the final answer.
+
 Enter `/back` and ask in the project to check a connection, inspect the active model or run a task. Use `/new` in general chat to clear the conversation. The built-in guide remains available.
 
 ### Follow a running task in the browser
@@ -480,6 +482,10 @@ Consecutive identical messages appear once. You can edit the recalled text befor
 ### Keep working toward a goal
 
 In a trusted folder, **Don't ask** grants local command and file access, including **outside the project**, for one task. Critical actions, explicit rules and node permissions still apply.
+
+For a node task, choose **Don't ask** before sending or change the mode while it runs. The choice covers one-time operations on the original targets that inherit the task mode. Explicit confirmation settings on nodes or groups take priority. Scheduling future work requires separate permission. An exact node name wins over a matching tag. Say “node tagged lab” to select by tag explicitly.
+
+To retrieve a backup, ask “Download `/var/backups/app.tar` from node lab to `backups/app.tar` in this project.” Use a trusted project, a single node running Operator 0.0.26 or later, a regular file up to 8 MiB and a new destination. The transfer returns a local path, size and SHA-256 digest. The file contents do not enter the model response. Keep sensitive backups out of version control.
 
 - **Before starting**, choose **Don't ask** below the message box or send `/mode unattended` as a separate message.
 - **While the task runs in the web UI**, use the same menu below the message box. Choose **Ask** to restore prompts. The change applies from the next batch of commands. Commands already in progress continue. Read-only and Plan tasks keep their restrictions.

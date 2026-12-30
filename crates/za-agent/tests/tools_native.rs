@@ -1424,6 +1424,7 @@ async fn recitation_after_compaction_has_grants() {
     let store = ProjectStore::open(&d.journal).unwrap();
     let run = new_run(&store).await;
     let setup = RunSetup {
+        task_node_scope: None,
         role: RunRole::Top,
         tier: Tier::Standard,
         work_mode: None,

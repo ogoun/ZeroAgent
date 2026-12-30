@@ -161,6 +161,9 @@ pub(crate) struct Queue {
     command: Option<(u64, String, crate::Console)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reply: Option<(u64, String, crate::ConsoleResult)>,
+    // At most one private payload, bound to the latest owner-only reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    download: Option<(u64, crate::Stage)>,
     schedules: Vec<Schedule>,
     active: Option<Job>,
     history: Vec<ResultRow>,
@@ -410,6 +413,15 @@ impl Queue {
     }
 
     pub fn poll(&mut self, now: u64) -> Result<Option<Job>> {
+        // A stopped controller may never consume the receipt. Discard its
+        // bytes on the first check-in after the retrieval window.
+        if self
+            .download
+            .as_ref()
+            .is_some_and(|(expiry, _)| now >= *expiry)
+        {
+            self.download = None;
+        }
         if let Some(active) = self.active {
             if now < active.deadline {
                 return Ok(Some(active));
@@ -466,7 +478,49 @@ impl Queue {
         Ok(Some(job))
     }
 
+    pub(super) fn finish_download(&mut self, id: u64, file: crate::Stage, now: u64) -> Result<()> {
+        let job = self.active.filter(|j| j.id == id).ok_or(Error::Job)?;
+        let Kind::Command(key) = job.kind else {
+            return Err(Error::Job);
+        };
+        if !matches!(
+            self.payload(key).and_then(|c| c.stage.as_ref()),
+            Some(crate::Transfer::Download { .. })
+        ) {
+            return Err(Error::Protocol);
+        }
+        if now >= job.deadline {
+            return self.finish(id, Report::Expired, now);
+        }
+        let receipt = crate::ConsoleResult {
+            code: 0,
+            truncated: false,
+            stderr: String::new(),
+            stdout: serde_json::json!({"received":file.bytes().len(),"sha256":file.sha256()})
+                .to_string(),
+        };
+        self.finish(id, Report::Command(receipt), now)?;
+        self.download = Some((now.saturating_add(300), file));
+        Ok(())
+    }
+
+    pub(super) fn take_download(&mut self, batch: u64, owner: &str) -> Result<crate::Stage> {
+        self.reply(batch, owner).ok_or(Error::Job)?;
+        self.download.take().map(|(_, file)| file).ok_or(Error::Job)
+    }
+
     pub fn finish(&mut self, id: u64, report: Report, now: u64) -> Result<()> {
+        // A crash between receipt commit and ACK must not strand the worker
+        // or replace the original outcome with its provisional interrupt.
+        if report == Report::Interrupted
+            && self.history.iter().any(|r| {
+                r.job.id == id
+                    && matches!(r.job.kind, Kind::Command(_))
+                    && matches!(r.report, Report::Exit { .. })
+            })
+        {
+            return Ok(());
+        }
         if self.finish_reboot(id, &report, now) || self.finish_apt(id, &report, now) {
             return Ok(());
         }
@@ -500,6 +554,7 @@ impl Queue {
                 self.payload(key).ok_or(Error::Protocol)?;
                 let (batch, owner, _) = self.command.take().ok_or(Error::Protocol)?;
                 let code = output.code;
+                self.download = None;
                 self.reply = Some((batch, owner, output));
                 report = Report::Exit { code };
             } else {

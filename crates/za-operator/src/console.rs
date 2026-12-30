@@ -14,7 +14,7 @@ pub enum ConsoleMode {
 #[serde(deny_unknown_fields)]
 pub struct Console {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stage: Option<crate::Stage>,
+    pub stage: Option<crate::Transfer>,
     pub platform: Platform,
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -67,7 +67,14 @@ impl Console {
 
     pub fn valid(&self) -> bool {
         if let Some(data) = &self.stage {
-            return self.text.is_empty() && self.maintenance.is_none() && data.valid();
+            return self.text.is_empty()
+                && self.maintenance.is_none()
+                && match data {
+                    crate::Transfer::Upload(file) => file.valid(),
+                    crate::Transfer::Download { source } => {
+                        crate::Transfer::valid_source(source, self.platform)
+                    }
+                };
         }
         let script = |text: &str| {
             !text.trim().is_empty() && text.len() <= 4096
@@ -84,7 +91,10 @@ impl Console {
     }
     pub fn id(&self) -> RecipeId {
         if let Some(data) = &self.stage {
-            return RecipeId::from_local("stage-v1", &data.sha256());
+            return match data {
+                crate::Transfer::Upload(file) => RecipeId::from_local("stage-v1", &file.sha256()),
+                crate::Transfer::Download { source } => RecipeId::from_local("download-v1", source),
+            };
         }
         if self.maintenance.is_some() {
             return RecipeId::from_local(
@@ -142,7 +152,15 @@ impl Console {
     pub fn permitted(&self, inventory: &crate::Inventory) -> bool {
         self.valid()
             && self.platform == inventory.platform
-            && (self.stage.is_none() || inventory.version.is_some_and(|v| v >= [0, 0, 20]))
+            && match &self.stage {
+                Some(crate::Transfer::Upload(_)) => {
+                    inventory.version.is_some_and(|v| v >= [0, 0, 20])
+                }
+                Some(crate::Transfer::Download { .. }) => {
+                    inventory.version.is_some_and(|v| v >= [0, 0, 26])
+                }
+                None => true,
+            }
             && (self.maintenance.is_none() || inventory.maintenance)
             && (!self.awaits_restart() || inventory.supports_resume())
             && match inventory.console {

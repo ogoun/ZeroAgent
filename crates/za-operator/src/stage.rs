@@ -9,6 +9,35 @@ use std::sync::Arc;
 #[derive(Clone, PartialEq, Eq)]
 pub struct Stage(Arc<[u8]>);
 
+/// Uploads retain their original serialized representation. A download
+/// carries only the node path, never a controller-selected shell program.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Transfer {
+    Upload(Stage),
+    Download { source: String },
+}
+
+impl Transfer {
+    pub fn valid_source(source: &str, platform: crate::Platform) -> bool {
+        let windows = platform == crate::Platform::Windows;
+        let bytes = source.as_bytes();
+        let absolute = if windows {
+            bytes.len() > 3
+                && bytes[0].is_ascii_alphabetic()
+                && bytes[1] == b':'
+                && matches!(bytes[2], b'\\' | b'/')
+                && !source[2..].contains(':')
+        } else {
+            source.starts_with('/') && !source.starts_with("//")
+        };
+        absolute && source.len() <= 2048
+            && !source.ends_with(['/', '\\'])
+            && !source.split(['/', '\\']).any(|s| matches!(s, "." | ".."))
+            && !source.chars().any(|c| c.is_control() || matches!(c, '\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}'))
+    }
+}
+
 impl Stage {
     // At most one waiting payload per destination, stored in the protected
     // registry row. Keep the memory consumed by a registry transaction bounded.

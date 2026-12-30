@@ -873,7 +873,7 @@ fn gateway(
 /// [`za_core::extract::Unavailable`] — текст, JSON и XML читает, на HTML и PDF отвечает
 /// `html: …`/`pdf: extraction is unavailable in this session`. DuckDuckGo Lite требует
 /// извлечения HTML, а SearXNG возвращает JSON и работает без извлекателя.
-fn extractors(
+pub(crate) fn extractors(
     exe: std::io::Result<PathBuf>,
     project: &Path,
     run: RunId,
@@ -1154,7 +1154,7 @@ async fn cleanup_leftovers(roots: &Roots, project_id: &str) {
 /// Убирает `.zero-agent/work/tmp/<run>` (рабочие каталоги процессов run, D84) после
 /// выхода из цикла; каталога нет — ничего. Путь проверяется по компонентам без ссылок
 /// (`work_dir`), внутри — `remove_dir_all` (по ссылкам не переходит).
-async fn cleanup_run_tmp(project: &Path, run: RunId) {
+pub(crate) async fn cleanup_run_tmp(project: &Path, run: RunId) {
     let tmp = project
         .join(".zero-agent")
         .join("work")
@@ -4247,8 +4247,20 @@ pub(crate) fn local_auto_candidate(p: &Value) -> bool {
 
 pub(crate) fn task_candidate(p: &Value) -> bool {
     use za_protocol::approval_reason as reason;
+    if p["name"] == crate::operator::tool::NAME {
+        return p["node_task_eligible"] == true
+            && p["task_eligible"] == false
+            && p["connection"].is_string()
+            && p.get("impact").is_none()
+            && p.get("irreversible").is_none()
+            && p["reasons"].as_array().is_some_and(|rs| {
+                !rs.is_empty()
+                    && rs
+                        .iter()
+                        .all(|r| r == reason::MODE || r == reason::IRREVERSIBLE)
+            });
+    }
     p["name"].is_string()
-        && p["name"] != crate::operator::tool::NAME
         && p.get("impact").is_none()
         && p.get("connection").is_none()
         && p["reasons"].as_array().is_some_and(|reasons| {

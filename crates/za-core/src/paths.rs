@@ -1119,16 +1119,21 @@ const HARD_LINKS: &str = "refusing to write a file with several hard links";
 /// открытием (открытие пойдёт по ней, Windows не даёт `openat`), подмена между сверкой и
 /// использованием процессом вне Job или группы — до SEC-100.
 pub fn open_checked(r: &ResolvedPath, write: bool) -> io::Result<File> {
-    open_inner(r, write, false)
+    open_inner(r, write, false, false)
 }
 
 /// Создать новый файл с проверкой открытого дескриптора. Никогда не открывает
 /// существующий файл для записи, даже если он появился после проверки пути.
 pub fn create_new_checked(r: &ResolvedPath) -> io::Result<File> {
-    open_inner(r, true, true)
+    open_inner(r, true, true, false)
 }
 
-fn open_inner(r: &ResolvedPath, write: bool, exclusive: bool) -> io::Result<File> {
+/// Exclusive creation with owner-only permissions on Unix, including during writes.
+pub fn create_private_checked(r: &ResolvedPath) -> io::Result<File> {
+    open_inner(r, true, true, true)
+}
+
+fn open_inner(r: &ResolvedPath, write: bool, exclusive: bool, _private: bool) -> io::Result<File> {
     let _drives = DriveScope::enter();
     if std::fs::symlink_metadata(&r.path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(refuse_link(&r.path));
@@ -1145,6 +1150,9 @@ fn open_inner(r: &ResolvedPath, write: bool, exclusive: bool) -> io::Result<File
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
+            if _private {
+                o.mode(0o600);
+            }
             o.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
         }
         #[cfg(windows)]

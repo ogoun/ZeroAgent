@@ -44,7 +44,26 @@ impl Listener {
         address: Option<IpAddr>,
     ) -> Result<Request> {
         let (mut channel, peer) = Channel::accept(socket, &self.acceptor, &self.registered).await?;
-        let message = channel.recv().await?;
+        let mut message = channel.recv().await?;
+        if let Message::File {
+            len, sha256, data, ..
+        } = &mut message
+        {
+            if *len as usize > crate::Stage::MAX || sha256.len() != 64 {
+                return Err(Error::Protocol);
+            }
+            let bytes = timeout(
+                Duration::from_secs(60),
+                channel.receive_program(*len as usize),
+            )
+            .await
+            .map_err(|_| Error::Timeout)??;
+            let file = crate::Stage::new(bytes)?;
+            if file.sha256() != *sha256 {
+                return Err(Error::Protocol);
+            }
+            *data = Some(file);
+        }
         Ok(Request {
             address,
             channel,
@@ -142,12 +161,26 @@ pub struct Status {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum Message {
-    Enroll { cert: Vec<u8> },
-    Repair { proof: [u8; 32] },
+    Enroll {
+        cert: Vec<u8>,
+    },
+    Repair {
+        proof: [u8; 32],
+    },
     Poll,
     CheckIn(crate::Inventory),
     Update,
-    Finish { id: u64, report: Report },
+    Finish {
+        id: u64,
+        report: Report,
+    },
+    File {
+        id: u64,
+        len: u32,
+        sha256: String,
+        #[serde(skip)]
+        data: Option<crate::Stage>,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -193,7 +226,7 @@ impl Response {
     }
     async fn send_ack(&mut self) -> Result<()> {
         if let Ack::Command(job, command) = &self.ack
-            && let Some(file) = &command.stage
+            && let Some(crate::Transfer::Upload(file)) = &command.stage
         {
             if !command.valid() {
                 return Err(Error::Job);
@@ -504,6 +537,10 @@ impl Controller {
         owner: &str,
     ) -> Option<&crate::ConsoleResult> {
         self.nodes.get(name)?.queue.reply(batch, owner)
+    }
+
+    pub fn take_download(&mut self, name: &str, batch: u64, owner: &str) -> Result<crate::Stage> {
+        self.queue(name)?.take_download(batch, owner)
     }
 
     pub fn owns_batch(&self, name: &str, batch: u64, grant: &str) -> bool {
@@ -846,6 +883,11 @@ impl Controller {
                 self.queue(&name)?.finish(id, report, now)?;
                 Ack::Saved
             }
+            Message::File { id, data, .. } => {
+                self.queue(&name)?
+                    .finish_download(id, data.ok_or(Error::Protocol)?, now)?;
+                Ack::Saved
+            }
         };
         let node = self.nodes.get_mut(&name).ok_or(Error::Invitation)?;
         node.last_ip = address;
@@ -1080,12 +1122,16 @@ impl Operator {
                         platform,
                         text: String::new(),
                         maintenance: None,
-                        stage: Some(crate::Stage::new(bytes)?),
+                        stage: Some(crate::Transfer::Upload(crate::Stage::new(bytes)?)),
                     },
                 ))
             }
             Ack::Stage(..) => Err(Error::Protocol),
-            Ack::Command(_, ref command) if command.stage.is_some() => Err(Error::Protocol),
+            Ack::Command(_, ref command)
+                if matches!(command.stage, Some(crate::Transfer::Upload(_))) =>
+            {
+                Err(Error::Protocol)
+            }
             ack => Ok(ack),
         }
     }
@@ -1120,6 +1166,33 @@ impl Operator {
             }
             _ => Err(Error::Untrusted),
         }
+    }
+
+    /// Keep the provisional interrupted receipt until the controller has
+    /// committed the complete stream. Never persist the source in our profile.
+    pub async fn send_download(&mut self, job: Job, file: &crate::Stage) -> Result<()> {
+        if !matches!(self.receipt,Some((active,Report::Interrupted)) if active==job)
+            || self.recovery.is_some()
+        {
+            return Err(Error::Job);
+        }
+        let mut channel = self.connect(&self.auth).await?;
+        channel
+            .send(&Message::File {
+                id: job.id,
+                len: file.bytes().len() as u32,
+                sha256: file.sha256(),
+                data: None,
+            })
+            .await?;
+        timeout(Duration::from_secs(60), channel.send_program(file.bytes()))
+            .await
+            .map_err(|_| Error::Timeout)??;
+        if !matches!(channel.recv::<Ack>().await?, Ack::Saved) {
+            return Err(Error::Protocol);
+        }
+        self.receipt = None;
+        Ok(())
     }
 
     pub async fn deliver(&mut self) -> Result<()> {
