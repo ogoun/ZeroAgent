@@ -4,6 +4,23 @@ use std::path::Path;
 
 pub(crate) struct ProfileFile(&'static str);
 
+struct WriteGuard(fs::File);
+
+impl WriteGuard {
+    fn acquire(file: fs::File) -> Result<Self, ()> {
+        file.try_lock().map_err(|_| ())?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for WriteGuard {
+    fn drop(&mut self) {
+        // A concurrent fork may keep a duplicate descriptor until exec. Closing
+        // our handle alone can leave the next profile save locked on Linux.
+        let _ = self.0.unlock();
+    }
+}
+
 pub(crate) const CONTROLLER: ProfileFile = ProfileFile("operator-controller.bin");
 pub(crate) const NODE: ProfileFile = ProfileFile("operator-node.bin");
 pub(crate) const UPDATES: ProfileFile = ProfileFile("operator-updates.bin");
@@ -107,8 +124,7 @@ impl ProfileFile {
             return Ok(());
         }
         let path = self.path(home);
-        let guard = self.lock(home)?;
-        guard.try_lock().map_err(|_| ())?;
+        let _guard = WriteGuard::acquire(self.lock(home)?)?;
         if self.read(home)?.as_deref() != old {
             return Err(());
         }
@@ -130,4 +146,23 @@ impl ProfileFile {
         }
         Ok(())
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn profile_save_releases_lock_even_with_inherited_descriptor() {
+    let home = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(".tmp")
+        .join(format!("profile-lock-{}", uuid::Uuid::now_v7()));
+    let lock = NODE.lock(&home).unwrap();
+    let inherited = lock.try_clone().unwrap();
+    let writer = WriteGuard::acquire(lock).unwrap();
+    assert!(NODE.replace(&home, None, Some(b"first")).is_err());
+    drop(writer);
+    NODE.replace(&home, None, Some(b"first")).unwrap();
+    assert!(NODE.replace(&home, None, Some(b"stale")).is_err());
+    NODE.replace(&home, Some(b"first"), Some(b"next")).unwrap();
+    assert_eq!(NODE.read(&home).unwrap().as_deref(), Some(&b"next"[..]));
+    drop(inherited);
+    fs::remove_dir_all(home).unwrap();
 }
