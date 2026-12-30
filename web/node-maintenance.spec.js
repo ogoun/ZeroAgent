@@ -42,7 +42,7 @@ for(const privacy of [false,true])test(privacy
     res.end('data: [DONE]\n\n');
   },async({cwd,ready})=>{
     if(privacy){
-      await btn('Подключить ZeroAgentMemory').click();
+      await btn('Подключить ZeroAIMemory').click();
       await btn('Работать без памяти').click();
       await btn('Да (y)').click();
       await ready();

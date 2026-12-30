@@ -27,7 +27,7 @@ export async function assertPinnedClose(dialog,{requireScroll=false}={}){
   },requireScroll)).toBe('pinned');
 }
 
-export async function withLocalModel(page,info,nextTool,run,{fixturePath,script=false,sqlx,operatorListen='off',home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits,memory,cloudFilter=false,twoModels=false,helperUrl,modelPort=0}={}) {
+export async function withLocalModel(page,info,nextTool,run,{fixturePath,offline=false,script=false,sqlx,operatorListen='off',home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits,memory,cloudFilter=false,twoModels=false,helperUrl,modelPort=0}={}) {
   await page.context().addInitScript(() => {
     if (window === window.top && !localStorage.getItem('zero.appearance.v1'))
       localStorage.setItem('zero.appearance.v1', JSON.stringify({language:'ru'}));
@@ -44,6 +44,7 @@ export async function withLocalModel(page,info,nextTool,run,{fixturePath,script=
       if(req.url==='/api/v1/vault/one?reveal=1')return res.end(JSON.stringify({secret:key}));
       return res.end('{}');
     }
+    if(typeof offline==='function'?offline():offline){res.writeHead(503);return res.end()}
     if(req.url==='/props'){
       res.writeHead(200,{'Content-Type':'application/json'});
       return res.end(JSON.stringify({modalities:vision===undefined?undefined:{vision},default_generation_settings:{n_ctx:32768},total_slots:slots,model_path:'/models/Qwen3.8-27B-Q4_K_M.gguf',build_info:'b7100-abc'}));
@@ -147,7 +148,7 @@ export async function withLocalModel(page,info,nextTool,run,{fixturePath,script=
       // The loopback Vault exists only for our cloud fixture's API key.
       const menu=page.getByLabel('Меню',{exact:true});
       if(await menu.isVisible())await menu.click();
-      await page.getByRole('button',{name:'Подключить ZeroAgentMemory',exact:true}).click();
+      await page.getByRole('button',{name:'Подключить ZeroAIMemory',exact:true}).click();
       await page.getByRole('button',{name:'Работать без памяти',exact:true}).click();
       await page.getByText('Да (y)').click();
       await ready();

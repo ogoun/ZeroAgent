@@ -437,7 +437,7 @@ impl History {
         endpoint: &EndpointConfig,
         mode: crate::memory::MemoryMode,
         id: RunId,
-    ) -> Result<Vec<(String, String)>, RunError> {
+    ) -> Result<Vec<(RunId, String, String)>, RunError> {
         let check = trust_check(store, project).await?;
         if check.chain_broken || check.diff.is_some() {
             return Ok(vec![]);
@@ -480,7 +480,7 @@ impl History {
             let mut user = visible(&snap.task, &mask);
             clip(&mut user, 32768);
             clip(&mut answer, 65536);
-            turns.push((user, answer));
+            turns.push((prev, user, answer));
             used.push(prev);
         }
         used.reverse();

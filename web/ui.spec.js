@@ -78,7 +78,7 @@ test('loopback, one pairing, state, consent, resume, mobile and model', async ({
     await page.getByRole('button',{name:'Доверие',exact:true}).click();
     await expect(page.locator('.answer')).toContainText('[y/N]');
     await expect(page.locator('#prompt')).toBeFocused();
-    await expect(page.locator('.answer [role=alert]')).toHaveText('Требуется подтверждение');
+    await expect(page.locator('.answer [role=alert]')).toHaveText(/^Требуется подтверждение · .*\d{1,2}:\d{2}/);
     await expect(page).toHaveTitle(/Нужен ответ/);
     await expect(page.locator('#prompt')).toHaveCSS('outline-style','solid');
     const stale=await page.evaluate(async()=> (await fetch('/api/act',{method:'POST',headers:{'X-ZeroAgent':sessionStorage.getItem('zeroagent')},body:JSON.stringify({kind:'reply',id:2,text:'y'})})).status);

@@ -1,3 +1,6 @@
+.plan .checksum summary{font-size:.82rem;cursor:pointer}
+.plan .checksum small{overflow-wrap:anywhere}
+@media(max-width:700px){.plan .current{border-left:3px solid var(--accent);padding-left:8px}.plan .plan-changes{font-size:.85em}}
 .plan ol{padding-left:22px}
 .plan .phase{display:block;color:var(--ink);margin:10px 0 2px}
 .plan strong.failed{color:var(--warning)}

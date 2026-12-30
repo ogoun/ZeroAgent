@@ -18,6 +18,10 @@ pub struct MemoryUse {
     pub searches: u64,
     pub reads: u64,
     pub refused: u64,
+    pub snapshot: bool,
+    pub recorded: u64,
+    pub queued: u64,
+    pub task_saved: bool,
     pub incomplete: bool,
 }
 
@@ -28,8 +32,8 @@ impl MemoryUse {
         tx.prepare(&format!(
             "SELECT kind,CASE WHEN blob_ref IS NULL AND length(CAST(payload AS BLOB))<=16384 THEN payload END
              FROM events WHERE run_id=?1 AND {MEMORY} AND tainted=0 AND schema_v=?2
-             AND ((actor COLLATE BINARY='runtime' AND kind COLLATE BINARY IN ('memory.connected','memory.unavailable','memory.recall'))
-               OR (actor COLLATE BINARY='tool' AND kind COLLATE BINARY='memory.tool'))
+             AND ((actor COLLATE BINARY='runtime' AND kind COLLATE BINARY IN ('memory.connected','memory.unavailable','memory.recall','memory.write','memory.snapshot_sent'))
+               OR (actor COLLATE BINARY='tool' AND kind COLLATE BINARY IN ('memory.tool','memory.write')))
              ORDER BY seq"))
     }
 
@@ -63,6 +67,17 @@ impl MemoryUse {
                 self.hits += u64::from(matches!(outcome, "hits" | "partial"));
                 self.incomplete |= op == "unknown" || outcome == "unknown";
             }
+            "memory.snapshot_sent" if root => self.snapshot = outcome == "confirmed",
+            "memory.write" => match outcome {
+                "written" => {
+                    self.recorded += 1;
+                    self.task_saved |= root && op == "work_task" && data["kind"] == "task";
+                }
+                "queued" => self.queued += 1,
+                "refused" => self.refused += 1,
+                "unknown" => self.incomplete = true,
+                _ => {}
+            },
             "memory.tool" => match (op, outcome) {
                 ("search", "read") => self.searches += 1,
                 ("read", "read") => self.reads += 1,
@@ -228,6 +243,7 @@ fn labels(kind: &str, data: &Value) -> (&'static str, &'static str) {
                     "log",
                     "write",
                     "update_entry",
+                    "work_task",
                     "claim",
                     "release",
                     "cache_put",

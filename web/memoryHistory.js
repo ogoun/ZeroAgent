@@ -4,7 +4,7 @@ css.rel='stylesheet';
 css.href='./memoryHistory.css';
 document.head.append(css);
 
-window.memoryHistory=(post,data,add,parent)=>{
+window.memoryHistory=(post,data,add,parent,sources)=>{
   if(parent?!parent.isConnected||!parent.closest('dialog[open]'):document.querySelector('dialog[open]'))return;
   const d=add(document.body,'dialog','','palette zam mh');
   d.setAttribute('aria-label','История памяти');
@@ -43,6 +43,7 @@ window.memoryHistory=(post,data,add,parent)=>{
         link.href=u.href;
         link.target='_blank';
         link.rel='noopener noreferrer';
+        window.projectNav?.sourceLinks(id,u,sources);
       }
     }
     for(const [button,key] of filters){

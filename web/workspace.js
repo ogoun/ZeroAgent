@@ -1,15 +1,15 @@
 // Project views share a modal and follow the current session event.
 function add(parent,tag,text='',cls=''){
   const node=document.createElement(tag);
-  if(cls)node.className=cls;
-  if(text)node.textContent=text;
+  node.className=cls;
+  node.textContent=text;
   parent.append(node);
   return node;
 }
 function button(parent,text,title,action,cls=''){
   const node=add(parent,'button',text,cls);
   node.type='button';
-  if(title){node.setAttribute('aria-label',title);node.title=title}
+  if(title){node.ariaLabel=title;node.title=title}
   node.onclick=action;
   return node;
 }
@@ -41,7 +41,7 @@ function mark(parent,row){
   const kind=row.dir?'folder':image(row.name)?'picture':movie(row.name)?'movie':db(row.name)?'db':'doc';
   const label={folder:'',picture:'IMG',movie:'▶',db:'DB',doc:row.name.includes('.')?row.name.split('.').pop().slice(0,4).toUpperCase():'TXT'};
   const node=add(parent,'span',label[kind],'fx-icon '+kind);
-  node.setAttribute('aria-hidden','true');
+  node.ariaHidden='true';
   return node;
 }
 function filter(parent,label){
@@ -49,17 +49,17 @@ function filter(parent,label){
   input.type='search';
   input.autocomplete='off';
   input.placeholder=label;
-  input.setAttribute('aria-label',label);
+  input.ariaLabel=label;
   return input;
 }
 
 window.workspace=(currentId,request,view,act,loadModule,attach,activity)=>{
   if(document.querySelector('dialog[open]'))return;
   const dialog=add(document.body,'dialog','','explorer');
-  dialog.setAttribute('aria-label','Проект');
+  dialog.ariaLabel='Проект';
   const top=add(dialog,'div','','fx-top');
   const tabs=add(top,'div','','fx-tabs');
-  const labels={files:'Файлы',checkpoints:'Контрольные точки',checks:'Команды',migrations:'База данных'};
+  const labels={files:'Файлы',results:'Результаты',checkpoints:'Контрольные точки',checks:'Команды',migrations:'База данных'};
   for(const [key,label] of Object.entries(labels)){
     const tab=button(tabs,label,'',()=>show(key));
     tab.dataset.tab=key;
@@ -194,6 +194,10 @@ window.workspace=(currentId,request,view,act,loadModule,attach,activity)=>{
     if(view==='files' && previous)return preview(previous.row,true);
     if(target)return browse(up(target.path),null,target);
     if(view==='files')return browse(folder);
+    if(view==='results'){
+      const {signal}=session;
+      return loadModule(view).then(m=>signal.aborted||m.library(body,{current:currentId,request,load:loadModule,signal}),()=>signal.aborted||failure());
+    }
     picking=false;
     if(view!=='migrations')return records();
     migrations();

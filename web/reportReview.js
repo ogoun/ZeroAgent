@@ -3,14 +3,15 @@ window.reportReview=({id,request,state,root:report,el,button,answer,activity})=>
   el(report,'p',state.url+' · '+state.binding[1]);
   const name=el(el(report,'label','Заголовок отчёта'),'input');
   name.maxLength=200;
-  name.value='Итоги работы';
+  name.value=answer.title?[...answer.title].slice(0,200).join(''):'Итоги работы';
   const body=el(el(report,'label','Текст отчёта'),'textarea');
   body.rows=8;body.spellcheck=false;body.value=answer.text;
-  el(report,'p','Проверьте текст на секреты. Вложения не отправляются. Сохранённый отчёт нельзя изменить.');
+  const artifacts=answer.artifacts||[];
+  el(report,'p',artifacts.length?'Проверьте текст и выбранные файлы на секреты. Сохранённый отчёт нельзя изменить.':'Проверьте текст на секреты. Вложения не отправляются. Сохранённый отчёт нельзя изменить.');
   const label=el(report,'label','','remember');
   const confirm=el(label,'input');
   confirm.type='checkbox';
-  label.append('Текст проверен, разрешаю сохранить отчёт');
+  label.append(artifacts.length?'Текст и файлы проверены, разрешаю сохранить отчёт':'Текст проверен, разрешаю сохранить отчёт');
   const warning=el(report,'p','','warn');
   warning.setAttribute('role','alert');
   const submit=button(report,'Сохранить отчёт',async()=>{
@@ -19,7 +20,7 @@ window.reportReview=({id,request,state,root:report,el,button,answer,activity})=>
     for(const field of [name,body,confirm,submit])field.disabled=true;
     try{
       const result=await request({id,confirm:true,solution:state.binding[0],server:state.url,
-        title:name.value.trim(),body:body.value},undefined,'report');
+        title:name.value.trim(),body:body.value,...(artifacts.length?{artifacts}:{})},undefined,'report');
       if(!result.id)throw Error();
       report.replaceChildren();
       el(report,'summary','p:'+result.id);

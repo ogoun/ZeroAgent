@@ -35,6 +35,9 @@ enum Action {
     Status,
     Preview,
     Download,
+    Artifacts,
+    Artifact,
+    ArtifactMeta,
     Proof,
     Thumbnail,
     History,
@@ -68,11 +71,11 @@ fn reply(data: Value) -> Response {
         .into_response()
 }
 
-fn relative(path: &str) -> bool {
+pub(super) fn relative(path: &str) -> bool {
     !path.contains('\\') && visible(path)
 }
 
-fn checked(roots: &Roots, name: &str) -> Option<ResolvedPath> {
+pub(super) fn checked(roots: &Roots, name: &str) -> Option<ResolvedPath> {
     let lex = paths::classify(&roots.project, name).ok()?;
     let p = paths::resolve(roots, &lex, Access::Read).ok()?;
     (p.inside && !p.protected && p.path == lex.as_path() && !paths::protected_place(roots, &p.path))
@@ -155,7 +158,7 @@ fn list(
 
 // Never derive a response type just from the extension. No HTML, SVG or arbitrary
 // user-supplied bytes are served as active content by this endpoint.
-fn media(ext: &str, data: &[u8]) -> Option<&'static str> {
+pub(super) fn media(ext: &str, data: &[u8]) -> Option<&'static str> {
     match ext {
         "png" if data.starts_with(b"\x89PNG\r\n\x1a\n") => Some("image/png"),
         "jpg" | "jpeg" if data.starts_with(&[255, 216, 255]) => Some("image/jpeg"),
@@ -303,6 +306,43 @@ fn browse(
     let roots = crate::home::with_user_home(Roots::canonical(project, home).ok()?).ok()?;
     let (cfg, _, _) = settings::base(home)?;
     let secrets = StoreSecrets::unrevealed(&cfg, token.as_ref());
+    if matches!(
+        req.action,
+        Action::Artifacts | Action::Artifact | Action::ArtifactMeta
+    ) {
+        let key = req.reference.as_deref().unwrap_or("0");
+        if req.action == Action::Artifacts {
+            let offset = key.parse().ok()?;
+            let mut rows = super::results::list(home, project, None, offset).ok()?;
+            let mask = secrets.masker();
+            for row in &mut rows {
+                row.path = mask.mask(&row.path).into_owned();
+                row.title = mask.mask(&row.title).into_owned();
+            }
+            return Some(reply(
+                json!({"items":rows,"more":rows.len()==super::results::PAGE}),
+            ));
+        }
+        if req.action == Action::ArtifactMeta {
+            let mut row = super::results::metadata(home, project, key).ok()?;
+            row.path = secrets.masker().mask(&row.path).into_owned();
+            row.title = secrets.masker().mask(&row.title).into_owned();
+            return Some(reply(json!(row)));
+        }
+        let (_, bytes) = super::results::read(home, project, key, &secrets).ok()?;
+        return Some(
+            (
+                [
+                    (header::CONTENT_TYPE, "application/octet-stream"),
+                    (header::CONTENT_DISPOSITION, "attachment"),
+                    (header::CACHE_CONTROL, "private, no-store"),
+                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                ],
+                bytes,
+            )
+                .into_response(),
+        );
+    }
     if req.action == Action::Find {
         return Some(find_files(&roots, &secrets, &req.path));
     }
@@ -546,7 +586,13 @@ pub(super) async fn show(
     if req.reference.is_some()
         && !matches!(
             req.action,
-            Action::References | Action::Compare | Action::GitCompare | Action::Proof
+            Action::References
+                | Action::Compare
+                | Action::GitCompare
+                | Action::Proof
+                | Action::Artifacts
+                | Action::Artifact
+                | Action::ArtifactMeta
         )
     {
         return Err(Code::BAD_REQUEST);
@@ -554,7 +600,15 @@ pub(super) async fn show(
     let id = req.id;
     let current = || app.session.workspace_project(id).ok_or(Code::CONFLICT);
     let (home, project) = current()?;
-    if matches!(req.action, Action::Outside | Action::Checks | Action::Proof) {
+    if matches!(
+        req.action,
+        Action::Outside
+            | Action::Checks
+            | Action::Proof
+            | Action::Artifacts
+            | Action::Artifact
+            | Action::ArtifactMeta
+    ) {
         if !req.path.is_empty() {
             return Err(Code::BAD_REQUEST);
         }

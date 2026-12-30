@@ -545,7 +545,7 @@ async fn save_review(
     if !review.confirm || !current() {
         return Err(Code::CONFLICT);
     }
-    let upload = review.save(&profile.home, &path, current, destination);
+    let upload = review.save(&profile.home, &path, current, destination, None);
     super::dialog::with_memory_profile(s, upload)
         .await
         .map(reply)

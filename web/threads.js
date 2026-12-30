@@ -84,7 +84,7 @@ export function threads(root,request,current,choose,forget,sheet){
       const select=put(row,'button',title(r));
       select.dataset.room=r.room;
       if(r.room===current())select.setAttribute('aria-current','page');
-      put(select,'small',[label[r.state],r.model].filter(Boolean).join(' · '));
+      put(select,'small',[label[r.state],r.since&&new Date(r.since).toLocaleString(),r.model].filter(Boolean).join(' · '));
       select.classList.toggle('attention',waiting(r));
       select.onclick=()=>{
         if(r.state==='saved')action({op:'open_thread',key:r.room});

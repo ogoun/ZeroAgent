@@ -68,19 +68,24 @@ test('two projects run together, keep models and drafts, and route attention and
     await expect(page.locator('.feed')).toContainText('Другие проекты работают');
     await tree.click();
     await expect(tree.locator('small')).toContainText('1');
+    await box.fill('Unsubmitted Alpha');
     await tree.click();
     await row(2).click();
     await expect(page.locator('#answer')).toBeVisible();
     await page.keyboard.press('Escape');
     await ready();
+    await expect(box).toHaveValue('');
+    await box.fill('Unsubmitted Bravo');
     await page.reload();
     await expect(page.locator('.path strong')).toHaveText('other');
     await expect(page.locator('.feed')).toContainText('Bravo ready');
     await expect(page.locator('.feed')).not.toContainText('Alpha ready');
+    await expect(box).toHaveValue('Unsubmitted Bravo');
     // Close just this conversation. A fresh worker has no in-memory state.
     await send(page,'/exit');
     await expect(page.locator('.path strong')).toHaveText('workspace');
     await ready();
+    await expect(box).toHaveValue('Unsubmitted Alpha');
     await tree.click();
     await row(2).click();
     await expect(page.locator('.path strong')).toHaveText('other');

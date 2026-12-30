@@ -53,7 +53,7 @@ test.describe('touch chat', () => {
       const reject=page.locator('.answer').getByRole('button',{name:'Нет (N)',exact:true});
       await expect(page.locator('#prompt')).toBeFocused();
       await within(reject,0,740);
-      await expect(page.locator('#prompt')).toHaveText('Требуется подтверждение');
+      await expect(page.locator('#prompt')).toHaveText(/^Требуется подтверждение · .*\d{1,2}:\d{2}/);
       await snap('approval');
       const reason=page.getByLabel('Причина отказа');
       await reason.fill('Файл нужен для сравнения');

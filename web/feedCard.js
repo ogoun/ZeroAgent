@@ -33,7 +33,8 @@ function price(c){
   const usd=c.known_usd, amount=usd>0&&usd<0.000001?'< 0,000001':usd.toLocaleString('ru-RU',{maximumFractionDigits:6});
   return (c.unpriced||c.metered<c.requests?'Известная часть · ':'Стоимость · ')+amount+' USD';
 }
-function brief(node,{run,status,issues,rest,facts,offline}){
+function brief(node,info){
+  const {run,status,issues,rest,facts,offline}=info;
   const f=facts||{}, c=f.cost;
   const m=f.memory;
   const attention=status!=='done'||issues.length||rest||!facts||f.incomplete||f.errors||f.limits||m?.reason==='unavailable'||m?.refused;
@@ -62,7 +63,7 @@ function brief(node,{run,status,issues,rest,facts,offline}){
     if(m.refused)stats.push('Отказы · '+m.refused);
     if(m.incomplete)stats.push('Неполные данные');
     add(node,'small',stats.filter(Boolean).join(' · '));
-    if(node.openSource&&run)add(node,'button','История памяти').onclick=()=>node.openSource({run,history:true});
+    window.projectNav.contextCard(node,info);
   }
   if(node.openSource&&f.edits){
     const links=add(node,'div');

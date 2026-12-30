@@ -3,7 +3,7 @@ const link = location.hash.slice(1);
 if (location.hash) history.replaceState(null, '', '/');
 
 // A new process on the same port must always start with its own invitation.
-const instance = document.documentElement.dataset.bfg;
+export const instance = document.documentElement.dataset.bfg;
 export const remote=document.documentElement.dataset.relay;
 let proof=remote||'';
 export const hasLink = !instance && /^[\da-f]{64}$/.test(link);

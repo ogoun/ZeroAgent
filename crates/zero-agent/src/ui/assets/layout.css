@@ -84,7 +84,7 @@ dialog:is(.palette,.peers,.artifact-dialog,.timeline)[open]>:first-child:is(head
   .shell .composer .tools :is(select,button){padding-inline:5px;font-size:13px}
   .shell .composer .tools select{padding-inline:3px}
   .shell .composer .tools:not(.steering){grid-template-columns:repeat(4,minmax(0,1fr))}
-  .shell .composer .tools:not(.steering) :is(select,.model,button:first-child){grid-column:span 2;width:100%}
+  .shell .composer .tools:not(.steering) :is(.mode,.model,button:first-child){grid-column:span 2;width:100%}
   .shell .composer .tools .submit{font-size:22px;width:100%}
   .workspace footer>.controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
   .workspace footer>.controls button{padding:6px}

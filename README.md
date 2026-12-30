@@ -469,6 +469,14 @@ Changing the general chat model keeps messages on screen and leaves the project 
 
 ### Follow a running task in the browser
 
+**Find a task that needs you.** Expand the project and its conversations. The waiting indicator includes a time. Open the conversation to answer. Use **?** by the mode selector to see which permissions apply to this task and how to save a project default. Node and group permissions still apply.
+
+**Keep a draft.** The browser saves text as you type. Use **Ctrl+S** to put a draft aside. After a reload, open the same conversation in the same instance and browser profile. Through Relay, drafts stay in the current tab. Select **Drafts** below the input to turn off storage and clear saved text for this agent. Reattach files yourself. Reloading never submits a draft or an approval.
+
+**Check the model.** If the model fails its check before work starts, use **Check again** or choose a different model. Checking availability leaves the request unsent. Review it before sending again.
+
+**Review memory.** Expand the memory details to see up to 20 records selected automatically for context. Open **Memory history** for links to accessible records. Inclusion in context does not establish that the answer cited a record. Confirmed writes and queued writes appear separately.
+
 Open **Projects → All projects** and select **×** beside a project to remove it from this profile's list. Confirm the folder shown. When a task is running, wait for it to finish first. Files, history, schedules and ZeroAIMemory data stay intact. Use **Add folder** to list it again.
 
 On a phone or tablet, use the same controls locally and through Relay. During a task, the approval mode and plan stay together, with queue and send actions below on narrow screens. If you lose the delivery confirmation for a clarification, keep the same tab open and resend the unchanged text to the same task using the same button. The agent checks the original delivery while the task is active. Editing the message or reloading the page creates a new request. Approvals are never replayed automatically.
@@ -859,6 +867,22 @@ On Windows with a local OCR language installed, ZeroAgent can cross-check an iso
 For a scan already indexed by ZeroAIMemory with OCR enabled, try “Find the scan containing ‘dispatch’ in this project's attachments. Read page 1 and tell me the shipment number.” If a search misses a word, try another distinctive word from the scan or give the document ID `d:…` and page number. PaddleOCR can confuse similar letters in different alphabets.
 
 Memory returns the page text. To check colors, diagram labels or layout, attach the original image or give its project path. You can use both sources in a single request. For example, “Find the scan containing ‘dispatch’ in memory and read the shipment number on page 1. Open ‘Scans/Invoice.png’ and tell me the color of the stamp.”
+
+## Show results in chat and save a report
+
+Open a trusted project in `bfg ui`. In a project conversation, try these messages in order.
+
+1. “Use the numeric columns of data.csv to compute a 2D t-SNE projection. Show me a labeled PNG and a CSV with the point IDs and coordinates. Explain the parameters.”
+2. “Save that plot and the coordinates with your explanation in a ZeroAIMemory report.”
+3. “Show the first version of the plot again. Save a copy as plots/first.png.”
+
+The project needs the tools for the calculation and an existing destination directory for a copy. The agent can show project files with `show_artifact`, find earlier versions with `list_artifacts` and restore a copy with `restore_artifact`. Open **Active project → Results** (`/results`) to find outputs from other conversations in this project. A card holds a snapshot under `ZA_HOME/results` even if the original changes. **Download** saves it on the device running the browser. **Save to project** creates a file under a new name on the computer running bfg.
+
+- Zoom images, play browser-supported audio and video, or page through a PDF. HTML previews isolate scripts. Other files offer metadata and a download.
+- Filter and sort a CSV, TSV, XLSX, JSON or JSONL table, or plot two numeric columns and select a point. The table preview reads files up to 16 MiB and limits displayed rows and columns. To keep a chart in a report, ask the agent to create an image too.
+- With web access enabled, `web_media` can display a permitted public file at a direct HTTPS URL. Ask the agent to collect source images in Results and display only the finished collage (`display=false` on the inputs). The web download limit applies (5 MiB by default for images, audio and video). For hosted players, streams and larger media, ask for a source link. General chat can search the web. Use a project conversation for saved results.
+
+Each result can be up to 64 MiB. For a permanent report, connect the project to ZeroAIMemory with full access. Ask the agent to save the selected versions (`publish_artifacts`) and review the request, or choose **Add to report** on a card or a selection in **Results**. Check the text and all attachments before confirming. The report embeds PNG, JPEG, GIF, WebP and SVG images and links to the other attached files. You can select up to 64 files totaling up to 200 MiB, subject to server limits.
 
 ## Work with a project
 

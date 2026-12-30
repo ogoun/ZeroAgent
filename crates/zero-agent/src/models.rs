@@ -269,6 +269,37 @@ pub async fn cmd_models(home: &Path, json: bool) -> Result<ExitCode, CommandErro
 /// эндпоинта раскрывается из Vault памяти без сессии и без ожидания (D143): Vault
 /// заблокирован — `inactive` «ждёт Vault памяти».
 pub async fn cmd_probe(home: &Path, id: &str, json: bool) -> Result<ExitCode, CommandError> {
+    let (id, state, defaults) = probe_profile(home, id).await?;
+    if json {
+        let mut data = probe_json(&id, &state);
+        if let Some(plan) = defaults {
+            data["run_defaults"] = serde_json::to_value(plan)?;
+        }
+        println!("{}", serde_json::to_string_pretty(&data)?);
+    } else {
+        print!("{}", render_probe(&id, &state));
+        if let Some(plan) = defaults {
+            println!("{}", plan.render());
+        }
+    }
+    Ok(match state {
+        EndpointState::Ready(_) => ExitCode::SUCCESS,
+        _ => ExitCode::FAILURE,
+    })
+}
+
+// A UI retry probes only the selected profile. No task, prompt or provider diagnostic is returned.
+pub(crate) async fn probe_ready(home: &Path, id: &str) -> bool {
+    matches!(
+        probe_profile(home, id).await,
+        Ok((_, EndpointState::Ready(_), _))
+    )
+}
+
+async fn probe_profile(
+    home: &Path,
+    id: &str,
+) -> Result<(EndpointId, EndpointState, Option<RunDefaults>), CommandError> {
     let cfg = load_config(home)?;
     let models = models_of(&cfg).ok_or(CommandError::NoModels)?;
     let id = EndpointId(id.to_owned());
@@ -290,22 +321,7 @@ pub async fn cmd_probe(home: &Path, id: &str, json: bool) -> Result<ExitCode, Co
         )),
         _ => None,
     };
-    if json {
-        let mut data = probe_json(&id, &state);
-        if let Some(plan) = defaults {
-            data["run_defaults"] = serde_json::to_value(plan)?;
-        }
-        println!("{}", serde_json::to_string_pretty(&data)?);
-    } else {
-        print!("{}", render_probe(&id, &state));
-        if let Some(plan) = defaults {
-            println!("{}", plan.render());
-        }
-    }
-    Ok(match state {
-        EndpointState::Ready(_) => ExitCode::SUCCESS,
-        _ => ExitCode::FAILURE,
-    })
+    Ok((id, state, defaults))
 }
 
 /// Новый run без --tier. Коннектор переводит режим в возможности модели позднее.
@@ -557,10 +573,10 @@ async fn ask_with(
         return Err(SelectError::Unknown(id).into());
     };
     if !matches!(view.state.as_str(), "ready" | "open") {
-        eprintln!(
+        crate::ui::dialog::model_unavailable(format_args!(
             "bfg: модель {id} не готова: {}",
             state_text(&view, Some(PROBE_WAIT))
-        );
+        ));
         return Ok(ExitCode::FAILURE);
     }
     if !check_images(cfg, g, &id, attachment, None) {

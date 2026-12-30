@@ -61,8 +61,15 @@ pub(super) async fn reopen_chat(
                 "Последний диалог проекта · /new начнёт новый"
             );
         }
-        for (user, answer) in turns {
+        let thread = crate::ui::dialog::thread_id().unwrap_or_default();
+        let results =
+            crate::ui::results::placements(home, project, &thread, &turns).unwrap_or_default();
+        for (run, user, answer) in turns {
             crate::ui::dialog::output("accepted", format_args!("{user}"));
+            for id in results.get(&run.to_string()).into_iter().flatten() {
+                let event = json!({"id":id,"run":run});
+                crate::ui::dialog::output("artifact", format_args!("{event}"));
+            }
             crate::ui::dialog::output("delta", format_args!("{answer}"));
         }
     }

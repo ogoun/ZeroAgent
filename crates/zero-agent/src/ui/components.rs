@@ -59,6 +59,8 @@ fn chapter(topic: &str) -> Option<&'static str> {
 }
 
 pub(crate) struct Runtime {
+    pub media_gateway: Option<Arc<za_web::WebGateway>>,
+    pub frozen: Option<std::collections::BTreeSet<String>>,
     pub gateway: Arc<Gateway>,
     pub primary: Option<EndpointId>,
     pub helper: Option<EndpointId>,
@@ -127,6 +129,9 @@ impl Runtime {
         allow_schedules: bool,
     ) {
         let schedules = allow_schedules && self.trusted && !self.isolated;
+        if self.trusted && !self.isolated {
+            super::results::register(tools, home, store, &self);
+        }
         if schedules {
             crate::schedule::assistant::register(tools, home, store, &self, web);
         }

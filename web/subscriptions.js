@@ -87,6 +87,17 @@ async function setup(d,id,request,act){
     });
     if(!state.ready)el(actions,'p',errors.env);
     if(!state.codex||!state.zam)el(actions,'p','Установите и добавьте в PATH, затем перезапустите bfg — '+[!state.codex&&'codex',!state.zam&&'zam'].filter(Boolean).join(', '));
+    if(!state.codex||!state.zam){
+      if(!state.codex){
+        el(actions,'p','Установите Node.js с npm, затем в терминале выполните');
+        el(actions,'pre','npm install -g @openai/codex');
+      }
+      if(!state.zam){
+        el(actions,'p','В ZeroAIMemory откройте «Подключение агента» и скопируйте команду установки zam для компьютера с bfg.');
+        el(actions,'pre',state.platform==='windows'?'Get-Command zam':'command -v zam');
+      }
+      el(actions,'button','Проверить снова').onclick=()=>run(async()=>show(await post('status')));
+    }
     if(!state.ready||!state.codex||!state.zam)return;
     const row=el(actions,'nav','','prefs-actions');
     const login=el(row,'button',state.signed?'Войти заново':'Войти в ChatGPT',state.signed?'':'primary');

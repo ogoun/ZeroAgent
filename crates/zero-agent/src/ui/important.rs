@@ -26,6 +26,7 @@ pub(crate) async fn show(
     status: RunStatus,
     finish: Option<&FinishArgs>,
     masker: &SecretMasker,
+    memory: Option<&za_memory::ZamMemory>,
 ) {
     let dir = store.journal_directory().to_owned();
     let facts = tokio::task::spawn_blocking(move || za_store::progress::important(&dir, run))
@@ -37,7 +38,8 @@ pub(crate) async fn show(
     let offline = facts.as_ref().and_then(|f| {
         (f.memory.level == Some("L0")).then(|| crate::inspect::l0_label(f.memory.reason))
     });
-    let row = json!({"run":run,"status":status,"facts":facts,"issues":issues,"rest":rest,"offline":offline});
+    let sources = memory.map(|m| m.context_sources(run)).unwrap_or_default();
+    let row = json!({"run":run,"sources":sources,"solution":memory.and_then(|m|m.solution_guid()),"status":status,"facts":facts,"issues":issues,"rest":rest,"offline":offline});
     super::dialog::output("brief", format_args!("{row}"));
 }
 

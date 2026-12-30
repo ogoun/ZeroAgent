@@ -15,8 +15,11 @@ export async function media(page,cwd){
     rec.ondataavailable=e=>chunks.push(e.data);
     const stopped=new Promise(ok=>rec.onstop=ok);
     rec.start();
-    ctx.fillRect(98,18,4,50);
-    await new Promise(ok=>setTimeout(ok,350));
+    // More than one frame so the player can start before reaching the end.
+    for(let i=0;i<5;i++){
+      ctx.fillRect(98+i*4,18,4,50);
+      await new Promise(ok=>setTimeout(ok,105));
+    }
     rec.stop();await stopped;
     stream.getTracks().forEach(track=>track.stop());
     return [canvas.toDataURL().split(',')[1],Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()))];

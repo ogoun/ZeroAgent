@@ -14,7 +14,7 @@ window.memory=async (id,request,view,act,loadModule)=>{
     const el=document.createElement(tag);
     el.className=cls;el.textContent=text;parent.append(el);return el;
   }
-  if(history)return (await loadModule('memoryHistory'))(post,state,add,view.parent);
+  if(history)return (await loadModule('memoryHistory'))(post,state,add,view.parent,view.sources);
   const d=add(document.body,'dialog','','palette zam');
   d.setAttribute('aria-label',queue?'Очередь памяти':project?'Решение проекта':'Подключение ZeroAIMemory');
   const top=add(d,'header');

@@ -12,6 +12,7 @@
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "acorn": "8.19.0",
     "magic-string": "1.4.3",
+    "pdfjs-dist": "6.4.299",
     "svelte": "5.57.2",
     "vite": "8.3.8"
   }

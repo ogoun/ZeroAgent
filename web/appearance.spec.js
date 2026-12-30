@@ -122,17 +122,23 @@ test('a browser restart can restore the running UI but cookie removal ends acces
     await first.getByLabel('One-time code').fill(code);
     await first.getByText('Connect →').click();
     await expect(first.locator('.badge')).toHaveText('Ready to work');
+    const composer=first.locator('.composer textarea');
+    await composer.fill('Draft kept in the original browser');
+    await composer.press('Control+s');
+    await composer.fill('Continue after restart');
     await context.close();
     context=await launch();
     const next=await context.newPage();
     await next.goto(url.origin);
     await expect(next.locator('.badge')).toHaveText('Ready to work');
+    await expect(next.locator('.composer textarea')).toHaveValue('Continue after restart');
+    await expect(next.locator('.drafts')).toContainText('Draft kept in the original browser');
     await next.close();
     await context.clearCookies();
     const unpaired=await context.newPage();
     await unpaired.goto(url.href);
     await expect(unpaired.getByRole('heading',{name:'Sign in to project'})).toBeVisible();
-    await expect(unpaired.locator('#pin,.feed')).toHaveCount(0);
+    await expect(unpaired.locator('#pin,.feed,.drafts,.composer textarea')).toHaveCount(0);
   } finally {
     if(proc.exitCode===null)proc.kill();
     await exit;
@@ -190,7 +196,7 @@ test('English is the default, manual themes persist, locale changes preserve acc
     await page.setViewportSize({width:1280,height:840});
     await expect(page.getByLabel('Задача',{exact:true})).toBeVisible();
     const projectMemory=page.locator('button[title="/memory project"]');
-    await expect(projectMemory).toHaveAccessibleName('Подключить ZeroAgentMemory');
+    await expect(projectMemory).toHaveAccessibleName('Подключить ZeroAIMemory');
     await open();
     await dialog.getByLabel('Тема').selectOption('light');
     await dialog.getByLabel('Language / Язык').selectOption('en');
@@ -200,9 +206,9 @@ test('English is the default, manual themes persist, locale changes preserve acc
     await expect(html).toHaveAttribute('lang','en');
     await expect(html).toHaveAttribute('data-theme','light');
     await expect(page.getByLabel('Task',{exact:true})).toBeVisible();
-    await expect(projectMemory).toHaveAccessibleName('Connect ZeroAgentMemory');
+    await expect(projectMemory).toHaveAccessibleName('Connect ZeroAIMemory');
     await projectMemory.click();
-    const memory=page.getByRole('dialog',{name:'Connect ZeroAgentMemory'});
+    const memory=page.getByRole('dialog',{name:'Connect ZeroAIMemory'});
     await expect(memory.getByRole('button',{name:'Connect server'})).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(memory).toHaveCount(0);

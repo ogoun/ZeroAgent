@@ -214,6 +214,39 @@ impl ZamClient {
         self.json_reply(req.json(body), deadline).await
     }
 
+    /// One reviewed report with selected, immutable files. Same idempotency
+    /// semantics as JSON reports. Boundary randomness is outside the key.
+    pub async fn send_report_files(
+        &self,
+        solution: &str,
+        key: &str,
+        boundary: &str,
+        body: Vec<u8>,
+    ) -> Result<(u16, Value), ZamError> {
+        if !crate::scope::is_guid(solution) {
+            return Err(bad_header("solution"));
+        }
+        let req = self
+            .request(
+                Method::POST,
+                &format!("/api/v1/spaces/{solution}/entries"),
+                &Ctx::default(),
+                true,
+                JSON,
+            )?
+            .header(
+                CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .header(
+                IDEMPOTENCY_HEADER,
+                HeaderValue::from_str(key).map_err(|_| bad_header("Idempotency-Key"))?,
+            )
+            .body(body);
+        self.json_reply(req, Instant::now() + Duration::from_secs(45))
+            .await
+    }
+
     /// Явная публикация проверенного документа. Multipart собирает document.
     pub(crate) async fn attach_document(
         &self,

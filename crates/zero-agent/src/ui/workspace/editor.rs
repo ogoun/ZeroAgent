@@ -1,4 +1,4 @@
-//! Manual replacement of an existing local text file from a paired, idle page.
+//! Manual text replacement or an exclusive new copy of a pinned result from a paired, idle page.
 use super::{
     Code, HeaderMap, Response, Shared, State, StoreSecrets, check, checked, relative, reply,
     settings,
@@ -24,6 +24,7 @@ struct Save {
     id: u64,
     path: String,
     revision: String,
+    artifact: Option<String>,
     text: String,
     confirm: bool,
 }
@@ -60,7 +61,18 @@ pub(in crate::ui) async fn save(
 ) -> Result<Response, Code> {
     check(&app, &headers)?;
     let req: Save = serde_json::from_str(&input).map_err(|_| Code::BAD_REQUEST)?;
-    if !req.confirm || !relative(&req.path) || !plain(&req.text) || req.revision.len() != 64 {
+    let valid = match &req.artifact {
+        Some(id) => {
+            id.len() == 32
+                && req.text.is_empty()
+                && req.revision.is_empty()
+                && revision(req.id, &req.path, "").is_some()
+                && req.path.len() <= 1024
+                && !req.path.chars().any(za_core::text::hidden_char)
+        }
+        None => req.revision.len() == 64 && plain(&req.text),
+    };
+    if !req.confirm || !relative(&req.path) || !valid {
         return Err(Code::BAD_REQUEST);
     }
     let (home, project) = app.session.current_project(req.id).ok_or(Code::CONFLICT)?;
@@ -119,7 +131,8 @@ async fn write(
         || !p.inside
         || checked(&roots, name).ok_or(DENIED)?.path != p.path
         || mask.mask(name) != *name
-        || !paths::stat_checked(&p).is_ok_and(|m| m.is_file() && !m.permissions().readonly())
+        || req.artifact.is_none()
+            && !paths::stat_checked(&p).is_ok_and(|m| m.is_file() && !m.permissions().readonly())
     {
         return Err(DENIED);
     }
@@ -150,6 +163,25 @@ async fn write(
         Decision::Allow | Decision::Ask { .. }
     ) {
         return Err(DENIED);
+    }
+    if let Some(id) = &req.artifact {
+        let (row, bytes) =
+            crate::ui::results::read(home, project, id, &secrets).map_err(|_| DENIED)?;
+        if Path::new(&row.path).extension() != Path::new(name).extension() {
+            return Err(DENIED);
+        }
+        let now = trust::trust_check(&reader, project)
+            .await
+            .map_err(|_| DENIED)?;
+        if !now.trusted || now.set != trust || settings::base(home).ok_or(DENIED)?.1 != src {
+            return Err(DENIED);
+        }
+        use std::io::Write;
+        let mut file = paths::create_new_checked(&p).map_err(|_| "exists")?;
+        file.write_all(&bytes)
+            .and_then(|()| file.sync_all())
+            .map_err(|_| "write")?;
+        return Ok(String::new());
     }
     let f = paths::open_checked(&p, false).map_err(|_| STALE)?;
     if !paths::single_link(&f).map_err(|_| DENIED)? {

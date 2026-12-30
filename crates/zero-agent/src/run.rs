@@ -765,6 +765,7 @@ async fn prepare(
 /// Подключения run R1-C2 (задача 14): веб-инструменты, извлекатель, каталог скиллов и
 /// что из этого пишется в `policy.loaded`.
 struct Wiring {
+    media_gateway: Option<Arc<za_web::WebGateway>>,
     tracker: Arc<ReadTracker>,
     web: Vec<Arc<dyn Tool>>,
     extractor: Option<Arc<dyn Extractor>>,
@@ -915,6 +916,7 @@ async fn wire(
     let (extractor, web_extractor) = extractors(std::env::current_exe(), project, run);
     let web_disabled = crate::web::web_disabled(cfg, prep.project_cfg.as_ref());
     let mut web = Vec::new();
+    let mut media_gateway = None;
     if web_disabled.is_none() {
         let mut gw = gateway(cfg, hooks)?;
         let frozen_search = snapshot.and_then(|snap| {
@@ -955,7 +957,9 @@ async fn wire(
             });
             gw = gw.with_search_storage(home.join("search"), index);
         }
-        web = crate::web::web_tools(&Arc::new(gw), web_extractor, &cfg.web);
+        let gw = Arc::new(gw);
+        web = crate::web::web_tools(&gw, web_extractor, &cfg.web);
+        media_gateway = Some(gw);
         if let Some(names) = allowed {
             web.retain(|t| names.contains(&t.spec().schema.name));
         }
@@ -1023,6 +1027,7 @@ async fn wire(
         withdrawn.push(off);
     }
     Ok(Wiring {
+        media_gateway,
         tracker: ReadTracker::new(),
         web,
         extractor,
@@ -2040,10 +2045,10 @@ async fn launch(
             };
             if !matches!(view.state.as_str(), "ready" | "open") {
                 // Новый run к неготовому эндпоинту не создаётся (как `ask`).
-                eprintln!(
+                crate::ui::dialog::model_unavailable(format_args!(
                     "bfg: модель {endpoint} не готова: {}",
                     state_text(&view, Some(PROBE_WAIT))
-                );
+                ));
                 return Ok(ExitCode::from(EXIT_ERROR));
             }
             if !crate::models::check_images(
@@ -2429,6 +2434,8 @@ async fn launch(
             {
                 crate::ui::components::Runtime {
                     gateway: gateway.clone(),
+                    media_gateway: wiring.media_gateway.clone(),
+                    frozen: None,
                     primary: Some(endpoint.clone()),
                     helper: helper.as_ref().map(|h| h.id.clone()),
                     memory: recall
@@ -2647,7 +2654,11 @@ async fn launch(
                 &bus,
                 fut,
                 &ctl,
-                Printer::new(masker.clone(), args.final_only),
+                Printer::new(
+                    masker.clone(),
+                    args.final_only,
+                    recall.as_ref().map(|r| r.port.clone()),
+                ),
                 dialog.as_deref(),
                 helper.as_ref(),
             );
@@ -2963,6 +2974,8 @@ async fn launch(
             if frozen_tools(&snap).contains(crate::ui::components::NAME) {
                 crate::ui::components::Runtime {
                     gateway: gateway.clone(),
+                    media_gateway: wiring.media_gateway.clone(),
+                    frozen: Some(frozen_tools(&snap)),
                     primary: endpoint.as_ref().or(saved_endpoint.as_ref()).cloned(),
                     helper: helper.as_ref().map(|h| h.id.clone()),
                     memory: recall
@@ -3075,7 +3088,11 @@ async fn launch(
                 &bus,
                 fut,
                 &ctl,
-                Printer::new(masker.clone(), args.final_only),
+                Printer::new(
+                    masker.clone(),
+                    args.final_only,
+                    recall.as_ref().map(|r| r.port.clone()),
+                ),
                 dialog.as_deref(),
                 helper.as_ref(),
             )
@@ -3290,6 +3307,7 @@ pub(crate) async fn report_sources(store: &ProjectStore, run: RunId, text: &str)
 /// после отставания — целиком.
 #[derive(Default)]
 pub(crate) struct Printer {
+    memory: Option<std::sync::Arc<za_memory::ZamMemory>>,
     active_calls: std::collections::HashMap<String, std::time::Instant>,
     final_only: bool,
     editor: bool,
@@ -3341,8 +3359,13 @@ impl Printer {
             || self.memory_review
     }
 
-    fn new(masker: SecretMasker, final_only: bool) -> Self {
+    fn new(
+        masker: SecretMasker,
+        final_only: bool,
+        memory: Option<std::sync::Arc<za_memory::ZamMemory>>,
+    ) -> Self {
         Self {
+            memory,
             final_only,
             masker,
             at_line_start: true,
@@ -3740,6 +3763,7 @@ pub(crate) async fn drive(
             *status,
             finish.as_ref(),
             &printer.masker,
+            printer.memory.as_deref(),
         )
         .await;
     }

@@ -288,6 +288,10 @@ impl Preferences {
 #[serde(untagged, deny_unknown_fields)]
 enum Request {
     Show(u64),
+    CheckModel {
+        id: u64,
+        check_model: bool,
+    },
     Reference {
         id: u64,
         reference: String,
@@ -500,6 +504,22 @@ pub(super) async fn show(
     let progress = matches!(request, Request::Progress { .. });
     let (id, save) = match request {
         Request::Show(id) => (id, None),
+        Request::CheckModel { id, check_model } => {
+            if !check_model || app.session.ready_id() != Some(id) {
+                return Err(Code::CONFLICT);
+            }
+            let choices = app.session.model_choices(id).ok_or(Code::CONFLICT)?;
+            let current = choices["rows"]
+                .as_array()
+                .and_then(|rows| rows.iter().find(|row| row["active"] == true))
+                .and_then(|row| row["id"].as_str())
+                .ok_or(Code::CONFLICT)?;
+            let ready = crate::models::probe_ready(&app.home, current).await;
+            if app.session.ready_id() != Some(id) {
+                return Err(Code::CONFLICT);
+            }
+            return Ok(response(json!({"ready": ready})));
+        }
         Request::Reference { id, reference } => {
             app.session.visible_project(id).ok_or(Code::CONFLICT)?;
             return Ok(response(match reference.as_str() {

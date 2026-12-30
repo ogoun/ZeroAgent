@@ -206,6 +206,8 @@ pub(crate) struct Review {
     server: String,
     title: String,
     body: String,
+    #[serde(default)]
+    artifacts: Vec<String>,
 }
 
 pub(crate) enum Destination {
@@ -213,18 +215,102 @@ pub(crate) enum Destination {
     AgentNote,
 }
 
+fn report_bundle(
+    home: &Path,
+    project: &Path,
+    ids: &[String],
+    data: &mut serde_json::Value,
+    secrets: &crate::secret::StoreSecrets,
+) -> Result<(String, Vec<u8>), RunError> {
+    let boundary = format!("bfg-{}", uuid::Uuid::now_v7());
+    let mut body = data["body"]
+        .as_str()
+        .ok_or(RunError::Recall(BAD))?
+        .to_owned();
+    let mut parts = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut total = 0;
+    for id in ids {
+        if id.len() != 32 || !seen.insert(id) {
+            return Err(RunError::Recall(BAD));
+        }
+        let (item, bytes) = crate::ui::results::read(home, project, id, secrets)
+            .map_err(|_| RunError::Recall(BAD))?;
+        total += item.size;
+        if total > MAX {
+            return Err(RunError::Recall(LIMIT));
+        }
+        let ext = Path::new(&item.path)
+            .extension()
+            .and_then(|s| s.to_str())
+            .filter(|s| {
+                !s.is_empty() && s.len() <= 16 && s.bytes().all(|b| b.is_ascii_alphanumeric())
+            })
+            .unwrap_or("bin")
+            .to_ascii_lowercase();
+        let image = if matches!(
+            ext.as_str(),
+            "png" | "jpeg" | "jpg" | "webp" | "gif" | "svg"
+        ) {
+            "!"
+        } else {
+            ""
+        };
+        let name = format!("result-{id}.{ext}");
+        let label = secrets
+            .masker()
+            .mask(&item.title)
+            .replace(['[', ']', '\\', '<', '>', '*', '_', '|', '`'], " ");
+        body.push_str(&format!("\n\n{image}[{label} · v{}]({name})", item.version));
+        parts.push((name, bytes));
+    }
+    data["body"] = serde_json::Value::String(body);
+    data.as_object_mut().unwrap().remove("kind");
+    let mut packet=format!("--{boundary}\r\nContent-Disposition: form-data; name=\"meta\"\r\nContent-Type: application/json\r\n\r\n{data}\r\n").into_bytes();
+    packet.reserve(total as usize + ids.len() * 256);
+    for (name, bytes) in parts {
+        write!(
+            packet,
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+        )?;
+        packet.extend_from_slice(&bytes);
+        packet.extend_from_slice(b"\r\n");
+    }
+    write!(packet, "--{boundary}--\r\n")?;
+    Ok((boundary, packet))
+}
+
 impl Review {
+    pub(crate) fn artifacts(args: serde_json::Value, solution: &str, base: &str) -> Option<Self> {
+        let ids: Vec<String> = serde_json::from_value(args.get("artifacts")?.clone()).ok()?;
+        if ids.is_empty() {
+            return None;
+        }
+        Some(Self {
+            id: 0,
+            confirm: true,
+            solution: solution.parse().ok()?,
+            server: base.trim_end_matches('/').into(),
+            title: args["title"].as_str()?.into(),
+            body: args["body"].as_str()?.into(),
+            artifacts: ids,
+        })
+    }
+
     pub(crate) async fn save(
         &self,
         home: &Path,
         project: &Path,
         current: impl Fn() -> bool,
         destination: Destination,
+        reader: Option<&za_store::ProjectStore>,
     ) -> Result<serde_json::Value, RunError> {
         use serde_json::json;
         let title = self.title.trim();
         let body = &self.body;
-        if !self.confirm
+        if self.artifacts.len() > 64
+            || (!self.artifacts.is_empty() && matches!(destination, Destination::AgentNote))
+            || !self.confirm
             || title.is_empty()
             || title.chars().count() > 200
             || title.chars().any(za_core::text::hidden_char)
@@ -241,7 +327,7 @@ impl Review {
             return Err(RunError::Recall(SECRET));
         }
         let project = canonical_project(project)?;
-        let (b, _) = writable(home, &project).await?;
+        let (b, _) = super::writable_with_reader(home, &project, reader).await?;
         let solution = self.solution.to_string();
         if b.solution.as_deref() != Some(&solution) || !current() {
             return Err(RunError::Recall(TRUST));
@@ -275,26 +361,50 @@ impl Review {
         if let Some(area) = &b.area {
             data["area"] = json!(area);
         }
+        let files = if self.artifacts.is_empty() {
+            None
+        } else {
+            let h = home.to_owned();
+            let p = project.clone();
+            let ids = self.artifacts.clone();
+            let token = memory_token_from_env();
+            let (meta, bundle) = tokio::task::spawn_blocking(move || {
+                let cfg = crate::config::load_config(&h).map_err(|_| RunError::Recall(TRUST))?;
+                let secrets = crate::secret::StoreSecrets::unrevealed(&cfg, token.as_ref());
+                let bundle = report_bundle(&h, &p, &ids, &mut data, &secrets)?;
+                Ok::<_, RunError>((data, bundle))
+            })
+            .await
+            .map_err(|_| RunError::Recall(FAILED))??;
+            data = meta;
+            Some(bundle)
+        };
         let mut hash = blake3::Hasher::new_derive_key("zero-agent reviewed report v1");
         hash.update(solution.as_bytes());
         hash.update(data.to_string().as_bytes());
         let key = hash.finalize().to_hex();
-        let (again, _) = writable(home, &project).await?;
+        let (again, _) = super::writable_with_reader(home, &project, reader).await?;
         if again.solution != b.solution || again.area != b.area || !current() {
             return Err(RunError::Recall(TRUST));
         }
-        let (_, reply) = client
-            .send_json(
-                axum::http::Method::POST,
-                &format!("/api/v1/spaces/{solution}/entries"),
-                &data,
-                &za_memory::Ctx::default(),
-                Some(key.as_str()),
-                None,
-                std::time::Duration::from_secs(15),
-            )
-            .await
-            .map_err(|_| RunError::Recall(FAILED))?;
+        let (_, reply) = if let Some((boundary, packet)) = files {
+            client
+                .send_report_files(&solution, key.as_str(), &boundary, packet)
+                .await
+        } else {
+            client
+                .send_json(
+                    axum::http::Method::POST,
+                    &format!("/api/v1/spaces/{solution}/entries"),
+                    &data,
+                    &za_memory::Ctx::default(),
+                    Some(key.as_str()),
+                    None,
+                    std::time::Duration::from_secs(15),
+                )
+                .await
+        }
+        .map_err(|_| RunError::Recall(FAILED))?;
         let (id, url) = report_link(&reply, base, &solution)?;
         Ok(json!({"id":id,"url":url}))
     }

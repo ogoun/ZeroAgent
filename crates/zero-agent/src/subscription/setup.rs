@@ -73,6 +73,7 @@ pub(crate) fn status(home: &Path) -> Result<Value, &'static str> {
     Ok(json!({
         "route":kind,"revision":route.as_ref().map_or("",|r|&r.revision),
         "ready":resolve(route.as_ref()).is_ok(),
+        "platform":std::env::consts::OS,
         "signed":profile(home,false).and_then(|d|tokens(&d)).is_ok(),
         "codex":Network::executable("codex").is_some(),"zam":Network::executable("zam").is_some()
     }))

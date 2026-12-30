@@ -811,7 +811,7 @@ test('project memory keeps the working directory, transfer draft, rights and per
   writeFileSync(book,'already here');
   const button=name=>page.getByRole('button',{name,exact:true});
   const modal=page.getByRole('dialog'),infoBar=page.locator('.info');
-  const connect='Подключить ZeroAgentMemory', settings='Настройки ZeroAgentMemory';
+  const connect='Подключить ZeroAIMemory', settings='Настройки ZeroAIMemory';
   const input=page.getByLabel('Задача',{exact:true}),question=page.locator('.answer');
   const confirm=async text=>{await expect(question).toContainText(text);await button('Да (y)').click()};
   let calls=0;
@@ -1025,7 +1025,7 @@ test('address edited in the UI, protected token, restart, no command or echo',as
     await page.goto(link);
     await page.getByLabel('Одноразовый код').fill(pin);
     await page.getByText('Подключиться →').click();
-    await expect(page.locator('button[title="/memory project"]')).toHaveText(/(Подключить|Настройки) ZeroAgentMemory/);
+    await expect(page.locator('button[title="/memory project"]')).toHaveText(/(Подключить|Настройки) ZeroAIMemory/);
     await expect(ready).toHaveText('Готов к работе');
   };
   const open=async()=>{
@@ -1553,7 +1553,7 @@ for(const limited of [false,true]){
         await ready();
         const menu=page.getByRole('button',{name:'Меню',exact:true});
         if(await menu.isVisible())await menu.click();
-        await page.getByRole('button',{name:'Настройки ZeroAgentMemory',exact:true}).click();
+        await page.getByRole('button',{name:'Настройки ZeroAIMemory',exact:true}).click();
         const status=page.locator('dialog.project-memory output[role="status"]').first();
         await expect(status).toContainText(limited?'Только чтение':'Полный доступ');
         await page.keyboard.press('Escape');

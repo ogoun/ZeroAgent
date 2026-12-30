@@ -4,7 +4,7 @@ import {expect, test} from '@playwright/test';
 import {spawn, spawnSync} from 'node:child_process';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdirSync, renameSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {isAbsolute, join} from 'node:path';
 import {withLocalModel} from './test-model.js';
@@ -57,14 +57,17 @@ async function isolatedMemory(info, run) {
       return api('health').then(()=>true,()=>false);
     }, {timeout:20000}).toBe(true);
     const session = await api('auth/login', {login:'admin',password});
-    auth = {Cookie:session.headers.get('set-cookie').split(';')[0], 'X-CSRF-Token':(await session.json()).csrf};
+    const {csrf}=await session.json();
+    auth = {Cookie:session.headers.get('set-cookie').split(';')[0], 'X-CSRF-Token':csrf};
     const token = (await (await api('auth/tokens', {name:'Loopback test',access:'rw'})).json()).plaintext;
     if (!token) throw Error('Missing fixture token');
+    const cookie=auth.Cookie;
+    const {user_id}=await (await api('auth/me')).json();
     auth = {Authorization:'Bearer '+token};
     const guid = randomUUID();
     const solution = await (await api('solutions', {agent_solution_id:guid,name:'Test'})).json();
     expect(solution.agent_solution_id).toBe(guid);
-    await run({api, path:'spaces/'+guid+'/entries', memory:{token, solution, address:url}});
+    await run({api,cookie,user_id, path:'spaces/'+guid+'/entries', memory:{token, solution, address:url}});
   } finally {
     if (server.exitCode === null) server.kill();
     await end;
@@ -113,6 +116,146 @@ function complete(res) {
   res.end('data: [DONE]\n\n');
 }
 
+
+test('real server: pinned charts survive changes, a new turn and a report in memory',async({page},info)=>{
+  test.setTimeout(90000);
+  await isolatedMemory(info,async({api,path,memory,cookie})=>{
+    const ids=[],calls=[];
+    let next;
+    await withLocalModel(page,info,(messages,res,tools)=>{
+      const names=tools.map(t=>t.function.name);
+      const last=messages.findLast(m=>m.role==='tool')||messages.at(-1);
+      if(next){
+        const {name,args}=next;
+        next=null;
+        if(!names.includes(name))throw Error('Missing '+name+' from '+names.join(','));
+        return {index:0,id:'case'+calls.length,type:'function',function:{name,arguments:JSON.stringify(args)}};
+      }
+      calls.push(last.content);
+      complete(res);
+    },async({ready,cwd})=>{
+      const input=page.getByLabel('Задача',{exact:true});
+      const send=async text=>{await input.fill(text);await input.press('Enter')};
+      const yes=page.getByRole('button',{name:'Да (y)',exact:true});
+      const turn=async(text,name,args)=>{
+        const n=calls.length;
+        next={name,args};
+        await send(text);
+        await expect.poll(async()=>{
+          if(await yes.isVisible())await yes.click();
+          return calls.length;
+        },{timeout:14000}).toBeGreaterThan(n);
+        await ready();
+        return calls[n];
+      };
+      await send('/memory full');await yes.click();await ready();
+      const sample=process.env.BFG_TEST_PLOTS;
+      const widths=sample?[901,902]:[301,302];
+      for(const [index,width] of widths.entries()){
+        const bytes=sample?readFileSync(join(sample,'tsne-'+width+'.png')).toString('base64'):await page.evaluate(w=>{
+          const c=document.createElement('canvas');c.width=w;c.height=100;
+          const g=c.getContext('2d');g.fillStyle=w===301?'green':'blue';
+          g.fillRect(10,10,w-20,80);return c.toDataURL('image/png').split(',')[1];
+        },width);
+        writeFileSync(join(cwd,'plot.png'),Buffer.from(bytes,'base64'));
+        const receipt=await turn('Show plot '+width,'show_artifact',{path:'plot.png',title:'Projection '+width});
+        expect(receipt).toContain('artifact');
+        expect(receipt).not.toContain(bytes.slice(0,20));
+        const card=page.locator('article.artifact').last();
+        await expect(card).toContainText('Projection '+width+' · v'+(index+1));
+        await expect.poll(()=>card.locator('img').evaluate(i=>i.naturalWidth)).toBe(width);
+        ids.push(await card.locator('details code').textContent());
+      }
+      renameSync(join(cwd,'plot.png'),join(cwd,'moved.png'));
+      expect(await turn('List both results','list_artifacts',{})).toContain(ids[0]);
+      const receipt=await turn('Save both projections in a memory report','publish_artifacts',
+        {title:'Both projections',body:sample?'Iris · t-SNE 2D · 150 observations · perplexity 15 and 30.':'First green, then blue.',artifacts:ids});
+      expect(receipt).toContain('saved');
+      const report=page.getByRole('link',{name:'Открыть отчёт в ZeroAIMemory'}).last();
+      await expect(report).toBeVisible();
+      const url=await report.getAttribute('href');
+      expect(url.startsWith(memory.address+'/#/')).toBe(true);
+      const client=await page.context().newPage();
+      try{
+        const split=cookie.indexOf('=');
+        await client.context().addCookies([{url:memory.address,name:cookie.slice(0,split),value:cookie.slice(split+1)}]);
+        await client.goto(url);
+        await expect(client.locator('body')).toContainText(sample?'150 observations':'First green, then blue.');
+        await expect.poll(()=>client.locator('img').evaluateAll((nodes,values)=>nodes.map(n=>n.naturalWidth).filter(n=>values.includes(n)),widths)).toEqual(widths);
+      }finally{await client.close()}
+      await send('/results');
+      const catalog=page.locator('.za-catalog');
+      await expect(catalog.locator('.za-row')).toHaveCount(2);
+      await catalog.locator('input').last().check();
+      await catalog.getByText('В отчёт').click();
+      const draft=page.locator('.za-report');
+      await draft.locator('textarea').fill('Single chart');
+      await draft.locator('[type=checkbox]').check();
+      await draft.getByRole('button',{name:'Сохранить отчёт',exact:true}).click();
+      await expect(draft.locator('a')).toBeVisible();
+      await page.keyboard.press('Escape');await page.keyboard.press('Escape');
+      expect(await turn('Restore the original projection','restore_artifact',{path:'copy.png',id:ids[0]})).toContain('created');
+      expect(readFileSync(join(cwd,'copy.png')).readUInt32BE(16)).toBe(widths[0]);
+    },{script:true,memory});
+  });
+});
+
+test('real server: surface a live question only on the matching task in memory',async({page},info)=>{
+  test.setTimeout(90000);
+  await isolatedMemory(info,async({api,path,memory,cookie,user_id})=>{
+    let n=0;
+    await withLocalModel(page,info,(_,res)=>{
+      const call=(name,args)=>({index:0,id:'case'+n,type:'function',function:{name,arguments:JSON.stringify(args)}});
+      n++;
+      if(n===1)return call('plan_update',{items:[{step:'Verify',status:'in_progress'}]});
+      if(n===2)return call('ask_user',{question:'Какой столбец включить?',options:['A','B']});
+      if(n===3)return call('plan_update',{items:[{step:'Verify',status:'completed'}]});
+      complete(res);
+    },async({ready})=>{
+      const input=page.getByLabel('Задача',{exact:true});
+      const send=async text=>{await input.fill(text);await input.press('Enter')};
+      await send('/memory full');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      await send('Verify Juno archive');
+      await expect(page.locator('.answer')).toBeVisible();
+      const [row]=(await (await api(path+'?kind=task')).json()).items;
+      expect(row.status).toBe('in_progress');
+      const client=await page.context().browser().newPage();
+      try{
+        const split=cookie.indexOf('=');
+        await client.context().addCookies([{url:memory.address,name:cookie.slice(0,split),value:cookie.slice(split+1)}]);
+        await client.goto(memory.address+'/#/u/'+user_id+'/s/'+memory.solution.agent_solution_id+'/j/tasks');
+        const badge=client.locator('a[href*="/sessions/"]', {hasText:/Нужен ответ|Needs a reply|Answer needed|Reply needed/}).first();
+        await expect(badge).toBeVisible({timeout:12000});
+        await expect(badge).toHaveAttribute('href','#/sessions/'+row.data.claimed_by.session);
+        await page.locator('.answer').getByRole('button',{name:'A',exact:true}).click();
+        await ready();
+        await expect(badge).toHaveCount(0,{timeout:16000});
+        const receipt=page.locator('article.brief details').last();
+        await expect(receipt).toContainText('Снимок сеанса принят');
+        await expect(receipt).toContainText('Задача записана или обновлена');
+        const tree=client.locator('nav.tree');
+        const journal=tree.getByRole('button',{name:/^(В работе|Work in progress) · Test/});
+        if(!await journal.isVisible()){
+          const project=tree.getByRole('button',{name:/^Test/}).first();
+          if(!await project.isVisible())await tree.getByRole('button',{name:/^Solutions/}).first().click();
+          await project.click();
+        }
+        await journal.click();
+        const work=client.locator('dialog.journal');
+        await work.locator('summary').first().click();
+        await expect(work.locator('.doc.answer p').first()).toContainText('Checked both examples.');
+        await work.locator('details.transcript summary').first().click();
+        await expect(work.locator('details.transcript .turn').first()).toContainText('Juno');
+        await client.keyboard.press('Escape');
+        await client.goto(memory.address+'/#/source/k%3A'+row.id);
+        await expect(client).toHaveURL(new RegExp('/j/tasks/'+row.id+'$'));
+      }finally{await client.close()}
+    },{script:true,memory});
+  });
+});
+
 test('real server: history before clarification finds a later verification without a model search',async({page},info)=>{
   test.setTimeout(90000);
   await isolatedMemory(info, async({api,path,memory})=>{
@@ -142,6 +285,13 @@ test('real server: history before clarification finds a later verification witho
       expect(review).toContain('No prior record grants approval');
       expect(review).toContain('c:'+verified.id);
       expect(review).toContain('checksum verified');
+      const context=page.locator('article.brief details').last();
+      await expect(context).toContainText('Juno');
+      if(!await context.evaluate(n=>n.open))await context.locator('summary').click();
+      await context.getByRole('button',{name:'История памяти',exact:true}).click();
+      await expect(page.locator('a[href*="/source/"]').first()).toHaveAttribute('href',/^http:\/\/127\.0\.0\.1:\d+\/#\/source\//);
+      await page.keyboard.press('Escape');
+      await ready();
     },{script:true,memory});
   });
 });

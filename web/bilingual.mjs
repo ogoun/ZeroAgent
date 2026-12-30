@@ -43,4 +43,11 @@ function bootstrap(root, ruDir, page = 'index.html', boot = 'start.js') {
   unlinkSync(root + ruDir + page);
 }
 
-bootstrap('../crates/zero-agent/src/ui/assets/', 'ru/');
+const assets='../crates/zero-agent/src/ui/assets/';
+bootstrap(assets, 'ru/');
+// The viewer and its worker are shared by both locales and loaded only for PDFs.
+for(const name of ['pdf','pdf.worker']){
+  const code=readFileSync('node_modules/pdfjs-dist/build/'+name+'.min.mjs','utf8');
+  writeFileSync(assets+name+'.js',code.replace(/[ \t]+$/gm,''));
+}
+writeFileSync(assets+'pdf-license.txt',readFileSync('node_modules/pdfjs-dist/LICENSE','utf8').replace(/[ \t]+$/gm,''));

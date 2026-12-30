@@ -23,6 +23,8 @@ pub(super) struct Item {
     /// Absent on older events, menu commands, confirmations and form replies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) recall: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) since: Option<i64>,
 }
 
 pub(crate) struct UserLine {
@@ -99,6 +101,8 @@ impl Log {
             kind: kind.into(),
             text,
             recall,
+            since: matches!(kind, "question" | "confirm" | "form")
+                .then(|| jiff::Timestamp::now().as_millisecond()),
         });
         while (self.bytes > MAX_BYTES || self.events.len() > MAX_EVENTS) && self.events.len() > 1 {
             let mut page = Vec::new();
@@ -152,6 +156,7 @@ impl Log {
             kind: "gap".into(),
             text: text.into(),
             recall: None,
+            since: None,
         }])
     }
 }
@@ -843,7 +848,15 @@ impl Session {
         (log.ready_for(id) && log.active.is_none()).then_some(id)
     }
 
-    pub(super) fn room_status(&self) -> (&'static str, Option<String>, u64, Option<&'static str>) {
+    pub(super) fn room_status(
+        &self,
+    ) -> (
+        &'static str,
+        Option<String>,
+        u64,
+        Option<&'static str>,
+        Option<i64>,
+    ) {
         let log = self.lock();
         let state = if log.closed {
             "closed"
@@ -869,6 +882,9 @@ impl Session {
             model,
             log.id,
             if state == "paused" { log.pending } else { None },
+            log.waiting
+                .as_ref()
+                .and_then(|(id, _)| log.events.iter().rev().find(|e| e.id == *id)?.since),
         )
     }
 
@@ -1209,6 +1225,13 @@ pub(crate) fn output(kind: &'static str, text: std::fmt::Arguments<'_>) -> bool 
     crate::schedule::daemon::background()
         || CURRENT.try_with(|s| s.emit(kind, text.to_string())).is_ok()
         || crate::terminal::output(kind, text)
+}
+pub(crate) fn model_unavailable(text: std::fmt::Arguments<'_>) {
+    if connected() {
+        output("model_unavailable", text);
+    } else {
+        note(text);
+    }
 }
 pub(crate) fn number_warning() {
     let message = crate::interactive::copy(

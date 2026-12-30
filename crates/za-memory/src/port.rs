@@ -100,6 +100,8 @@ struct State {
     register_after: BTreeMap<String, Instant>,
     /// Ссылки, показанные в текущей эпохе контекста (D140).
     shown: BTreeSet<String>,
+    // Display metadata for fitted references, never part of memory.recall events.
+    sources: BTreeMap<String, Vec<serde_json::Value>>,
     triggers: Option<crate::triggers::Index>,
     impact: impact::Index,
     /// Ошибка отправки хешей запрещает чтение индекса до успешной синхронизации.
@@ -261,6 +263,7 @@ impl ZamMemory {
             review: false,
             register_after: BTreeMap::new(),
             shown: BTreeSet::new(),
+            sources: BTreeMap::new(),
             triggers: None,
             impact: impact::Index::default(),
             files_unsent: BTreeSet::new(),
@@ -509,6 +512,46 @@ impl ZamMemory {
     pub fn restrict_to_read(&self) {
         if let Some((_, write)) = &mut self.state().access {
             *write = false;
+        }
+    }
+
+    pub fn context_sources(&self, run: RunId) -> Vec<serde_json::Value> {
+        self.state()
+            .sources
+            .get(&run.to_string())
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn record_sources(&self, run: RunId, reply: &serde_json::Value, refs: &[String]) {
+        if refs.is_empty() {
+            return;
+        }
+        let masker = self.parts.masker.current();
+        let mut state = self.state();
+        let rows = state.sources.entry(run.to_string()).or_default();
+        for row in reply["items"].as_array().into_iter().flatten() {
+            if rows.len() >= 20 {
+                break;
+            }
+            let Some(id) = row["id"].as_str() else {
+                continue;
+            };
+            if id.len() != 28
+                || !refs.iter().any(|r| r == id)
+                || crate::fit::refs_in(id) != [id]
+                || rows.iter().any(|item| item["id"] == id)
+            {
+                continue;
+            }
+            let title = row["title"].as_str().unwrap_or("");
+            let title: String = masker
+                .mask(title)
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(120)
+                .collect();
+            rows.push(serde_json::json!({"id":id,"title":title,"age":row["age_days"].as_u64()}));
         }
     }
 
@@ -880,6 +923,9 @@ impl ZamMemory {
         }
         if ask.resume {
             self.state().shown.extend(fitted.refs.iter().cloned());
+        }
+        if !fitted.text.trim().is_empty() {
+            self.record_sources(run, &v, &fitted.refs);
         }
         let recall = outcome(&fitted, answer.timed_out());
         self.report(

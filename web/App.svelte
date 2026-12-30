@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   let treeModule;
   const treeView=()=>treeModule??=import('./Tree.svelte');
-  import { act, activeTree, hasLink, pair, paired, listen, remote,room,selectRoom } from './session.js';
+  import { act, activeTree, hasLink, pair, paired, listen, instance, remote,room,selectRoom } from './session.js';
   let history;
 
   let code = $state(''), connection = $state(paired ? 'connecting' : 'login');
@@ -68,10 +68,11 @@
   let local = $state(false);
   let viewId = $derived(online && !general && (local && active || (ready || project) && question?.id));
   let browserId = $derived(viewId && !reading && (!question || ready) && viewId);
-  const workspace = cmd => /^\/(files|checkpoints|checks|migrations)$/.test(cmd);
+  const workspace = cmd => /^\/(files|results|checkpoints|checks|migrations)$/.test(cmd);
   let folder = $derived(project.split(/[/\\]/).pop() || project);
+  let unavailable=$derived(ready&&navigation?.failure(feed,session.model));
   let status = $derived(connection === 'exit' ? 'Завершено' : !online ? 'Восстановление связи' :
-    ready ? 'Готов к работе' : question ? 'Нужен ответ' : 'В работе');
+    unavailable&&!unavailable.resolved?'Модель недоступна':ready ? 'Готов к работе' : question ? 'Нужен ответ' : 'В работе');
 
   let navigation=$state.raw();
   const groups=$derived(navigation?.groups(session)??[]);
@@ -83,11 +84,10 @@
     return {update(value){node.value=mode=value}};
   }
   // Views never reply to a waiting prompt. Only commands without a view require a free composer.
-  const snapshot = /^\/(projects?|skills|utilities|stats|network|cost( memory)?|inspect|evidence|progress|model|resources|journal|help|schedule( calendar| history| preview| status)?|memory (project|session|status|activity|outbox|queue))$/;
   function available(cmd){
     if(workspace(cmd))return !!browserId && !busy;
     if(general)return allowed && (cmd.startsWith('/project') || ['/back','/resources','/new','/model','/help'].includes(cmd));
-    return allowed || !!viewId && snapshot.test(cmd);
+    return allowed || !!viewId && navigation?.snapshot.test(cmd);
   }
   const find=s=>document.querySelector(s);
   function sheet(name){
@@ -191,9 +191,26 @@
   });
 
   const buffers=new Map();
-  let other={},positions=[];
+  let other=$state({}),positions=[];
+  let storage=$state.raw(), restoreAt, persist=$state(false), lost=$state(false), filesMissing=$state(false);
+  let snapshotId=$state(0);
+  $effect(()=>{
+    if (persist && snapshotId && project && online)
+      lost=!storage.save(project,general,snapshotId,draft,other.draft||'',drafts,!!file||!!other.file);
+  });
+  function hydrate(id){
+    if (!restoreAt || id<restoreAt.cursor)return;
+    const row=restoreAt;
+    restoreAt=null;
+    if(row.project!==project || row.general!==general)return;
+    if(!draft)draft=row.draft;
+    if(!other.draft)other.draft=row.other;
+    filesMissing=!!row.attached;
+    storage.merge(drafts,row.saved);
+  }
   let loaded,opening=false,cursor=0,replay=0;
   function forget(key){
+    storage?.clear(key);
     buffers.delete(key);
     drafts=drafts.filter(d=>(d.room||'')!==key);
   }
@@ -202,7 +219,7 @@
     menu=false;
     if(key===room())return;
     const old=room();
-    buffers.set(old,{draft,file,cursor,other});
+    if(project)buffers.set(old,{draft,file,cursor,other,filesMissing});
     replay=cursor=buffers.get(key)?.cursor||0;
     selectRoom(key);
     selected=key;
@@ -213,6 +230,7 @@
     focusInput=followTail=true;
     history.select();
     draft=buffers.get(key)?.draft||'';file=buffers.get(key)?.file;
+    filesMissing=!!buffers.get(key)?.filesMissing;
     other=buffers.get(key)?.other||{};
     buffers.delete(key);
     begin();
@@ -226,13 +244,23 @@
   }
   function begin() {
     if(!navigation){navLoaded.then(begin).catch(()=>connection='denied');return}
+    snapshotId=0;restoreAt=null;
     connection='connecting';
     listen(receive, v=>{
       connection=v;
-      if(v==='online')joined=true;
+      if(v==='online'){
+        joined=true;
+        if(!storage){
+          let scope=instance;
+          try{scope||=sessionStorage.getItem('zeroagent.instance')}catch{}
+          storage=navigation.draftStore(remote,scope,room);
+          persist=storage.enabled();
+        }
+        if(!cursor)restoreAt=storage.read();
+      }
       if(!remote&&v==='online'&&!loaded)loaded=loadModule('upgrade').then(start=>start(
         activeTree,()=>taskReady&&question.id,()=>reading||file||other.file||[...buffers.values()].some(b=>b.file||b.other?.file),
-        ()=>({draft,drafts,other,room:room(),buffers:[...buffers]}),saved=>{if(saved.room)choose(saved.room);for(const [k,v] of saved.buffers||[])buffers.set(k,v);draft=saved.draft;drafts=saved.drafts;other=saved.other||{}},
+        ()=>storage.handoff(draft,drafts,other,buffers),saved=>{if(saved.room)choose(saved.room);restoreAt=null;for(const [k,v] of saved.buffers||[])buffers.set(k,v);draft=saved.draft;drafts=saved.drafts;other=saved.other||{}},
         text=>updateError=text,lock=>sending=lock
       )).catch(()=>{});
     },()=>loadModule('operatorAlerts').then(show=>show(activeTree)).catch(()=>{}),loadModule,()=>loadModule('devices').then(open=>open(null,activeTree,true,null,loadModule)));
@@ -249,7 +277,10 @@
   function receive(item) {
     let change;
     const {id,kind,text}=item;
-    if(id)cursor=Math.max(cursor,id);
+    if(id){
+      cursor=Math.max(cursor,id);
+      if((!snapshotId || kind==='state') && (!restoreAt||id>=restoreAt.cursor))snapshotId=cursor;
+    }
     if(kind==='closedRoom'){
       const old=room();
       reading=sending=false;
@@ -262,7 +293,7 @@
     if(kind==='reset_dialog'){
       feeds=[[],[]];positions=[];question=latestPlan=null;followTail=true;
       history.clear(room()+project,false);history.clear(room()+project,true);
-      if(id>replay){forget(room());draft='';other={};file=null}
+      if(id>replay&&!restoreAt){forget(room());draft='';other={};file=null;filesMissing=false}
       return;
     }
     if(kind==='clear_chat'){feeds[1]=[];positions[1]=null;history.clear(room()+project,true);return}
@@ -315,7 +346,10 @@
       const at=feed.findLastIndex(x=>x.run===active&&x.kind==='delta');
       if(active&&at>=0)feed.splice(at,0,{...item,origin:feed[at].origin});
     }
-    else if (kind==='memory_session') feed.push(item);
+    else if(kind==='model_unavailable'){
+      navigation.offline(feed,item,session.model);
+    }
+    else if (kind==='memory_session'||kind==='artifact') feed.push({...item,run:active});
     else if (kind==='tool') {
       feed.push({id,kind,tool:JSON.parse(text),run:active});
     } else if (kind==='result') {
@@ -355,13 +389,14 @@
       if (kind==='impact') impact=text;
       if (kind==='gap' || kind==='exit') {history.select();navigation.finishRequests(feed,active); acceptsInput=false;}
       if (kind==='gap') {question=null;active=0;impact='';}
-      if (kind==='exit') {question=null; active=0; connection='exit';drafts=[];draft='';}
+      if (kind==='exit') {question=null; active=0; connection='exit';buffers.clear();}
       if(kind==='accepted'&&/^\/(chat|back)$/.test(text.trim()))return;
       const tail=feed.at(-1);
       if (kind==='delta' && tail?.kind==='delta' && tail.run===active) tail.text+=text;
       else if (kind==='note' && tail?.kind==='note' && tail.text.length<16000) tail.text+='\n'+text;
       else if (text) feed.push(kind==='delta'?{...item,run:active,origin:active && local && !general?project:''}:item);
     }
+    if(restoreAt)hydrate(id);
     if (feed.length>1000) feed.splice(0,100);
     if(['tool','result','ended'].includes(kind))find('dialog.explorer')?.activity?.(change);
     if(kind==='accepted'||kind==='confirm'){
@@ -431,7 +466,7 @@
       if(clear&&kind!=='reply')await (await loadModule('delivery'))(act,origin,id,kind,text);
       else await act(id,kind,text,attachment,undefined,clear && kind==='reply' && text===draft);
       if(origin!==room())return;
-      if(attachment)file=null;
+      if(attachment){file=null;filesMissing=false}
       if (clear && draft===text) {draft='';correction=false;}
       focusInput=true;
     } catch(e) {if(origin===room())error=e.message;}
@@ -496,7 +531,7 @@
       {#if remote}<a data-guide="relay" href="/">← Relay</a>{:else}<button data-guide="relay" disabled={!online} onclick={()=>panel('devices')}><span aria-hidden="true">⇄</span>Relay</button>{/if}
       <button data-guide="nodes" id="operators-panel" disabled={!viewId} onclick={()=>panel('settings',null)}><span aria-hidden="true">▣</span>Узлы</button>
       {#each groups as [group,items], i}
-        <h3>{group}</h3>
+        <h3 {@attach n=>{if(joined&&i>1)navigation.fold(n,i)}}>{group}</h3>
         {#if !i && joined}<div class="catalog" {@attach node=>navigation.tree(node,activeTree,room,choose,()=>navigate('/project open'))}></div>{/if}
         {#if i===1 && joined}<div class="threads" {@attach node=>navigation.threads(node,activeTree,room,choose,forget,sheet)}></div>{/if}
         {#each items as [icon,label,command]}
@@ -516,8 +551,8 @@
       {:else}<button aria-label="Открыть список узлов" disabled={!viewId} onclick={()=>panel('settings',null)}>Узлы</button>{/if}
       <button class="path" title={general?'Проекты':project+' · Файлы (Ctrl+Shift+F)'} disabled={general?!allowed:!browserId||busy} onclick={()=>send(general?'/projects':'/files')}><span>{general?'Проекты':'Проект'}</span><strong>{general?'Общий разговор':folder || '…'}</strong></button>
       <button class="shortcut" aria-label="Палитра команд" title="Палитра команд (Ctrl+K)" disabled={!viewId&&!allowed} onclick={showCommands}>⌕ <kbd>Ctrl K</kbd></button>
-      <button class="upgrade" hidden></button>
-      <div class="badge" class:offline={!online} class:waiting={question && !ready}><i></i>{status}</div>
+      <button class="upgrade" title="Обновление" hidden></button>
+      <div class="badge" class:offline={!online||!!unavailable&&!unavailable.resolved} class:waiting={question && !ready}><i></i>{status}</div>
     </header>
     {#if !remote}<div id="relay-codes" role="status"></div>{/if}
     {#if updateError}
@@ -549,40 +584,22 @@
               {#if item.kind==='delta'}
                 <strong {@attach node=>navigation.copyReply(node,()=>item.text)}>ZeroAgent</strong>
                 <div {@attach node=>renderItem(node,item)}></div>
+              {:else if item.kind==='model_unavailable'}
+                <div {@attach n=>navigation.failedModel(n,item,unavailable&&index===+general&&item===unavailable,!allowed,!!draft,()=>navigate('/model'),()=>{draft=item.retry;field?.focus()},activeTree,question?.id)}></div>
               {:else if item.kind==='component'&&navigation}
                 <button disabled={!online} {@attach n=>navigation.component(n,item.text,shortcutPanel,remote)}></button>
+              {:else if item.kind==='artifact'&&navigation}
+                <div {@attach n=>navigation.result(n,item,()=>browserId,activeTree,loadModule,()=>feed)}></div>
               {:else if item.kind==='memory_session'}
                 <div {@attach node=>renderItem(node,item)}></div>
               {:else if item.kind==='calendar'||item.kind==='brief'}
                 <details {@attach node=>renderItem(node,item)}></details>
-              {:else if item.stop}
-                <details class:failed={item.rejected || item.unknown}>
-                  <summary>{item.stop.action==='correct'?'Уточнение задания':item.stop.action==='resume'?'Продолжение':item.stop.action==='cancel'?'Отмена':'Пауза'}{item.stop.worker?' исполнителя':''} · {item.state}</summary>
-                  {#if item.stop.worker}<small>Исполнитель {item.stop.worker}</small>{/if}
-                  <small>Команда {item.stop.command}</small>
-                </details>
-              {:else if item.tool}
-                <details class:failed={item.result?.error || item.unknown}>
-                  <summary>{item.tool.name} · {item.result?.summary ?? (item.unknown?'Нет подтверждения':'В работе')}</summary>
-                  {item.tool.operation}{item.result?.issues}
-                  {#if item.tool.detail}<code>{item.tool.detail}</code>{/if}
-                  {#if item.result?.exit!=null}<p>Код выхода {item.result.exit}</p>{/if}
-                  <small>Запуск {item.tool.run} · #{item.tool.seq}{item.result?.seq?' → #'+item.result.seq:''}</small>
-                </details>
+              {:else if item.stop||item.tool}
+                <details {@attach node=>navigation.receipt(node,item)}></details>
               {:else if item.plan}
                 <details open>
                   <summary>План · версия #{item.plan.version} · {item.done}/{item.plan.items.length}</summary>
-                  {#if item.plan.matches_approved===true}
-                    <strong>Утверждённый план совпадает</strong>
-                  {:else if item.plan.matches_approved===false}
-                    <strong class="failed">Утверждённый план отличается</strong>
-                  {/if}
-                  {#if item.plan.changes?.length}
-                    <div class="plan-changes">
-                      <strong>{item.plan.changes[0]}</strong>
-                      {#each item.plan.changes.slice(1) as line}<div>{line}</div>{/each}
-                    </div>
-                  {/if}
+                  <div {@attach node=>navigation.planInfo(node,item.plan)}></div>
                   <ol>
                     {#each item.plan.items as step}
                       <li class:current={step.status==='in_progress'}>
@@ -595,7 +612,7 @@
                       </li>
                     {/each}
                   </ol>
-                  <small>SHA-256 {item.plan.hash}</small>
+                  <details class="checksum"><summary>SHA-256</summary><small>SHA-256 {item.plan.hash}</small></details>
                   <button disabled={!viewId} onclick={()=>panel('evidence',item.plan.run)}>Проверки запуска</button>
                 </details>
               {:else}
@@ -628,7 +645,7 @@
       {/if}
       {#if question && !ready}
         <form class="answer" class:warning={!!impact} aria-labelledby="prompt" onsubmit={submit}>
-          <strong role="alert" id="prompt" tabindex="-1">{promptTitle}</strong>
+          <strong role="alert" id="prompt" tabindex="-1">{promptTitle}{question.since?' · '+navigation.waitTime(question.since):''}</strong>
           {#key question.id}
           <div class="request">
           {#if impact}
@@ -663,19 +680,20 @@
       {/if}
       {#if connection!=='exit' && (!question || ready || question.hold)}
         {#if saved.length && !question?.hold}
-          <div class="drafts" aria-label="Черновики в этой вкладке">
+          <div class="drafts" aria-label="Черновики диалога">
             {#each saved as item}
               <div><button type="button" disabled={sending || !!file || reading} title={draft.trim()?'Обменять с черновиком':'Открыть черновик'} onclick={()=>restore(item)}>{item.text}</button><button type="button" aria-label="Удалить черновик" onclick={()=>drafts=drafts.filter(d=>d!==item)}>×</button></div>
             {/each}
           </div>
         {/if}
+        {#if lost||filesMissing}<div role="status">{navigation?.draftWarning(lost)}</div>{/if}
         <form class="composer" use:uploads={file} onsubmit={submit}>
           <div class="attachments"></div>
           <textarea aria-label="Задача" rows="3" bind:this={field} bind:value={draft} oninput={()=>history?.reset()} onkeydown={enter} placeholder={file?'Что сделать с файлом?':allowed?'Опишите задачу или введите /help':steering?'Уточните текущую задачу…':'Черновик без отправки'}></textarea>
           <div class="tools" class:steering={active && steering}>
             {#key active}
               {#if !general && (!active || steering && liveMode)}
-                <select aria-label="Режим работы" use:modeSelect={(active||approval)&&liveMode?liveMode:session.mode} disabled={active?busy:!allowed}></select>
+                <span class="mode"><select aria-label="Режим работы" use:modeSelect={(active||approval)&&liveMode?liveMode:session.mode} disabled={active?busy:!allowed}></select></span>
               {/if}
             {/key}
             {#if active && steering}
@@ -693,13 +711,13 @@
             <button class="attach" type="button" title="Диктовка" aria-label="Диктовка" disabled={!allowed} onclick={()=>panel('dictation',id=>allowed&&question?.id===id&&field)}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v4"/></svg>
             </button>
-            <button class="save" type="button" title="Сохранить до перезагрузки вкладки (Ctrl+S)" aria-label="Сохранить черновик" disabled={!canSave} onclick={save}>＋<span> Черновик</span></button>
+            <button class="save" type="button" title="Отложить текст (Ctrl+S)" aria-label="Сохранить черновик" disabled={!canSave} onclick={save}>＋<span> Черновик</span></button>
             <button aria-label="Отправить" class="primary submit" disabled={!canSubmit}>↑</button>
             {/if}
           </div>
         </form>
       {/if}
-      <div class="info"><button disabled={!allowed&&!viewId} onclick={()=>!allowed?projectMemory():panel(general?'knowledge':'memory',general?field:session.bind?'bind':'setup')}>{general?'Общие знания':'Память · '+(active && offline?offline:(import.meta.env.MODE==='ru'?session.memory:session.memory_en) || '…')}</button><span>{drafts.length>=20?'Лимит 20 черновиков':saved.length?'Черновики до перезагрузки вкладки':'ZeroAgent · локальный сеанс'}</span></div>
+      <div class="info"><button disabled={!allowed&&!viewId} onclick={()=>!allowed?projectMemory():panel(general?'knowledge':'memory',general?field:session.bind?'bind':'setup')}>{general?'Общие знания':'Память · '+(active && offline?offline:(import.meta.env.MODE==='ru'?session.memory:session.memory_en) || '…')}</button><button {@attach n=>navigation?.draftSettings(n,storage,persist,drafts.length,remote,()=>{persist=storage.toggle(!persist);lost=false})}></button></div>
     </footer>
   </main>
 </div>

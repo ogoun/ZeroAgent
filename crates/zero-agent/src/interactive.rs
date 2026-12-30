@@ -1530,9 +1530,9 @@ async fn in_project(
         // The initial state is published before the browser pairs. A later
         // reload can also display that state in the other language.
         let (entry, entry_en) = if connected {
-            ("Настройки ZeroAgentMemory", "ZeroAgentMemory settings")
+            ("Настройки ZeroAIMemory", "ZeroAIMemory settings")
         } else {
-            ("Подключить ZeroAgentMemory", "Connect ZeroAgentMemory")
+            ("Подключить ZeroAIMemory", "Connect ZeroAIMemory")
         };
         let view = serde_json::json!({"general":general,"project":plain(&project.to_string_lossy()),"mode":mode,"model":model,"memory":memory,"memory_en":crate::ui::labels::english(memory),"bind":bind,"picker":picker,"entry":entry,"entry_en":entry_en,"linked":connected});
         crate::ui::dialog::output("state", format_args!("{view}"));

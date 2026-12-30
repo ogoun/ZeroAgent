@@ -62,7 +62,7 @@ test('cloud keeps exact Operator identifiers and receipts without retrying jobs 
       })).json(),{id,op});
     };
     // The test Vault supplies only the endpoint credential.
-    await btn('Подключить ZeroAgentMemory').click();
+    await btn('Подключить ZeroAIMemory').click();
     await btn('Работать без памяти').click();
     await btn('Да (y)').click();
     await ready();

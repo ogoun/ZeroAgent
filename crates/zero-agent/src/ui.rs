@@ -23,6 +23,7 @@ pub(crate) mod profile;
 pub mod reflect;
 mod replay;
 mod resources;
+pub(crate) mod results;
 mod settings;
 mod subscriptions;
 mod templates;
@@ -634,6 +635,7 @@ fn inner_routes(app: Shared) -> Router {
         "agentImport.js",
         "reportReview.js",
         "app.js",
+        "results.js",
         "artifact.js",
         "attachment.js",
         "uploads.js",
@@ -747,6 +749,42 @@ fn inner_routes(app: Shared) -> Router {
                 asset(
                     "text/css; charset=utf-8",
                     include_str!("ui/assets/dictation.css"),
+                )
+            }),
+        )
+        .route(
+            "/pdf.js",
+            get(|| async {
+                asset(
+                    "text/javascript; charset=utf-8",
+                    include_str!("ui/assets/pdf.js"),
+                )
+            }),
+        )
+        .route(
+            "/pdf.worker.js",
+            get(|| async {
+                asset(
+                    "text/javascript; charset=utf-8",
+                    include_str!("ui/assets/pdf.worker.js"),
+                )
+            }),
+        )
+        .route(
+            "/pdf-license.txt",
+            get(|| async {
+                asset(
+                    "text/plain; charset=utf-8",
+                    include_str!("ui/assets/pdf-license.txt"),
+                )
+            }),
+        )
+        .route(
+            "/results.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_str!("ui/assets/results.css"),
                 )
             }),
         )

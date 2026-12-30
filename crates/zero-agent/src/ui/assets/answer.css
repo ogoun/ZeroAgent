@@ -1,3 +1,12 @@
+nav h3[aria-expanded]{cursor:pointer;min-height:32px;display:flex;align-items:center;justify-content:space-between}
+nav h3[aria-expanded]::after{content:"▾"}
+nav h3[aria-expanded=false]::after{content:"▸"}
+nav button[hidden]{display:none}
+.composer .mode{display:flex;min-width:0;gap:3px}
+.composer .mode select{flex:1;min-width:0}
+.composer .mode button{min-width:44px}
+.model_unavailable strong{color:var(--warning);display:block}
+.model_unavailable button{margin:8px 8px 0 0;padding:8px;border:1px solid var(--line);border-radius:8px}
 .answer{--edge:#ae510b;--panel:#fff7e7;--tag:#ffdd9b;display:flex;flex-direction:column;gap:12px;padding:16px;max-height:58dvh;overflow:auto;background:var(--panel);border:2px solid var(--edge);box-shadow:0 6px 26px #8e3f071f}
 :root[data-theme=dark] .answer{--edge:#ffb866;--panel:#30281e;--tag:#4e3922}
 #prompt{display:flex;align-items:center;gap:10px;font-size:16px;line-height:1.3;color:var(--edge)}
@@ -39,7 +48,8 @@
   .answer{padding:10px;gap:8px;max-height:64dvh}
   .answer .buttons{gap:7px}
   .answer button{padding:8px}
-  .answer #answer{font-size:16px;padding:8px}
+  .answer .buttons #answer{font-size:16px;padding:8px;flex:1 0 100%;min-height:44px}
+  .answer .buttons button{min-height:44px}
   #prompt{font-size:15px}
 }
 
