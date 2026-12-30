@@ -32,11 +32,14 @@ test('loopback, one pairing, state, consent, resume, mobile and model', async ({
     const state=page.locator('.badge');
     const config=resolve(home,'config.toml');
     const task=page.getByLabel('Задача',{exact:true});
-    const send=async text=>{
+    const submit=async text=>{
       await expect(state).toHaveText('Готов к работе');
       await task.fill(text);
       await page.getByLabel('Отправить',{exact:true}).click();
-      await expect(page.locator('.accepted').last()).toHaveText(text);
+    };
+    const send=async text=>{
+      await submit(text);
+      await expect(page.locator('.feed .accepted').last()).toHaveText(text);
     };
     expect((await request.get(url+'/api/events')).status()).toBe(401);
     expect((await request.get(url,{headers:{Host:'outside.invalid'}})).status()).toBe(403);
@@ -128,11 +131,11 @@ test('loopback, one pairing, state, consent, resume, mobile and model', async ({
     await expect(state).toHaveText('Готов к работе');
     await page.reload();
     await expect(state).toHaveText('Готов к работе');
-    await expect(page.locator('.accepted',{hasText:'/mode auto'})).toHaveCount(1);
+    await expect(page.locator('.feed .accepted',{hasText:'/mode auto'})).toHaveCount(1);
     await expect(page.getByLabel('Режим работы')).toHaveValue('auto');
     await page.getByLabel('Меню').click();
     await page.getByRole('button',{name:'Файлы',exact:true}).click();
-    const note = page.locator('.note').last();
+    const note = page.locator('.feed .note').last();
     const files=page.getByRole('dialog',{name:'Проект'});
     await expect(files).toContainText('sample file.txt');
     await expect(files).not.toContainText('example.key');
@@ -183,20 +186,22 @@ test('loopback, one pairing, state, consent, resume, mobile and model', async ({
     await page.locator('#answer').fill(home);
     await page.getByText('Ответить',{exact:true}).click();
     await expect(note).toContainText('Защищённый путь');
-    await send('/chat');
+    await submit('/chat');
     await expect(page.locator('.path strong')).toHaveText('Общий разговор');
+    await expect(page.locator('.feed')).toHaveCount(0);
     await send('/file sample file.txt');
     await expect(note).toContainText('/back');
     if(process.env.BFG_TEST_LLAMA) {
       await send('Ответь только словом СОСНА без пояснений.');
-      await expect(page.locator('.delta').last()).toContainText('СОСНА',{timeout:60000});
+      await expect(page.locator('.feed .delta').last()).toContainText('СОСНА',{timeout:60000});
       await send('@sample-workspace Прочитай файл sample file.txt и верни первые три слова из него без пояснений.');
-      await expect(page.locator('.delta').last()).toContainText('A safe example',{timeout:60000});
+      await expect(page.locator('.feed .delta').last()).toContainText('A safe example',{timeout:60000});
       await expect(state).toHaveText('Готов к работе');
       await expect(page.locator('.path strong')).toHaveText('Общий разговор');
     }
-    await send('/back');
+    await submit('/back');
     await expect(page.locator('.path strong')).toHaveText('second-project');
+    await expect(page.locator('.feed .accepted').last()).toHaveText('/project open');
     await task.fill('/project 1');
     await task.press('Enter');
     await expect(page.locator('.path strong')).toHaveText('sample-workspace');
@@ -220,7 +225,7 @@ test('loopback, one pairing, state, consent, resume, mobile and model', async ({
     await expect(page.getByLabel('Режим работы')).toHaveValue('read-only');
     if(process.env.BFG_TEST_LLAMA) {
       await send('Ответь только словом КЕДР, без пояснений и вызовов инструментов.');
-      await expect(page.locator('.delta').last()).toContainText('КЕДР',{timeout:60000});
+      await expect(page.locator('.feed .delta').last()).toContainText('КЕДР',{timeout:60000});
       await expect(state).toHaveText('Готов к работе');
       await send('/inspect');
       await expect(note).toContainText('оценка запроса');
@@ -236,7 +241,10 @@ test('loopback, one pairing, state, consent, resume, mobile and model', async ({
     await send('/help');
     await expect(page.locator('.feed')).toContainText('/memory init');
     const draftFolder=resolve(base,'project from chat');
-    await send('/chat');
+    await submit('/chat');
+    await expect(page.locator('.path strong')).toHaveText('Общий разговор');
+    // This is a different project. Neither the old chat nor project commands should leak.
+    await expect(page.locator('.feed')).toHaveCount(0);
     const choose=async(label,yes)=>{
       await expect(page.locator('.answer')).toContainText(label);
       await expect(page.locator('.answer')).toContainText('[y/N]');
@@ -277,7 +285,7 @@ test('loopback, one pairing, state, consent, resume, mobile and model', async ({
     if(await tree.getAttribute('aria-expanded')==='false')await tree.click();
     await page.locator('.catalog [data-project="0"]').click();
     await expect(page.locator('.path strong')).toHaveText('sample-workspace');
-    await send('/exit');
+    await submit('/exit');
     expect((await stopped)[0]).toBe(0);
   } finally {
     if(server.exitCode===null) server.kill();
