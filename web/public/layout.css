@@ -41,6 +41,8 @@
 .info{justify-content:space-between;font-size:12px;margin:6px 0 10px}
 .info button{color:var(--accent);padding:5px;text-align:left}
 .shell .feed{min-width:0}
+.delta>strong{display:flex;align-items:center;gap:6px}
+.delta>strong button{display:grid;place-items:center;flex:none;width:40px;height:40px;color:var(--muted)}
 .shell .stream{scroll-padding-block:16px}
 .workspace article .note{font-size:13px;overflow-wrap:anywhere;line-height:1.55}
 .workspace article:has(>details){margin:7px 0}

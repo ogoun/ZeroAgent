@@ -39,6 +39,7 @@ for(const enabled of [true,false])test('general chat web search enabled='+enable
       expect(calls.at(-1).tools??[]).toEqual([]);
       if(enabled){
         expect(calls[0].tools.map(t=>t.function.name)).toEqual(['web_search']);
+        expect(calls[0].tools[0].function.description).not.toMatch(/web_fetch|Firecrawl/);
         const result=calls.at(-1).messages.at(-1);
         expect(result.role).toBe('tool');
         expect(result.content).toContain('News marker 4179');
@@ -81,6 +82,8 @@ test('general chat knows its host across turns without project tools or project 
     for(const {messages,tools} of calls){
       expect(messages.filter(m=>m.role==='system')).toEqual([system]);
       expect(tools.map(t=>t.function.name)).toEqual(['web_search']);
+      expect(tools[0].function.description).toContain('Firecrawl');
+      expect(tools[0].function.description).not.toContain('web_fetch');
       for(const value of [home,cwd,endpointUrl])expect(messages.map(m=>m.content).join(' ')).not.toContain(value);
     }
     expect(calls[1].messages.slice(1).map(m=>[m.role,m.content])).toEqual([

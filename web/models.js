@@ -91,17 +91,7 @@ window.models=async(id,request,send,act,loadModule)=>{
       };
     }
   }
-  if(act&&!data.general){
-    const connect=el(d,'button','Подключить llama.cpp','primary');
-    connect.onclick=async()=>{
-      connect.disabled=true;
-      try{
-        const open=await loadModule('settings');
-        if(!d.open)return;
-        await open(id,request,send,act,loadModule,true,()=>d.open);
-        d.close();
-      }catch{el(d,'p','Не удалось открыть настройки. Закройте окно и повторите.');connect.disabled=false}
-    };
-  }
   d.showModal();
+  if(act)try{(await loadModule('subscriptions'))(d,id,request,send,act,loadModule,data)}
+  catch{el(d,'p','Не удалось открыть настройки. Закройте окно и повторите.')}
 };

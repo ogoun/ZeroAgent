@@ -17,6 +17,7 @@ function recordRequests(calls){
 for(const [profile,config,search,fetch] of [
   ['fresh','', 'native',true],
   ['explicit native','[web.search]\nprovider="native"', 'native',true],
+  ['native without fallback','[web.search]\nprovider="native"\nfallback="off"', 'native',true],
   ['explicit DuckDuckGo','[web.search]\nprovider="duckduckgo"', 'duckduckgo',true],
   ['search off','[web.search]\nprovider="off"', null,true],
   ['web off','[web]\nenabled=false', null,false],
@@ -43,6 +44,7 @@ for(const [profile,config,search,fetch] of [
       if(search){
         expect(descriptions[0]).toContain('web_fetch');
         expect(descriptions[0]).toContain('DuckDuckGo');
+        expect(descriptions[0].includes('Firecrawl')).toBe(search==='native'&&!config.includes('fallback'));
         for(const provider of ['GitHub','Crossref'])
           expect(descriptions[0].includes(provider)).toBe(search==='native');
       }

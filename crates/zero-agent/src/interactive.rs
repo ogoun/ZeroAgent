@@ -1401,6 +1401,7 @@ fn memory_choice() -> io::Result<Option<MemoryMode>> {
 #[derive(serde::Deserialize)]
 struct Continuation {
     general: bool,
+    chat_model: Option<String>,
     chat: crate::models::Chat,
     history: crate::dialogue::History,
     paused: Option<RunId>,
@@ -1413,6 +1414,7 @@ async fn in_project(
     project: std::path::PathBuf,
 ) -> Result<Option<projects::Selection>, RunError> {
     let mut chat = crate::models::Chat::default();
+    let mut chat_model = None;
     let _scheduled = crate::schedule::daemon::for_chat(home, &project)?;
     let mut general = false;
     let mut memory_mode = MemoryMode::Off;
@@ -1460,6 +1462,16 @@ async fn in_project(
             .or(m.default.as_ref())
             .and_then(|id| m.endpoint(id))
     }
+    fn endpoint<'a>(
+        cfg: &'a AgentConfig,
+        id: &Option<String>,
+    ) -> Option<&'a za_llm::config::EndpointConfig> {
+        cfg.models
+            .as_ref()?
+            .endpoints
+            .iter()
+            .find(|ep| Some(&ep.id.0) == id.as_ref())
+    }
     let initial = primary(&cfg);
     let mut model = initial.map(|ep| ep.id.0.clone());
     if ui {
@@ -1474,6 +1486,7 @@ async fn in_project(
             show_mode(dialog.mode)
         );
         if cfg.llama_url_fallback
+            && initial.is_some_and(|ep| ep.id.0 == "local")
             && std::env::var(LLAMA_URL_ENV).map_or(true, |s| s.trim().is_empty())
         {
             notice!("Local model  {LOCAL}", "Локальная модель  {LOCAL}");
@@ -1492,8 +1505,13 @@ async fn in_project(
             && s.provider == crate::config::NATIVE_SEARCH
         {
             notice!(
-                "Default search · public queries to DuckDuckGo, GitHub and Crossref · /network",
-                "Поиск · публичные запросы к DuckDuckGo, GitHub и Crossref · /network"
+                "Public search · DuckDuckGo, GitHub, Crossref{} · /network",
+                "Публичный поиск · DuckDuckGo, GitHub, Crossref{} · /network",
+                if s.native.firecrawl {
+                    copy(" · Firecrawl fallback", " · резерв Firecrawl")
+                } else {
+                    ""
+                }
             );
         }
         notice!(
@@ -1523,6 +1541,9 @@ async fn in_project(
         let saved: Continuation = serde_json::from_slice(&saved).map_err(io::Error::other)?;
         general = saved.general;
         chat = saved.chat;
+        chat_model = saved
+            .chat_model
+            .or_else(|| chat.has_history().then(|| model.clone()).flatten());
         dialog.history = saved.history;
         dialog.paused = saved.paused;
         dialog.fresh = saved.fresh;
@@ -1552,13 +1573,17 @@ async fn in_project(
     }
     let mut bookmark = (dialog.history.bookmark(), dialog.paused, dialog.fresh);
     'session: loop {
+        if general && chat_model.is_none() {
+            chat_model = model.clone();
+        }
+        let active_model = if general { &chat_model } else { &model };
         if disconnected {
             without_memory = true;
         }
         if crate::ui::dialog::connected() {
             crate::ui::dialog::connections(
                 &cfg,
-                model.as_deref(),
+                active_model.as_deref(),
                 general,
                 &project,
                 dialog
@@ -1612,7 +1637,7 @@ async fn in_project(
             );
             crate::ui::dialog::save_conversation(|| {
                 serde_json::to_vec(&serde_json::json!({
-                    "general":general,"chat":chat,"history":dialog.history,
+                    "general":general,"chat":chat,"chat_model":chat_model,"history":dialog.history,
                     "paused":dialog.paused,"fresh":dialog.fresh,"limit":dialog.limit
                 }))
                 .ok()
@@ -1624,7 +1649,7 @@ async fn in_project(
                 } else {
                     dialog.mode
                 },
-                &model,
+                active_model,
                 memory,
                 bind,
                 std::mem::take(&mut show_picker),
@@ -1647,7 +1672,7 @@ async fn in_project(
                         project: project.clone(),
                         status: format!(
                             "{} · {} · {}",
-                            model.as_deref().unwrap_or("—"),
+                            active_model.as_deref().unwrap_or("—"),
                             show_mode(if next_unattended {
                                 RunMode::Unattended
                             } else {
@@ -1672,6 +1697,7 @@ async fn in_project(
         };
         if crate::ui::dialog::take_reset() {
             chat.clear();
+            chat_model = None;
             general = false;
             dialog.fresh = false;
             bookmark.2 = false;
@@ -1768,7 +1794,8 @@ async fn in_project(
                     "Для работы с проектом введите /back."
                 );
             } else if let Err(e) =
-                Box::pin(chat.ask(home, &cfg, model.clone(), text, attachment.as_deref())).await
+                Box::pin(chat.ask(home, &cfg, chat_model.clone(), text, attachment.as_deref()))
+                    .await
             {
                 notice!("Error. {e}", "Ошибка. {e}");
             }
@@ -1903,10 +1930,16 @@ async fn in_project(
                 continue;
             }
             _ if first == "/model" => {
-                let before = model.clone();
+                crate::subscription::setup::merge(home, &mut cfg);
+                let before = if general {
+                    chat_model.clone()
+                } else {
+                    model.clone()
+                };
+                let mut selected = before.clone();
                 let id = text[first.len()..].trim();
                 if id.is_empty() {
-                    if !select_model(&cfg, &mut model)? {
+                    if !select_model(&cfg, &mut selected)? {
                         break;
                     }
                 } else if let Some(ep) = cfg
@@ -1919,7 +1952,7 @@ async fn in_project(
                         "Подключение для новых задач  {}",
                         model_label(ep)
                     );
-                    model = Some(ep.id.0.clone());
+                    selected = Some(ep.id.0.clone());
                 } else {
                     notice!(
                         "Unknown endpoint. Use /model to see available endpoints.",
@@ -1927,17 +1960,32 @@ async fn in_project(
                     );
                     continue;
                 }
+                if general {
+                    if before != selected
+                        && chat.has_history()
+                        && let Some(new) = endpoint(&cfg, &selected)
+                    {
+                        let label = model_label(new);
+                        let Some(share) = confirm(&message!(
+                            "Share recent general chat messages with {label} on your next request? The conversation stays visible either way.",
+                            "Передать недавние реплики общего разговора модели {label} со следующим запросом? Переписка останется на экране при любом выборе."
+                        ))?
+                        else {
+                            break;
+                        };
+                        if !share {
+                            chat.clear();
+                        }
+                    }
+                    chat_model = selected;
+                    continue;
+                }
+                model = selected;
                 if before != model {
-                    let endpoint = |id: &Option<String>| {
-                        cfg.models
-                            .as_ref()?
-                            .endpoints
-                            .iter()
-                            .find(|ep| Some(&ep.id.0) == id.as_ref())
-                    };
                     let mut carry = false;
                     if dialog.history.transferable()
-                        && let (Some(old), Some(new)) = (endpoint(&before), endpoint(&model))
+                        && let (Some(old), Some(new)) =
+                            (endpoint(&cfg, &before), endpoint(&cfg, &model))
                     {
                         let label = model_label(new);
                         let Some(yes) = confirm(&message!(
@@ -1951,10 +1999,6 @@ async fn in_project(
                             dialog.history.transfer(old, new);
                             carry = true;
                         }
-                    }
-                    chat.clear();
-                    if crate::ui::dialog::connected() {
-                        crate::ui::dialog::output("clear_chat", format_args!(""));
                     }
                     if !carry {
                         dialog.history.clear();
@@ -2502,11 +2546,11 @@ async fn in_project(
                                     "Перед новой задачей выберите модель в настройках."
                                 );
                             }
-                            chat.clear();
-                            if crate::ui::dialog::connected() {
-                                crate::ui::dialog::output("clear_chat", format_args!(""));
-                            }
                             dialog.history.clear();
+                        }
+                        if endpoint(&cfg, &chat_model) != endpoint(&fresh, &chat_model) {
+                            chat.clear();
+                            chat_model = None;
                         }
                         cfg = fresh;
                         dialog.helper = crate::split::load(home, &project, &cfg)

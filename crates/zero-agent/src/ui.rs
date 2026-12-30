@@ -24,6 +24,7 @@ pub mod reflect;
 mod replay;
 mod resources;
 mod settings;
+mod subscriptions;
 mod templates;
 mod terminal;
 mod workspace;
@@ -668,6 +669,7 @@ fn inner_routes(app: Shared) -> Router {
         "projectMemory.js",
         "memoryHistory.js",
         "models.js",
+        "subscriptions.js",
         "operatorAlerts.js",
         "operatorInstall.js",
         "operatorRoute.js",
@@ -995,6 +997,10 @@ fn inner_routes(app: Shared) -> Router {
                     include_str!("ui/assets/settings.css"),
                 )
             }),
+        )
+        .route(
+            "/api/subscriptions",
+            post(subscriptions::handle).layer(DefaultBodyLimit::max(4096)),
         )
         .route(
             "/api/settings",

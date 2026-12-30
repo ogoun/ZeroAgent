@@ -15,7 +15,12 @@ impl Search {
         if crate::web::web_disabled(cfg, None).is_some() || cfg.web.search.is_none() {
             return None;
         }
-        let gw = Arc::new(za_web::WebGateway::new(crate::web::web_config(&cfg.web)).ok()?);
+        // Share provider backoff across turns and tabs, never the project index.
+        let gw = Arc::new(
+            za_web::WebGateway::new(crate::web::web_config(&cfg.web))
+                .ok()?
+                .with_search_storage(home.join("search"), None),
+        );
         let (_, extractor) = crate::run::extractors(std::env::current_exe(), home, run);
         let tool = crate::web::web_tools(&gw, extractor, &cfg.web)
             .into_iter()

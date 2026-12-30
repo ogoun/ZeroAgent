@@ -212,6 +212,20 @@ fn partial_empty_and_unavailable_are_distinct_and_bounded() {
     assert!(!partial.is_error && partial.content.contains("[Crossref]"));
     assert!(partial.content.contains("DuckDuckGo: HTTP 202"));
     assert!(partial.content.contains("General web unavailable"));
+    let no_links = combine(
+        "query",
+        [
+            reply(Source::DuckDuckGo, Ok(vec![])),
+            reply(Source::Firecrawl, Err("HTTP 429")),
+            reply(Source::Crossref, one()),
+        ],
+        5,
+        1024,
+    );
+    assert!(
+        no_links.content.contains("No usable general web links")
+            && no_links.content.contains("[Crossref]")
+    );
     for limit in 0..180 {
         let out = make(one(), limit);
         assert!(escaped_len(&out.content) <= limit);
@@ -306,32 +320,52 @@ fn related_backends_cannot_outvote_independent_evidence() {
     assert!(hits[1].title.contains("[DuckDuckGo, Firecrawl, Project]"));
 }
 
-#[test]
-fn shared_lease_survives_reopen_without_persisting_queries() {
-    use cooldown::{Lease, pause};
+#[tokio::test]
+async fn shared_lease_survives_reopen_without_persisting_queries() {
+    use cooldown::{pause, reserve};
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../.tmp/search-test")
         .join(za_protocol::RunId::new().to_string());
     let s = Source::Firecrawl;
-    let mut lease = Lease::take(&root, s).unwrap();
-    assert_eq!(Lease::take(&root, s).err(), Some("busy"));
+    let take = |src| {
+        reserve(
+            Some(&root),
+            src,
+            None,
+            Instant::now() + Duration::from_secs(10),
+        )
+    };
+    let mut lease = take(s).await.unwrap().unwrap();
+    assert_eq!(take(s).await.err(), Some("busy"));
     let delay = pause(s, Some(429), Some(Duration::from_secs(150)), false);
     assert_eq!(delay.as_secs(), 150);
     assert_eq!(pause(s, Some(202), None, false).as_secs(), 60);
     assert_eq!(pause(s, Some(200), None, true).as_secs(), 60);
     lease.set(delay).unwrap();
     drop(lease);
-    assert_eq!(Lease::take(&root, s).err(), Some("cooldown"));
+    assert_eq!(take(s).await.err(), Some("cooldown"));
     let other = Source::Npm;
-    Lease::take(&root, other)
+    take(other)
+        .await
         .unwrap()
-        .set(Duration::ZERO)
+        .unwrap()
+        .set(Duration::from_millis(50))
         .unwrap();
-    drop(Lease::take(&root, other).unwrap());
+    drop(take(other).await.unwrap().unwrap());
     for src in [s, other] {
         let file = root.join(format!("{}.until", src.host()));
         assert_eq!(std::fs::metadata(&file).unwrap().len(), 8);
         std::fs::remove_file(file).unwrap();
     }
     std::fs::remove_dir(root).unwrap();
+}
+
+#[tokio::test]
+async fn short_in_memory_gap_waits_only_inside_the_request_budget() {
+    let now = Instant::now();
+    let until = now + Duration::from_millis(40);
+    let reserve = |end| cooldown::reserve(None, Source::DuckDuckGo, Some(until), end);
+    assert_eq!(reserve(until).await.err(), Some("cooldown"));
+    reserve(now + Duration::from_secs(2)).await.unwrap();
+    assert!(Instant::now() >= until);
 }

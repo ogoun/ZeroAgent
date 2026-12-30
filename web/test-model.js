@@ -27,7 +27,7 @@ export async function assertPinnedClose(dialog,{requireScroll=false}={}){
   },requireScroll)).toBe('pinned');
 }
 
-export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,operatorListen='off',home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits,memory,cloudFilter=false,twoModels=false,helperUrl,modelPort=0}={}) {
+export async function withLocalModel(page,info,nextTool,run,{fixturePath,script=false,sqlx,operatorListen='off',home=info.outputPath('profile'),daemon=false,metrics=false,otlpPort,live=false,vision,slots=1,cwd=info.outputPath('workspace'),trusted=false,commits,memory,cloudFilter=false,twoModels=false,helperUrl,modelPort=0}={}) {
   await page.context().addInitScript(() => {
     if (window === window.top && !localStorage.getItem('zero.appearance.v1'))
       localStorage.setItem('zero.appearance.v1', JSON.stringify({language:'ru'}));
@@ -101,6 +101,10 @@ export async function withLocalModel(page,info,nextTool,run,{script=false,sqlx,o
     mkdirSync(home,{recursive:true});
     env.ZA_MEMORY_TOKEN=['zam',randomUUID().replaceAll('-','')].join('_');
     writeFileSync(home+'/config.toml','[models.roles]\ntop="fixture"\n[[models.endpoints]]\nid="fixture"\nbackend="llama_cpp"\nbase_url="'+env.LLAMA_URL+'"\npool="cloud"\nkey_ref="fixture"\n[memory]\nurl="'+env.LLAMA_URL+'"\n',{flag:'wx',mode:0o600});
+  }
+  if(fixturePath){
+    for(const k of Object.keys(env))if(k.toUpperCase()==='PATH')delete env[k];
+    env.PATH=fixturePath;
   }
   delete env.ZAM_TOKEN;
   delete env.BFG_SQLX;

@@ -270,17 +270,10 @@ async fn fetch(
     let Ok(mut slot) = gw.native_slots[source as usize].try_lock() else {
         return skipped("busy");
     };
-    if slot.is_some_and(|until| until > Instant::now()) {
-        return skipped("cooldown");
-    }
-    let mut lease = if let Some(dir) = gw.search_dir.clone() {
-        match tokio::task::spawn_blocking(move || cooldown::Lease::take(&dir, source)).await {
-            Ok(Ok(l)) => Some(l),
-            Ok(Err(reason)) => return skipped(reason),
-            Err(_) => return skipped("cooldown storage unavailable"),
-        }
-    } else {
-        None
+    let mut lease = match cooldown::reserve(gw.search_dir.as_deref(), source, *slot, deadline).await
+    {
+        Ok(lease) => lease,
+        Err(reason) => return skipped(reason),
     };
     let fetched = if source == Source::Firecrawl {
         gw.firecrawl(query, count, deadline).await
@@ -367,8 +360,10 @@ fn combine(
     let mut rows = Vec::new();
     let mut statuses = Vec::new();
     let mut general_requested = false;
+    let mut general_usable = false;
     for reply in replies {
         general_requested |= reply.source.general();
+        general_usable |= reply.source.general() && !need_backup(&reply);
         requests.extend(reply.requests);
         let status = match reply.result {
             Ok(hits) => {
@@ -385,12 +380,14 @@ fn combine(
         n if n == statuses.len() => "Search results.",
         _ => "Partial search.",
     };
-    let web_missing =
-        general_requested && !rows.is_empty() && !rows.iter().any(|(s, _)| s.general());
     let raw: usize = rows.iter().map(|(_, h)| h.len()).sum();
     let mut summary = format!("{heading} {}", statuses.join("; "));
-    if web_missing {
-        summary.push_str(". General web unavailable.");
+    if general_requested && !general_usable && !rows.is_empty() {
+        if rows.iter().any(|(s, _)| s.general()) {
+            summary.push_str(". No usable general web links.");
+        } else {
+            summary.push_str(". General web unavailable.");
+        }
     }
     if rows.iter().any(|(s, _)| *s == Source::Project) {
         summary.push_str(

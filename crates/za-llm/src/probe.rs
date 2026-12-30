@@ -164,6 +164,53 @@ pub fn probe_transport(ep: &EndpointConfig) -> HttpTransport {
     }
 }
 
+/// Return only visible ChatGPT model IDs via the authenticated subscription route.
+pub async fn subscription_models(
+    ep: &EndpointConfig,
+    secrets: &dyn SecretSource,
+) -> Result<Vec<String>, ErrorClass> {
+    if ep.backend != BackendKind::CodexSubscription {
+        return Err(ErrorClass::BadRequest);
+    }
+    ep.validate().map_err(|_| ErrorClass::BadRequest)?;
+    let http = probe_transport(ep)
+        .routed(ep, secrets)
+        .map_err(|e| e.class)?;
+    let p = Probe {
+        ep,
+        #[cfg(feature = "gateway")]
+        queue: None,
+        http: &http,
+        secret: None,
+        base: ep.effective_base_url(),
+    };
+    let catalog = p.subscription_catalog().await.map_err(|e| e.class)?;
+    visible_models(&catalog)
+}
+
+fn visible_models(catalog: &Value) -> Result<Vec<String>, ErrorClass> {
+    let mut ids = Vec::new();
+    for row in catalog["models"].as_array().ok_or(ErrorClass::Malformed)? {
+        if row["visibility"] == "hide" {
+            continue;
+        }
+        if let Some(id) = row["slug"].as_str()
+            && crate::config::valid_key_ref(id)
+            && !ids.iter().any(|v| v == id)
+        {
+            ids.push(id.to_owned());
+        }
+    }
+    Ok(ids)
+}
+
+#[test]
+fn subscription_picker_returns_only_distinct_safe_visible_ids() {
+    let data = json!({"models":[{"slug":"fixture-v1","owner":"private"},{"slug":"internal","visibility":"hide"},{"slug":"fixture-v1"},{"slug":"a/b"},{"slug":"v2"}]});
+    assert_eq!(visible_models(&data).unwrap(), ["fixture-v1", "v2"]);
+    assert_eq!(visible_models(&json!({})), Err(ErrorClass::Malformed));
+}
+
 /// Зонд эндпоинта (MDL-003). Облачный эндпоинт без ключа и эндпоинт с `key_ref`, для
 /// которого ключа нет, — `Inactive` без единого сетевого запроса (MDL-021). Ключ
 /// отвергнут (401, 403) или модели нет (404, нет в каталоге) — `Inactive`; нет
@@ -636,15 +683,12 @@ impl Probe<'_> {
         Ok(f)
     }
 
-    /// Каталог моделей подписки доступен через отдельный маршрут ZAM.
-    async fn subscription(&self) -> Result<Found, Fail> {
-        let model = self.configured_model();
+    async fn subscription_catalog(&self) -> Result<Value, ModelError> {
         // Only the read-only catalogue is retried here, via the same private
         // route. Token refresh remains the transport's responsibility.
         let path = crate::config::CODEX_MODELS;
-        let what = format!("GET {path}");
-        let headers = self.bearer().map_err(|e| Fail::from_error(&what, &e))?;
-        let catalog = match self.get(path, headers.clone()).await {
+        let headers = self.bearer()?;
+        match self.get(path, headers.clone()).await {
             Err(e)
                 if matches!(
                     e.class,
@@ -659,7 +703,16 @@ impl Probe<'_> {
             }
             result => result,
         }
-        .map_err(|e| Fail::from_error(&what, &e))?;
+    }
+
+    /// Каталог моделей подписки доступен через отдельный маршрут ZAM.
+    async fn subscription(&self) -> Result<Found, Fail> {
+        let model = self.configured_model();
+        let what = format!("GET {}", crate::config::CODEX_MODELS);
+        let catalog = self
+            .subscription_catalog()
+            .await
+            .map_err(|e| Fail::from_error(&what, &e))?;
         let items = catalog
             .get("models")
             .and_then(Value::as_array)

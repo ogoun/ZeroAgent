@@ -211,6 +211,7 @@ impl Preferences {
                         "off" => None,
                         config::DUCKDUCKGO => Some(config::SearchSettings {
                             provider: config::DUCKDUCKGO.into(),
+                            native: Default::default(),
                             ..config::SearchSettings::native()
                         }),
                         config::NATIVE_SEARCH => Some(
@@ -1460,9 +1461,9 @@ async fn snapshot(
             "flags":[["", original], ["true", if english { "Yes" } else { "Да" }], ["false", no]],
             "providers":[["", format!("{original} · {inherited}")], [config::NATIVE_SEARCH, builtin], [config::DUCKDUCKGO, "DuckDuckGo"], ["off", off]],
             "searchNote": if english {
-                "Built-in search sends public queries to DuckDuckGo, GitHub and Crossref. If enabled, Firecrawl can receive queries when DuckDuckGo fails or finds no usable links. The optional project index saves unencrypted excerpts on this device."
+                "Built-in search sends public queries to DuckDuckGo, GitHub and Crossref. By default, Firecrawl receives the query if DuckDuckGo fails or finds no usable links. Select No for Firecrawl to disable this fallback. The optional project index saves unencrypted excerpts on this device."
             } else {
-                "Встроенный поиск отправляет публичные запросы в DuckDuckGo, GitHub и Crossref. Если включить Firecrawl, он получит запрос при сбое DuckDuckGo или отсутствии пригодных ссылок. Индекс проекта при включении сохраняет выдержки страниц без шифрования на этом устройстве."
+                "Встроенный поиск отправляет публичные запросы в DuckDuckGo, GitHub и Crossref. По умолчанию при сбое DuckDuckGo или отсутствии пригодных ссылок запрос получает Firecrawl. Чтобы отключить резерв, выберите «Нет» для Firecrawl. Индекс проекта при включении сохраняет выдержки страниц без шифрования на этом устройстве."
             },
             "editNote": if english { "For all projects. Leave blank to reset. Enter percentages without %." } else { "Для всех проектов. Пусто — сброс. Проценты без %." },
             "keepNote": if english { "Will persist after exit." } else { "Сохранится после выхода." },

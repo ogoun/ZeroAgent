@@ -314,6 +314,11 @@ fn doctor_reports_search() {
     let out = doctor("doctor-native", "");
     assert!(za_web::NATIVE_HOSTS.iter().all(|h| out.contains(h)));
     assert!(out.contains("запрос не отправлялся"), "{out}");
+    assert!(out.contains("api.firecrawl.dev"));
+    let out = doctor(
+        "doctor-no-fallback",
+        "[web.search]\nprovider='native'\nfallback='off'",
+    );
     assert!(!out.contains("api.firecrawl.dev"));
     let out = doctor(
         "doctor-extended",
@@ -380,7 +385,13 @@ fn search_defaults_to_native_and_respects_explicit_providers() {
     let loaded = e.last_audit("policy.").unwrap();
     assert_eq!(
         loaded.payload["search_hosts"],
-        serde_json::json!(za_web::NATIVE_HOSTS)
+        serde_json::json!(
+            za_web::NativeOptions {
+                firecrawl: true,
+                ..Default::default()
+            }
+            .hosts()
+        )
     );
     assert!(loaded.payload["search_host"].is_null());
     assert_ne!(plain, e.snapshot(run_id(&o))["frozen"]["texts_hash"]);
@@ -390,7 +401,7 @@ fn search_defaults_to_native_and_respects_explicit_providers() {
     for tool in ["web_search", "web_fetch"] {
         assert!(names.iter().any(|name| name == tool), "{names:?}");
     }
-    assert!(!body.contains("api.firecrawl.dev"));
+    assert!(body.contains("Firecrawl"));
 
     let cfg = format!(
         "{}\n[web.search]\nurl = \"http://127.0.0.1:{}\"\n",
@@ -482,15 +493,12 @@ fn resume_does_not_add_a_backup_recipient() {
         "{}\n[web]\nports=[80]\n[web.search]\nprovider='native'\n",
         llama_config(&srv.base)
     );
-    let e = env_in(GROUP, "resume-backup", &cfg);
+    let e = env_in(GROUP, "resume-backup", &format!("{cfg}fallback='off'\n"));
     let first = e.run_cmd(&["Найди про tokio"]);
     assert_eq!(first.code(), Some(3), "{first:?}");
     let id = support::process::interrupt_id(&first);
     assert_eq!(e.answer(&id, "да").code(), Some(0));
-    write(
-        &e.home.join("config.toml"),
-        &format!("{cfg}fallback='firecrawl'\n"),
-    );
+    write(&e.home.join("config.toml"), &cfg);
     let run = run_id(&first);
     let r = e.run_cmd(&["--resume", &run.to_string()]);
     assert_eq!(r.code(), Some(0), "{r:?}");

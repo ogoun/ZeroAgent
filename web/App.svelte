@@ -547,7 +547,7 @@
           {#each rows as item (item.id)}
             <article class={item.kind}>
               {#if item.kind==='delta'}
-                <strong>ZeroAgent</strong>
+                <strong {@attach node=>navigation.copyReply(node,()=>item.text)}>ZeroAgent</strong>
                 <div {@attach node=>renderItem(node,item)}></div>
               {:else if item.kind==='component'&&navigation}
                 <button disabled={!online} {@attach n=>navigation.component(n,item.text,shortcutPanel,remote)}></button>

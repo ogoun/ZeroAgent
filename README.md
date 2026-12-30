@@ -465,6 +465,8 @@ General chat uses the global **Web** settings. When search is enabled, the model
 
 Enter `/back` and ask in the project to check a connection, inspect the active model or run a task. Use `/new` in general chat to clear the conversation. The built-in guide remains available.
 
+Changing the general chat model keeps messages on screen and leaves the project model unchanged. Choose whether to share recent messages with the new model. The copy icon on each reply copies the source Markdown.
+
 ### Follow a running task in the browser
 
 Open **Projects → All projects** and select **×** beside a project to remove it from this profile's list. Confirm the folder shown. When a task is running, wait for it to finish first. Files, history, schedules and ZeroAIMemory data stay intact. Use **Add folder** to list it again.
@@ -619,7 +621,13 @@ When switching profiles, you can share eligible conversation history with the ne
 
 ### Subscription and API providers
 
-For a ChatGPT subscription through the ZAM proxy, add a profile using a model available to your account. The example uses the local profile name `astra`.
+In the local `bfg ui`, open **Model selection → Connect ChatGPT subscription**. Install `codex` and the ZeroAIMemory client `zam` with `zam proxy serve` on this computer and put both executables on PATH.
+
+1. Use **Use Codex settings** to read `HTTPS_PROXY` from `~/.codex/.env`, **Custom HTTP proxy** to enter `http://host:port`, or **No external proxy** for direct access. Save any changes. For an authenticated proxy use `http://user:password@host:port` and percent-encode special characters in the credentials.
+2. Select **Sign in to ChatGPT** and finish in the browser on the bfg computer. bfg uses a separate Codex session. If already signed in, select **Load models**.
+3. Choose a subscription model, enter a short connection name and click **Add and select**. The connection persists in your bfg profile and is available via `/model name`. All ChatGPT models in the profile share the account and proxy. Relay users can select existing connections.
+
+For manual configuration, add a profile using a model available to your account. The example uses the local profile name `astra`.
 
 ```toml
 [[models.endpoints]]
@@ -900,7 +908,7 @@ max_entries = 1000
 
 ### Web search
 
-Web search is on by default for new tasks with the `standard` or `full` toolset (normally at least 32,768 context tokens). Ask “Find the Python itertools documentation on the web and verify the link.” No API key or search server is required. With no `[web.search]` section, public queries go to DuckDuckGo Lite, GitHub and Crossref. Keep confidential information out of searches. Check actual requests with `/network`.
+Web search is on by default for new tasks with the `standard` or `full` toolset (normally at least 32,768 context tokens). Ask “Find the Python itertools documentation on the web and verify the link.” No API key or search server is required. With no `[web.search]` section, public queries go to DuckDuckGo Lite, GitHub and Crossref, with Firecrawl as a fallback for DuckDuckGo. Keep confidential information out of searches. Check actual requests with `/network`.
 
 In `bfg ui`, open **Settings → Edit → Web** when the agent is idle. Set **Search** to **Built-in**, **DuckDuckGo** or **Off**. Off keeps direct links available if web access is allowed. Set **Respect robots.txt** separately. Choose **Original** to follow `config.toml` again. Select **Remember for future runs** and click **Apply** to reuse these settings across projects in this UI profile. This leaves `config.toml` and terminal settings intact. A project can still disable web access.
 
@@ -923,15 +931,15 @@ To customize search, edit `[web.search]` in the global `ZA_HOME/config.toml` and
 ```toml
 [web.search]
 provider = "native"
-# Optional, enable each setting separately
-# fallback = "firecrawl"
+# Optional overrides
+# fallback = "off"
 # registries = true
 # project_index = true
 ```
 
 **An ordinary query goes to three public services** — DuckDuckGo Lite for web pages, GitHub for public repositories and Crossref for publications. Use public queries only. Run `bfg doctor` to list all possible recipients without sending a query. To address only one catalog, ask the agent to call `web_search` with `papers: neural networks` or `github: rust async`.
 
-- `fallback = "firecrawl"` also allows [Firecrawl](https://docs.firecrawl.dev/features/search) to receive a query if DuckDuckGo is unavailable or returns no usable links. Keyless access has quotas.
+- Native search uses [Firecrawl](https://docs.firecrawl.dev/features/search) by default when DuckDuckGo is unavailable or returns no usable links. Firecrawl receives the public query and enforces quotas. Set `fallback = "off"` to disable it. Explicit DuckDuckGo and SearXNG providers use only the selected service.
 - `registries = true` enables `crates: serde` and `npm: express` for direct queries to the corresponding package registry. Ordinary searches skip these registries.
 - `project_index = true` enables a local index of pages read with `web_fetch` in a trusted project. Use `local: server configuration` to search it without contacting search providers. Ordinary search checks the index if both primary and backup lack web hits. The index stores URLs, timestamps, titles and opening text on disk in your profile, separately from ZeroAIMemory. Changing the project or access policy isolates old entries. See [limits and cleanup](docs/en/adr/0008-native-search.md).
 

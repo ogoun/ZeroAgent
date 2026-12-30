@@ -15,6 +15,7 @@ use za_secrets::MaskCell;
 use crate::models::CommandError::{self, Subscription};
 use std::sync::Arc;
 mod refresh;
+pub(crate) mod setup;
 
 const NETWORK: CommandError = Subscription(
     "нужен HTTP-прокси HTTPS_PROXY в ~/.codex/.env и только локальные исключения NO_PROXY",
@@ -77,9 +78,22 @@ impl Network {
         })
     }
 
-    fn load() -> Result<Self, CommandError> {
+    fn inherited() -> Result<Self, CommandError> {
         let path = crate::home::user_home().ok_or(NETWORK)?.join(".codex/.env");
         Self::parse(&fs::read_to_string(path).map_err(|_| NETWORK)?)
+    }
+
+    fn load(home: &Path) -> Result<Self, CommandError> {
+        setup::network(home).map_err(|_| NETWORK)
+    }
+
+    fn executable(name: &str) -> Option<PathBuf> {
+        // Не искать в рабочем каталоге, даже при запуске из чужого проекта на Windows.
+        let path = env::var_os("PATH").unwrap_or_default();
+        env::split_paths(&path)
+            .filter(|p| p.is_absolute())
+            .map(|p| p.join(format!("{name}{}", env::consts::EXE_SUFFIX)))
+            .find(|p| p.is_file())
     }
 
     fn command(
@@ -88,13 +102,7 @@ impl Network {
         dir: &Path,
         timeout: Duration,
     ) -> Result<CommandSpec, CommandError> {
-        // Не искать в рабочем каталоге, даже при запуске из чужого проекта на Windows.
-        let path = env::var_os("PATH").unwrap_or_default();
-        let executable = env::split_paths(&path)
-            .filter(|p| p.is_absolute())
-            .map(|p| p.join(format!("{name}{}", env::consts::EXE_SUFFIX)))
-            .find(|p| p.is_file())
-            .ok_or(Subscription("в PATH нужны codex и zam"))?;
+        let executable = Self::executable(name).ok_or(Subscription("в PATH нужны codex и zam"))?;
         let mut cmd = CommandSpec::new(executable, dir, timeout);
         cmd.env_mode = EnvMode::Clear;
         cmd.capture_limit = 0;
@@ -115,9 +123,13 @@ impl Network {
                 cmd.env_set.push((key.into(), value));
             }
         }
+        if !self.https.is_empty() {
+            cmd.env_set.extend([
+                ("HTTPS_PROXY".into(), self.https.clone().into()),
+                ("HTTP_PROXY".into(), self.http.clone().into()),
+            ]);
+        }
         cmd.env_set.extend([
-            ("HTTPS_PROXY".into(), self.https.clone().into()),
-            ("HTTP_PROXY".into(), self.http.clone().into()),
             ("NO_PROXY".into(), "localhost,127.0.0.1,::1".into()),
             ("CODEX_HOME".into(), dir.into()),
         ]);
@@ -159,7 +171,7 @@ fn profile(home: &Path, create: bool) -> Result<PathBuf, CommandError> {
 
 /// Стандартный вход в браузере и локальный callback остаются у установленного CLI.
 pub async fn login(home: &Path) -> Result<ExitCode, CommandError> {
-    let net = Network::load()?;
+    let net = Network::load(home)?;
     let dir = profile(home, true)?;
     let _guard = refresh::lock(&dir)
         .await
@@ -330,16 +342,19 @@ pub(crate) async fn connect(
     cell: &Arc<MaskCell>,
 ) -> Result<Connection, CommandError> {
     let dir = profile(home, false)?;
-    let net = Network::load()?;
+    let net = Network::load(home)?;
     let credentials = tokens(&dir)?;
     let (proxy, port, key) = Proxy::start(&dir, &net).await?;
-    cell.extend(vec![
+    let mut masks = vec![
         ("subscription".into(), credentials.access_token.clone()),
         ("account".into(), credentials.account_id.clone()),
         ("mediator".into(), key.clone()),
-        ("https_proxy".into(), net.https),
-        ("http_proxy".into(), net.http),
-    ]);
+    ];
+    if !net.https.is_empty() {
+        masks.push(("https_proxy".into(), net.https));
+        masks.push(("http_proxy".into(), net.http));
+    }
+    cell.extend(masks);
     Ok(Connection {
         id: id.clone(),
         renewal: Arc::new(refresh::Renewal::new(home, &credentials, cell)),

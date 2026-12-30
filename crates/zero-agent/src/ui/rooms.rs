@@ -329,6 +329,7 @@ pub(super) async fn dispatch(
             | "operator-install"
             | "operators"
             | "settings"
+            | "subscriptions"
             | "report"
             | "agent-import"
             | "memory"

@@ -13,14 +13,14 @@ Ordinary `native` searches send the same public query concurrently to the first 
 | `lite.duckduckgo.com` | Web pages | 2 s |
 | [`api.github.com`](https://docs.github.com/en/rest/search/search#search-repositories) | Public repositories | 6.1 s |
 | [`api.crossref.org`](https://www.crossref.org/documentation/retrieve-metadata/rest-api/access-and-authentication/) | Publications | 1.1 s |
-| [`api.firecrawl.dev`](https://docs.firecrawl.dev/features/search) | Optional general web fallback | 2 s |
+| [`api.firecrawl.dev`](https://docs.firecrawl.dev/features/search) | Default general web fallback | 2 s |
 | `crates.io`, [`registry.npmjs.org`](https://github.com/npm/registry/blob/main/docs/REGISTRY-API.md) | Explicit package queries only | 1.1 s each |
 
-Use `papers:` or `github:` to address one source. With `registries = true`, `crates:` and `npm:` do the same for packages. A disabled prefix returns an error locally. With `fallback = "firecrawl"`, DuckDuckGo gets half the shared time budget. If it fails, is cooling down or returns no usable links, the gateway can POST the query and count to the fixed Firecrawl search endpoint. Keyless access can run out. The underlying index may overlap with DuckDuckGo.
+Use `papers:` or `github:` to address one source. With `registries = true`, `crates:` and `npm:` do the same for packages. A disabled prefix returns an error locally. bfg defaults to `fallback = "firecrawl"`. Use `fallback = "off"` to disable it. When enabled, DuckDuckGo gets half the shared time budget. If it fails, is cooling down or returns no usable links, the gateway can POST the query and count to the fixed Firecrawl search endpoint. Keyless access can run out. The underlying index may overlap with DuckDuckGo.
 
 The public gateway enforces port, rate, size, address and `robots.txt` settings. It rejects provider redirects. Only the dedicated SearXNG client can use the configured private endpoint. The shared deadline is 20 seconds or the remaining tool budget, whichever is shorter. Concurrent identical queries on one tool instance can share a request. No source is retried in that call.
 
-Instances sharing `ZA_HOME` coordinate via one locked deadline file per provider under `search/`. A CAPTCHA or HTTP 202, 403, 429 or 503 extends the pause to at least a minute. HTTP 402 sets a one-hour minimum. A longer [Retry-After](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Retry-After) in seconds or HTTP date is honored up to 24 hours. Separate profiles may still share an IP quota. Partial answers identify unavailable sources. `General web unavailable` means no live general results were obtained.
+Instances sharing `ZA_HOME` coordinate via one locked deadline file per provider under `search/`. A CAPTCHA or HTTP 202, 403, 429 or 503 extends the pause to at least a minute. HTTP 402 sets a one-hour minimum. A longer [Retry-After](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Retry-After) in seconds or HTTP date is honored up to 24 hours. Separate profiles may still share an IP quota. Partial answers identify unavailable sources. `General web unavailable` means no live general results were obtained. General chat shares these deadlines with projects in the same profile. A short wait before sending may fit the remaining time budget. A failed request is never replayed in the same call.
 
 ## Project index and cleanup
 

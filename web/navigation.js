@@ -1,6 +1,7 @@
 import {threads} from './threads.js';
 import {confirmCorrection,finishRequests,stopEvent} from './receipts.js';
 import {composerHistory} from './composerHistory.js';
+import {copyReply} from './copyReply.js';
 const groups = session=>[
     ['Проекты', [['✓','Настроить текущую папку','/project here'],['+','Новый проект','/project draft'],['+','Пустая папка','/project new']]],
     ['Активный проект', [['⌁',session.entry,'/memory project'],['▤','Файлы','/files'],['▥','Проверить обновления базы','/migrations'],['◷','Контрольные точки','/checkpoints'],['✓','Команды проекта','/checks'],['◇','Доверие','/trust'],['▱','Навыки','/skills'],['▤','Утилиты','/utilities'],['◎','Модель','/model'],['✓','Сохранить режим','/mode save']]],
@@ -214,4 +215,4 @@ function trainingSwitch(side,load,sheet){
   return ()=>{dismiss?.();button.remove();warning?.remove()};
 }
 
-window.projectNav={groups,tree,threads,component,starters,trainingSwitch,confirmCorrection,finishRequests,stopEvent,composerHistory};
+window.projectNav={groups,tree,threads,component,starters,trainingSwitch,confirmCorrection,finishRequests,stopEvent,composerHistory,copyReply};

@@ -91,7 +91,17 @@ The `openai_responses` profile requires a separate API key. Successful routing b
 
 ## ChatGPT subscription through ZAM
 
-1. Install [Codex CLI](https://developers.openai.com/codex/auth/) and the ZeroAIMemory client, and add the `zam proxy serve` command to trusted PATH directories. Check `HTTPS_PROXY` in `~/.codex/.env`. On Windows this is `%USERPROFILE%\.codex\.env`. A proxy with the `http://` address and a CONNECT tunnel is supported. If `NO_PROXY` is set, only `localhost`, `127.0.0.1`, `::1`, and `[::1]` are allowed. If `HTTP_PROXY` is absent, the `HTTPS_PROXY` value is used.
+In the local `bfg ui`, open **Model selection → Connect ChatGPT subscription**. Install `codex` and the ZeroAIMemory client `zam` with `zam proxy serve` on this computer and put both executables on PATH.
+
+1. Use **Use Codex settings** to read `HTTPS_PROXY` from `~/.codex/.env`, **Custom HTTP proxy** to enter `http://host:port`, or **No external proxy** for direct access. Save any changes. For an authenticated proxy use `http://user:password@host:port` and percent-encode special characters in the credentials.
+2. Select **Sign in to ChatGPT** and finish in the browser on the bfg computer. bfg uses a separate Codex session. If already signed in, select **Load models**.
+3. Choose a subscription model, enter a short connection name and click **Add and select**. The connection persists in your bfg profile and is available via `/model name`. All ChatGPT models in the profile share the account and proxy. Relay users can select existing connections.
+
+The selected route applies to login, the catalog, model requests and session renewal. Windows protects custom proxy settings for the current user. Linux stores them in an owner-only file. bfg leaves `~/.codex/.env` unchanged. Keep passwords out of chat.
+
+### Terminal setup
+
+1. Install [Codex CLI](https://developers.openai.com/codex/auth/) and the ZeroAIMemory client, and add the `zam proxy serve` command to trusted PATH directories. For the default route, check `HTTPS_PROXY` in `~/.codex/.env`. On Windows this is `%USERPROFILE%\.codex\.env`. A proxy with the `http://` address and a CONNECT tunnel is supported. If `NO_PROXY` is set, only `localhost`, `127.0.0.1`, `::1`, and `[::1]` are allowed. If `HTTP_PROXY` is absent, the `HTTPS_PROXY` value is used.
 2. Run `bfg models login`. Complete the sign-in in the browser. The installed Codex stores a separate session in `ZA_HOME/chatgpt`. Keep that directory closed to other users. Do not move authorization files from your main profile into it. On `401 token_expired` the agent asks Codex to refresh the session and retries the request once. If renewal fails or access is revoked, run `bfg models login` again.
 3. Add the connection to the global `ZA_HOME/config.toml`. The model name must be available for your subscription.
 

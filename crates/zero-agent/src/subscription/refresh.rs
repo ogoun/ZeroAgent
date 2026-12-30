@@ -55,7 +55,7 @@ impl Renewal {
         // Another process may already have rotated this single-use credential.
         let mut access = self.read(&dir)?;
         if access == rejected.expose() {
-            request(&dir).await?;
+            request(&self.home, &dir).await?;
             access = self.read(&dir)?;
             if access == rejected.expose() {
                 return None;
@@ -122,8 +122,8 @@ fn handler() -> (LineHandler, tokio::sync::oneshot::Receiver<()>) {
     (handler, rx)
 }
 
-async fn request(dir: &Path) -> Option<()> {
-    let mut cmd = Network::load()
+async fn request(home: &Path, dir: &Path) -> Option<()> {
+    let mut cmd = Network::load(home)
         .ok()?
         .command("codex", dir, Duration::from_secs(15))
         .ok()?;

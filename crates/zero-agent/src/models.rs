@@ -445,6 +445,10 @@ pub async fn cmd_ask(home: &Path, args: AskArgs) -> Result<ExitCode, CommandErro
 pub(crate) struct Chat(std::collections::VecDeque<(String, String)>);
 
 impl Chat {
+    pub(crate) fn has_history(&self) -> bool {
+        !self.0.is_empty()
+    }
+
     pub(crate) fn clear(&mut self) {
         self.0.clear();
     }
@@ -608,7 +612,7 @@ async fn ask_with(
             }),
             tools: search
                 .iter()
-                .map(|s| s.tool.spec().schema.clone())
+                .map(|s| za_web::search::general_chat_schema(s.tool.as_ref()))
                 .collect(),
             images,
             messages,

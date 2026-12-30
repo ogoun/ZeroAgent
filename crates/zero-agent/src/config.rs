@@ -116,10 +116,16 @@ pub struct SearchSettings {
 }
 
 impl SearchSettings {
+    const BUILT_IN: za_web::NativeOptions = za_web::NativeOptions {
+        firecrawl: true,
+        registries: false,
+        project_index: false,
+    };
+
     pub(crate) fn native() -> Self {
         Self {
             provider: NATIVE_SEARCH.into(),
-            native: Default::default(),
+            native: Self::BUILT_IN,
             url: za_web::duckduckgo_url(),
         }
     }
@@ -457,6 +463,7 @@ pub(crate) fn load_snapshot(
         cfg.models = Some(llama_url_models(url));
         cfg.llama_url_fallback = true;
     }
+    crate::subscription::setup::merge(home, &mut cfg);
     validate(&cfg)?;
     Ok((cfg, src))
 }
@@ -604,7 +611,7 @@ fn parse_ports(v: toml::Value) -> Result<Vec<u16>, AppConfigError> {
 fn parse_search(v: toml::Value) -> Result<Option<SearchSettings>, AppConfigError> {
     let mut provider = SEARXNG.to_owned();
     let mut url = None;
-    let mut native = za_web::NativeOptions::default();
+    let mut native = SearchSettings::BUILT_IN;
     let mut native_only = false;
     for (key, value) in table_at("web.search", v)? {
         match key.as_str() {
@@ -674,7 +681,11 @@ fn parse_search(v: toml::Value) -> Result<Option<SearchSettings>, AppConfigError
             ));
         }
         return Ok((provider != "off").then(|| SearchSettings {
-            native,
+            native: if provider == NATIVE_SEARCH {
+                native
+            } else {
+                Default::default()
+            },
             provider,
             url: za_web::duckduckgo_url(),
         }));
@@ -689,7 +700,7 @@ fn parse_search(v: toml::Value) -> Result<Option<SearchSettings>, AppConfigError
     Ok(Some(SearchSettings {
         provider,
         url,
-        native,
+        native: Default::default(),
     }))
 }
 

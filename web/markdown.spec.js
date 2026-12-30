@@ -1,6 +1,55 @@
 import {test,expect} from '@playwright/test';
 import {withLocalModel} from './test-model.js';
 
+test('reply icon copies only the selected source Markdown, including in general chat',async({page},info)=>{
+  const replies=['**Итог**\n\n```js\nconst n=1;\n```','[Ссылка](https://example.org/doc)'];
+  let index=0;
+  await page.addInitScript(()=>{
+    // Keep the host clipboard untouched.
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{
+      if(window.refuse)throw Error('denied');
+      window.copied=text;
+    }}});
+  });
+  await withLocalModel(page,info,(_,response)=>{
+    response.writeHead(200,{'Content-Type':'text/event-stream'});
+    for(const [delta,finish_reason] of [[{role:'assistant',content:replies[index++]},null],[{},'stop']])
+      response.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+    response.end('data: [DONE]\n\n');
+  },async({ready})=>{
+    const send=async text=>{
+      await page.getByLabel('Задача',{exact:true}).fill(text);
+      await page.getByLabel('Отправить',{exact:true}).click();
+      await ready();
+    };
+    const card=page.locator('.feed .delta');
+    const copy=card.getByRole('button',{name:'Копировать ответ'});
+    await send('Результат');
+    await expect(card.locator('pre')).toBeVisible();
+    await copy.focus();
+    await copy.press('Space');
+    await expect(card.getByRole('status')).toHaveText('Скопировано');
+    expect(await page.evaluate(()=>window.copied)).toBe(replies[0]);
+    await send('/chat');
+    await expect(page.locator('.path strong')).toHaveText('Общий разговор');
+    await page.setViewportSize({width:360,height:720});
+    await send('Ссылка');
+    await expect(card.getByRole('link')).toBeVisible();
+    await page.evaluate(()=>window.refuse=true);
+    await copy.click();
+    await expect(card.getByRole('status')).toContainText('Не удалось скопировать');
+    expect(await page.evaluate(()=>window.copied)).toBe(replies[0]);
+    await page.evaluate(()=>window.refuse=false);
+    await copy.click();
+    await expect(card.getByRole('status')).toHaveText('Скопировано');
+    expect(await page.evaluate(()=>window.copied)).toBe(replies[1]);
+    await send('/back');
+    await expect(card.locator('pre')).toBeVisible();
+    await copy.click();
+    await expect.poll(()=>page.evaluate(()=>window.copied)).toBe(replies[0]);
+  },{trusted:null});
+});
+
 for(const phone of [false,true])test.describe(phone?'phone':'desktop',()=>{
 if(phone)test.use({viewport:{width:360,height:740},hasTouch:true,isMobile:true});
 test('streaming keeps earlier lines, selection, code scroll and the reading position',async({page},info)=>{

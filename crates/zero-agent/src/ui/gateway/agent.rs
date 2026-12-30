@@ -323,6 +323,7 @@ async fn process(
         path.as_str(),
         "/api/relay" | "/api/upgrade" | "/api/reopen" | "/api/pair" | "/metrics" | "/api/terminals"
     ) || path.starts_with("/api/terminals/")
+        || path.ends_with("/subscriptions")
     {
         return Err(Code::FORBIDDEN);
     }

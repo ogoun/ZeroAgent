@@ -28,6 +28,8 @@ pub(crate) const RUNNER: ProfileFile = ProfileFile("operator-run.pid");
 pub(crate) const BOOT: ProfileFile = ProfileFile("operator-boot");
 pub(crate) const RUN_LEASE: ProfileFile = ProfileFile("operator-service");
 pub(crate) const SUBSCRIPTION: ProfileFile = ProfileFile("bfg-session");
+pub(crate) const CHATGPT_ROUTE: ProfileFile = ProfileFile("chatgpt-route.bin");
+pub(crate) const CHATGPT_MODELS: ProfileFile = ProfileFile("chatgpt-models.json");
 
 #[cfg(windows)]
 pub(crate) fn protect(input: &[u8], save: bool) -> Result<Vec<u8>, ()> {

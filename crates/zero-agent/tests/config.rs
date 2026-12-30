@@ -524,7 +524,10 @@ fn web_and_skills_sections_parse() {
             requests_per_minute: 60,
             ports: vec![80, 443, 8080, 8443],
             search: Some(zero_agent::config::SearchSettings {
-                native: Default::default(),
+                native: za_web::NativeOptions {
+                    firecrawl: true,
+                    ..Default::default()
+                },
                 provider: "native".into(),
                 url: za_web::duckduckgo_url(),
             }),
@@ -640,7 +643,7 @@ fn search_provider_defaults_to_searxng() {
     assert_eq!(cfg.web.search.unwrap().provider, "searxng");
 }
 
-/// D122: встроенный поиск по умолчанию без частного URL и опциональных источников.
+/// Встроенный поиск с резервом и без частного URL.
 #[test]
 fn native_search_is_the_default_without_a_private_url() {
     let config = "[web.search]\nprovider = \"native\"\n";
@@ -656,6 +659,21 @@ fn native_search_is_the_default_without_a_private_url() {
         );
     }
     assert_eq!(cfg.web.search.as_ref().unwrap().provider, "native");
+    let defaults = cfg.web.search.as_ref().unwrap().native;
+    assert!(defaults.firecrawl && !defaults.registries && !defaults.project_index);
+    for fields in [
+        "provider='native'\nfallback='off'",
+        "provider='duckduckgo'",
+        "url='http://127.0.0.1:8080/'",
+    ] {
+        let text = format!("[web.search]\n{fields}\n");
+        let search = zero_agent::config::parse_config(&text)
+            .unwrap()
+            .web
+            .search
+            .unwrap();
+        assert!(!search.native.firecrawl);
+    }
     assert!(
         zero_agent::web::web_config(&cfg.web)
             .search_endpoint
@@ -668,7 +686,7 @@ fn native_search_is_the_default_without_a_private_url() {
 }
 
 #[test]
-fn native_search_recipient_changes_are_opt_in() {
+fn native_search_recipient_options_are_validated() {
     use zero_agent::config::parse_config;
     let cfg=parse_config("[web.search]\nprovider='native'\nfallback='firecrawl'\nregistries=true\nproject_index=true").unwrap();
     let opts = cfg.web.search.unwrap().native;

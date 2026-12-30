@@ -286,6 +286,57 @@ test('switching models shares eligible messages only after consent and the next 
   },{script:true,twoModels:true});
 });
 
+test('switching models keeps general chat visible, transfers only with consent and leaves project selection alone',async({page},info)=>{
+  const calls=[];
+  await withLocalModel(page,info,(messages,response)=>{
+    calls.push(messages.slice(1).map(m=>m.content));
+    finish(response,'CHAT-TURN-'+calls.length);
+  },async({ready})=>{
+    const feed=page.locator('.feed');
+    const picker=page.getByTitle('Выбрать модель',{exact:true});
+    const ask=async text=>{
+      const turn=calls.length+1;
+      await send(page,text);
+      await expect(feed).toContainText('CHAT-TURN-'+turn);
+      await ready();
+    };
+    const select=async(id,answer)=>{
+      await picker.click();
+      await button(page,'Выбрать '+id).click();
+      const card=page.locator('.answer');
+      await expect(card).toContainText('реплики общего разговора');
+      await button(card,answer).click();
+      await ready();
+      await expect(feed).toContainText('CHAT-TURN-1');
+    };
+    await send(page,'/chat');
+    await expect(page.locator('.path strong')).toHaveText('Общий разговор');
+    await ready();
+    await ask('Первый вопрос');
+    await select('second','Да (y)');
+    await ask('Второй вопрос');
+    expect(calls[1]).toEqual(['Первый вопрос','CHAT-TURN-1','Второй вопрос']);
+    await send(page,'/back');
+    await expect(page.locator('.path strong')).not.toHaveText('Общий разговор');
+    await ready();
+    await expect(page.getByText('CHAT-TURN-1')).toBeHidden();
+    await expect(picker).toHaveText('first');
+    await picker.click();
+    await expect(button(page,'Выбрать second')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await send(page,'/chat');
+    await expect(page.locator('.path strong')).toHaveText('Общий разговор');
+    await ready();
+    await select('first','Нет (N)');
+    await ask('Третий вопрос');
+    expect(calls[2]).toEqual(['Третий вопрос']);
+    await expect(feed).toContainText('CHAT-TURN-2');
+    await send(page,'/new');
+    await expect(feed).toContainText('Общий разговор очищен');
+    await expect(feed).not.toContainText('CHAT-TURN-1');
+  },{trusted:null,twoModels:true});
+});
+
 test('completed conversation preview keeps the previous compatible user request private to the picker',async({page},info)=>{
   const calls=[];
   await withLocalModel(page,info,(messages,response)=>{

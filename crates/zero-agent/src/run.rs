@@ -3510,7 +3510,9 @@ impl Printer {
                 }
             }
         }
-        if self.any && !self.at_line_start {
+        // The terminal needs a line separator before the next prompt. Browser
+        // replies are separate records and copy their original Markdown.
+        if self.any && !self.at_line_start && !crate::ui::dialog::connected() {
             self.write("\n");
         }
     }
