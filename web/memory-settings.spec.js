@@ -130,9 +130,13 @@ const fixture=async()=>{
       res.writeHead(found?200:404,{'content-type':found?'application/json':'application/problem+json'});
       return res.end(JSON.stringify(found?state.session:{title:'not found',status:404}));
     }
+    if(ok&&state.unlisted&&req.url==='/api/v1/solutions'){
+      res.writeHead(200,{'content-type':'application/json'});
+      return res.end('[]');
+    }
     if(ok&&state.missing&&req.url==='/api/v1/solutions/'+solution.agent_solution_id){
       res.writeHead(404,{'content-type':'application/problem+json'});
-      return res.end(JSON.stringify({title:'Not Found',status:404}));
+      return res.end(JSON.stringify({type:'about:blank',title:'Not Found',status:404}));
     }
     if(ok&&state.denied&&req.url==='/api/v1/solutions/'+solution.agent_solution_id){
       res.writeHead(403,{'content-type':'application/problem+json'});
@@ -1278,6 +1282,12 @@ test('address edited in the UI, protected token, restart, no command or echo',as
     await expect(access).toHaveValue('full');
     await page.keyboard.press('Escape');
     await showPrefs();
+    b.state.missing=b.state.unlisted=true;
+    await check('HTTP 404. С этой учётной записью');
+    await expect(prefs).toContainText('Режим памятиВыберите доступ');
+    b.state.missing=b.state.unlisted=false;
+    await check('Режим памяти · полный');
+    await expect(prefs).toContainText('Режим памятиполный доступ');
     b.state.limited=true;
     await check('Доступ изменился. Память выключена для новых задач.');
     await expect(prefs).toContainText('Режим памятиВыберите доступ');
@@ -1570,6 +1580,47 @@ for(const limited of [false,true]){
     }finally{srv.stop()}
   });
 }
+
+test('a failed status check preserves consent for the next task but explicit off wins',async({page},info)=>{
+  test.setTimeout(45000);
+  const srv=await fixture(),seen=[];
+  try{
+    await withLocalModel(page,info,(messages,res,tools)=>{
+      seen.push(tools.map(t=>t.function.name));
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content:'Ответ '+seen.length},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    },async({ready})=>{
+      const task=page.getByLabel('Задача',{exact:true}),feed=page.locator('.feed');
+      const send=async v=>{await task.fill(v);await task.press('Enter')};
+      await send('/memory full');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      srv.state.missing=srv.state.unlisted=true;
+      await send('/memory status');
+      await expect(feed).toContainText('HTTP 404');
+      await ready();
+      srv.state.missing=srv.state.unlisted=false;
+      await send('Назови первый день недели');
+      await expect.poll(()=>seen.length).toBeGreaterThan(0);
+      await ready();
+      expect(seen[0]).toEqual(expect.arrayContaining(['memory_read','memory_log']));
+      await send('/memory off');
+      await expect(feed).toContainText('Память выключена для новых задач');
+      await ready();
+      await send('/memory status');
+      await expect(feed).toContainText('Решение доступно. Выберите');
+      await ready();
+      const before=seen.length;
+      await send('Назови второй день недели');
+      await expect.poll(()=>seen.length).toBeGreaterThan(before);
+      await ready();
+      expect(seen[before]).not.toContain('memory_search');
+      expect(seen[before]).not.toContain('memory_log');
+    },{memory:srv});
+  }finally{srv.stop()}
+});
 
 test('adding a linked folder only asks for trust before the first task and records recall',async({page},info)=>{
   const srv=await fixture();

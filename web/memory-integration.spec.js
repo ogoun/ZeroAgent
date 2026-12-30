@@ -120,7 +120,19 @@ function complete(res) {
 test('real server: new linked project on fresh profile uses the created solution',async({page},info)=>{
   test.setTimeout(80000);
   await isolatedMemory(info,async({api,memory})=>{
-    await withLocalModel(page,info,()=>{},async({ready})=>{
+    const seen=[],results=[];
+    await withLocalModel(page,info,(messages,res,tools)=>{
+      const result=messages.findLast(m=>m.role==='tool');
+      if(!result){
+        seen.push(tools.map(t=>t.function.name));
+        return {index:0,id:'case1',type:'function',function:{name:'zeroagent',arguments:JSON.stringify({topic:'memory'})}};
+      }
+      results.push(result.content);
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content:'Проверено'},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    },async({ready})=>{
       const parent=info.outputPath('my projects');
       mkdirSync(parent,{recursive:true});
       const btn=name=>page.getByRole('button',{name,exact:true});
@@ -147,10 +159,19 @@ test('real server: new linked project on fresh profile uses the created solution
       await expect(page.locator('.feed')).toContainText('токен accepted');
       await expect(page.locator('.feed')).toContainText('owner');
       await ready();
+      await send('Проверь доступ к памяти текущего проекта');
+      await expect.poll(async()=>{
+        if(await yes.isVisible())await yes.click();
+        return results.length;
+      },{timeout:15000}).toBeGreaterThan(0);
+      await ready();
+      expect(seen[0]).toEqual(expect.arrayContaining(['memory_read','memory_search','memory_log']));
+      expect(results[0]).toContain('Full');
+      expect(results[0]).toContain('write_access');
       await send('/exit');
       await expect(page.locator('.path strong')).toHaveText('workspace');
       await ready();
-    },{memory});
+    },{script:true,memory});
   });
 });
 
