@@ -2,6 +2,7 @@
 //! is generated on the worker, never included in the invitation or a request.
 use crate::{
     Error, Frequency, Job, Kind, Overview, Report, Result,
+    install::BootIssue,
     queue::Queue,
     transport::{Channel, Identity, roots},
 };
@@ -56,6 +57,16 @@ impl Listener {
 const LIFETIME: u64 = 600;
 const CODE_LIMIT: usize = 12288;
 const PREFIX: &str = "bfg1.";
+
+fn check_window(until: u64, now: u64) -> Result<()> {
+    if now >= until {
+        return Err(BootIssue::InvitationExpired.into());
+    }
+    if until - now > LIFETIME {
+        return Err(BootIssue::InvitationEarly.into());
+    }
+    Ok(())
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -891,9 +902,8 @@ impl Operator {
         if let Some(raw) = code.strip_prefix("repair1.") {
             let bytes = Zeroizing::new(BASE64.decode(raw).map_err(|_| Error::Invitation)?);
             let v: Repair = serde_json::from_slice(&bytes).map_err(|_| Error::Invitation)?;
+            check_window(v.until, now)?;
             if self.pending.is_some()
-                || v.until <= now
-                || v.until - now > LIFETIME
                 || blake3::hash(&self.auth.cert).to_hex().as_str() != v.binding
             {
                 return Err(Error::Untrusted);
@@ -919,11 +929,13 @@ impl Operator {
         self.connect(identity).await.map(drop)
     }
     pub fn from_invite(address: SocketAddr, code: &str, now: u64) -> Result<Self> {
-        if address.port() == 0
-            || address.ip().is_unspecified()
-            || address.ip().is_multicast()
-            || code.len() > CODE_LIMIT
-        {
+        if address.port() == 0 || address.ip().is_unspecified() || address.ip().is_multicast() {
+            return Err(BootIssue::InvitationAddress.into());
+        }
+        if code.is_empty() {
+            return Err(BootIssue::InvitationInput.into());
+        }
+        if code.len() > CODE_LIMIT {
             return Err(Error::Invitation);
         }
         let raw = Zeroizing::new(
@@ -932,7 +944,8 @@ impl Operator {
                 .map_err(|_| Error::Invitation)?,
         );
         let invite: Invitation = serde_json::from_slice(&raw).map_err(|_| Error::Invitation)?;
-        if now >= invite.until || invite.until - now > LIFETIME || !valid_name(&invite.name) {
+        check_window(invite.until, now)?;
+        if !valid_name(&invite.name) {
             return Err(Error::Invitation);
         }
         roots(&[&invite.controller])?;

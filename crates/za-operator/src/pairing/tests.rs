@@ -325,7 +325,29 @@ fn validate_invitation_and_public_status() {
     let addr = "127.0.0.1:42".parse().unwrap();
     assert_eq!(
         Operator::from_invite(addr, &code, NOW + LIFETIME).err(),
-        Some(Error::Invitation)
+        Some(BootIssue::InvitationExpired.into())
+    );
+    assert_eq!(
+        Operator::from_invite(addr, &code, NOW - 1).err(),
+        Some(BootIssue::InvitationEarly.into())
+    );
+    assert_eq!(
+        Operator::from_invite(addr, "", NOW).err(),
+        Some(BootIssue::InvitationInput.into())
+    );
+    assert_eq!(
+        Operator::from_invite("0.0.0.0:42".parse().unwrap(), &code, NOW).err(),
+        Some(BootIssue::InvitationAddress.into())
+    );
+    let mut node = Operator::from_invite(addr, &code, NOW + LIFETIME - 1).unwrap();
+    let repair = Operator::repair_code("any".into(), None, NOW).unwrap();
+    assert_eq!(
+        node.replace_route(addr, &repair, NOW - 1),
+        Err(BootIssue::InvitationEarly.into())
+    );
+    assert_eq!(
+        node.replace_route(addr, &repair, NOW + LIFETIME),
+        Err(BootIssue::InvitationExpired.into())
     );
     assert_eq!(
         Operator::from_invite(addr, "bfg1.invalid", NOW).err(),

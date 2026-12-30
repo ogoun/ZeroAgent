@@ -90,13 +90,14 @@ impl Drop for RelayRoute {
 
 impl RelayRoute {
     pub(crate) async fn connect(&self) -> Result<DuplexStream> {
-        let url = url::Url::parse(&self.origin).map_err(|_| Error::Invitation)?;
+        use crate::install::BootIssue;
+        let url = url::Url::parse(&self.origin).map_err(|_| BootIssue::RelayAddress)?;
         if url.origin().ascii_serialization() != self.origin || url.scheme() != "https" {
-            return Err(Error::Invitation);
+            return Err(BootIssue::RelayAddress.into());
         }
         let host = url
             .host_str()
-            .ok_or(Error::Invitation)?
+            .ok_or(BootIssue::RelayAddress)?
             .trim_matches(['[', ']']);
         let addresses = tokio::net::lookup_host((host, url.port().unwrap_or(443)))
             .await

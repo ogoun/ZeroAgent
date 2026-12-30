@@ -6,6 +6,9 @@
 
 ## [0.0.25] - 2026-12-30
 
+- **Node enrollment.** The Operator waits up to 15 seconds for an early invitation to become valid before making changes. Setup distinguishes clock errors, missing SSH input, malformed invitations and invalid addresses. Expired invitations remain invalid.
+- **Регистрация узлов.** Если часы узла немного отстают, Оператор ждёт начала действия приглашения до 15 секунд перед изменениями. Установщик различает ошибки времени, отсутствие ввода по SSH, повреждение приглашения и неверный адрес. Просроченные приглашения остаются недействительными.
+
 - **Unattended work.** If the agent cannot verify a shell rewrite, it redirects the model to read the files and make exact edits. Explicit restrictions and destructive operations retain their safeguards.
 - **Автономная работа.** Если агент не может проверить перезапись через оболочку, он предлагает модели прочитать файлы и внести точные правки. Сохраняются явные ограничения и защита опасных операций.
 - **Follow-ups.** Replies to questions appear while the plan continues. A new message can interrupt a standalone timer. The agent asks the model to separate long waits from other commands. Running work continues.

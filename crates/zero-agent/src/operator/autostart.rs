@@ -123,11 +123,60 @@ pub(super) async fn join(
     result
 }
 
+// A fast transfer can beat a small difference between clocks. Only retry
+// local validation, before touching services, saving state or using a ticket.
+async fn validate_invitation<T>(mut validate: impl FnMut() -> Result<T>) -> Result<T> {
+    use za_operator::install::BootIssue;
+    for _ in 0..15 {
+        match validate() {
+            Err(Error::Boot(BootIssue::InvitationEarly)) => {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+            other => return other,
+        }
+    }
+    validate()
+}
+
+#[tokio::test]
+async fn only_a_not_yet_valid_invitation_waits() {
+    use za_operator::install::BootIssue;
+    let mut calls = 0;
+    let result = validate_invitation(|| {
+        calls += 1;
+        if calls == 1 {
+            Err(BootIssue::InvitationEarly.into())
+        } else {
+            Ok(42)
+        }
+    })
+    .await;
+    assert_eq!(result, Ok(42));
+    assert_eq!(calls, 2);
+    for issue in [
+        BootIssue::InvitationExpired,
+        BootIssue::Invitation,
+        BootIssue::InvitationInput,
+    ] {
+        calls = 0;
+        let result: Result<()> = validate_invitation(|| {
+            calls += 1;
+            Err(issue.into())
+        })
+        .await;
+        assert_eq!(result, Err(issue.into()));
+        assert_eq!(calls, 1);
+    }
+}
+
 async fn register(home: &Path, agent: std::net::SocketAddr, start: bool, boot: bool) -> Result<()> {
     let code = super::read_code()?;
-    let mut profile = super::Profile::open(home, NODE, || {
-        super::Operator::from_invite(agent, code.trim_end(), super::now()?)
-    })?;
+    let mut profile = validate_invitation(|| {
+        super::Profile::open(home, NODE, || {
+            super::Operator::from_invite(agent, code.trim_end(), super::now()?)
+        })
+    })
+    .await?;
     if profile.original.is_some() {
         return Err(Error::Name);
     }

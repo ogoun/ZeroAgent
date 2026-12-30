@@ -116,9 +116,8 @@ async fn run(home: &Path, agent: SocketAddr) -> Result<()> {
     control(home, &exe, Change::Status).await?;
     let read = || Profile::<Operator>::open(home, NODE, || Err(Error::Storage));
     let mut candidate = read()?;
-    candidate
-        .data
-        .replace_route(agent, code.trim_end(), now()?)?;
+    super::validate_invitation(|| candidate.data.replace_route(agent, code.trim_end(), now()?))
+        .await?;
     candidate
         .data
         .probe_connection()

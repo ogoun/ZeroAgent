@@ -32,9 +32,27 @@ pub enum BootIssue {
     )]
     Launch,
     #[error(
-        "Узел отклонил приглашение. Проверьте время на узле и агенте. Срок приглашения 10 минут."
+        "Оператор не смог разобрать приглашение. Проверьте версии bfg на обеих сторонах и передачу стандартного ввода по SSH."
     )]
     Invitation,
+    #[error(
+        "Оператор не получил приглашение на стандартном вводе. Проверьте, не читает ли его сценарий входа SSH."
+    )]
+    InvitationInput,
+    #[error(
+        "Срок приглашения истёк по часам узла. Сверьте UTC с агентом и повторите подключение с новым приглашением. Срок действия 10 минут."
+    )]
+    InvitationExpired,
+    #[error(
+        "По часам узла приглашение ещё не выдано. Узел отстаёт от агента. Сверьте UTC и синхронизацию времени на обеих сторонах."
+    )]
+    InvitationEarly,
+    #[error("Оператор получил недопустимый адрес агента. Проверьте адрес и порт подключения.")]
+    InvitationAddress,
+    #[error(
+        "Оператор получил некорректный адрес Relay. Укажите HTTPS-адрес без пути и параметров."
+    )]
+    RelayAddress,
     #[error(
         "Не прошла взаимная проверка сертификатов Оператора и агента. Проверьте время и привязку узла."
     )]
@@ -114,7 +132,22 @@ impl BootIssue {
                 "The Operator could not start on the node. Check execute permissions, architecture and system library compatibility."
             }
             Self::Invitation => {
-                "The node rejected the invitation. Check the node and agent clocks. Invitations expire in 10 minutes."
+                "The Operator could not parse the invitation. Check bfg versions and SSH standard input forwarding."
+            }
+            Self::InvitationInput => {
+                "No invitation arrived on the Operator's standard input. Check whether an SSH login script consumes it."
+            }
+            Self::InvitationExpired => {
+                "The invitation has expired according to the node. Compare UTC clocks and retry with a new invitation. Invitations last 10 minutes."
+            }
+            Self::InvitationEarly => {
+                "The node clock is behind the agent. The invitation is not yet valid. Check UTC and clock synchronization at both ends."
+            }
+            Self::InvitationAddress => {
+                "The Operator received an invalid agent address. Check the connection address and port."
+            }
+            Self::RelayAddress => {
+                "The Operator received an invalid Relay address. Use an HTTPS origin without a path or query."
             }
             Self::ControllerTls => {
                 "Mutual TLS between the Operator and the agent failed. Check clocks and node pairing."
@@ -205,6 +238,11 @@ fn only_known_ssh_diagnostics_leave_the_installer() {
     for issue in [
         BootIssue::Relay(crate::RelayIssue::Forbidden),
         BootIssue::Invitation,
+        BootIssue::InvitationInput,
+        BootIssue::InvitationExpired,
+        BootIssue::InvitationEarly,
+        BootIssue::InvitationAddress,
+        BootIssue::RelayAddress,
         BootIssue::Profile,
         BootIssue::ControllerTls,
         BootIssue::Home,

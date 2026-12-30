@@ -406,16 +406,20 @@ pub(crate) async fn serve(home: &Path, listener: TcpListener) -> Result<()> {
 }
 
 fn read_code() -> Result<Zeroizing<String>> {
+    use za_operator::install::BootIssue;
     let input = std::io::stdin();
     if input.is_terminal() {
-        return Err(Error::Invitation);
+        return Err(BootIssue::InvitationInput.into());
     }
     let mut data = Zeroizing::new(String::new());
     input
         .lock()
         .take(12291)
         .read_to_string(&mut data)
-        .map_err(|_| Error::Invitation)?;
+        .map_err(|_| BootIssue::InvitationInput)?;
+    if data.trim().is_empty() {
+        return Err(BootIssue::InvitationInput.into());
+    }
     if data.len() > 12290 {
         return Err(Error::Invitation);
     }
