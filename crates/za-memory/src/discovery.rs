@@ -167,6 +167,32 @@ pub enum TokenState {
     Unchecked(String),
 }
 
+/// Safe reason codes for UI and CLI. Never log the body returned by a proxy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SolutionIssue {
+    ListedButMissing,
+    UnexpectedResponse,
+    Timeout,
+    Network,
+    Busy,
+    Token,
+    Server,
+}
+
+impl SolutionIssue {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::ListedButMissing => "listed_but_missing",
+            Self::UnexpectedResponse => "unexpected_response",
+            Self::Timeout => "timeout",
+            Self::Network => "network",
+            Self::Busy => "busy",
+            Self::Token => "token_rejected",
+            Self::Server => "server_error",
+        }
+    }
+}
+
 /// Привязка к решению проекта по `GET /api/v1/solutions/{guid}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SolutionState {
@@ -182,6 +208,7 @@ pub enum SolutionState {
     Forbidden(String),
     /// 404: решения нет у пользователя токена.
     NotFound,
+    Unavailable(SolutionIssue),
     Unchecked(String),
 }
 
@@ -326,7 +353,21 @@ pub async fn check_solution(c: &ZamClient, solution: Option<&str>) -> SolutionSt
         return SolutionState::Unchecked("GUID решения недопустимого вида".to_owned());
     }
     let path = format!("/api/v1/solutions/{g}");
-    match c.get_json(&path, &Ctx::default(), STATUS_LIMIT).await {
+    let ctx = Ctx::default();
+    let probe = || c.get_json(&path, &ctx, STATUS_LIMIT);
+    let mut response = probe().await;
+    // Only the detail route confirms effective token permissions. Retry one
+    // idempotent read after a lost response, a gateway failure or a stale 404.
+    if response.as_ref().is_err_and(|e| {
+        e.retry_after.is_none()
+            && (matches!(e.kind, ErrorKind::Interrupted | ErrorKind::NotFound)
+                || matches!(e.status, Some(502..=504)))
+    }) {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        response = probe().await;
+    }
+    use SolutionIssue as Issue;
+    match response {
         Ok(v) => {
             let Some(access) = solution_access(&v, g) else {
                 return SolutionState::Unchecked(
@@ -351,8 +392,39 @@ pub async fn check_solution(c: &ZamClient, solution: Option<&str>) -> SolutionSt
             } else {
                 e.detail
             }),
-            ErrorKind::NotFound => SolutionState::NotFound,
-            _ => SolutionState::Unchecked(e.to_string()),
+            ErrorKind::NotFound => {
+                // A directory listing can diagnose mismatched routes. It cannot
+                // authorize access, even if the role in the listing says "rw".
+                let listing = c.get_json("/api/v1/solutions", &ctx, STATUS_LIMIT).await;
+                let listed = listing
+                    .as_ref()
+                    .ok()
+                    .and_then(Value::as_array)
+                    .is_some_and(|rows| {
+                        rows.iter().any(|row| {
+                            row["agent_solution_id"]
+                                .as_str()
+                                .is_some_and(|id| id.eq_ignore_ascii_case(g))
+                        })
+                    });
+                if listed {
+                    SolutionState::Unavailable(Issue::ListedButMissing)
+                } else if e.problem_type.is_none() {
+                    SolutionState::Unavailable(Issue::UnexpectedResponse)
+                } else {
+                    SolutionState::NotFound
+                }
+            }
+            ErrorKind::Timeout | ErrorKind::RequestTimeout => {
+                SolutionState::Unavailable(Issue::Timeout)
+            }
+            ErrorKind::Offline | ErrorKind::Interrupted => {
+                SolutionState::Unavailable(Issue::Network)
+            }
+            ErrorKind::Busy | ErrorKind::RateLimited => SolutionState::Unavailable(Issue::Busy),
+            ErrorKind::Auth => SolutionState::Unavailable(Issue::Token),
+            ErrorKind::Server => SolutionState::Unavailable(Issue::Server),
+            _ => SolutionState::Unavailable(Issue::UnexpectedResponse),
         },
     }
 }

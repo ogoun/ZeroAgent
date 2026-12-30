@@ -38,6 +38,8 @@ fn token() -> Token {
     Token::new(token_raw())
 }
 
+const GUID: &str = "01a1e164-0ff6-77dc-b4cb-84f08cc1f69e";
+
 fn client(url: &str, token: Option<Token>) -> ZamClient {
     ZamClient::new(&MemoryConfig::new(url), token).unwrap()
 }
@@ -142,7 +144,6 @@ async fn connection_refused_is_l0_offline() {
 
 #[tokio::test]
 async fn status_reports_token_solution_vault_hooks() {
-    const GUID: &str = "01a1e164-0ff6-77dc-b4cb-84f08cc1f69e";
     let mut fake = FakeZam::start().await;
     // Токен не тот — 401 на `/spaces`.
     fake.require_token("other");
@@ -218,6 +219,47 @@ async fn status_reports_token_solution_vault_hooks() {
     )
     .await;
     assert_eq!(st.solution, SolutionState::NotFound);
+}
+
+#[tokio::test]
+async fn stale_routes_are_rechecked_and_the_listing_never_grants_access() {
+    use za_memory::discovery::{SolutionIssue, check_solution};
+    let mut fake = FakeZam::start().await;
+    let c = client(&fake.url(), Some(token()));
+    let path = format!("/api/v1/solutions/{GUID}");
+    fake.add_solution(GUID, "Sample", "member", "ro");
+    fake.reply(
+        "/api/v1/solutions",
+        serde_json::json!([{"agent_solution_id":GUID,"access":"rw"}]),
+    );
+    for status in [404, 502] {
+        fake.fail_once(&path, status, "about:blank", None);
+        let state = check_solution(&c, Some(GUID)).await;
+        assert!(matches!(state, SolutionState::Bound { access, .. } if access == "ro"));
+    }
+    fake.fail(&path, 404, "about:blank", None);
+    assert_eq!(
+        check_solution(&c, Some(GUID)).await,
+        SolutionState::Unavailable(SolutionIssue::ListedButMissing)
+    );
+    let seen = fake.seen();
+    assert_eq!(seen.iter().filter(|s| s.route() == path).count(), 6);
+    assert!(
+        seen.iter()
+            .filter(|s| s.route() == path)
+            .all(|s| s.header("cache-control") == Some(b"no-cache, no-store".as_slice()))
+    );
+    fake.clear_fail(&path);
+    fake.fail_once(&path, 403, "/problems/solution-access", None);
+    assert!(matches!(
+        check_solution(&c, Some(GUID)).await,
+        SolutionState::Forbidden(_)
+    ));
+    fake.fail_once(&path, 503, "/problems/busy", Some(2));
+    assert_eq!(
+        check_solution(&c, Some(GUID)).await,
+        SolutionState::Unavailable(SolutionIssue::Busy)
+    );
 }
 
 /// Без токена проверяются только обнаружение; без сервера — ничего.

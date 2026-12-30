@@ -117,6 +117,43 @@ function complete(res) {
 }
 
 
+test('real server: new linked project on fresh profile uses the created solution',async({page},info)=>{
+  test.setTimeout(80000);
+  await isolatedMemory(info,async({api,memory})=>{
+    await withLocalModel(page,info,()=>{},async({ready})=>{
+      const parent=info.outputPath('my projects');
+      mkdirSync(parent,{recursive:true});
+      const btn=name=>page.getByRole('button',{name,exact:true});
+      const d=page.getByRole('dialog',{name:'Новый проект'});
+      const task=page.getByLabel('Задача',{exact:true});
+      const send=async v=>{await task.fill(v);await btn('Отправить').click()};
+      await btn('Новый проект').click();
+      await d.getByLabel('Название проекта').fill('TestProject');
+      await d.getByLabel('Каталог для новых проектов').fill(parent);
+      await d.getByLabel('Подключить ZeroAIMemory').check();
+      await btn('Создать проект').click();
+      await btn('Да (y)').click();
+      await expect(page.locator('.feed')).toContainText('ZeroAIMemory');
+      const yes=btn('Да (y)');
+      await expect(yes.or(page.locator('.badge').filter({hasText:'Готов к работе'})).first()).toBeVisible();
+      if(await yes.isVisible())await yes.click();
+      await ready();
+      const sol=(await (await api('solutions')).json()).find(s=>s.name==='TestProject');
+      expect(sol).toBeTruthy();
+      const id=sol.agent_solution_id;
+      const local=readFileSync(join(parent,'TestProject','.zeroaimemory','solution.toml'),'utf8');
+      expect(local).toContain(id);
+      await send('/memory status');
+      await expect(page.locator('.feed')).toContainText('токен accepted');
+      await expect(page.locator('.feed')).toContainText('owner');
+      await ready();
+      await send('/exit');
+      await expect(page.locator('.path strong')).toHaveText('workspace');
+      await ready();
+    },{memory});
+  });
+});
+
 test('real server: pinned charts survive changes, a new turn and a report in memory',async({page},info)=>{
   test.setTimeout(90000);
   await isolatedMemory(info,async({api,path,memory,cookie})=>{

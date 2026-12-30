@@ -130,6 +130,10 @@ const fixture=async()=>{
       res.writeHead(found?200:404,{'content-type':found?'application/json':'application/problem+json'});
       return res.end(JSON.stringify(found?state.session:{title:'not found',status:404}));
     }
+    if(ok&&state.missing&&req.url==='/api/v1/solutions/'+solution.agent_solution_id){
+      res.writeHead(404,{'content-type':'application/problem+json'});
+      return res.end(JSON.stringify({title:'Not Found',status:404}));
+    }
     if(ok&&state.denied&&req.url==='/api/v1/solutions/'+solution.agent_solution_id){
       res.writeHead(403,{'content-type':'application/problem+json'});
       return res.end(JSON.stringify({title:'Forbidden',status:403}));
@@ -1232,8 +1236,12 @@ test('address edited in the UI, protected token, restart, no command or echo',as
       await showPrefs();
     };
     b.state.denied=true;
-    await check('Токен принят, но сервер запретил доступ к этому решению');
+    await check('HTTP 403. Проверьте права на проект');
     b.state.denied=false;
+    b.state.missing=true;
+    await check('Проект есть в списке, но GET /api/v1/solutions/{id} вернул HTTP 404');
+    await expect(page.locator('.feed')).toContainText(b.solution.agent_solution_id);
+    b.state.missing=false;
     b.state.mismatch=true;
     await check('Не удалось проверить привязку');
     b.state.mismatch=false;

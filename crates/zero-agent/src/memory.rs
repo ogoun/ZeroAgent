@@ -344,12 +344,10 @@ pub(crate) async fn project_access_for_ui(
         SolutionState::NotBound => {
             Blocked("Выберите или создайте решение в «Настройки → Решение проекта».")
         }
-        SolutionState::Forbidden(_) | SolutionState::NotFound => {
-            Blocked("Нет доступа к решению. Откройте «Состояние памяти» в настройках.")
-        }
-        SolutionState::Unchecked(_) => {
-            Blocked("Не удалось проверить права. Откройте «Состояние памяти» в настройках.")
-        }
+        SolutionState::Forbidden(_) => Blocked(setup::access_failure("forbidden")),
+        SolutionState::NotFound => Blocked(setup::access_failure("missing")),
+        SolutionState::Unavailable(issue) => Blocked(setup::access_failure(issue.code())),
+        SolutionState::Unchecked(_) => Blocked(setup::access_failure("unchecked")),
     })
 }
 

@@ -34,9 +34,17 @@ for(const touch of [true,false]){
           await page.setViewportSize({width,height});
           await fits(page);
           const tools=page.locator('.tools.steering');
-          const boxes=await tools.locator('select,label,button').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect()));
+          const boxes=await tools.locator(':scope > .mode,:scope > label,:scope > button').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect()));
           expect(boxes).toHaveLength(4);
           const [mode,plan,queue,send]=boxes;
+          const help=tools.locator('.mode button');
+          await expect(help).toBeInViewport({ratio:0.99});
+          const selector=await tools.locator('select').boundingBox();
+          expect(selector.width).toBeGreaterThanOrEqual(130);
+          const hint=await help.boundingBox();
+          expect(hint.width).toBeGreaterThanOrEqual(44);
+          expect(hint.x).toBeGreaterThanOrEqual(selector.x+selector.width-1);
+          expect(hint.x+hint.width).toBeLessThanOrEqual(plan.left+1);
           expect(Math.abs(mode.top+mode.height/2-plan.top-plan.height/2)).toBeLessThan(2);
           expect(Math.abs(queue.top-send.top)).toBeLessThan(1);
           expect(send.bottom).toBeLessThanOrEqual(height);

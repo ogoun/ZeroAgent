@@ -595,6 +595,11 @@ pub fn check_memory(
                 "; решение не найдено на сервере",
             ));
         }
+        SolutionState::Unavailable(issue) => {
+            warn = true;
+            text.push_str(copy(", project check · ", ", проверка проекта · "));
+            text.push_str(issue.code());
+        }
         SolutionState::NotBound | SolutionState::Unchecked(_) => {}
     }
     // Проверки после принятого токена: «не проверено» — `Warn` с причиной, а не `Ok` (M2

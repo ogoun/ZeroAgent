@@ -204,7 +204,8 @@ test('Relay code joins the active desktop, remembers the browser, and resets liv
         for(const width of [344,712,820,1280]){
           await phone.setViewportSize({width,height:700});
           await expect.poll(()=>phone.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
-          const row=phone.locator('.tools.steering button');
+          const row=phone.locator('.tools.steering > button');
+          await expect(phone.locator('.tools.steering .mode button')).toBeInViewport({ratio:0.99});
           const mode=await phone.locator('.tools.steering select').boundingBox();
           expect(mode.width).toBeGreaterThanOrEqual(130);
           await expect(row).toHaveCount(2);

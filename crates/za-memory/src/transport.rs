@@ -372,6 +372,15 @@ impl ZamClient {
         let mut h = HeaderMap::new();
         h.insert(ACCEPT, HeaderValue::from_static(accept));
         if auth {
+            // Access probes must revalidate even behind a caching reverse proxy.
+            if method == Method::GET
+                && (path == "/api/v1/solutions" || path.starts_with("/api/v1/solutions/"))
+            {
+                h.insert(
+                    reqwest::header::CACHE_CONTROL,
+                    HeaderValue::from_static("no-cache, no-store"),
+                );
+            }
             if let Some(t) = &self.token {
                 let v = bearer(t).ok_or_else(|| bad_header("Authorization"))?;
                 h.insert(AUTHORIZATION, v);

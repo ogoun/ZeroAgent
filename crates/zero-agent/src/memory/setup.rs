@@ -333,6 +333,51 @@ pub(crate) async fn ui_status(
     report(home, project, false, Some(mode)).await
 }
 
+pub(super) fn access_failure(code: &str) -> &'static str {
+    match code {
+        "forbidden" => copy(
+            "HTTP 403. Check project permissions and token scope in ZeroAIMemory.",
+            "HTTP 403. Проверьте права на проект и доступ токена к нему в ZeroAIMemory.",
+        ),
+        "missing" => copy(
+            "HTTP 404. This account cannot see the linked project. Check the server, account and project ID before creating a new one.",
+            "HTTP 404. С этой учётной записью проект по указанному ID не виден. Проверьте сервер, владельца токена и ID проекта. Повторно создавать проект пока не нужно.",
+        ),
+        "listed_but_missing" => copy(
+            "Project listed, but GET /api/v1/solutions/{id} returned HTTP 404. Check proxy routing and server consistency. Keep the existing link.",
+            "Проект есть в списке, но GET /api/v1/solutions/{id} вернул HTTP 404. Проверьте маршрут прокси и совпадение серверов. Сохраните привязку.",
+        ),
+        "unexpected_response" => copy(
+            "Unexpected response at /api/v1/solutions/{id}. Check the server URL and proxy route.",
+            "Ответ по /api/v1/solutions/{id} не соответствует API памяти. Проверьте адрес сервера и маршрут прокси.",
+        ),
+        "timeout" => copy(
+            "Project check timed out. Retry /memory status.",
+            "Время проверки проекта истекло. Повторите /memory status.",
+        ),
+        "network" => copy(
+            "Project check lost the connection. Check the network and TLS certificate.",
+            "Нет связи при проверке проекта. Проверьте сеть и сертификат TLS.",
+        ),
+        "busy" => copy(
+            "The server is busy or rate limited. Retry /memory status later.",
+            "Сервер занят или ограничил частоту запросов. Повторите /memory status позже.",
+        ),
+        "token_rejected" => copy(
+            "The project endpoint rejected the token (HTTP 401). Check the connection.",
+            "При проверке проекта сервер отклонил токен (HTTP 401). Проверьте подключение.",
+        ),
+        "server_error" => copy(
+            "The server failed to check the project (HTTP 5xx). Retry /memory status later.",
+            "Ошибка сервера при проверке проекта (HTTP 5xx). Повторите /memory status позже.",
+        ),
+        _ => copy(
+            "The server did not confirm the project ID and permissions. Check /memory status.",
+            "Сервер не подтвердил ID проекта и права. Проверьте /memory status.",
+        ),
+    }
+}
+
 fn ui_access(row: &serde_json::Value, disabled: bool, mode: super::MemoryMode) -> &'static str {
     if disabled {
         return copy(
@@ -365,14 +410,10 @@ fn ui_access(row: &serde_json::Value, disabled: bool, mode: super::MemoryMode) -
         );
     }
     match row["solution"].as_str() {
-        Some("forbidden") => copy(
-            "Token accepted. Access to this solution was denied. Check permissions in ZeroAIMemory.",
-            "Токен принят, но сервер запретил доступ к этому решению. Проверьте права в ZeroAIMemory.",
-        ),
-        Some("missing") => copy(
-            "The linked solution was not found. Check the server and ID under Settings → Project solution.",
-            "Сервер не нашёл привязанное решение. Проверьте сервер и идентификатор в «Настройки → Решение проекта».",
-        ),
+        Some(code @ ("forbidden" | "missing")) => access_failure(code),
+        Some("unchecked") if row["solution_issue"].is_string() => {
+            access_failure(row["solution_issue"].as_str().unwrap_or_default())
+        }
         Some("invalid") => copy(
             "Check agent_solution_id in .zeroaimemory/solution.toml.",
             "Проверьте agent_solution_id в .zeroaimemory/solution.toml.",
@@ -465,12 +506,27 @@ async fn report(
             SolutionState::NotBound => json!("not_bound"),
             SolutionState::Forbidden(_) => json!("forbidden"),
             SolutionState::NotFound => json!("missing"),
+            SolutionState::Unavailable(issue) => {
+                row["solution_issue"] = json!(issue.code());
+                json!("unchecked")
+            }
             _ => json!("unchecked"),
         };
         row["hooks_off"] = json!(s.hooks_off);
         row["hooks_checked"] = json!(s.hooks_unchecked.is_none());
     } else {
         row["level"] = json!("off");
+    }
+    if !unverified
+        && row["token"] == "accepted"
+        && !row["solution"].is_object()
+        && let Some(id) = binding
+            .binding
+            .solution
+            .as_deref()
+            .and_then(|v| uuid::Uuid::parse_str(v).ok())
+    {
+        row["checked_solution_id"] = json!(id);
     }
     row["code_sync_auto"] = json!(false);
     if let Ok(dir) = crate::home::journal_dir(home, &project)
@@ -533,6 +589,9 @@ async fn report(
                 );
             }
             eprintln!("{}", ui_access(&row, disabled, *mode));
+        }
+        if let Some(id) = row["checked_solution_id"].as_str() {
+            notice!("Checked project ID · {id}", "Проверен ID проекта · {id}");
         }
         let field = |k: &str| row[k].as_str().unwrap_or("—");
         notice!(
