@@ -1108,7 +1108,20 @@ async fn dispatch(cmd: Cmd) -> Result<ExitCode, AppError> {
             Ok(Box::pin(zero_agent::ui::human::command(&home::za_home()?, model)).await)
         }
         Cmd::Operator { action } => {
-            Box::pin(zero_agent::operator::command(&home::za_home()?, action)).await?;
+            let home = home::za_home();
+            if matches!(
+                action,
+                zero_agent::operator::Command::Join {
+                    autostart: true,
+                    ..
+                }
+            ) && !home.as_ref().is_ok_and(|dir| dir.is_absolute())
+            {
+                let issue = za_operator::install::BootIssue::Home;
+                eprintln!("{}", issue.marker());
+                return Err(za_operator::Error::Boot(issue).into());
+            }
+            Box::pin(zero_agent::operator::command(&home?, action)).await?;
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Schedule { action } => {

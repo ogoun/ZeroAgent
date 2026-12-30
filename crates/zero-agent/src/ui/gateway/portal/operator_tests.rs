@@ -13,12 +13,14 @@ async fn upgrade(
     addr: SocketAddr,
     alias: &str,
     credential: &str,
+    proto: &'static str,
 ) -> Result<WebSocketStream<TcpStream>, u16> {
     let mut req = "ws://relay.example.org/_bfg/operator"
         .into_client_request()
         .unwrap();
     let headers = req.headers_mut();
-    headers.insert("x-forwarded-proto", "https".parse().unwrap());
+    headers.insert("x-forwarded-proto", proto.parse().unwrap());
+    headers.insert("x-forwarded-host", "relay.example.org".parse().unwrap());
     headers.insert("x-bfg-agent", alias.parse().unwrap());
     headers.insert(
         "authorization",
@@ -63,16 +65,27 @@ async fn relay_pairs_resumes_repairs_and_revokes_without_a_direct_listener() {
         let nonce = token().unwrap();
         let credential = format!("{}.{}", nonce, pass(&key, &target.alias, &nonce));
         assert!(matches!(
-            upgrade(addr, "other", &credential).await,
+            upgrade(addr, "other", &credential, "wss").await,
             Err(403)
         ));
-        assert!(matches!(upgrade(addr, "studio", &key).await, Err(403)));
+        assert!(matches!(
+            upgrade(addr, "studio", &key, "wss").await,
+            Err(403)
+        ));
+        for insecure in ["ws", "http", "wss, https"] {
+            assert!(matches!(
+                upgrade(addr, "studio", &credential, insecure).await,
+                Err(403)
+            ));
+        }
         let ingress = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = ingress.local_addr().unwrap();
         let (invite, binding) = operator::issue(&home, "outside").unwrap();
         let host = Arc::new(operator::Host::open(&home).unwrap());
         let proxy = async {
             let mut active = tokio::task::JoinSet::new();
+            // Traefik sets wss on an upgrade. Other proxies preserve https.
+            let mut schemes = ["wss", "https"].into_iter().cycle();
             loop {
                 tokio::select! {
                     msg=control.next()=>match msg.unwrap().unwrap(){
@@ -88,8 +101,9 @@ async fn relay_pairs_resumes_repairs_and_revokes_without_a_direct_listener() {
                     incoming=ingress.accept()=>{
                         let (mut tcp,_)=incoming.unwrap();
                         let auth=credential.clone();
+                        let scheme=schemes.next().unwrap();
                         active.spawn(async move {
-                            let ws=upgrade(addr,"studio",&auth).await.unwrap();
+                            let ws=upgrade(addr,"studio",&auth,scheme).await.unwrap();
                             let (pipe,mut inside)=tokio::io::duplex(128*1024);
                             // Drain buffered TLS records even when the last frame
                             // and close arrive in the same scheduler turn.

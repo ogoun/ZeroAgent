@@ -81,12 +81,28 @@ async fn traefik_can_move_two_live_agents_to_another_domain() {
         for h in [
             "",
             "X-Forwarded-Proto: http\r\n",
+            "X-Forwarded-Proto: wss\r\n",
+            "X-Forwarded-Proto: wss\r\nUpgrade: websocket\r\n",
             "X-Forwarded-Proto: https\r\nOrigin: https://old.example.org\r\n",
             "X-Forwarded-Proto: https\r\nX-Forwarded-Host: old.example.org\r\n",
             "X-Forwarded-Proto: https\r\nX-Forwarded-Proto: https\r\n",
         ] {
             assert!(
                 request(addr, "GET", "/agents", "new.example.org", h)
+                    .await
+                    .starts_with("HTTP/1.1 403")
+            );
+        }
+        for extra in [
+            "",
+            "Upgrade: h2c\r\n",
+            "Upgrade: websocket\r\nX-Forwarded-Proto: https\r\n",
+            "Upgrade: websocket\r\nX-Forwarded-Host: other.example.org\r\n",
+            "Upgrade: websocket\r\nOrigin: https://other.example.org\r\n",
+        ] {
+            let h = format!("X-Forwarded-Proto: wss\r\n{extra}");
+            assert!(
+                request(addr, "GET", "/_bfg/operator", "new.example.org", &h)
                     .await
                     .starts_with("HTTP/1.1 403")
             );

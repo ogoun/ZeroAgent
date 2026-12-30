@@ -20,6 +20,7 @@ pub(super) async fn apply(home: &Path, exe: &Path, change: Change) -> Result<boo
     let mut spec = CommandSpec::new(ps, &system, Duration::from_secs(30));
     spec.env_mode = EnvMode::Clear;
     let action = match change {
+        Change::Install => "install",
         Change::Enable => "enable",
         Change::Status => "status",
         Change::Start => "start",
@@ -63,6 +64,7 @@ pub(super) async fn apply(home: &Path, exe: &Path, change: Change) -> Result<boo
         return Err(Error::Autostart);
     }
     match out.stdout.trim() {
+        "exists" => Err(za_operator::install::BootIssue::ExistingService.into()),
         "enabled" => Ok(true),
         "disabled" => Ok(false),
         _ => Err(Error::Autostart),

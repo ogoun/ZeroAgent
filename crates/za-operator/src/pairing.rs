@@ -960,7 +960,7 @@ impl Operator {
         if let Some(route) = &self.relay {
             let stream = timeout(Duration::from_secs(15), route.connect())
                 .await
-                .map_err(|_| Error::Timeout)??;
+                .map_err(|_| crate::RelayIssue::Timeout)??;
             return Channel::connect(stream, identity, &self.controller).await;
         }
         let socket = timeout(Duration::from_secs(8), TcpStream::connect(self.address))

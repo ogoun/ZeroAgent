@@ -8,7 +8,7 @@ mod inventory;
 pub use inventory::{Details, Inventory, Management, Platform, RecipeId, ServiceName, label};
 mod pairing;
 mod relay;
-pub use relay::{RelayRoute, bridge};
+pub use relay::{RelayIssue, RelayRoute, bridge};
 mod paths;
 pub use paths::{ServicePaths, UnitPaths, location_key, location_path};
 mod queue;
@@ -30,6 +30,8 @@ pub enum Error {
     Autostart,
     #[error(transparent)]
     Boot(#[from] install::BootIssue),
+    #[error(transparent)]
+    Relay(#[from] RelayIssue),
     #[error("Проверьте файл разрешённых сценариев на узле")]
     Recipes,
     #[error("Состав группы или права изменились. Обновите список и подтвердите заново")]

@@ -5,6 +5,48 @@ use super::Failure;
     Debug, Copy, Clone, thiserror::Error, serde::Serialize, serde::Deserialize, PartialEq, Eq,
 )]
 pub enum BootIssue {
+    #[error(transparent)]
+    Relay(crate::RelayIssue),
+    #[error(
+        "Файл передан. SSH не подтвердил запуск Оператора. Проверьте разрешение на выполнение команд для этой учётной записи."
+    )]
+    SshExec,
+    #[error(
+        "Канал SSH закрылся до подтверждения установки. Проверьте состояние службы и регистрацию узла перед повтором."
+    )]
+    SshClosed,
+    #[error(
+        "Процесс установки завершился без подтверждения автозапуска. Проверьте службу Оператора и журнал ОС на узле."
+    )]
+    NoAck,
+    #[error(
+        "Автозапуск Оператора уже настроен, но в выбранном каталоге нет его профиля. Проверьте учётную запись SSH и ZA_HOME службы. Существующая служба сохранена."
+    )]
+    ExistingService,
+    #[error(
+        "Оператор сообщил об установке, но агент не получил подтверждённый ответ узла. Проверьте состояние службы и привязку к этому агенту."
+    )]
+    NotSeen,
+    #[error(
+        "Оператор не смог запуститься на узле. Проверьте права на запуск, архитектуру и совместимость системных библиотек."
+    )]
+    Launch,
+    #[error(
+        "Узел отклонил приглашение. Проверьте время на узле и агенте. Срок приглашения 10 минут."
+    )]
+    Invitation,
+    #[error(
+        "Не прошла взаимная проверка сертификатов Оператора и агента. Проверьте время и привязку узла."
+    )]
+    ControllerTls,
+    #[error(
+        "Установщик не нашёл абсолютный путь к данным Оператора. Проверьте ZA_HOME или домашний каталог в неинтерактивном сеансе SSH."
+    )]
+    Home,
+    #[error(
+        "Оператор не смог прочитать или сохранить локальный профиль. Проверьте доступ к домашнему каталогу и свободное место."
+    )]
+    Profile,
     #[error("Замена отменена. На узле выполняется задание или ожидается доставка его результата.")]
     Busy,
     #[error(
@@ -52,6 +94,37 @@ pub enum BootIssue {
 impl BootIssue {
     pub fn english(self) -> &'static str {
         match self {
+            Self::Relay(issue) => issue.english(),
+            Self::ExistingService => {
+                "The Operator already starts at boot but its profile was not found here. Check the SSH account and service ZA_HOME. The existing startup entry was preserved."
+            }
+            Self::SshExec => {
+                "Upload verified. SSH did not acknowledge the Operator command. Check whether this account can execute commands."
+            }
+            Self::SshClosed => {
+                "SSH closed before installation was confirmed. Check service status and node registration before retrying."
+            }
+            Self::NoAck => {
+                "The installer exited without confirming startup. Check the Operator service and system logs on the node."
+            }
+            Self::NotSeen => {
+                "The Operator reported installation but the agent did not receive a verified check-in. Check service status and pairing with this agent."
+            }
+            Self::Launch => {
+                "The Operator could not start on the node. Check execute permissions, architecture and system library compatibility."
+            }
+            Self::Invitation => {
+                "The node rejected the invitation. Check the node and agent clocks. Invitations expire in 10 minutes."
+            }
+            Self::ControllerTls => {
+                "Mutual TLS between the Operator and the agent failed. Check clocks and node pairing."
+            }
+            Self::Home => {
+                "The installer could not determine an absolute Operator data path. Check ZA_HOME or the home directory in the non-interactive SSH session."
+            }
+            Self::Profile => {
+                "The Operator could not load or save its profile. Check home directory access and free space."
+            }
             Self::Busy => "An active job or a pending receipt prevents replacement.",
             Self::Ownership => {
                 "Could not verify the previous installation. Check the SSH account, node name and boot service."
@@ -94,7 +167,7 @@ impl BootIssue {
     }
 }
 
-pub(super) fn failure(data: &[u8]) -> Failure {
+pub(super) fn failure(data: &[u8], status: u32) -> Failure {
     for line in data.split(|&v| v == b'\n').map(<[u8]>::trim_ascii) {
         if line == b"BFG_BOOT_UNAVAILABLE" {
             return Failure::Autostart;
@@ -105,7 +178,10 @@ pub(super) fn failure(data: &[u8]) -> Failure {
             return Failure::Boot(issue);
         }
     }
-    Failure::Join
+    match status {
+        126 | 127 => Failure::Boot(BootIssue::Launch),
+        _ => Failure::Boot(BootIssue::NoAck),
+    }
 }
 
 #[test]
@@ -115,15 +191,35 @@ fn only_known_ssh_diagnostics_leave_the_installer() {
         BootIssue::SystemManager.marker()
     );
     assert!(matches!(
-        failure(output.as_bytes()),
+        failure(output.as_bytes(), 1),
         Failure::Boot(BootIssue::SystemManager)
     ));
     assert!(matches!(
-        failure(b"BFG_BOOT_ERROR \"untrusted\""),
-        Failure::Join
+        failure(b"BFG_BOOT_ERROR \"untrusted\"", 1),
+        Failure::Boot(BootIssue::NoAck)
     ));
     assert!(matches!(
-        failure(b"BFG_BOOT_UNAVAILABLE\r\n"),
+        failure(b"BFG_BOOT_UNAVAILABLE\r\n", 1),
         Failure::Autostart
+    ));
+    for issue in [
+        BootIssue::Relay(crate::RelayIssue::Forbidden),
+        BootIssue::Invitation,
+        BootIssue::Profile,
+        BootIssue::ControllerTls,
+        BootIssue::Home,
+        BootIssue::ExistingService,
+    ] {
+        let output = format!("untrusted output\n{}\r\n", issue.marker());
+        assert!(matches!(failure(output.as_bytes(),1),Failure::Boot(v) if v==issue));
+        assert!(!issue.english().is_empty());
+    }
+    assert!(matches!(
+        failure(br#"BFG_BOOT_ERROR {"Relay":"external text"}"#, 1),
+        Failure::Boot(BootIssue::NoAck)
+    ));
+    assert!(matches!(
+        failure(b"", 127),
+        Failure::Boot(BootIssue::Launch)
     ));
 }

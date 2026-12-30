@@ -182,14 +182,8 @@ pub(super) async fn apply(home: &Path, exe: &Path, change: Change) -> Result<boo
         Scope::System => system_dir,
     };
     let path = dir.join(NAME);
-    let mut text = unit(scope, home, exe)?;
-    // Older, exact generated units must remain manageable after an upgrade.
-    let legacy = text.replace("Restart=on-failure\nRestartSec=5s\n", "");
-    if matches(&path, legacy.as_bytes()).unwrap_or(false) {
-        text = legacy;
-    }
-    let exists = matches(&path, text.as_bytes())?;
-    if !exists && change != Change::Enable {
+    let (text, exists) = existing_unit(&path, unit(scope, home, exe)?, change)?;
+    if !exists && !matches!(change, Change::Enable | Change::Install) {
         return Ok(false);
     }
     match change {
@@ -215,7 +209,7 @@ pub(super) async fn apply(home: &Path, exe: &Path, change: Change) -> Result<boo
             scope.control(&["daemon-reload"]).await?;
             Ok(false)
         }
-        Change::Enable => {
+        Change::Enable | Change::Install => {
             if scope == Scope::System {
                 // A boot-time root process must never come from a user-writable tree.
                 super::super::update::check_location(exe).map_err(|_| BootIssue::Files)?;
@@ -263,9 +257,52 @@ pub(super) async fn apply(home: &Path, exe: &Path, change: Change) -> Result<boo
     }
 }
 
+fn existing_unit(path: &Path, mut text: String, change: Change) -> Result<(String, bool)> {
+    // Older, exact generated units must remain manageable after an upgrade.
+    let legacy = text.replace("Restart=on-failure\nRestartSec=5s\n", "");
+    if matches(path, legacy.as_bytes()).unwrap_or(false) {
+        text = legacy;
+    }
+    let exists = matches(path, text.as_bytes())?;
+    if exists && change == Change::Install {
+        return Err(BootIssue::ExistingService.into());
+    }
+    Ok((text, exists))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fresh_join_never_adopts_an_existing_boot_service() {
+        let dir = std::env::temp_dir().join(format!("operator-unit-{}", za_protocol::RunId::new()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join(NAME);
+        let current = unit(Scope::System, &dir, &dir.join("bfg")).unwrap();
+        let check = |action| existing_unit(&path, current.clone(), action);
+        assert!(!check(Change::Install).unwrap().1);
+        for contents in [
+            &current,
+            &current.replace("Restart=on-failure\nRestartSec=5s\n", ""),
+        ] {
+            fs::write(&path, contents).unwrap();
+            assert!(matches!(
+                check(Change::Install),
+                Err(Error::Boot(BootIssue::ExistingService))
+            ));
+            assert_eq!(check(Change::Status).unwrap(), (contents.clone(), true));
+            assert_eq!(check(Change::Enable).unwrap(), (contents.clone(), true));
+            assert_eq!(fs::read_to_string(&path).unwrap(), *contents);
+        }
+        fs::write(&path, "other").unwrap();
+        assert!(matches!(
+            check(Change::Install),
+            Err(Error::Boot(BootIssue::Conflict))
+        ));
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn system_manager_is_only_for_root_without_a_legacy_service() {

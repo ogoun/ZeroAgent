@@ -19,6 +19,7 @@ pub enum Action {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Change {
     Stop,
+    Install,
     Enable,
     Status,
     Disable,
@@ -47,9 +48,9 @@ pub(super) async fn ready(home: &Path) -> bool {
         && matches!(change(home, Change::Status).await, Ok(true))
 }
 
-async fn enable(home: &Path) -> Result<()> {
+async fn enable(home: &Path, operation: Change) -> Result<()> {
     let marker = BOOT.read(home).map_err(|_| Error::Storage)?;
-    if !change(home, Change::Enable).await? {
+    if !change(home, operation).await? {
         return Err(Error::Autostart);
     }
     if marker.is_none() && BOOT.replace(home, None, Some(b"v1")).is_err() {
@@ -81,7 +82,7 @@ pub(super) async fn manage(home: &Path, action: Action) -> Result<()> {
             if !NODE.exists(home) {
                 return Err(Error::Storage);
             }
-            enable(home).await?;
+            enable(home, Change::Enable).await?;
         }
         Action::Disable => disable(home).await?,
         Action::Status => (),
@@ -94,12 +95,35 @@ pub(super) async fn manage(home: &Path, action: Action) -> Result<()> {
     Ok(())
 }
 
+fn registration_issue(error: &Error) -> za_operator::install::BootIssue {
+    use za_operator::install::BootIssue;
+    match error {
+        Error::Boot(issue) => *issue,
+        Error::Relay(issue) => BootIssue::Relay(*issue),
+        Error::Name => BootIssue::Ownership,
+        Error::Invitation => BootIssue::Invitation,
+        Error::Storage => BootIssue::Profile,
+        Error::Untrusted => BootIssue::ControllerTls,
+        Error::Busy | Error::Job => BootIssue::Busy,
+        Error::Autostart => BootIssue::Enable,
+        _ => BootIssue::Route,
+    }
+}
+
 pub(super) async fn join(
     home: &Path,
     agent: std::net::SocketAddr,
     start: bool,
     boot: bool,
 ) -> Result<()> {
+    let result = register(home, agent, start, boot).await;
+    if boot && let Err(error) = &result {
+        eprintln!("{}", registration_issue(error).marker());
+    }
+    result
+}
+
+async fn register(home: &Path, agent: std::net::SocketAddr, start: bool, boot: bool) -> Result<()> {
     let code = super::read_code()?;
     let mut profile = super::Profile::open(home, NODE, || {
         super::Operator::from_invite(agent, code.trim_end(), super::now()?)
@@ -115,14 +139,15 @@ pub(super) async fn join(
         if NODE.exists(home) || BOOT.exists(home) {
             return Err(Error::Name);
         }
-        if let Err(error) = enable(home).await {
+        // A missing profile does not mean that no service exists. Only a
+        // service created by this join may be removed on a failed check-in.
+        if let Err(error) = enable(home, Change::Install).await {
             use za_operator::install::BootIssue;
             let issue = match error {
                 Error::Boot(issue) => issue,
                 _ if cfg!(windows) => BootIssue::Scheduler,
                 _ => BootIssue::Files,
             };
-            eprintln!("{}", issue.marker());
             return Err(issue.into());
         }
         if let Err(e) = profile.save(home) {

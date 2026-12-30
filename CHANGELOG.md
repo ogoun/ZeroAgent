@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+- **Operator.** A new enrollment preserves a pre-existing startup entry even when the profile is missing from the SSH account's data directory.
+- **Оператор.** Если в каталоге данных учётной записи SSH нет профиля, при новой регистрации сохраняется уже существующая запись автозапуска.
+
+- **Relay.** Operators can register through Traefik when it sends `X-Forwarded-Proto: wss` on a secure WebSocket upgrade. Proxies that send `https` still work.
+- **Relay.** Исправлена регистрация внешних узлов через Traefik при передаче `X-Forwarded-Proto: wss` для защищённого WebSocket. Прокси, передающие `https`, по-прежнему поддерживаются.
+- **SSH installer.** Keep the connection alive during a slow service restart. Distinguish Operator startup and enrollment failures from DNS, TCP, TLS and WebSocket errors. The UI shows fixed messages without SSH or proxy output.
+- **Установка по SSH.** Соединение поддерживается при долгом перезапуске службы. Ошибки запуска и регистрации Оператора отображаются отдельно от ошибок DNS, TCP, TLS и WebSocket. В интерфейсе видны только предусмотренные сообщения без содержимого ответа SSH или прокси.
+
 ## [0.0.23] - 2026-12-30
 
 - **Conversations.** Run tasks in parallel in one project. Each device can select its own conversation. General chat has its own feed. Returning to the project restores your draft, attachment and reading position.

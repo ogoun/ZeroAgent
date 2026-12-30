@@ -63,10 +63,6 @@ pub enum Failure {
     Directory,
     #[error("Передача или проверка файла не завершена. Проверьте каталог ZeroAgent-Operator.")]
     Transfer,
-    #[error(
-        "Узел не подтвердил регистрацию. Проверьте адрес агента и локальную привязку Оператора."
-    )]
-    Join,
     #[error("Время установки истекло. Проверьте узел перед повтором.")]
     Timeout,
     #[error(
@@ -223,7 +219,7 @@ async fn enroll(
     let mut ch = ssh
         .channel_open_session()
         .await
-        .map_err(|_| Failure::Join)?;
+        .map_err(|_| Failure::Boot(BootIssue::SshExec))?;
     let executable = target
         .executable()
         .replace(DIR, if replace { SETUP } else { DIR });
@@ -233,34 +229,39 @@ async fn enroll(
         format!("{executable} operator join --agent {agent} --autostart{mode}"),
     )
     .await
-    .map_err(|_| Failure::Join)?;
+    .map_err(|_| Failure::Boot(BootIssue::SshExec))?;
     loop {
         match ch.wait().await {
             Some(ChannelMsg::Success) => break,
             Some(ChannelMsg::WindowAdjusted { .. }) => continue,
-            _ => return Err(Failure::Join),
+            _ => return Err(Failure::Boot(BootIssue::SshExec)),
         }
     }
     ch.data(invite.as_bytes())
         .await
-        .map_err(|_| Failure::Join)?;
-    ch.eof().await.map_err(|_| Failure::Join)?;
+        .map_err(|_| Failure::Boot(BootIssue::SshClosed))?;
+    ch.eof()
+        .await
+        .map_err(|_| Failure::Boot(BootIssue::SshClosed))?;
     let mut output = Vec::new();
     while let Some(event) = ch.wait().await {
         match event {
             ChannelMsg::ExitStatus { exit_status: 0 } if boot_ack(&output) => return Ok(()),
-            ChannelMsg::ExitStatus { .. } => return Err(boot::failure(&output)),
+            ChannelMsg::ExitStatus { exit_status } => {
+                return Err(boot::failure(&output, exit_status));
+            }
             ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
                 if output.len() + data.len() > 8192 {
-                    break;
+                    return Err(Failure::Boot(BootIssue::NoAck));
                 }
                 output.extend_from_slice(&data);
             }
             ChannelMsg::Eof | ChannelMsg::WindowAdjusted { .. } => {}
-            _ => return Err(Failure::Join),
+            ChannelMsg::ExitSignal { .. } => return Err(Failure::Boot(BootIssue::Launch)),
+            _ => break,
         }
     }
-    Err(Failure::Join)
+    Err(Failure::Boot(BootIssue::SshClosed))
 }
 
 fn boot_ack(data: &[u8]) -> bool {
@@ -376,5 +377,5 @@ pub async fn install(
             autostart: result.is_ok(),
         });
     }
-    Err(result.err().unwrap_or(Failure::Join))
+    Err(result.err().unwrap_or(Failure::Boot(BootIssue::NotSeen)))
 }

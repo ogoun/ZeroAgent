@@ -118,6 +118,11 @@ fn boot_changes_require_a_registered_profile_or_a_valid_invitation() {
         assert!(!bad.status.success());
         if transient {
             assert!(bad.stderr.contains("--start") && bad.stderr.contains("--autostart"));
+        } else {
+            assert!(
+                bad.stderr
+                    .contains(&za_operator::install::BootIssue::Invitation.marker())
+            );
         }
         assert!(!node.home.join("operator-boot").exists());
         assert!(!node.home.join("operator-node.bin").exists());
@@ -127,6 +132,54 @@ fn boot_changes_require_a_registered_profile_or_a_valid_invitation() {
             .status
             .success()
     );
+}
+
+#[test]
+fn ssh_join_requires_an_absolute_data_directory_before_reading_the_invite() {
+    let node = env_in("operator", "missing-home", "");
+    for home in ["", "relative"] {
+        let output = node.run_env_in(
+            None,
+            &["operator", "join", "--agent", "127.0.0.1:1", "--autostart"],
+            &[("ZA_HOME", home)],
+            &["HOME", "XDG_DATA_HOME", "LOCALAPPDATA"],
+        );
+        assert!(!output.status.success());
+        assert!(
+            output
+                .stderr
+                .contains(&za_operator::install::BootIssue::Home.marker())
+        );
+    }
+}
+
+#[tokio::test]
+async fn fresh_ssh_join_reports_an_existing_profile_without_changing_it() {
+    let mut f = Fixture {
+        server: TcpListener::bind("127.0.0.1:0").await.unwrap(),
+        hub: Controller::new().unwrap(),
+        worker: Arc::new(env_in("operator", "existing", "")),
+    };
+    let ticket = f.hub.invite("original", now()).unwrap();
+    assert_eq!(f.run(Some(ticket), false, None).await, (true, 2));
+    let profile = f.worker.home.join("operator-node.bin");
+    let before = Zeroizing::new(std::fs::read(&profile).unwrap());
+    let other = f.hub.invite("new", now()).unwrap();
+    let output = f.worker.command_input(
+        &["operator", "join", "--agent", "127.0.0.1:1", "--autostart"],
+        &other,
+        &[],
+    );
+    assert!(!output.status.success());
+    assert!(
+        output
+            .stderr
+            .contains(&za_operator::install::BootIssue::Ownership.marker())
+    );
+    assert!(!output.stderr.contains(other.as_str()));
+    assert!(!output.stdout.contains(other.as_str()));
+    assert!(std::fs::read(profile).unwrap() == *before);
+    assert!(!f.worker.home.join("operator-boot").exists());
 }
 
 #[tokio::test]

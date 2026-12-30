@@ -94,7 +94,7 @@ pub(super) async fn run(
                 // A second poll lets the installer verify that we outlived SSH.
                 Ok(_) if first => { first=false; retry=2; false },
                 Ok((available,completed)) => { rejected=false; retry=if completed {1}else{15}; if !available {failure=None;} available },
-                Err(Error::Offline | Error::Timeout)=> {retry=(retry*2).clamp(10,120); false},
+                Err(Error::Offline | Error::Timeout | Error::Relay(_))=> {retry=(retry*2).clamp(10,120); false},
                 // A listener can disappear during TLS negotiation when bfg exits.
                 // Keep both pins and refuse work until a fresh handshake succeeds.
                 Err(Error::Untrusted) => {
@@ -109,7 +109,7 @@ pub(super) async fn run(
             },
             _=tokio::signal::ctrl_c()=>{
                 match poll.await {
-                    Ok(_) | Err(Error::Offline | Error::Timeout)=>break,
+                    Ok(_) | Err(Error::Offline | Error::Timeout | Error::Relay(_))=>break,
                     Err(other)=>return Err(other),
                 }
             },

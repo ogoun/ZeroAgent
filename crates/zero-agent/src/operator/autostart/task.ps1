@@ -26,6 +26,13 @@ function Get-ZeroAgentBootTask {
     return $item
 }
 $existing = Get-ZeroAgentBootTask
+if ($op -eq 'install') {
+    if ($existing) {
+        Write-Output 'exists'
+        exit 0
+    }
+    $op = 'enable'
+}
 if ($op -eq 'disable') {
     if ($existing) {
         Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false

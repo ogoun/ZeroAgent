@@ -266,14 +266,6 @@ pub(in crate::ui) async fn submit(
             Err(za_operator::install::Failure::Boot(issue)) if english => {
                 serde_json::json!({"error":issue.english()})
             }
-            Err(za_operator::install::Failure::Join) if via => {
-                let message = if english {
-                    "No registration through Relay. Check outbound HTTPS, DNS, certificate and WebSocket routing on the node."
-                } else {
-                    "Нет регистрации через Relay. Проверьте исходящий HTTPS, DNS, сертификат и маршрут WebSocket с узла."
-                };
-                serde_json::json!({"error":message})
-            }
             Err(error) => serde_json::json!({"error":error.to_string()}),
         };
         if let Ok(mut records) = panel.attempts.lock()

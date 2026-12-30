@@ -7,9 +7,10 @@ use za_operator::install::BootIssue;
 
 #[cfg(any(windows, target_os = "linux"))]
 async fn control(home: &Path, exe: &Path, op: Change) -> Result<()> {
-    match super::platform::apply(home, exe, op).await {
-        Ok(true) => Ok(()),
-        _ => Err(BootIssue::Ownership.into()),
+    if super::platform::apply(home, exe, op).await? {
+        Ok(())
+    } else {
+        Err(BootIssue::Ownership.into())
     }
 }
 #[cfg(not(any(windows, target_os = "linux")))]
@@ -93,10 +94,11 @@ pub(in crate::operator) async fn replace(home: &Path, agent: SocketAddr) -> Resu
         }
         Err(e) => {
             let issue = match e {
-                Error::Boot(b) => b,
-                Error::Busy | Error::Job => BootIssue::Busy,
-                Error::Offline | Error::Timeout => BootIssue::Route,
-                _ => BootIssue::Ownership,
+                // Before probing, Untrusted denotes a different binding, name
+                // or controller. The probe maps its own TLS errors separately.
+                Error::Untrusted | Error::Name => BootIssue::Ownership,
+                Error::Autostart if cfg!(windows) => BootIssue::Scheduler,
+                _ => super::registration_issue(&e),
             };
             eprintln!("{}", issue.marker());
             Err(issue.into())
@@ -121,7 +123,7 @@ async fn run(home: &Path, agent: SocketAddr) -> Result<()> {
         .data
         .probe_connection()
         .await
-        .map_err(|_| BootIssue::Route)?;
+        .map_err(|e| super::registration_issue(&e))?;
     // Re-read under the same lock as poll, maintenance, recovery and update.
     // In particular a pending report must not disappear during a re-enrollment.
     let guard = exclusive(home)?;

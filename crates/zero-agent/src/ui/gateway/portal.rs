@@ -357,7 +357,18 @@ fn allowed(cfg: &Config, request: &Request) -> bool {
     let expected = if cfg.behind_proxy && cfg.origin.is_empty() {
         // Traefik owns the host allowlist. Check the origin on this request only.
         // Never learn a route or change the agent endpoint from request headers.
-        if single(h, "x-forwarded-proto") != Some("https")
+        // Traefik reports a TLS WebSocket as wss. Only the Operator endpoint
+        // accepts that scheme. Axum verifies the upgrade before authentication.
+        let secure = match single(h, "x-forwarded-proto") {
+            Some("https") => true,
+            Some("wss") => {
+                request.method() == axum::http::Method::GET
+                    && request.uri().path() == OPERATOR_PATH
+                    && single(h, "upgrade").is_some_and(|v| v.eq_ignore_ascii_case("websocket"))
+            }
+            _ => false,
+        };
+        if !secure
             || (h.contains_key("x-forwarded-host") && single(h, "x-forwarded-host") != Some(host))
             || host.contains(',')
         {
@@ -398,6 +409,8 @@ async fn boundary(State(hub): State<Hub>, request: Request, next: Next) -> Respo
     res
 }
 
+const OPERATOR_PATH: &str = "/_bfg/operator";
+
 pub(crate) async fn serve(path: &Path) -> io::Result<()> {
     let cfg: Config = serde_json::from_slice(&std::fs::read(path)?).map_err(|_| err())?;
     cfg.validate()?;
@@ -420,7 +433,7 @@ async fn serve_bound(path: &Path, tcp: TcpListener, cfg: Config) -> io::Result<(
         Router::new()
     };
     let browser = browser
-        .route("/_bfg/operator", get(operators::node))
+        .route(OPERATOR_PATH, get(operators::node))
         .fallback(portal)
         .layer(middleware::from_fn_with_state(hub.clone(), boundary))
         .with_state(hub.clone());

@@ -46,6 +46,10 @@ fn config() -> Arc<client::Config> {
             key: vec![Algorithm::Ed25519].into(),
             ..Default::default()
         },
+        // A replacement may silently wait 30s for the first check-in, then
+        // roll back. Keep the channel open for the final boot diagnostic.
+        // The overall upload/join deadline still applies to responsive peers.
+        keepalive_interval: Some(Duration::from_secs(10)),
         inactivity_timeout: Some(Duration::from_secs(30)),
         ..Default::default()
     })
