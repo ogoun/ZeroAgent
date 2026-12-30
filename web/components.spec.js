@@ -48,6 +48,8 @@ test('component inspection and HTTP schedules return receipts from the running U
     expect(json[6]).toContain('ZeroAIMemory');
     expect(json[6]).toContain('search the web');
     expect(json[6]).toContain('trusted_project');
+    for(const key of ['server_configured','trusted_link_file','resumed_run','/memory status'])
+      expect(json[6]).toContain(key);
     expect(json[6]).not.toContain('You are in general chat');
   },{script:true});
 });

@@ -65,6 +65,8 @@ pub(crate) struct Runtime {
     pub primary: Option<EndpointId>,
     pub helper: Option<EndpointId>,
     pub memory: Option<(MemoryMode, Arc<za_memory::ZamMemory>)>,
+    pub memory_configured: bool,
+    pub memory_link: bool,
     pub trusted: bool,
     pub project: String,
     pub trust: String,
@@ -172,7 +174,12 @@ impl Runtime {
 
     fn memory_status(&self) -> Value {
         let Some((mode, port)) = &self.memory else {
-            return json!({"run_access":"off"});
+            return json!({"run_access":"off",
+                "server_configured":self.memory_configured,
+                "trusted_link_file":self.memory_link,
+                "resumed_run":self.frozen.is_some(),
+                "project_access":"not_checked_by_this_tool",
+                "check":"/memory status", "enable_for_new_tasks":"/memory full"});
         };
         json!({"run_access":format!("{mode:?}"),"level":port.level_watch().borrow().as_str(),
             "bound":port.solution_guid().is_some(),"write_access":port.access().map(|(_,write)|write),

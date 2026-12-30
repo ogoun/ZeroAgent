@@ -2766,7 +2766,15 @@ async fn in_project(
             "/memory status" => {
                 if crate::ui::dialog::connected() {
                     let previous = memory_mode;
-                    if let Err(e) = crate::memory::ui_status(home, &project, &mut memory_mode).await
+                    // A probe may suspend a grant. Only an explicit user choice changes
+                    // the persistent preference. Restore it only on a matching live reply.
+                    let saved = if !without_memory && memory_mode == MemoryMode::Off {
+                        preferences::restore_memory(home, &project, &cfg).await?
+                    } else {
+                        MemoryMode::Off
+                    };
+                    if let Err(e) =
+                        crate::memory::ui_status(home, &project, &mut memory_mode, saved).await
                     {
                         notice!(
                             "Could not check memory access. {e}",
@@ -2774,10 +2782,6 @@ async fn in_project(
                         );
                     }
                     if previous != memory_mode {
-                        if memory_mode == MemoryMode::Off {
-                            preferences::remember_memory(home, &project, MemoryMode::Off, "")
-                                .await?;
-                        }
                         dialog.history.clear();
                     }
                     continue;
@@ -3283,6 +3287,29 @@ async fn in_project(
                 "Memory settings or trust changed. Review access before continuing.",
                 "Настройки памяти или доверие изменились. Проверьте доступ перед продолжением."
             );
+        }
+        if ui
+            && !without_memory
+            && memory_mode == MemoryMode::Off
+            && matches!(&action, RunAction::New(_))
+            && project.join(crate::memory::SOLUTION_FILE).is_file()
+        {
+            // Recover after a failed probe, including in an already open tab.
+            let restored = preferences::recheck_memory(home, &project, &cfg).await?;
+            if restored != MemoryMode::Off {
+                memory_mode = restored;
+                dialog.history.clear();
+                crate::ui::dialog::journal_project(Some(&project), memory_mode, dialog.mode);
+                publish(
+                    false,
+                    dialog.mode,
+                    &model,
+                    memory_mode.label(),
+                    false,
+                    "",
+                    !disconnected,
+                );
+            }
         }
         // A linked folder uses the same memory consent for local and node tasks.
         // An unbound folder must not force setup just to talk to a node.

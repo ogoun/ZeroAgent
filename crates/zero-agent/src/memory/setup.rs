@@ -329,8 +329,9 @@ pub(crate) async fn ui_status(
     home: &Path,
     project: &Path,
     mode: &mut super::MemoryMode,
+    saved: super::MemoryMode,
 ) -> Result<(), RunError> {
-    report(home, project, false, Some(mode)).await
+    report(home, project, false, Some((mode, saved))).await
 }
 
 pub(super) fn access_failure(code: &str) -> &'static str {
@@ -449,7 +450,7 @@ async fn report(
     home: &Path,
     project: &Path,
     as_json: bool,
-    mut mode: Option<&mut super::MemoryMode>,
+    mode: Option<(&mut super::MemoryMode, super::MemoryMode)>,
 ) -> Result<(), RunError> {
     let project = canonical_project(project)?;
     let (binding, set) =
@@ -558,7 +559,18 @@ async fn report(
     if as_json {
         println!("{row}");
     } else {
-        if let Some(mode) = mode.as_deref_mut() {
+        let interactive = mode.is_some();
+        if let Some((mode, saved)) = mode {
+            if *mode == super::MemoryMode::Off
+                && saved != super::MemoryMode::Off
+                && row["token"] == "accepted"
+                && row["trusted"] == true
+                && !disabled
+                && (row["solution"]["access"] == "rw"
+                    || (row["solution"]["access"] == "ro" && saved != super::MemoryMode::Full))
+            {
+                *mode = saved;
+            }
             if row["token"] == "accepted" {
                 notice!(
                     "ZeroAIMemory server configured. Token accepted.",
@@ -622,7 +634,7 @@ async fn report(
                 copy("off", "выключено")
             }
         );
-        if mode.is_some() {
+        if interactive {
             return Ok(());
         }
         if disabled {

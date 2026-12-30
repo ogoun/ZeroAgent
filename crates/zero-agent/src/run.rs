@@ -2438,6 +2438,9 @@ async fn launch(
                     frozen: None,
                     primary: Some(endpoint.clone()),
                     helper: helper.as_ref().map(|h| h.id.clone()),
+                    memory_configured: cfg.memory.as_ref().is_some_and(|m| m.enabled),
+                    memory_link: prep.trusted
+                        && prep.set.files.contains_key(crate::memory::SOLUTION_FILE),
                     memory: recall
                         .as_ref()
                         .map(|r| (MemoryMode::from_scope(Some(&r.scope)), r.port.clone())),
@@ -2978,6 +2981,9 @@ async fn launch(
                     frozen: Some(frozen_tools(&snap)),
                     primary: endpoint.as_ref().or(saved_endpoint.as_ref()).cloned(),
                     helper: helper.as_ref().map(|h| h.id.clone()),
+                    memory_configured: cfg.memory.as_ref().is_some_and(|m| m.enabled),
+                    memory_link: prep.trusted
+                        && prep.set.files.contains_key(crate::memory::SOLUTION_FILE),
                     memory: recall
                         .as_ref()
                         .map(|r| (MemoryMode::from_scope(Some(&r.scope)), r.port.clone())),

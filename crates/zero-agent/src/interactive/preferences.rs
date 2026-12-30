@@ -271,6 +271,31 @@ pub(super) async fn linked_memory(
     restore_memory(home, project, cfg).await
 }
 
+/// Recheck the exact folder grant without adopting a new link or overriding Off.
+pub(super) async fn recheck_memory(
+    home: &Path,
+    project: &Path,
+    cfg: &AgentConfig,
+) -> Result<MemoryMode, RunError> {
+    use crate::memory::UiAccess;
+    let mode = restore_memory(home, project, cfg).await?;
+    if mode == MemoryMode::Off || projects::disconnected(home, project).unwrap_or(true) {
+        return Ok(MemoryMode::Off);
+    }
+    let valid = match crate::memory::project_access_for_ui(home, project).await {
+        Ok(UiAccess::Writable) => true,
+        Ok(UiAccess::ReadOnly) => mode != MemoryMode::Full,
+        _ => false,
+    };
+    if valid
+        && !projects::disconnected(home, project).unwrap_or(true)
+        && restore_memory(home, project, &config(home)?).await? == mode
+    {
+        return Ok(mode);
+    }
+    Ok(MemoryMode::Off)
+}
+
 pub(super) async fn restore_memory(
     home: &Path,
     project: &Path,

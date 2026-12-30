@@ -9,14 +9,14 @@
 - **Results in chat.** Preview images, audio, video, PDFs and tables. Sort and filter data or plot two numeric columns. Open **Active project → Results** to download an earlier version or restore a copy under a new name. In a trusted project, the agent can also collect media from direct public HTTPS links when web access is enabled.
 - **Reports.** Save selected result versions and an explanation in a ZeroAIMemory report. Review the attachments before confirming. The project needs full memory access.
 - **Conversations.** Find tasks waiting for input, check which permissions apply, recover text drafts and retry a model availability check. Review which memory records reached the model and which writes are still queued.
-- **Memory connection.** Retry a failed project lookup once for transient gateway errors and HTTP 404. See the checked project ID and specific guidance when access cannot be verified.
+- **Memory connection.** Retry a failed project lookup once for transient gateway errors and HTTP 404. Checking status no longer saves a temporary loss of access as a user preference. See the checked project ID and specific guidance when access cannot be verified.
 
 ### Русский
 
 - **Результаты в диалоге.** Просматривайте изображения, аудио, видео, PDF и таблицы. Сортируйте и фильтруйте данные, стройте график по двум числовым столбцам. В разделе «Активный проект → Результаты» можно скачать предыдущую версию или сохранить её копию под новым именем. В доверенном проекте с веб-доступом агент также может собирать материалы по прямым публичным HTTPS-ссылкам.
 - **Отчёты.** Сохраните выбранные версии файлов с пояснениями в отчёт ZeroAIMemory. Перед подтверждением проверьте вложения. Проекту нужен полный доступ к памяти.
 - **Диалоги.** Видно, какие задачи ждут ответа и какие разрешения действуют. Можно восстановить текст черновика и повторить проверку модели. В истории памяти видны переданные модели записи и очередь записи в память.
-- **Подключение памяти.** При временной ошибке шлюза или HTTP 404 агент повторяет проверку проекта один раз. Если доступ подтвердить не удалось, видно, какой ID проверялся и что проверить дальше.
+- **Подключение памяти.** При временной ошибке шлюза или HTTP 404 агент повторяет проверку проекта один раз. Проверка статуса больше не сохраняет временный отказ как выбор пользователя отключить память. Если доступ подтвердить не удалось, видно, какой ID проверялся и что проверить дальше.
 
 ## [0.0.25] - 2026-12-30
 

@@ -18,7 +18,7 @@ Use the local Relay panel for pairing and revocation. Never request codes or con
 Nodes run the Operator. Use operator_task only within the assigned scope. Resolve labels and groups against inventory. An accepted job is not proof of completion. Check its result before retrying. Do not recover addresses or keys from local history. Use the Nodes panel to enroll hosts and manage approvals.
 
 ## memory
-ZeroAIMemory access is scoped to the current project and run. Inspect level, binding and write access. When connected, retrieve the current task, decisions and relevant prior evidence before asking the user again. Recheck mutable facts. Use Project settings for connection changes. Never request a token in chat.
+ZeroAIMemory access is scoped to the current project and run. Inspect level, binding and write access. If run_access is off, this run has no memory tools. A trusted link file and a configured server do not establish live permissions. The user can check /memory status and confirm /memory full or /memory read for a new task. Resuming a run preserves its original memory scope. When connected, retrieve the current task, decisions and relevant prior evidence before asking the user again. Recheck mutable facts. Use Project settings for connection changes. Never request a token in chat.
 
 ## models
 Inspect primary, helper and endpoint state. A configured helper may be idle. Check availability before delegating. The Models panel controls selection. A local helper and cloud privacy policy are independent settings. Never expose provider credentials.
