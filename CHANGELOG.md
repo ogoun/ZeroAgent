@@ -2,7 +2,7 @@
 
 Формат: новые записи сверху.
 
-## [Unreleased]
+## [0.0.29] - 2026-12-31
 
 - **Chat layout.** The mode selector and its help button stay together from the first page load. Collapsed sidebar sections stay hidden after a reload. On phones, the four action buttons share a separate row when space is tight.
 

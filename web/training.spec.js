@@ -5,7 +5,7 @@ import {lessons} from './lessons.js';
 for(const [width,height,lang] of [[1280,800,'ru'],[390,720,'ru'],[740,360,'en'],[768,1024,'en']]){
   test('learning mode is inert and localized '+width+' '+lang,async({page},info)=>{
     const calls=[];
-    await withLocalModel(page,info,()=>{throw Error('no model request in learning mode')},async()=>{
+    await withLocalModel(page,info,()=>{throw Error('no model request in learning mode')},async({ready})=>{
       if(lang==='en'){
         await page.evaluate(()=>{document.cookie='bfg_appearance_v1=en.dark; Path=/; SameSite=Strict';localStorage.setItem('zero.appearance.v1','en.dark')});
         await page.reload();
@@ -61,6 +61,8 @@ for(const [width,height,lang] of [[1280,800,'ru'],[390,720,'ru'],[740,360,'en'],
       if(lang==='en'){
         await page.evaluate(()=>{document.cookie='bfg_appearance_v1=ru.light; Path=/; SameSite=Strict';localStorage.setItem('zero.appearance.v1','ru.light')});
         await page.reload();
+        // Finish restoring the conversation before the fixture sends /exit.
+        await ready();
       }
     });
   });
