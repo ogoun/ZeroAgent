@@ -1607,7 +1607,8 @@ test('a failed status check preserves consent for the next task but explicit off
       await ready();
       expect(seen[0]).toEqual(expect.arrayContaining(['memory_read','memory_log']));
       await send('/memory off');
-      await expect(feed).toContainText('Память выключена для новых задач');
+      // The earlier 404 notice also contains these words. Wait for the new command's reply.
+      await expect(feed.getByText('Память выключена для новых задач.',{exact:true})).toBeVisible();
       await ready();
       await send('/memory status');
       await expect(feed).toContainText('Решение доступно. Выберите');
