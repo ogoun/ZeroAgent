@@ -2,7 +2,7 @@
 
 Формат: новые записи сверху.
 
-## [Unreleased]
+## [0.0.31] - 2026-12-31
 
 - **ZeroAIMemory.** bfg retries interrupted access checks and verifies the session ID if the creation reply is lost. Errors identify the failed check. Connecting a trusted, linked project checks its permissions before replacing the saved profile.
 
