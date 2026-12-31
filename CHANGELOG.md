@@ -2,7 +2,7 @@
 
 Формат: новые записи сверху.
 
-## [Unreleased]
+## [0.0.30] - 2026-12-31
 
 - **ZeroAIMemory.** Connection tests show the account and whether the linked project appears in its spaces. A failed project lookup offers a retry for the pending task, without repeating the access prompt or recording duplicate errors. Incomplete lists and inconsistent server responses have separate diagnostics.
 
