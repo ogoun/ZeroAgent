@@ -4,7 +4,15 @@ export function el(parent,tag,text='',cls=''){
     node.textContent=text;node.className=cls;
     parent.append(node);return node;
   }
-export const readOnlyNote='Во время задачи настройки доступны для просмотра.';
+export const readOnlyNote='Настройки доступны для просмотра. Чтобы внести изменения, откройте окно между задачами без вложений в поле ввода.';
+export const projectLinks=[
+  ['Установить навык','/packs'],['Копии журнала','/backups'],
+  ['Сохранить режим','/mode save'],['Отозвать доверие','/untrust']
+];
+export const memoryLinks=[
+  ['Подсказки','/memory hints'],['Только чтение','/memory read'],['Полный доступ','/memory full'],['Отключить','/memory off'],
+  ['Обновить карту','/memory sync'],['Автообновление карты','/memory sync auto'],['Остановить обновления','/memory sync off']
+];
 export function settingsLinks(editable){
   const read=[
     ['Очередь памяти','/memory queue'],['Состояние памяти','/memory status'],

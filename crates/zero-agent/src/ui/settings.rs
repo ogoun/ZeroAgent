@@ -1485,7 +1485,7 @@ async fn snapshot(
             } else {
                 "Встроенный поиск отправляет публичные запросы в DuckDuckGo, GitHub и Crossref. По умолчанию при сбое DuckDuckGo или отсутствии пригодных ссылок запрос получает Firecrawl. Чтобы отключить резерв, выберите «Нет» для Firecrawl. Индекс проекта при включении сохраняет выдержки страниц без шифрования на этом устройстве."
             },
-            "editNote": if english { "For all projects. Leave blank to reset. Enter percentages without %." } else { "Для всех проектов. Пусто — сброс. Проценты без %." },
+            "editNote": if english { "Expand a section and edit its fields for new tasks across all projects. Rows without fields show status or restrictions." } else { "Раскройте раздел и измените поля для новых задач во всех проектах. Строки без полей показывают состояние или ограничения." },
             "keepNote": if english { "Will persist after exit." } else { "Сохранится после выхода." },
             "sessionNote": match (remembered, english) {
                 (true, true) => "Previous settings will be deleted. New settings last until exit.",

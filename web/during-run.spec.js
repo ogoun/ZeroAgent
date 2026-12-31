@@ -62,7 +62,9 @@ test('view settings, project memory and the actual operator directory while a ta
     await expect(page.locator('aside [title="/memory session"]')).toBeEnabled();
     await menu(page,'Настройки');
     await expect(d).toContainText('доступны для просмотра');
-    await expect(button(d,'Изменить')).toBeHidden();
+    await expect(button(d,'Применить')).toBeHidden();
+    await expect(d.locator('details input, details select')).toHaveCount(0);
+    await expect(button(d,'Отозвать доверие')).toHaveCount(0);
     await closeDialog(page);
     await page.locator('aside [title="/memory project"]').click();
     await expect(d).toContainText('доступны для просмотра');

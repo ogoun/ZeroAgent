@@ -67,7 +67,7 @@ test('Web preferences persist across UI processes, change actual tools and resto
   const fallback=field('Резервный поиск через Firecrawl');
   const edit=async()=>{
     await page.getByRole('button',{name:'Настройки',exact:true}).click();
-    await dialog.getByText('Изменить',{exact:true}).click();
+    await dialog.locator('summary').filter({hasText:/^Веб$/}).click();
     await expect(search).toBeVisible();
     await expect(search.locator('option').first()).toHaveText('Исходное · SearXNG');
     await expect(dialog).not.toContainText('private-search');
@@ -134,7 +134,7 @@ test('Web preferences persist across UI processes, change actual tools and resto
     await edit();
     await expect(search).toHaveValue('');
     await expect(robots).toHaveValue('');
-    await expect(dialog.getByText('SearXNG',{exact:true})).toBeVisible();
+    await expect(search.locator('option:checked')).toHaveText('Исходное · SearXNG');
     await dialog.getByText('Отмена',{exact:true}).click();
   });
   expect(readFileSync(file,'utf8')).toBe(config);
@@ -146,11 +146,11 @@ test('English web preferences show the built-in default and fit a phone',async({
     await page.reload();
     await page.getByRole('button',{name:'Settings',exact:true}).click();
     const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
-    await dialog.getByText('Edit',{exact:true}).click();
     await page.setViewportSize({width:360,height:720});
+    await dialog.locator('summary').filter({hasText:/^Web$/}).click();
     const provider=dialog.getByLabel('Search',{exact:true});
     await expect(provider.locator('option')).toHaveText(['Original · Built-in','Built-in','DuckDuckGo','Off']);
-    await expect(dialog.getByLabel('Respect robots.txt').locator('option')).toHaveText(['Original','Yes','No']);
+    await expect(dialog.getByLabel('Respect robots.txt').locator('option')).toHaveText(['Original · Yes','Yes','No']);
     await expect(dialog.getByLabel('Firecrawl fallback')).toBeVisible();
     await expect(dialog).not.toContainText('SearXNG');
     await expect.poll(()=>dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBe(0);

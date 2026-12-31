@@ -180,7 +180,7 @@ pub(super) async fn read(
             ]));
         }
     } else {
-        items.push(json!(["Навыки", "Выключены", "Настройки → Изменить"]));
+        items.push(json!(["Навыки", "Выключены", "Настройки → Навыки и MCP"]));
     }
     if trusted_files(home, project, active).await.ok()? != set {
         return None;

@@ -2,6 +2,11 @@
 
 Формат: новые записи сверху.
 
+## [Unreleased]
+
+- **Settings.** Edit values directly in each section. Saving other preferences preserves the web access setting for other projects when the current project disables it.
+- **Настройки.** Значения можно менять прямо в разделе. Изменения в проекте с запретом веб-доступа больше не сбрасывают общий выбор для остальных проектов.
+
 ## [0.0.31] - 2026-12-31
 
 - **ZeroAIMemory.** bfg retries interrupted access checks and verifies the session ID if the creation reply is lost. Errors identify the failed check. Connecting a trusted, linked project checks its permissions before replacing the saved profile.

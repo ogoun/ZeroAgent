@@ -1,4 +1,4 @@
-import {el,readOnlyNote,settingsLinks} from './viewMode.js';
+import {el,readOnlyNote,settingsLinks,projectLinks,memoryLinks} from './viewMode.js';
 // The server supplies a fixed set of fields. Actions never come from settings values.
 window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>true)=>{
   const load=params=>request(params,undefined,'settings');
@@ -14,25 +14,28 @@ window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>
   const close=el(top,'button','×');
   close.setAttribute('aria-label','Закрыть настройки');
   close.onclick=()=>d.close();
-  const note=el(d,'p',data.error||data.note);
   let connectPort;
-  if(!data.error){
-    if(data.broken)note.textContent='Ошибка чтения настроек. Сохраните их заново.';
-
+  if(data.error)el(d,'p',data.error);
+  else{
+    const bar=el(d,'footer','','prefs-actions');
+    bar.hidden=!act;
+    const note=el(d,'p',act?data.note:readOnlyNote);
+    if(data.broken)el(d,'p','Ошибка чтения настроек. Сохраните их заново.');
     const actions=el(d,'div','','prefs-actions');
     const buttons=(box,items)=>{
-      for(const [name,command,cls] of items)el(box,'button',name,cls).onclick=()=>{d.close();send(command)};
+      for(const [name,command,cls] of items)el(box,'button',name,cls).onclick=()=>{
+        if(changed()){
+          status.textContent='Сначала примените изменения или отмените их.';
+          return;
+        }
+        d.close();send(command);
+      };
     };
-    if(!act)el(d,'p',readOnlyNote);
     buttons(actions,settingsLinks(act));
     const panel=(nav,title,name)=>{
       el(nav,'button',title).onclick=()=>loadModule(name).then(show=>show(d,id,request,el,loadModule)).catch(()=>note.textContent='Откройте настройки заново.');
     };
     panel(actions,'Узлы','operators');
-    const edit=el(actions,'button','Изменить');
-    edit.hidden=!act;
-    const bar=el(d,'footer','','prefs-actions');
-    bar.hidden=true;
     const save=el(bar,'button','Применить','primary'),reset=el(bar,'button','Сбросить'),cancel=el(bar,'button','Отмена');
     const label=el(bar,'label'),remember=el(label,'input');
     remember.type='checkbox';remember.checked=data.remember;
@@ -41,6 +44,7 @@ window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>
     status.setAttribute('role','alert');
     const list=el(d,'div','','prefs-list');
     const inputs=[];
+    const changed=()=>remember.checked!==data.remember||inputs.some(([input,key])=>input.value!==(data.values[key]||''));
     const nativeRows=[];
     const providerKey='web.search.provider';
     let search={value:data.values[providerKey]};
@@ -53,19 +57,23 @@ window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>
       el(section,'summary',name);
       for(const [title,value,[source,key]] of rows){
         const line=el(section,'div');
-        el(line,'span',title);
-        el(line,'strong',value);
+        const editable=key&&act;
+        const label=el(line,editable?'label':'span',title);
+        if(!editable)el(line,'strong',value);
         el(line,'small',source);
         const provider=key===providerKey;
         const option=!provider&&key?.startsWith('web.search.');
         if(option)nativeRows.push(line);
         if(key==='context.text_replies')el(section,'p',data.tip);
-        if(!key||!act)continue;
+        if(!editable)continue;
+        line.className='pref-field';
         const choices=provider?data.providers:key==='advisor.endpoint'?data.advisors:
           (option||/(\.robots|\.enabled|_replies|_history|\.tool_search)$/.test(key))&&data.flags;
         const input=el(line,choices?'select':'input');
+        label.htmlFor=input.id='pref-'+key;
+        const saved=data.values[key];
         if(choices){
-          for(const [v,text] of choices)el(input,'option',text).value=v;
+          for(const [v,text] of choices)el(input,'option',v||provider||saved?text:text+' · '+value).value=v;
           if(provider){
             search=input;
             input.onchange=updateSearch;
@@ -73,19 +81,15 @@ window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>
           }
           if(key==='advisor.endpoint')el(section,'p',data.advice);
         }else{
-          input.placeholder=value;
+          input.placeholder=saved?'Исходное':value;
           input.inputMode='decimal';
           input.maxLength=24;
         }
-        input.setAttribute('aria-label',title);
-        input.value=data.values[key]||'';
-        input.hidden=true;
+        input.value=saved||'';
         inputs.push([input,key]);
         if(key==='ui.llama_port'){
-          connectPort=()=>{edit.click();input.focus()};
+          connectPort=()=>input.focus();
           const button=el(section,'button','Проверить llama.cpp');
-          button.hidden=true;
-          edit.addEventListener('click',()=>button.hidden=false);
           input.oninput=()=>status.textContent='';
           button.onclick=async()=>{
             button.disabled=save.disabled=true;
@@ -103,8 +107,10 @@ window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>
         const nav=el(section,'nav','','prefs-actions');
         panel(nav,'Правила и инструкции','policyView');
         panel(nav,'Журнал доступа','auditView');
-        if(act)panel(nav,'Шаблоны задач','templates');
-        buttons(nav,[['Установить навык','/packs'],['Копии журнала','/backups'],['Сохранить режим','/mode save'],['Отозвать доверие','/untrust']]);
+        if(act){
+          panel(nav,'Шаблоны задач','templates');
+          buttons(nav,projectLinks);
+        }
       }
       if(act&&name==='Модели')buttons(el(section,'nav','','prefs-actions'),data.models.map(([id,text])=>[text,'/model '+id]));
       if(name==='Навыки и MCP'){
@@ -128,22 +134,14 @@ window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>
       if(name==='ZeroAIMemory'){
         const nav=el(section,'nav','','prefs-actions');
         panel(nav,'Вики кода','wiki');
-        if(!act)continue;
-        buttons(nav,[['Подсказки','/memory hints'],['Только чтение','/memory read'],['Полный доступ','/memory full'],['Отключить','/memory off']]);
-        buttons(nav,[['Обновить карту','/memory sync'],['Автообновление карты','/memory sync auto'],['Остановить обновления','/memory sync off']]);
+        if(act)buttons(nav,memoryLinks);
       }
     }
     updateSearch();
     remember.onchange=()=>{
       note.textContent=data.editNote+' '+(remember.checked?data.keepNote:data.sessionNote);
     };
-    edit.onclick=()=>{
-      actions.hidden=true;bar.hidden=false;
-      for(const nav of list.querySelectorAll('nav'))nav.hidden=true;
-      remember.onchange();
-      for(const [input] of inputs)input.hidden=false;
-      for(const s of list.children)s.open=!!s.querySelector('input,select');
-    };
+    if(act)remember.onchange();
     cancel.onclick=()=>d.close();
     reset.onclick=()=>{
       for(const [input] of inputs)input.value='';
@@ -151,10 +149,13 @@ window.settings=async (id,request,send,act,loadModule,connect=false,current=()=>
       status.textContent='Нажмите «Применить» для сброса.';
     };
     save.onclick=async()=>{
-      const values={};
+      // A project may lock a field. Editing a different field must preserve
+      // the corresponding preference for other projects in the same profile.
+      const values={...data.values};
       for(const [input,key] of inputs){
-        const v=input.value.trim().replace(',','.');
+        const v=input.tagName==='SELECT'?input.value:input.value.trim().replace(',','.');
         if(v)values[key]=v;
+        else delete values[key];
       }
       save.disabled=true;
       try{

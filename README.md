@@ -595,6 +595,12 @@ http:
 
 While a task runs, you can review **Settings**, **Nodes** and project memory. **ZeroAIMemory session** opens a verified session in a new tab when a link is available. Under **Resources**, **Connect to nodes · Operator** lists managed hosts. **Models on other agents** lists shared models. **Agents** shows whether the local helper is participating and how many requests and tokens it used. Its usage is already included in the run totals.
 
+### Browser settings
+
+In a project, open **Settings** from the sidebar or the phone menu. Between tasks, with no attachments in the composer, expand a section such as **Web** or **Task limits**. Change the fields directly and select **Apply**. Rows without controls show status or restrictions. Changing other fields preserves your web preference for other projects when the current project disables web access in `.zero-agent/config.toml`.
+
+These preferences apply to new tasks across projects in this UI session. Check **Remember for future runs** to keep them after restarting `bfg ui`. Clear a field or choose **Original** to use the configured value again. **Reset** clears all editable fields. Select **Apply** to confirm or **Cancel** to discard changes.
+
 ## Connect a model
 
 Open `config.toml` in the agent data directory. Set `ZA_HOME` to choose this directory. The defaults are `%LOCALAPPDATA%\zero-agent` on Windows and `$XDG_DATA_HOME/zero-agent` or `~/.local/share/zero-agent` on Linux and macOS. Save configuration as UTF-8. Add endpoint entries to one configuration, keeping each ID unique.
@@ -696,7 +702,7 @@ In a [paired log test with Muse Glimmer 1.5](docs/research/2026-12-24-split-ec2d
 
 ### Ask a second model for advice
 
-The advisor is off by default. Configure a second profile in `[[models.endpoints]]`. In **Settings → Edit → Models → Advisor**, select its ID and click **Apply**. Choose **No** to disable it. The setting applies to all projects in this UI profile. To set the default in `ZA_HOME/config.toml`, use the ID of an existing endpoint, for example `reviewer`.
+The advisor is off by default. Configure a second profile in `[[models.endpoints]]`. In **Settings → Models → Advisor**, select its ID and click **Apply**. Choose **No** to disable it. The setting applies to all projects in this UI profile. To set the default in `ZA_HOME/config.toml`, use the ID of an existing endpoint, for example `reviewer`.
 
 ```toml
 [advisor]
@@ -942,7 +948,7 @@ max_entries = 1000
 
 Web search is on by default for new tasks with the `standard` or `full` toolset (normally at least 32,768 context tokens). Ask “Find the Python itertools documentation on the web and verify the link.” No API key or search server is required. With no `[web.search]` section, public queries go to DuckDuckGo Lite, GitHub and Crossref, with Firecrawl as a fallback for DuckDuckGo. Keep confidential information out of searches. Check actual requests with `/network`.
 
-In `bfg ui`, open **Settings → Edit → Web** when the agent is idle. Set **Search** to **Built-in**, **DuckDuckGo** or **Off**. Off keeps direct links available if web access is allowed. Set **Respect robots.txt** separately. Choose **Original** to follow `config.toml` again. Select **Remember for future runs** and click **Apply** to reuse these settings across projects in this UI profile. This leaves `config.toml` and terminal settings intact. A project can still disable web access.
+In `bfg ui`, open **Settings → Web** when the agent is idle. Set **Search** to **Built-in**, **DuckDuckGo** or **Off**. Off keeps direct links available if web access is allowed. Set **Respect robots.txt** separately. Choose **Original** to follow `config.toml` again. Select **Remember for future runs** and click **Apply** to reuse these settings across projects in this UI profile. This leaves `config.toml` and terminal settings intact. A project can still disable web access.
 
 ```toml
 [web]

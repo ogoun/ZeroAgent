@@ -34,7 +34,6 @@ test('advisor asks before sharing a single question and can be disabled again',a
       if(await menu.isVisible())await menu.click();
       await page.getByRole('button',{name:'Настройки',exact:true}).click();
       const d=page.getByRole('dialog',{name:'Настройки',exact:true});
-      await d.getByText('Изменить',{exact:true}).click();
       const select=d.getByLabel('Советник',{exact:true});
       await select.selectOption(value);
       await d.getByRole('button',{name:'Применить',exact:true}).click();

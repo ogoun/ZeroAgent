@@ -30,7 +30,7 @@ test('older native reads remain recoverable after the file changes on disk',asyn
     writeFileSync(join(cwd,'other.txt'),'newest data');
     await page.getByRole('button',{name:'Настройки',exact:true}).click();
     const settings=page.getByRole('dialog',{name:'Настройки',exact:true});
-    await settings.getByText('Изменить',{exact:true}).click();
+    await settings.getByText('Контекст',{exact:true}).click();
     await settings.getByLabel('Хранить старые результаты чтения файлов по строкам').selectOption('true');
     const history=settings.getByLabel('Читать давние длинные ответы агента по строкам');
     await expect(history).toHaveValue('');
@@ -43,7 +43,7 @@ test('older native reads remain recoverable after the file changes on disk',asyn
     await page.reload();
     await ready();
     await page.getByRole('button',{name:'Настройки',exact:true}).click();
-    await settings.getByText('Изменить',{exact:true}).click();
+    await settings.getByText('Контекст',{exact:true}).click();
     await expect(help).toHaveValue('true');
     await expect(history).toHaveValue('true');
     await page.keyboard.press('Escape');
@@ -85,7 +85,7 @@ for(const kind of ['CSV','log','UTC log'])test('a pasted '+kind+' reply survives
   },async({home,ready})=>{
     await page.getByRole('button',{name:'Настройки',exact:true}).click();
     const settings=page.getByRole('dialog',{name:'Настройки',exact:true});
-    await settings.getByText('Изменить',{exact:true}).click();
+    await settings.getByText('Контекст',{exact:true}).click();
     await settings.getByLabel(raw?'Читать строки журнала с датой и уровнем по частям':
       log?'Читать блоки text и log по частям':'Читать большие числовые CSV по частям').selectOption('true');
     await settings.getByText('Применить',{exact:true}).click();
