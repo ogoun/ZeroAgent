@@ -2,9 +2,12 @@
 
 Формат: новые записи сверху.
 
-## [Unreleased]
+## [0.0.32] - 2027-01-01
 
 - **Settings.** Edit values directly in each section. Saving other preferences preserves the web access setting for other projects when the current project disables it.
+
+### Русский
+
 - **Настройки.** Значения можно менять прямо в разделе. Изменения в проекте с запретом веб-доступа больше не сбрасывают общий выбор для остальных проектов.
 
 ## [0.0.31] - 2026-12-31
