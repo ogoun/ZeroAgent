@@ -406,6 +406,10 @@ Enter each command separately in the `bfg` session. Answer `y` to a `[y/N]` prom
 
 **3. Verify access.** In either interface, `/memory status` should show `token accepted`, `trust true`, the solution ID and an active mode. If you see `off` or `unchecked`, check trust, binding and access mode. The web UI remembers confirmed access for this trusted folder. In the terminal, confirm again when you restart. To test with a model, ask the agent to find a known project note and return its link.
 
+**If the server accepts your token but returns HTTP 404 for your project**, open `/memory setup` in the web UI and select **Check**. For a trusted folder, bfg compares the ID from `.zeroaimemory/solution.toml` with the token’s list of spaces. The dialog shows the account name if the server provides it. Check that the account can access this project. A token with `rw / all` covers the projects available to its account. If the ID is listed but the project request returns 404, check that your proxy routes both requests to the same server. Keep the existing binding.
+
+If this check fails before a task starts, restore access and select **Retry check**. The open dialog keeps your original request. **Without memory** on this warning applies only to the pending task.
+
 ## Start
 
 For a Windows agent and Debian node, see [pairing with an invitation file](docs/en/debian-operator.md).

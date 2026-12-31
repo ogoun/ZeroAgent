@@ -341,8 +341,12 @@ pub(super) fn access_failure(code: &str) -> &'static str {
             "HTTP 403. Проверьте права на проект и доступ токена к нему в ZeroAIMemory.",
         ),
         "missing" => copy(
-            "HTTP 404. This account cannot see the linked project. Check the server, account and project ID before creating a new one.",
-            "HTTP 404. С этой учётной записью проект по указанному ID не виден. Проверьте сервер, владельца токена и ID проекта. Повторно создавать проект пока не нужно.",
+            "HTTP 404. This project is absent from the token's project list. Check the account and project access in ZeroAIMemory → Account → My tokens. Keep the existing link.",
+            "HTTP 404. Проекта нет в списке этого токена. Сверьте учётную запись и доступ в ZeroAIMemory → Аккаунт → Мои токены. Сохраните привязку.",
+        ),
+        "listing_unavailable" => copy(
+            "HTTP 404 for the project. Could not verify the project list. Retry the check without changing the link.",
+            "HTTP 404 при проверке проекта. Список проектов проверить не удалось. Повторите проверку, сохранив привязку.",
         ),
         "listed_but_missing" => copy(
             "Project listed, but GET /api/v1/solutions/{id} returned HTTP 404. Check proxy routing and server consistency. Keep the existing link.",
@@ -582,16 +586,27 @@ async fn report(
                     || !binding.trusted
                     || row["token"] == "rejected"
                     || matches!(
+                        row["solution_issue"].as_str(),
+                        Some("listed_but_missing" | "listing_unavailable" | "unexpected_response")
+                    )
+                    || matches!(
                         row["solution"].as_str(),
                         Some("forbidden" | "missing" | "not_bound" | "invalid")
                     )
                     || (*mode == super::MemoryMode::Full && row["solution"]["access"] == "ro"))
             {
                 *mode = super::MemoryMode::Off;
-                notice!(
-                    "Access changed. Memory disabled for new tasks.",
-                    "Доступ изменился. Память выключена для новых задач."
-                );
+                if row["solution_issue"].is_string() {
+                    notice!(
+                        "Project access could not be verified. Your saved mode will be checked again before the next task.",
+                        "Доступ к проекту не подтверждён. Перед следующей задачей сохранённый режим будет проверен ещё раз."
+                    );
+                } else {
+                    notice!(
+                        "Access changed. Memory disabled for new tasks.",
+                        "Доступ изменился. Память выключена для новых задач."
+                    );
+                }
             }
             if *mode != super::MemoryMode::Off {
                 notice!(

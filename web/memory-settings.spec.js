@@ -130,6 +130,12 @@ const fixture=async()=>{
       res.writeHead(found?200:404,{'content-type':found?'application/json':'application/problem+json'});
       return res.end(JSON.stringify(found?state.session:{title:'not found',status:404}));
     }
+    if(ok&&state.identity&&req.url==='/api/v1/spaces'){
+      res.writeHead(200,{'content-type':'application/json'});
+      const spaces=[{kind:'knowledge',agent_solution_id:null}];
+      if(!state.unlisted)spaces.push({...solution,kind:'solution'});
+      return res.end(JSON.stringify({user:{name:state.identity},access:'rw',spaces}));
+    }
     if(ok&&state.unlisted&&req.url==='/api/v1/solutions'){
       res.writeHead(200,{'content-type':'application/json'});
       return res.end('[]');
@@ -1283,7 +1289,7 @@ test('address edited in the UI, protected token, restart, no command or echo',as
     await page.keyboard.press('Escape');
     await showPrefs();
     b.state.missing=b.state.unlisted=true;
-    await check('HTTP 404. С этой учётной записью');
+    await check('HTTP 404. Проекта нет в списке этого токена');
     await expect(prefs).toContainText('Режим памятиВыберите доступ');
     b.state.missing=b.state.unlisted=false;
     await check('Режим памяти · полный');
@@ -1581,6 +1587,80 @@ for(const limited of [false,true]){
   });
 }
 
+test('connection test identifies the account and checks the trusted link locally',async({page},info)=>{
+  test.setTimeout(35000);
+  const srv=await fixture();
+  try{
+    await withLocalModel(page,info,()=>{throw Error('unexpected model request')},async()=>{
+      const task=page.getByLabel('Задача',{exact:true});
+      await task.fill('/memory setup');await task.press('Enter');
+      const modal=page.getByRole('dialog',{name:'Подключение ZeroAIMemory'});
+      const probe=modal.getByRole('button',{name:'Проверить',exact:true});
+      const status=modal.getByRole('status');
+      await expect(probe).toBeVisible();
+      const start=srv.hits.length;
+      srv.state.identity='FixtureUser';
+      srv.state.unlisted=true;
+      await probe.click();
+      await expect(status).toContainText('Аккаунт · FixtureUser');
+      await expect(status).toContainText('Текущего проекта нет в списке токена');
+      await expect(status).toHaveClass('warn');
+      srv.state.identity=srv.token;
+      srv.state.unlisted=false;
+      await probe.click();
+      await expect(status).toContainText('Текущий проект есть в списке токена');
+      await expect(status).not.toContainText(srv.token);
+      await expect(status).toHaveClass('ok');
+      expect(srv.hits.slice(start).map(h=>h.path)).toEqual([
+        '/api/v1/health','/api/v1/spaces','/api/v1/health','/api/v1/spaces'
+      ]);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.feed')).not.toContainText('FixtureUser');
+    },{memory:srv});
+  }finally{srv.stop()}
+});
+
+test('one memory failure keeps the pending task and offers a retry without repeating consent',async({page},info)=>{
+  test.setTimeout(45000);
+  const srv=await fixture(),seen=[];
+  srv.state.missing=srv.state.unlisted=true;
+  try{
+    await withLocalModel(page,info,(messages,res,tools)=>{
+      seen.push({messages,tools:tools.map(t=>t.function.name)});
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content:'Ответ готов'},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    },async({ready})=>{
+      const task=page.getByLabel('Задача',{exact:true}),question=page.locator('form.answer');
+      const choose=name=>question.getByRole('button',{name,exact:true}).click();
+      const original='Объясни термин фазовый переход';
+      await task.fill(original);await task.press('Enter');
+      await choose('Полный доступ');
+      await choose('Да (y)');
+      const retry=question.getByRole('button',{name:'Повторить проверку',exact:true});
+      await expect(retry).toBeVisible();
+      await expect(question).toContainText('HTTP 404');
+      await expect(question).toContainText(srv.solution.agent_solution_id);
+      await expect(question).not.toContainText('доступ ещё не выбран');
+      const attempts=()=>srv.hits.filter(h=>h.path==='/api/v1/solutions').length;
+      const before=attempts();
+      await retry.click();
+      await expect.poll(attempts).toBe(before+1);
+      await expect(retry).toBeVisible();
+      await expect(page.locator('.feed')).not.toContainText('HTTP 404');
+      expect(seen).toHaveLength(0);
+      srv.state.missing=srv.state.unlisted=false;
+      await retry.click();
+      await expect(page.locator('.feed')).toContainText('Ответ готов');
+      await ready();
+      expect(seen).toHaveLength(1);
+      expect(JSON.stringify(seen[0].messages)).toContain(original);
+      expect(seen[0].tools).toEqual(expect.arrayContaining(['memory_read','memory_log']));
+    },{memory:srv});
+  }finally{srv.stop()}
+});
+
 test('a failed status check preserves consent for the next task but explicit off wins',async({page},info)=>{
   test.setTimeout(45000);
   const srv=await fixture(),seen=[];
@@ -1601,13 +1681,37 @@ test('a failed status check preserves consent for the next task but explicit off
       await send('/memory status');
       await expect(feed).toContainText('HTTP 404');
       await ready();
-      srv.state.missing=srv.state.unlisted=false;
-      await send('Назови первый день недели');
+      await send('Отменённая задача');
+      const question=page.locator('form.answer');
+      await expect(question).toContainText('HTTP 404');
+      await question.getByRole('button',{name:'Отменить задачу',exact:true}).click();
+      await expect(feed).toContainText('Задача отменена до передачи модели');
+      await ready();
+      expect(seen).toHaveLength(0);
+      await send('Назови третий день недели без обращения к памяти');
+      await expect(question).toContainText('HTTP 404');
+      await question.getByRole('button',{name:'Без памяти',exact:true}).click();
       await expect.poll(()=>seen.length).toBeGreaterThan(0);
       await ready();
-      expect(seen[0]).toEqual(expect.arrayContaining(['memory_read','memory_log']));
+      expect(seen[0]).not.toContain('memory_search');
+      expect(seen[0]).not.toContain('memory_log');
+      const resumed=seen.length;
+      srv.state.missing=srv.state.unlisted=false;
+      await send('Назови первый день недели');
+      await expect.poll(()=>seen.length).toBeGreaterThan(resumed);
+      await ready();
+      expect(seen[resumed]).toEqual(expect.arrayContaining(['memory_read','memory_log']));
+      // A stale project route must not be interpreted as a grant from the list.
+      srv.state.missing=true;
+      await send('/memory status');
+      await expect(feed).toContainText('Проект есть в списке, но GET');
+      await ready();
+      await send('Проверка расхождения маршрутов');
+      await expect(question).toContainText('Проект есть в списке, но GET');
+      await question.getByRole('button',{name:'Отменить задачу',exact:true}).click();
+      await ready();
+      srv.state.missing=false;
       await send('/memory off');
-      // The earlier 404 notice also contains these words. Wait for the new command's reply.
       await expect(feed.getByText('Память выключена для новых задач.',{exact:true})).toBeVisible();
       await ready();
       await send('/memory status');

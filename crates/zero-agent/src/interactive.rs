@@ -1236,6 +1236,45 @@ fn read_prompt() -> &'static str {
     )
 }
 
+enum MemoryDecision {
+    Enabled,
+    ChooseAgain,
+    Without,
+    CancelTask,
+    Closed,
+}
+
+// Keep the error on the active question. Repeated checks replace that question
+// instead of appending identical notices or consuming the pending task.
+fn retry_memory(reason: &str, id: uuid::Uuid) -> io::Result<Option<MemoryDecision>> {
+    let labels = [
+        copy("Retry check", "Повторить проверку"),
+        copy("Without memory", "Без памяти"),
+        copy("Cancel task", "Отменить задачу"),
+    ];
+    let data = serde_json::json!({"labels":labels,"numbered":false});
+    let prompt = message!(
+        "{reason} Project ID · {id}. Task pending. Retry after restoring access or run just this task without memory.",
+        "{reason} ID проекта · {id}. Задача ещё не отправлена. Повторите проверку после восстановления доступа или запустите только эту задачу без памяти."
+    );
+    loop {
+        crate::ui::dialog::output("choices", format_args!("{data}"));
+        let Some(answer) = line(&prompt)? else {
+            return Ok(Some(MemoryDecision::Closed));
+        };
+        match answer.as_str() {
+            "Retry check" | "Повторить проверку" | "1" => return Ok(None),
+            "Without memory" | "Без памяти" => {
+                return Ok(Some(MemoryDecision::Without));
+            }
+            "Cancel task" | "Отменить задачу" | "3" | "/exit" | "" => {
+                return Ok(Some(MemoryDecision::CancelTask));
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The settings form and the first task share one consent and access check.
 /// A rejected upgrade never makes a read-only session writable.
 async fn request_memory(
@@ -1244,7 +1283,8 @@ async fn request_memory(
     mode: MemoryMode,
     current: &mut MemoryMode,
     history: &mut crate::dialogue::History,
-) -> Result<Option<bool>, RunError> {
+    pending_task: bool,
+) -> Result<MemoryDecision, RunError> {
     let (prompt, message) = match mode {
         MemoryMode::Read => (
             read_prompt(),
@@ -1270,7 +1310,7 @@ async fn request_memory(
                 "Подсказки включены для новых задач.",
             ),
         ),
-        MemoryMode::Off => return Ok(Some(false)),
+        MemoryMode::Off => return Ok(MemoryDecision::ChooseAgain),
     };
     let ui = crate::ui::dialog::connected();
     let binding = if ui {
@@ -1281,7 +1321,7 @@ async fn request_memory(
                 "Check folder trust, the linked solution and project memory permissions.",
                 "Проверьте доверие к папке, привязку решения и разрешение памяти в проекте."
             );
-            return Ok(Some(false));
+            return Ok(MemoryDecision::ChooseAgain);
         };
         Some(key)
     } else {
@@ -1299,7 +1339,7 @@ async fn request_memory(
         prompt.to_owned()
     };
     let Some(yes) = confirm(&prompt)? else {
-        return Ok(None);
+        return Ok(MemoryDecision::Closed);
     };
     if !yes {
         if *current == MemoryMode::Off {
@@ -1308,37 +1348,57 @@ async fn request_memory(
                 "Сервер настроен. Доступ проекта к памяти не предоставлен."
             );
         }
-        return Ok(Some(false));
+        return Ok(MemoryDecision::ChooseAgain);
     }
     if crate::ui::dialog::connected() {
         use crate::memory::UiAccess;
-        match crate::memory::project_access_for_ui(home, project).await {
-            Ok(UiAccess::ReadOnly) if mode == MemoryMode::Full => {
-                if *current == MemoryMode::Full {
+        loop {
+            match crate::memory::project_access_for_ui(home, project).await {
+                Ok(UiAccess::ReadOnly) if mode == MemoryMode::Full => {
+                    if *current == MemoryMode::Full {
+                        *current = MemoryMode::Off;
+                        history.clear();
+                    }
+                    notice!(
+                        "Cannot write. Choose read-only access or check token and member permissions in ZeroAIMemory.",
+                        "Запись недоступна. Выберите «Только чтение» или проверьте права токена и участника в ZeroAIMemory."
+                    );
+                    return Ok(MemoryDecision::ChooseAgain);
+                }
+                Ok(UiAccess::Writable | UiAccess::ReadOnly) => break,
+                Ok(UiAccess::Blocked(reason, id)) => {
                     *current = MemoryMode::Off;
                     history.clear();
+                    let Some(id) = id else {
+                        eprintln!("{reason}");
+                        return Ok(MemoryDecision::ChooseAgain);
+                    };
+                    if !pending_task {
+                        notice!("{reason} Project ID · {id}", "{reason} ID проекта · {id}");
+                        return Ok(MemoryDecision::ChooseAgain);
+                    }
+                    if let Some(answer) = retry_memory(reason, id)? {
+                        return Ok(answer);
+                    }
+                    // Retry only the same permission check. Never transfer consent to
+                    // a different profile or trusted file set while the dialog is open.
+                    if preferences::fingerprint(home, project).await.ok() != binding {
+                        notice!(
+                            "The memory connection or trust changed. Choose access again.",
+                            "Изменилось подключение к памяти или доверие. Выберите доступ заново."
+                        );
+                        return Ok(MemoryDecision::ChooseAgain);
+                    }
                 }
-                notice!(
-                    "Cannot write. Choose read-only access or check token and member permissions in ZeroAIMemory.",
-                    "Запись недоступна. Выберите «Только чтение» или проверьте права токена и участника в ZeroAIMemory."
-                );
-                return Ok(Some(false));
-            }
-            Ok(UiAccess::Writable | UiAccess::ReadOnly) => {}
-            Ok(UiAccess::Blocked(reason)) => {
-                *current = MemoryMode::Off;
-                history.clear();
-                eprintln!("{reason}");
-                return Ok(Some(false));
-            }
-            Err(e) => {
-                *current = MemoryMode::Off;
-                history.clear();
-                notice!(
-                    "Could not check memory access. {e}",
-                    "Не удалось проверить доступ к памяти. {e}"
-                );
-                return Ok(Some(false));
+                Err(e) => {
+                    *current = MemoryMode::Off;
+                    history.clear();
+                    notice!(
+                        "Could not check memory access. {e}",
+                        "Не удалось проверить доступ к памяти. {e}"
+                    );
+                    return Ok(MemoryDecision::ChooseAgain);
+                }
             }
         }
     }
@@ -1350,14 +1410,14 @@ async fn request_memory(
                 "The memory connection or trust changed. Choose access again.",
                 "Изменилось подключение к памяти или доверие. Выберите доступ заново."
             );
-            return Ok(Some(false));
+            return Ok(MemoryDecision::ChooseAgain);
         }
         preferences::remember_memory(home, project, mode, &key).await?;
     }
     *current = mode;
     history.clear();
     eprintln!("{message}");
-    Ok(Some(true))
+    Ok(MemoryDecision::Enabled)
 }
 
 /// Keep the pending task and attachment on this stack. No model or recall
@@ -2273,9 +2333,18 @@ async fn in_project(
                     false
                 };
                 if !allowed
-                    && request_memory(home, &project, mode, &mut memory_mode, &mut dialog.history)
-                        .await?
-                        != Some(true)
+                    && !matches!(
+                        request_memory(
+                            home,
+                            &project,
+                            mode,
+                            &mut memory_mode,
+                            &mut dialog.history,
+                            false
+                        )
+                        .await?,
+                        MemoryDecision::Enabled
+                    )
                 {
                     continue;
                 }
@@ -2866,11 +2935,18 @@ async fn in_project(
                     );
                     continue;
                 }
-                match request_memory(home, &project, mode, &mut memory_mode, &mut dialog.history)
-                    .await?
+                match request_memory(
+                    home,
+                    &project,
+                    mode,
+                    &mut memory_mode,
+                    &mut dialog.history,
+                    false,
+                )
+                .await?
                 {
-                    None => break,
-                    Some(true) if disconnected => {
+                    MemoryDecision::Closed => break,
+                    MemoryDecision::Enabled if disconnected => {
                         if projects::disconnect(home, &project, false).is_ok() {
                             disconnected = false
                         } else {
@@ -3193,7 +3269,15 @@ async fn in_project(
                     else {
                         break;
                     };
-                    if ui && trusted && !without_memory && memory_mode == MemoryMode::Off {
+                    // Only adopt a freshly trusted link here. A saved grant suspended
+                    // by /memory status still needs the live recheck below.
+                    if ui
+                        && trusted
+                        && !without_memory
+                        && memory_mode == MemoryMode::Off
+                        && preferences::restore_memory(home, &project, &cfg).await?
+                            == MemoryMode::Off
+                    {
                         memory_mode = preferences::linked_memory(home, &project, &cfg).await?;
                     }
                     checked = true;
@@ -3288,29 +3372,6 @@ async fn in_project(
                 "Настройки памяти или доверие изменились. Проверьте доступ перед продолжением."
             );
         }
-        if ui
-            && !without_memory
-            && memory_mode == MemoryMode::Off
-            && matches!(&action, RunAction::New(_))
-            && project.join(crate::memory::SOLUTION_FILE).is_file()
-        {
-            // Recover after a failed probe, including in an already open tab.
-            let restored = preferences::recheck_memory(home, &project, &cfg).await?;
-            if restored != MemoryMode::Off {
-                memory_mode = restored;
-                dialog.history.clear();
-                crate::ui::dialog::journal_project(Some(&project), memory_mode, dialog.mode);
-                publish(
-                    false,
-                    dialog.mode,
-                    &model,
-                    memory_mode.label(),
-                    false,
-                    "",
-                    !disconnected,
-                );
-            }
-        }
         // A linked folder uses the same memory consent for local and node tasks.
         // An unbound folder must not force setup just to talk to a node.
         if (!remote || project.join(crate::memory::SOLUTION_FILE).is_file())
@@ -3339,38 +3400,61 @@ async fn in_project(
                         }
                         break;
                     }
-                    let Some(mode) = memory_choice()? else {
-                        notice!(
-                            "Task cancelled before contacting the model.",
-                            "Задача отменена до передачи модели."
-                        );
-                        continue 'session;
+                    use preferences::Recheck;
+                    let decision = match preferences::recheck_memory(home, &project, &cfg).await? {
+                        Recheck::Restored(saved) => {
+                            memory_mode = saved;
+                            dialog.history.clear();
+                            MemoryDecision::Enabled
+                        }
+                        Recheck::Blocked(reason, id) => {
+                            let Some(answer) = retry_memory(reason, id)? else {
+                                continue;
+                            };
+                            answer
+                        }
+                        Recheck::Choose => match memory_choice()? {
+                            None => MemoryDecision::CancelTask,
+                            Some(MemoryMode::Off) => {
+                                without_memory = true;
+                                MemoryDecision::Without
+                            }
+                            Some(mode) => {
+                                request_memory(
+                                    home,
+                                    &project,
+                                    mode,
+                                    &mut memory_mode,
+                                    &mut dialog.history,
+                                    true,
+                                )
+                                .await?
+                            }
+                        },
                     };
-                    if mode == MemoryMode::Off {
-                        without_memory = true;
-                        publish(
-                            false,
-                            dialog.mode,
-                            &model,
-                            "выключена для задач",
-                            false,
-                            "",
-                            !disconnected,
-                        );
-                        break;
-                    }
-                    match request_memory(
-                        home,
-                        &project,
-                        mode,
-                        &mut memory_mode,
-                        &mut dialog.history,
-                    )
-                    .await?
-                    {
-                        Some(true) => break,
-                        Some(false) => continue,
-                        None => break 'session,
+                    match decision {
+                        MemoryDecision::Enabled => break,
+                        MemoryDecision::ChooseAgain => continue,
+                        MemoryDecision::Closed => break 'session,
+                        MemoryDecision::CancelTask => {
+                            notice!(
+                                "Task cancelled before contacting the model.",
+                                "Задача отменена до передачи модели."
+                            );
+                            continue 'session;
+                        }
+                        MemoryDecision::Without => {
+                            publish(
+                                false,
+                                dialog.mode,
+                                &model,
+                                "выключена для задач",
+                                false,
+                                "",
+                                !disconnected,
+                            );
+                            break;
+                        }
                     }
                 }
             }

@@ -271,29 +271,35 @@ pub(super) async fn linked_memory(
     restore_memory(home, project, cfg).await
 }
 
+pub(super) enum Recheck {
+    Restored(MemoryMode),
+    Blocked(&'static str, uuid::Uuid),
+    Choose,
+}
+
 /// Recheck the exact folder grant without adopting a new link or overriding Off.
 pub(super) async fn recheck_memory(
     home: &Path,
     project: &Path,
     cfg: &AgentConfig,
-) -> Result<MemoryMode, RunError> {
+) -> Result<Recheck, RunError> {
     use crate::memory::UiAccess;
     let mode = restore_memory(home, project, cfg).await?;
     if mode == MemoryMode::Off || projects::disconnected(home, project).unwrap_or(true) {
-        return Ok(MemoryMode::Off);
+        return Ok(Recheck::Choose);
     }
-    let valid = match crate::memory::project_access_for_ui(home, project).await {
-        Ok(UiAccess::Writable) => true,
-        Ok(UiAccess::ReadOnly) => mode != MemoryMode::Full,
-        _ => false,
-    };
-    if valid
-        && !projects::disconnected(home, project).unwrap_or(true)
-        && restore_memory(home, project, &config(home)?).await? == mode
+    let probe = crate::memory::project_access_for_ui(home, project).await;
+    if projects::disconnected(home, project).unwrap_or(true)
+        || restore_memory(home, project, &config(home)?).await? != mode
     {
-        return Ok(mode);
+        return Ok(Recheck::Choose);
     }
-    Ok(MemoryMode::Off)
+    Ok(match probe {
+        Ok(UiAccess::Writable) => Recheck::Restored(mode),
+        Ok(UiAccess::ReadOnly) if mode != MemoryMode::Full => Recheck::Restored(mode),
+        Ok(UiAccess::Blocked(reason, Some(id))) => Recheck::Blocked(reason, id),
+        _ => Recheck::Choose,
+    })
 }
 
 pub(super) async fn restore_memory(

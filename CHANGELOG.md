@@ -2,6 +2,14 @@
 
 Формат: новые записи сверху.
 
+## [Unreleased]
+
+- **ZeroAIMemory.** Connection tests show the account and whether the linked project appears in its spaces. A failed project lookup offers a retry for the pending task, without repeating the access prompt or recording duplicate errors. Incomplete lists and inconsistent server responses have separate diagnostics.
+
+### Русский
+
+- **ZeroAIMemory.** Проверка подключения показывает аккаунт и наличие привязанного проекта в списке пространств. При ошибке проверки можно повторить её с исходной задачей. Повторный выбор режима и дубли ошибок убраны. Для неполного списка и противоречивых ответов сервера добавлены отдельные сообщения.
+
 ## [0.0.29] - 2026-12-31
 
 - **Chat layout.** The mode selector and its help button stay together from the first page load. Collapsed sidebar sections stay hidden after a reload. On phones, the four action buttons share a separate row when space is tight.

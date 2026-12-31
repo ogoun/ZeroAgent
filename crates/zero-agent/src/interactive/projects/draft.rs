@@ -228,6 +228,7 @@ impl Draft {
                 MemoryMode::Full,
                 &mut active,
                 &mut dialog.history,
+                false,
             )
             .await?;
         } else if self.memory {

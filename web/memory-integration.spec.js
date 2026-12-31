@@ -18,7 +18,7 @@ async function listen(server) {
   return '127.0.0.1:' + server.address().port;
 }
 
-async function isolatedMemory(info, run) {
+async function isolatedMemory(info, run, {secondAccount=false}={}) {
   if (!isAbsolute(exe) || !isAbsolute(process.env.BFG_TEST_BIN || ''))
     throw Error('Specify absolute test binary paths');
   const cwd = info.outputPath('memory');
@@ -61,13 +61,14 @@ async function isolatedMemory(info, run) {
     auth = {Cookie:session.headers.get('set-cookie').split(';')[0], 'X-CSRF-Token':csrf};
     const token = (await (await api('auth/tokens', {name:'Loopback test',access:'rw'})).json()).plaintext;
     if (!token) throw Error('Missing fixture token');
+    const other=secondAccount?await (await api('admin/users',{name:'SecondUser'})).json():undefined;
     const cookie=auth.Cookie;
     const {user_id}=await (await api('auth/me')).json();
     auth = {Authorization:'Bearer '+token};
     const guid = randomUUID();
     const solution = await (await api('solutions', {agent_solution_id:guid,name:'Test'})).json();
     expect(solution.agent_solution_id).toBe(guid);
-    await run({api,cookie,user_id, path:'spaces/'+guid+'/entries', memory:{token, solution, address:url}});
+    await run({api,cookie,user_id,other, path:'spaces/'+guid+'/entries', memory:{token, solution, address:url}});
   } finally {
     if (server.exitCode === null) server.kill();
     await end;
@@ -116,6 +117,55 @@ function complete(res) {
   res.end('data: [DONE]\n\n');
 }
 
+
+test('real server: an accepted token for a second account can retry after access is granted',async({page},info)=>{
+  test.setTimeout(50000);
+  await isolatedMemory(info,async({api,memory,other})=>{
+    const token=other.token.plaintext;
+    const id=memory.solution.agent_solution_id;
+    const seen=[];
+    await withLocalModel(page,info,(messages,res,tools)=>{
+      seen.push({task:JSON.stringify(messages).includes('Проверка после выдачи доступа'),tools:tools.map(t=>t.function.name)});
+      complete(res);
+    },async({ready})=>{
+      const task=page.getByLabel('Задача',{exact:true}),question=page.locator('form.answer');
+      const send=async v=>{await task.fill(v);await task.press('Enter')};
+      const choose=name=>question.getByRole('button',{name,exact:true}).click();
+      await send('/memory status');
+      const feed=page.locator('.feed');
+      await expect(feed).toContainText('токен accepted');
+      await expect(feed).toContainText('HTTP 404. Проекта нет в списке этого токена');
+      await ready();
+      await send('/memory setup');
+      const settings=page.getByRole('dialog',{name:'Подключение ZeroAIMemory'});
+      await settings.getByRole('button',{name:'Проверить',exact:true}).click();
+      const status=settings.getByRole('status');
+      await expect(status).toContainText('Аккаунт · SecondUser');
+      await expect(status).toContainText('Текущего проекта нет в списке токена');
+      await page.keyboard.press('Escape');
+      await ready();
+      await send('Проверка после выдачи доступа');
+      await choose('Полный доступ');
+      await choose('Да (y)');
+      await expect(question).toContainText('HTTP 404');
+      expect(seen).toHaveLength(0);
+      // Request membership as the other user, then approve it as the owner.
+      const request=await api('solutions',{agent_solution_id:id,name:'Test'},'POST',{Authorization:'Bearer '+token});
+      expect(request.status).toBe(202);
+      await choose('Повторить проверку');
+      await expect(question).toContainText('HTTP 403');
+      expect(seen).toHaveLength(0);
+      await api('solutions/'+id+'/access/'+other.user.id+'/approve',{access:'rw'});
+      await choose('Повторить проверку');
+      await expect(feed).toContainText('Checked both examples.');
+      await ready();
+      expect(seen).toHaveLength(1);
+      expect(seen[0].task).toBe(true);
+      expect(seen[0].tools).toEqual(expect.arrayContaining(['memory_read','memory_log']));
+      expect((await (await api('solutions')).json()).map(row=>row.agent_solution_id)).toEqual([id]);
+    },{memory:{...memory,token}});
+  },{secondAccount:true});
+});
 
 test('real server: new linked project on fresh profile uses the created solution',async({page},info)=>{
   test.setTimeout(80000);

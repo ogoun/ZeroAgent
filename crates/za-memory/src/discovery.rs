@@ -171,6 +171,7 @@ pub enum TokenState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SolutionIssue {
     ListedButMissing,
+    ListingUnavailable,
     UnexpectedResponse,
     Timeout,
     Network,
@@ -183,6 +184,7 @@ impl SolutionIssue {
     pub fn code(self) -> &'static str {
         match self {
             Self::ListedButMissing => "listed_but_missing",
+            Self::ListingUnavailable => "listing_unavailable",
             Self::UnexpectedResponse => "unexpected_response",
             Self::Timeout => "timeout",
             Self::Network => "network",
@@ -263,15 +265,26 @@ pub async fn status(c: &ZamClient, solution: Option<&str>) -> MemoryStatus {
     if !c.has_token() {
         return unchecked("токен не задан (ZA_MEMORY_TOKEN)");
     }
-    let token = check_token(c).await;
-    if token != TokenState::Accepted {
-        return MemoryStatus {
-            token,
-            ..unchecked("токен не принят")
-        };
-    }
-    let (solution, vault, hooks) =
+    let identity = match token_info(c, solution).await {
+        Ok(info) => info,
+        Err(token) => {
+            return MemoryStatus {
+                token,
+                ..unchecked("токен не принят")
+            };
+        }
+    };
+    let token = TokenState::Accepted;
+    let (mut solution, vault, hooks) =
         tokio::join!(check_solution(c, solution), check_vault(c), check_hooks(c));
+    if identity.listed == Some(true)
+        && matches!(
+            solution,
+            SolutionState::NotFound | SolutionState::Unavailable(SolutionIssue::ListingUnavailable)
+        )
+    {
+        solution = SolutionState::Unavailable(SolutionIssue::ListedButMissing);
+    }
     let (hooks_off, hooks_unchecked) = match hooks {
         Ok(off) => (off, None),
         Err(why) => (Vec::new(), Some(why)),
@@ -288,17 +301,63 @@ pub async fn status(c: &ZamClient, solution: Option<&str>) -> MemoryStatus {
 
 /// Проверяет токен без привязки решения, запросов к Vault и вызова хуков.
 pub async fn check_token(c: &ZamClient) -> TokenState {
-    match c
+    match token_info(c, None).await {
+        Ok(_) => TokenState::Accepted,
+        Err(state) => state,
+    }
+}
+
+/// Display hints only. Keep the account out of logs, dialogue and model context.
+/// A listing must never be used to authorize reads or writes.
+pub struct TokenInfo {
+    pub account: Option<String>,
+    pub listed: Option<bool>,
+}
+
+/// Compare locally. Even when testing a different server, do not send the project ID.
+pub async fn token_info(c: &ZamClient, solution: Option<&str>) -> Result<TokenInfo, TokenState> {
+    let v = c
         .get_json("/api/v1/spaces", &Ctx::default(), STATUS_LIMIT)
         .await
-    {
-        Ok(_) => TokenState::Accepted,
-        Err(e) => match e.kind {
+        .map_err(|e| match e.kind {
             ErrorKind::Auth => TokenState::Rejected,
             ErrorKind::RateLimited => TokenState::RateLimited(e.retry_after),
             _ => TokenState::Unchecked(e.to_string()),
-        },
+        })?;
+    let account = v["user"]["name"]
+        .as_str()
+        .filter(|s| {
+            !s.is_empty()
+                && s.len() <= 128
+                && !s.to_ascii_lowercase().contains("zam_")
+                && s.chars()
+                    .all(|c| c.is_alphanumeric() || " ._@-".contains(c))
+        })
+        .map(str::to_owned);
+    let listed = solution.and_then(|id| listing(v["spaces"].as_array(), id, true));
+    Ok(TokenInfo { account, listed })
+}
+
+// Only a complete listing proves absence. Personal and team spaces do not have a GUID.
+fn listing(rows: Option<&Vec<Value>>, id: &str, spaces: bool) -> Option<bool> {
+    let mut complete = true;
+    for row in rows? {
+        if spaces
+            && row["agent_solution_id"].is_null()
+            && matches!(
+                row["kind"].as_str(),
+                Some("rules" | "human" | "knowledge" | "team")
+            )
+        {
+            continue;
+        }
+        match row["agent_solution_id"].as_str() {
+            Some(guid) if guid.eq_ignore_ascii_case(id) => return Some(true),
+            Some(guid) if crate::scope::is_guid(guid) => {}
+            _ => complete = false,
+        }
     }
+    complete.then_some(false)
 }
 
 /// GUID решения в пути: только буквы, цифры и `-` (UUID), иначе запрос не идёт.
@@ -395,24 +454,14 @@ pub async fn check_solution(c: &ZamClient, solution: Option<&str>) -> SolutionSt
             ErrorKind::NotFound => {
                 // A directory listing can diagnose mismatched routes. It cannot
                 // authorize access, even if the role in the listing says "rw".
-                let listing = c.get_json("/api/v1/solutions", &ctx, STATUS_LIMIT).await;
-                let listed = listing
-                    .as_ref()
-                    .ok()
-                    .and_then(Value::as_array)
-                    .is_some_and(|rows| {
-                        rows.iter().any(|row| {
-                            row["agent_solution_id"]
-                                .as_str()
-                                .is_some_and(|id| id.eq_ignore_ascii_case(g))
-                        })
-                    });
-                if listed {
-                    SolutionState::Unavailable(Issue::ListedButMissing)
-                } else if e.problem_type.is_none() {
-                    SolutionState::Unavailable(Issue::UnexpectedResponse)
-                } else {
-                    SolutionState::NotFound
+                let data = c.get_json("/api/v1/solutions", &ctx, STATUS_LIMIT).await;
+                match listing(data.as_ref().ok().and_then(Value::as_array), g, false) {
+                    Some(true) => SolutionState::Unavailable(Issue::ListedButMissing),
+                    _ if e.problem_type.as_deref() != Some("about:blank") => {
+                        SolutionState::Unavailable(Issue::UnexpectedResponse)
+                    }
+                    Some(false) => SolutionState::NotFound,
+                    None => SolutionState::Unavailable(Issue::ListingUnavailable),
                 }
             }
             ErrorKind::Timeout | ErrorKind::RequestTimeout => {

@@ -186,19 +186,21 @@ window.memory=async (id,request,view,act,loadModule)=>{
     controls.forEach(c=>c.disabled=true);
     status.className='';
     status.textContent=action==='forget'?'Отключаем…':'Проверяем подключение…';
-    let message='';
+    let message='',detail='';
     try{
       const data=await post(action==='forget'?{action}:
         {action,url:url.value.trim(),machine:machine.value,token:secret.value.trim(),remember:remember.checked,access:view==='project'?'project':access.value});
       if(!data.ok)message=data.error;
       else if(action!=='test'){d.close();return;}
+      else if(data.missing)message=data.detail;
+      else detail=data.detail;
     }catch{message='Не удалось применить настройки. Закройте окно и проверьте текущее подключение.';}
     finally{
       busy=false;
       controls.forEach(c=>c.disabled=false);
       update();
       status.className=message?'warn':'ok';
-      status.textContent=message||'Сервер доступен, токен принят. Для применения нажмите «Подключить».';
+      status.textContent=message||detail;
     }
   }
   d.oninput=e=>{

@@ -306,7 +306,7 @@ async fn checked_binding_with_reader(
 pub(crate) enum UiAccess {
     Writable,
     ReadOnly,
-    Blocked(&'static str),
+    Blocked(&'static str, Option<uuid::Uuid>),
 }
 
 /// Recheck trust and binding after confirmation. Never render a server-supplied error.
@@ -320,6 +320,7 @@ pub(crate) async fn project_access_for_ui(
     let Some(set) = set else {
         return Ok(Blocked(
             "Для доступа к памяти подтвердите доверие к проекту.",
+            None,
         ));
     };
     match project_access(project, &set)? {
@@ -327,27 +328,31 @@ pub(crate) async fn project_access_for_ui(
         ProjectAccess::Disabled => {
             return Ok(Blocked(
                 "Память запрещена в .zero-agent/config.toml этого проекта.",
+                None,
             ));
         }
         ProjectAccess::Unbound => {
             return Ok(Blocked(
                 "Не удалось проверить настройки памяти проекта. Проверьте доверие.",
+                None,
             ));
         }
     }
     let client = setup::client(home)?;
-    let state =
-        za_memory::discovery::check_solution(&client, bound.binding.solution.as_deref()).await;
+    let solution = bound.binding.solution.as_deref();
+    let id = solution.and_then(|s| uuid::Uuid::parse_str(s).ok());
+    let state = za_memory::discovery::check_solution(&client, solution).await;
     Ok(match state {
         SolutionState::Bound { access, .. } if access == "rw" => Writable,
         SolutionState::Bound { .. } => ReadOnly,
-        SolutionState::NotBound => {
-            Blocked("Выберите или создайте решение в «Настройки → Решение проекта».")
-        }
-        SolutionState::Forbidden(_) => Blocked(setup::access_failure("forbidden")),
-        SolutionState::NotFound => Blocked(setup::access_failure("missing")),
-        SolutionState::Unavailable(issue) => Blocked(setup::access_failure(issue.code())),
-        SolutionState::Unchecked(_) => Blocked(setup::access_failure("unchecked")),
+        SolutionState::NotBound => Blocked(
+            "Выберите или создайте решение в «Настройки → Решение проекта».",
+            None,
+        ),
+        SolutionState::Forbidden(_) => Blocked(setup::access_failure("forbidden"), id),
+        SolutionState::NotFound => Blocked(setup::access_failure("missing"), id),
+        SolutionState::Unavailable(issue) => Blocked(setup::access_failure(issue.code()), id),
+        SolutionState::Unchecked(_) => Blocked(setup::access_failure("unchecked"), id),
     })
 }
 

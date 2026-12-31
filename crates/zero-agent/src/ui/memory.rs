@@ -267,16 +267,22 @@ fn error(message: &'static str) -> Response {
     reply(json!({"error":message}))
 }
 
-async fn verify(cfg: &MemoryConfig, value: &str) -> Result<(), &'static str> {
+async fn verify(
+    cfg: &MemoryConfig,
+    value: &str,
+    project: Option<&str>,
+) -> Result<za_memory::discovery::TokenInfo, &'static str> {
     let c = ZamClient::new(cfg, Some(Token::new(value.to_owned())))
         .map_err(|_| "Проверьте адрес сервера и формат токена.")?;
     if za_memory::discover(&c).await.info.is_none() {
         return Err("ZeroAIMemory не отвечает. Проверьте адрес и доступность сервера.");
     }
-    match za_memory::discovery::check_token(&c).await {
-        TokenState::Accepted => Ok(()),
-        TokenState::Rejected => Err("Сервер отклонил токен. Проверьте его и повторите попытку."),
-        TokenState::RateLimited(_) => Err("Слишком много запросов. Повторите проверку позже."),
+    match za_memory::discovery::token_info(&c, project).await {
+        Ok(info) => Ok(info),
+        Err(TokenState::Rejected) => {
+            Err("Сервер отклонил токен. Проверьте его и повторите попытку.")
+        }
+        Err(TokenState::RateLimited(_)) => Err("Слишком много запросов. Повторите проверку позже."),
         _ => Err("Не удалось проверить токен. Подключение не изменилось."),
     }
 }
@@ -824,11 +830,69 @@ pub(super) async fn settings(
         machine,
     };
     let cfg = config(profile.state().cfg.as_ref(), &login);
-    if let Err(message) = verify(&cfg, &login.token).await {
-        return Ok(error(message));
-    }
+    let project = if action == "test"
+        && let Ok(path) = visible()
+    {
+        current_solution(profile, &path)
+            .await
+            .map(|(guid, _)| guid.to_string())
+    } else {
+        None
+    };
+    let info = match verify(&cfg, &login.token, project.as_deref()).await {
+        Ok(info) => info,
+        Err(message) => return Ok(error(message)),
+    };
     if action == "test" {
-        return s.with_ready(id, |_| (reply(json!({"ok":true})), false));
+        let ru = headers.get("x-zeroagent-lang").is_some_and(|v| v == "ru");
+        let mut detail = if ru {
+            "Сервер доступен, токен принят."
+        } else {
+            "Server reachable, token accepted."
+        }
+        .to_owned();
+        if let Some(name) = info.account.filter(|name| {
+            !name.contains(&login.token)
+                && !profile
+                    .state()
+                    .value
+                    .as_ref()
+                    .is_some_and(|v| name.contains(v))
+        }) {
+            detail.push_str(if ru {
+                " Аккаунт · "
+            } else {
+                " Account · "
+            });
+            detail.push_str(&name);
+            detail.push('.');
+        }
+        let missing = info.listed == Some(false);
+        if let Some(listed) = info.listed {
+            detail.push_str(match (ru, listed) {
+                (true, true) => " Текущий проект есть в списке токена.",
+                (true, false) => {
+                    " Текущего проекта нет в списке токена. Проверьте аккаунт и доступ."
+                }
+                (false, true) => " This token lists the current project.",
+                (false, false) => {
+                    " This token does not list the current project. Check the account and access."
+                }
+            });
+        }
+        if !missing {
+            detail.push_str(if ru {
+                " Для применения нажмите «Подключить»."
+            } else {
+                " Click Connect to apply."
+            });
+        }
+        return s.with_ready(id, |_| {
+            (
+                reply(json!({"ok":true,"detail":detail,"missing":missing})),
+                false,
+            )
+        });
     }
     let disk = if remember {
         let sealed = serde_json::to_vec(&login)

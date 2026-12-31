@@ -211,7 +211,8 @@ async fn status_reports_token_solution_vault_hooks() {
     assert_eq!(st.hooks_unchecked, None);
     let st = within(WAIT, "status", status(&c, None)).await;
     assert_eq!(st.solution, SolutionState::NotBound);
-    // Решения нет на сервере — 404.
+    // Решения нет на сервере — 404 с подтверждённым пустым списком.
+    fake.reply("/api/v1/solutions", serde_json::json!([]));
     let st = within(
         WAIT,
         "status",
@@ -244,10 +245,47 @@ async fn stale_routes_are_rechecked_and_the_listing_never_grants_access() {
     );
     let seen = fake.seen();
     assert_eq!(seen.iter().filter(|s| s.route() == path).count(), 6);
+    let list = "/api/v1/solutions";
+    fake.fail(list, 503, "/problems/busy", Some(3));
+    assert_eq!(
+        check_solution(&c, Some(GUID)).await,
+        SolutionState::Unavailable(SolutionIssue::ListingUnavailable)
+    );
+    fake.clear_fail(list);
+    fake.reply(list, serde_json::json!({"message":"not a list"}));
+    assert_eq!(
+        check_solution(&c, Some(GUID)).await,
+        SolutionState::Unavailable(SolutionIssue::ListingUnavailable)
+    );
+    fake.reply(list, serde_json::json!([{"agent_solution_id":"invalid"}]));
+    assert_eq!(
+        check_solution(&c, Some(GUID)).await,
+        SolutionState::Unavailable(SolutionIssue::ListingUnavailable)
+    );
+    fake.reply(list, serde_json::json!([]));
+    assert_eq!(
+        check_solution(&c, Some(GUID)).await,
+        SolutionState::NotFound
+    );
     assert!(
         seen.iter()
             .filter(|s| s.route() == path)
             .all(|s| s.header("cache-control") == Some(b"no-cache, no-store".as_slice()))
+    );
+    fake.reply(
+        "/api/v1/spaces",
+        serde_json::json!({"user":{"name":"Fixture"},"spaces":[
+            {"kind":"knowledge"},{"kind":"solution","agent_solution_id":GUID}
+        ]}),
+    );
+    assert_eq!(
+        status(&c, Some(GUID)).await.solution,
+        SolutionState::Unavailable(SolutionIssue::ListedButMissing)
+    );
+    fake.fail(&path, 404, "/problems/proxy", None);
+    assert_eq!(
+        check_solution(&c, Some(GUID)).await,
+        SolutionState::Unavailable(SolutionIssue::UnexpectedResponse)
     );
     fake.clear_fail(&path);
     fake.fail_once(&path, 403, "/problems/solution-access", None);
