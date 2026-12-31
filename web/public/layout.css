@@ -23,17 +23,20 @@
 .composer:focus-within{border-color:var(--accent)}
 .composer textarea{display:block;outline:none!important;font-size:16px;line-height:1.45;min-height:48px;height:76px;padding:9px 10px}
 .composer .tools,.workspace footer>.controls{gap:7px;font-size:14px}
-.composer .tools{display:grid;grid-template-columns:minmax(10em,14em) minmax(5em,1fr) repeat(4,auto);align-items:center;border-top:1px solid var(--line);padding-top:7px}
+.composer .tools{display:grid;grid-template-columns:minmax(178px,21em) minmax(5em,1fr) repeat(4,auto);align-items:center;border-top:1px solid var(--line);padding-top:7px}
 .composer .tools :is(select,button){min-height:38px;line-height:1.2;padding:7px 10px}
 .composer .tools :is(select,button:not(.primary)){background:var(--side)}
 .composer .tools :is(select,button):enabled:hover:not(.primary){background:var(--line)}
-.composer .tools select{width:100%;font-size:14px}
+.composer .tools select{width:100%;font-size:14px;text-overflow:ellipsis}
+.composer .mode{display:grid;grid-template-columns:1fr 44px;min-width:0;gap:4px}
 .composer .tools .model{justify-self:start;max-width:100%;color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .composer .tools .submit{width:40px;padding:0;font-size:22px}
 .composer .tools.steering{grid-template-columns:minmax(178px,16em) 1fr auto auto}
 .composer .tools.steering:not(:has(select)){grid-template-columns:1fr auto auto}
 .composer .tools.steering label{font-size:13px;font-weight:500;line-height:1.2}
 .composer .tools.steering input{flex:none}
+.model_unavailable strong{color:var(--warning);display:block}
+.model_unavailable button{margin:8px 8px 0 0;padding:8px;border:1px solid var(--line);border-radius:8px}
 .workspace footer>.controls{display:flex;justify-content:end;align-items:center;gap:6px;margin-bottom:8px;color:var(--muted)}
 .workspace footer>.controls button{padding:7px 14px;color:var(--ink);font-weight:550}
 .workspace footer>.controls button:last-child{color:var(--warning)}
@@ -70,7 +73,7 @@ dialog:is(.palette,.peers,.artifact-dialog,.timeline)[open]>:first-child:is(head
   .workspace header:has(.upgrade:not([hidden])) .badge:not(.waiting,.offline){max-width:8px;overflow:hidden;white-space:nowrap}
 }
 @container reply (max-width:660px){
-  .composer .tools:not(.steering){grid-template-columns:minmax(9em,1fr) minmax(4em,1fr) repeat(4,auto);gap:5px}
+  .composer .tools:not(.steering){grid-template-columns:minmax(190px,1fr) minmax(4em,1fr) repeat(4,auto);gap:5px}
   .composer .tools .save span{display:none}
   .composer .tools.steering{grid-template-columns:minmax(178px,1fr) minmax(0,1fr);align-items:stretch}
   .composer .tools.steering:not(:has(select)){grid-template-columns:1fr 1fr}
@@ -84,8 +87,10 @@ dialog:is(.palette,.peers,.artifact-dialog,.timeline)[open]>:first-child:is(head
   .shell .composer .tools{gap:5px}
   .shell .composer .tools :is(select,button){padding-inline:5px;font-size:13px}
   .shell .composer .tools select{padding-inline:3px}
-  .shell .composer .tools:not(.steering){grid-template-columns:repeat(4,minmax(0,1fr))}
-  .shell .composer .tools:not(.steering) :is(.mode,.model,button:first-child){grid-column:span 2;width:100%}
+  .composer .tools:not(.steering){grid-template-columns:repeat(12,minmax(0,1fr))}
+  .composer .tools:not(.steering)>*{grid-column:span 3}
+  .composer .tools:not(.steering)>:first-child{grid-column:span 8}
+  .composer .tools:not(.steering)>.model{grid-column:span 4;width:100%}
   .shell .composer .tools .submit{font-size:22px;width:100%}
   .workspace footer>.controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
   .workspace footer>.controls button{padding:6px}

@@ -1,5 +1,6 @@
 .composer.dropping{outline:2px dashed var(--accent);background:var(--tint)}
-.tools .attach{display:flex;flex:none;align-items:center}
+.tools .attach{display:grid;place-items:center}
+@media (pointer:coarse),(max-width:760px){.tools :is(.attach,.save){min-width:44px}}
 .tools.steering label{display:flex;align-items:center;gap:6px;cursor:pointer;padding:4px}
 .tools.steering input{width:16px;height:16px;margin:0;padding:0;accent-color:var(--accent)}
 .drafts{max-height:15dvh;overflow:auto;margin-bottom:8px}

@@ -235,6 +235,12 @@ test('Relay code joins the active desktop, remembers the browser, and resets liv
         await phone.locator('.thread-form .primary').click();
         await expect(phone.locator('.threads [aria-current]')).toContainText('Mobile');
         await expect(phone.locator('.badge')).toHaveText('Готов к работе');
+        const help=phone.locator('.composer .mode button');
+        await expect(help).toBeInViewport({ratio:0.99});
+        const selector=await phone.locator('.composer .mode select').boundingBox();
+        const hint=await help.boundingBox();
+        expect(hint.x).toBeGreaterThanOrEqual(selector.x+selector.width);
+        expect(Math.abs(hint.y-selector.y)).toBeLessThan(1);
         await expect(page.locator('.badge')).toHaveText('В работе');
         await phone.getByLabel('Меню',{exact:true}).click();
         await phone.locator('.threads .catalog-row button:first-child').filter({hasText:'Основной диалог'}).click();

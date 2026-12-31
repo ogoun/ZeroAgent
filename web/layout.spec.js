@@ -11,6 +11,62 @@ async function fits(page) {
     return problems;
   })).toEqual([]);
 }
+test('mode help and sidebar work before the first approval',async({page},info)=>{
+  // The trust step in the usual fixture loads the confirmation panel's stylesheet.
+  await page.setViewportSize({width:1440,height:900});
+  await withLocalModel(page,info,()=>{},async()=>{
+    const tools=page.locator('.composer .tools');
+    const help=tools.locator('.mode button');
+    await expect(help).toBeVisible();
+    for(const [width,height] of [...screens,[520,740],[521,740]]){
+      await page.setViewportSize({width,height});
+      await fits(page);
+      if([320,768,1440].includes(width))await page.locator('.composer').screenshot({path:info.outputPath('start-'+width+'.png')});
+      const mode=await tools.locator('select').boundingBox();
+      const hint=await help.boundingBox();
+      const model=await tools.locator('.model').boundingBox();
+      expect(hint.x).toBeGreaterThanOrEqual(mode.x+mode.width);
+      expect(hint.x+hint.width).toBeLessThanOrEqual(model.x);
+      expect(hint.width).toBeGreaterThanOrEqual(44);
+      expect(mode.width).toBeGreaterThanOrEqual(130);
+      for(const icon of await tools.locator('.attach svg').all()){
+        const centerOffset=await icon.evaluate(el=>{
+          const svg=el.getBoundingClientRect(),button=el.parentElement.getBoundingClientRect();
+          return (svg.left+svg.right-button.left-button.right)/2;
+        });
+        expect(Math.abs(centerOffset)).toBeLessThan(1);
+      }
+      expect(Math.abs(hint.y-mode.y)).toBeLessThan(1);
+      expect(Math.abs(model.y-mode.y)).toBeLessThan(1);
+      const send=await tools.locator('.submit').boundingBox();
+      if((await page.locator('.composer').boundingBox()).width>490)
+        expect(Math.abs(send.y-mode.y)).toBeLessThan(1);
+      else expect(send.y).toBeGreaterThanOrEqual(mode.y+mode.height);
+    }
+    await page.setViewportSize({width:1440,height:900});
+    const group=page.locator('nav h3[aria-expanded]').first();
+    const item=page.locator('nav h3[aria-expanded] + button').first();
+    await expect(item).toBeVisible();
+    await group.click();
+    await expect(item).toBeHidden();
+    await page.evaluate(()=>{ document.cookie='bfg_appearance_v1=en.dark; Path=/; SameSite=Strict'; });
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang','en');
+    await expect(group).toHaveAttribute('aria-expanded','false');
+    await expect(item).toBeHidden();
+    await group.click();
+    await expect(item).toBeVisible();
+    await page.setViewportSize({width:320,height:660});
+    await fits(page);
+    await help.click();
+    await expect(page.locator('dialog[open]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.evaluate(()=>{ document.cookie='bfg_appearance_v1=ru.system; Path=/; SameSite=Strict'; });
+    await page.reload();
+    await expect(help).toBeVisible();
+  },{trusted:null});
+});
+
 for(const touch of [true,false]){
   test.describe(touch?'touch surfaces':'desktop surfaces',()=>{
     test.use({hasTouch:touch,isMobile:touch});

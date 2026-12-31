@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+- **Chat layout.** The mode selector and its help button stay together from the first page load. Collapsed sidebar sections stay hidden after a reload. On phones, the four action buttons share a separate row when space is tight.
+
+### Русский
+
+- **Поле сообщения.** Кнопка справки остаётся рядом с выбором режима сразу после открытия страницы. Свёрнутые разделы меню остаются скрытыми после перезагрузки. На узком экране четыре кнопки действий выровнены в отдельном ряду.
+
 ## [0.0.28] - 2026-12-31
 
 - **Results in chat.** Preview images, audio, video, PDFs and tables. Sort and filter data or plot two numeric columns. Open **Active project → Results** to download an earlier version or restore a copy under a new name. In a trusted project, the agent can also collect media from direct public HTTPS links when web access is enabled.

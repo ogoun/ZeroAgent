@@ -20,6 +20,10 @@ aside{background:var(--side);border-right:1px solid var(--line);display:flex;fle
 nav,.stream{overflow:auto;scrollbar-width:thin}
 .stream{overflow-anchor:none;scrollbar-gutter:stable}
 nav{flex:1}
+nav h3[aria-expanded]{cursor:pointer;min-height:32px;display:flex;align-items:center;justify-content:space-between}
+nav h3[aria-expanded]::after{content:"▾"}
+nav h3[aria-expanded=false]::after{content:"▸"}
+nav button[hidden]{display:none}
 .catalog section{border-left:1px solid var(--line);margin-left:18px;padding-left:4px}
 .catalog section div button{display:block;min-height:43px;overflow-wrap:anywhere;line-height:1.35}
 .catalog [aria-current]{background:var(--tint);color:var(--accent)}
