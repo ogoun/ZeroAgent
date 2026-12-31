@@ -5,6 +5,15 @@ import {withLocalModel} from './test-model.js';
 import {mkdirSync} from 'node:fs';
 import {createInterface} from 'node:readline';
 
+test('ordinary browser fixtures skip the external release lookup',async({page},info)=>{
+  const checked=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/upgrade'
+    &&r.request().method()==='POST'&&r.request().postDataJSON().action==='check');
+  await withLocalModel(page,info,()=>{},async()=>{
+    expect(await (await checked).json()).toEqual({});
+    await expect(page.locator('header .upgrade')).toBeHidden();
+  },{trusted:null});
+});
+
 test('only the owner can request a release, a bad download preserves the task and draft', async({page},info)=>{
   test.setTimeout(60000);
   const cwd=info.outputPath('project');
