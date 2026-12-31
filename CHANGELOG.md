@@ -2,6 +2,14 @@
 
 Формат: новые записи сверху.
 
+## [Unreleased]
+
+- **ZeroAIMemory.** bfg retries interrupted access checks and verifies the session ID if the creation reply is lost. Errors identify the failed check. Connecting a trusted, linked project checks its permissions before replacing the saved profile.
+
+### Русский
+
+- **ZeroAIMemory.** bfg повторяет прерванные проверки доступа. Если ответ на создание сессии потерялся, агент проверяет её по ID. При ошибке видно, на каком этапе она возникла. Для доверенного проекта с привязкой bfg проверяет права до замены сохранённого профиля.
+
 ## [0.0.30] - 2026-12-31
 
 - **ZeroAIMemory.** Connection tests show the account and whether the linked project appears in its spaces. A failed project lookup offers a retry for the pending task, without repeating the access prompt or recording duplicate errors. Incomplete lists and inconsistent server responses have separate diagnostics.

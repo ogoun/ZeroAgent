@@ -271,14 +271,18 @@ async fn verify(
     cfg: &MemoryConfig,
     value: &str,
     project: Option<&str>,
-) -> Result<za_memory::discovery::TokenInfo, &'static str> {
+) -> Result<(ZamClient, za_memory::discovery::TokenInfo), &'static str> {
     let c = ZamClient::new(cfg, Some(Token::new(value.to_owned())))
         .map_err(|_| "Проверьте адрес сервера и формат токена.")?;
-    if za_memory::discover(&c).await.info.is_none() {
+    if za_memory::discovery::discover_for_start(&c)
+        .await
+        .info
+        .is_none()
+    {
         return Err("ZeroAIMemory не отвечает. Проверьте адрес и доступность сервера.");
     }
     match za_memory::discovery::token_info(&c, project).await {
-        Ok(info) => Ok(info),
+        Ok(info) => Ok((c, info)),
         Err(TokenState::Rejected) => {
             Err("Сервер отклонил токен. Проверьте его и повторите попытку.")
         }
@@ -830,21 +834,42 @@ pub(super) async fn settings(
         machine,
     };
     let cfg = config(profile.state().cfg.as_ref(), &login);
-    let project = if action == "test"
-        && let Ok(path) = visible()
-    {
-        current_solution(profile, &path)
-            .await
-            .map(|(guid, _)| guid.to_string())
+    let check_project = matches!(access, Access::Read | Access::Hints | Access::Full);
+    let testing = action == "test";
+    let project = if testing || check_project {
+        let path = visible()?;
+        current_solution(profile, &path).await.map(|(guid, _)| guid)
     } else {
         None
     };
-    let info = match verify(&cfg, &login.token, project.as_deref()).await {
-        Ok(info) => info,
+    let guid = project.map(|id| id.to_string());
+    let (client, info) = match verify(&cfg, &login.token, guid.as_deref()).await {
+        Ok(pair) => pair,
         Err(message) => return Ok(error(message)),
     };
-    if action == "test" {
-        let ru = headers.get("x-zeroagent-lang").is_some_and(|v| v == "ru");
+    let ru = headers.get("x-zeroagent-lang").is_some_and(|v| v == "ru");
+    // Never reveal a local project ID to a candidate server during Test.
+    // On Connect, probe only an ID already disclosed by the server itself.
+    // The usual trust and effective permission checks still run after consent.
+    let mut failure = None;
+    if !testing && info.listed == Some(true) {
+        use crate::memory::UiAccess;
+        let detail = za_memory::discovery::check_solution(&client, guid.as_deref()).await;
+        let checked = super::dialog::with_language(ru, || {
+            crate::memory::ui_access(info.reconcile(detail), project)
+        });
+        failure = match checked {
+            UiAccess::Blocked(reason, _) => Some(reason),
+            UiAccess::ReadOnly if matches!(access, Access::Full) => Some(if ru {
+                "Запись недоступна. Выберите «Только чтение» или используйте токен с правом записи."
+            } else {
+                "Write access is unavailable. Select read-only access or use a token with write permission."
+            }),
+            _ => None,
+        };
+    }
+    let missing = info.listed == Some(false);
+    if testing || missing || failure.is_some() {
         let mut detail = if ru {
             "Сервер доступен, токен принят."
         } else {
@@ -867,7 +892,6 @@ pub(super) async fn settings(
             detail.push_str(&name);
             detail.push('.');
         }
-        let missing = info.listed == Some(false);
         if let Some(listed) = info.listed {
             detail.push_str(match (ru, listed) {
                 (true, true) => " Текущий проект есть в списке токена.",
@@ -879,6 +903,18 @@ pub(super) async fn settings(
                     " This token does not list the current project. Check the account and access."
                 }
             });
+        }
+        if let Some(reason) = failure {
+            detail.push(' ');
+            detail.push_str(reason);
+        }
+        if !testing {
+            detail.push_str(if ru {
+                " Подключение не изменилось. Для работы без привязки выберите «Только подключить сервер»."
+            } else {
+                " Connection unchanged. To connect without project access, select the server-only option."
+            });
+            return s.with_ready(id, |_| (reply(json!({"error":detail})), false));
         }
         if !missing {
             detail.push_str(if ru {

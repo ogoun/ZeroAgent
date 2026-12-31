@@ -145,6 +145,72 @@ const SCOPE: &str = "область памяти или доверие изме�
 const ACCESS: &str =
     "не удалось подтвердить доступ к решению и сессии. Проверьте сервер, токен и права на решение";
 
+fn bind_error(error: za_memory::port::BindError) -> RunError {
+    use crate::interactive::copy;
+    use za_memory::ErrorKind as Kind;
+    use za_memory::port::{BindError::*, BindStage::*};
+    let message = match error {
+        NotReady => copy(
+            "Memory is unavailable. Check /memory status.",
+            "Память недоступна. Проверьте /memory status.",
+        ),
+        ProjectMismatch => copy(
+            "The server did not confirm the project ID and permissions.",
+            "Сервер не подтвердил ID проекта и права доступа.",
+        ),
+        SessionExists => copy(
+            "This run ID already has a session. No changes were made.",
+            "Сессия с этим ID запуска уже существует. Она не изменена.",
+        ),
+        SessionMismatch => copy(
+            "The session does not match the run and project. Check /memory status.",
+            "Сессия не соответствует запуску и проекту. Проверьте /memory status.",
+        ),
+        Probe(stage, kind, status) => {
+            let label = match stage {
+                Project => copy("Project access", "Проверка прав проекта"),
+                Lookup => copy("Session lookup", "Поиск сессии"),
+                Register => copy("Session creation", "Создание сессии"),
+                Verify => copy("Session verification", "Проверка созданной сессии"),
+            };
+            let cause = match kind {
+                Kind::Auth => copy("Token rejected.", "Сервер отклонил токен."),
+                Kind::Forbidden => copy(
+                    "Access denied. Check the token scope.",
+                    "Сервер отказал в доступе. Проверьте область токена.",
+                ),
+                Kind::NotFound if stage == Project => copy(
+                    "Project not visible to this token.",
+                    "Проект не виден с этим токеном.",
+                ),
+                Kind::NotFound => copy(
+                    "Session not found. Check the account and project.",
+                    "Сессия не найдена. Проверьте аккаунт и проект.",
+                ),
+                Kind::Offline | Kind::Interrupted => copy(
+                    "Connection lost. Retry after reconnecting.",
+                    "Нет связи с сервером. Повторите после восстановления соединения.",
+                ),
+                Kind::Timeout | Kind::RequestTimeout => copy(
+                    "Server response timed out. Retry later.",
+                    "Сервер не ответил вовремя. Повторите позже.",
+                ),
+                Kind::Server | Kind::Busy | Kind::RateLimited => copy(
+                    "Server unavailable or busy. Retry later.",
+                    "Сервер недоступен или занят. Повторите позже.",
+                ),
+                _ => copy(
+                    "Unexpected response. Check /memory status.",
+                    "Неожиданный ответ. Проверьте /memory status.",
+                ),
+            };
+            let code = status.map(|s| format!(" · HTTP {s}")).unwrap_or_default();
+            return RunError::MemorySession(format!("{label}{code} · {cause}"));
+        }
+    };
+    RunError::Recall(message)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn run_recall(
     mode: MemoryMode,
@@ -202,8 +268,23 @@ pub async fn run_recall(
         }
         let port = Arc::new(port.into_deferred());
         let queue = za_memory::outbox::Outbox::new(store.clone(), &port, scope);
+        let message = if saved.is_some() {
+            crate::interactive::copy(
+                "Resuming an offline task (L0). Start a new task for online memory reads.",
+                "Продолжение автономной задачи (L0). Для чтения памяти начните новую задачу.",
+            )
+        } else {
+            crate::interactive::copy(
+                "Server unreachable after retries. Offline task (L0). Memory reads are unavailable.",
+                "Сервер не ответил после повторных проверок. Автономная задача (L0). Чтение памяти недоступно.",
+            )
+        };
         eprintln!(
-            "bfg: автономная задача (L0). Чтение памяти недоступно. Новые записи журнала сохраняются в очереди до проверки доступа."
+            "bfg: {message} {}",
+            crate::interactive::copy(
+                "New journal entries are queued until access is verified.",
+                "Новые записи журнала сохраняются в очереди до проверки доступа."
+            )
         );
         return Ok(Some(RunRecall {
             scope: local_scope,
@@ -215,9 +296,9 @@ pub async fn run_recall(
     if saved.is_some_and(|s| s.as_str() != Some(&scope)) {
         return Err(RunError::Recall(SCOPE));
     }
-    if !port.bind_recall(run, snapshot.is_some()).await {
-        return Err(RunError::Recall(ACCESS));
-    }
+    port.bind_recall(run, snapshot.is_some())
+        .await
+        .map_err(bind_error)?;
     if mode == MemoryMode::Read {
         port.restrict_to_read();
     }

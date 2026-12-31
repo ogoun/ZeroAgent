@@ -60,7 +60,7 @@ use za_llm::config::ModelsConfig;
 use za_memory::config::check_attrib;
 use za_memory::{
     Clock, Discovery, KeyState, Revealed, RunBinding, SolutionVault, Token, VaultClient, VaultKeys,
-    ZamClient, discover, process_mask,
+    ZamClient, process_mask,
 };
 use za_protocol::{RunId, RunRole, audit_action};
 use za_secrets::{MIN_SECRET_LEN, MaskCell, SecretStore};
@@ -314,8 +314,7 @@ pub(crate) async fn project_access_for_ui(
     home: &Path,
     project: &Path,
 ) -> Result<UiAccess, RunError> {
-    use UiAccess::{Blocked, ReadOnly, Writable};
-    use za_memory::SolutionState;
+    use UiAccess::Blocked;
     let (bound, set) = checked_binding(home, project, JournalAccess::ReadOnly, None).await?;
     let Some(set) = set else {
         return Ok(Blocked(
@@ -342,7 +341,13 @@ pub(crate) async fn project_access_for_ui(
     let solution = bound.binding.solution.as_deref();
     let id = solution.and_then(|s| uuid::Uuid::parse_str(s).ok());
     let state = za_memory::discovery::check_solution(&client, solution).await;
-    Ok(match state {
+    Ok(ui_access(state, id))
+}
+
+pub(crate) fn ui_access(state: za_memory::SolutionState, id: Option<uuid::Uuid>) -> UiAccess {
+    use UiAccess::{Blocked, ReadOnly, Writable};
+    use za_memory::SolutionState;
+    match state {
         SolutionState::Bound { access, .. } if access == "rw" => Writable,
         SolutionState::Bound { .. } => ReadOnly,
         SolutionState::NotBound => Blocked(
@@ -353,7 +358,7 @@ pub(crate) async fn project_access_for_ui(
         SolutionState::NotFound => Blocked(setup::access_failure("missing"), id),
         SolutionState::Unavailable(issue) => Blocked(setup::access_failure(issue.code()), id),
         SolutionState::Unchecked(_) => Blocked(setup::access_failure("unchecked"), id),
-    })
+    }
 }
 
 pub(crate) enum ProjectAccess {
@@ -474,7 +479,7 @@ pub async fn memory_runtime(
             return Memory::Off(NoMemory::Client(e.reason()));
         }
     };
-    let discovery = discover(&client).await;
+    let discovery = za_memory::discovery::discover_for_start(&client).await;
     let keys = Arc::new(VaultKeys::new(
         VaultClient::new(Arc::clone(&client)),
         solution,

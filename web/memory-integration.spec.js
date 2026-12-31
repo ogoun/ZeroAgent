@@ -62,23 +62,30 @@ async function isolatedMemory(info, run, {secondAccount=false}={}) {
     const token = (await (await api('auth/tokens', {name:'Loopback test',access:'rw'})).json()).plaintext;
     if (!token) throw Error('Missing fixture token');
     const other=secondAccount?await (await api('admin/users',{name:'SecondUser'})).json():undefined;
+    const browserAuth=auth;
+    const issue=async (name,scope)=> {
+      const session=await fetch(url+'/api/v1/auth/tokens',{
+        method:'POST',headers:{...browserAuth,'Content-Type':'application/json'},
+        body:JSON.stringify({name,access:'rw',scope}),redirect:'error',signal:AbortSignal.timeout(6000),
+      });
+      if(!session.ok)throw Error('Could not issue test token: '+session.status);
+      return (await session.json()).plaintext;
+    };
     const cookie=auth.Cookie;
     const {user_id}=await (await api('auth/me')).json();
     auth = {Authorization:'Bearer '+token};
     const guid = randomUUID();
     const solution = await (await api('solutions', {agent_solution_id:guid,name:'Test'})).json();
     expect(solution.agent_solution_id).toBe(guid);
-    await run({api,cookie,user_id,other, path:'spaces/'+guid+'/entries', memory:{token, solution, address:url}});
+    await run({api,issue,cookie,user_id,other, path:'spaces/'+guid+'/entries', memory:{token, solution, address:url}});
   } finally {
     if (server.exitCode === null) server.kill();
     await end;
   }
 }
 
-// Deliver every write. Lose just the first successful task PATCH response.
-async function withLostReply(address, run) {
-  let lost = false;
-  const patches = [];
+// Forward real requests to the disposable server and inject only selected response failures.
+async function withFaults(address, run, intercept) {
   const relay = createServer(async(req,res)=>{
     try {
       if (!req.url.startsWith('/api/v1/')) throw Error('unexpected path');
@@ -91,21 +98,30 @@ async function withLostReply(address, run) {
         signal:AbortSignal.timeout(8000)
       });
       const data = Buffer.from(await reply.arrayBuffer());
-      if (req.method==='PATCH' && req.url.includes('/entries/')) {
-        patches.push(reply.status);
-        if (!lost && reply.status===200) {
-          lost = true;
-          res.writeHead(503, {'Content-Type':'application/json'});
-          return res.end('{}');
-        }
-      }
-      res.writeHead(reply.status, {'Content-Type':'application/json'});
+      if (intercept(req,res,reply.status,data)) return;
+      res.writeHead(reply.status, {'Content-Type':reply.headers.get('content-type')||'application/json'});
       res.end(data);
     } catch { res.writeHead(502); res.end(); }
   });
   const url = 'http://'+await listen(relay);
   try { await run(url); }
   finally { relay.close(); relay.closeAllConnections(); }
+}
+
+// Deliver every write. Lose just the first successful task PATCH response.
+async function withLostReply(address, run) {
+  let lost = false;
+  const patches = [];
+  await withFaults(address,run,(req,res,status)=>{
+    if(req.method!=='PATCH'||!req.url.includes('/entries/'))return;
+    patches.push(status);
+    if(!lost&&status===200){
+      lost=true;
+      res.writeHead(503,{'Content-Type':'application/json'});
+      res.end('{}');
+      return true;
+    }
+  });
   expect(lost).toBe(true);
   expect(patches).toEqual([200,200]);
 }
@@ -117,6 +133,237 @@ function complete(res) {
   res.end('data: [DONE]\n\n');
 }
 
+
+test('real server: sustained outage queues a new entry and reconnect delivers it once',async({page},info)=>{
+  test.setTimeout(50000);
+  await isolatedMemory(info,async({api,memory,path})=>{
+    let offline=false,health=0,calls=0,receipt;
+    const title='Check the deferred entry';
+    const notes=async()=> (await (await api(path+'?kind=task')).json()).items.filter(row=>row.title===title);
+    await withFaults(memory.address,async address=>{
+      await withLocalModel(page,info,(messages,res)=>{
+        const n=++calls;
+        if(n===1)return {index:0,id:'case1',type:'function',function:{name:'memory_log',arguments:JSON.stringify({kind:'task',title,body:'Inspect both examples.'})}};
+        if(n===2)receipt=messages.at(-1)?.content;
+        complete(res);
+      },async({ready})=>{
+        const task=page.getByLabel('Задача',{exact:true}),feed=page.locator('.feed');
+        const send=async v=>{await task.fill(v);await task.press('Enter')};
+        await send('/memory full');
+        await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+        await ready();
+        offline=true;
+        await send('Запиши задачу проверки');
+        await expect(feed).toContainText('Checked both examples.',{timeout:15000});
+        await ready();
+        expect(health).toBe(3);
+        expect(receipt).toContain('queued');
+        expect(await notes()).toHaveLength(0);
+        offline=false;
+        await send('/new');
+        await ready();
+        await send('Проверь второй пример');
+        await expect.poll(notes,{timeout:15000}).toHaveLength(1);
+        await expect.poll(()=>calls).toBe(3);
+        await ready();
+        expect(await notes()).toHaveLength(1);
+      },{script:true,memory:{...memory,address}});
+    },(req,res)=>{
+      if(offline && req.url==='/api/v1/health'){health++;res.destroy();return true}
+    });
+  });
+});
+
+const sessionFailures = {expired:401,denied:403,limited:429,overload:503,outage:502};
+for (const fault of ['cuts','lost response','gateway','replaced',...Object.keys(sessionFailures)]) test('real server: session handshake '+fault,async({page},info)=>{
+  test.setTimeout(50000);
+  await isolatedMemory(info,async({memory,issue})=>{
+    const token=await issue('Project',{solutions:[memory.solution.agent_solution_id]});
+    let active=false,posts=0,probes=0;
+    const cuts=new Set(), models=[];
+    await withFaults(memory.address,async address=>{
+      await withLocalModel(page,info,(messages,res,tools)=>{
+        models.push(tools.map(t=>t.function.name));
+        complete(res);
+      },async({ready})=>{
+        const task=page.getByLabel('Задача',{exact:true}),feed=page.locator('.feed');
+        const send=async v=>{await task.fill(v);await task.press('Enter')};
+        await send('/memory full');
+        await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+        await ready();
+        active=true;
+        await send('Назови первый день недели');
+        if(['cuts','lost response','gateway'].includes(fault)){
+          await expect(feed).toContainText('Checked both examples.',{timeout:17000});
+          await ready();
+          expect([...cuts].sort()).toEqual(fault==='cuts'?['create','health','lookup','project','verify']:['create']);
+          expect(models).toHaveLength(1);
+          expect(models[0]).toEqual(expect.arrayContaining(['memory_read','memory_log']));
+        }else{
+          const expected = fault==='replaced'?'Сессия не соответствует запуску':'Поиск сессии · HTTP '+sessionFailures[fault];
+          await expect(feed).toContainText(expected);
+          await ready();
+          expect(models).toHaveLength(0);
+          expect(probes).toBe({replaced:2,outage:3}[fault]??1);
+        }
+        expect(posts).toBe(sessionFailures[fault]?0:1);
+        await expect(feed).not.toContainText('PRIVATE-FIXTURE');
+      },{memory:{...memory,address,token}});
+    },(req,res,status,data)=>{
+      if(!active)return;
+      const path=req.url, read=req.method==='GET'&&/^\/api\/v1\/sessions\/za-[\w-]+$/.test(path);
+      if(read)probes++;
+      const write=req.method==='POST'&&path==='/api/v1/sessions';
+      if(write)posts++;
+      if(sessionFailures[fault]&&read){
+        if(fault==='overload')res.setHeader('Retry-After','60');
+        res.writeHead(sessionFailures[fault],{'Content-Type':'application/problem+json'});
+        res.end(JSON.stringify({title:'PRIVATE-FIXTURE'}));
+        return true;
+      }
+      if(fault==='replaced'&&read&&status===200){
+        res.writeHead(200,{'Content-Type':'application/json'});
+        res.end(JSON.stringify({...JSON.parse(data),solution:randomUUID()}));
+        return true;
+      }
+      const project=req.method==='GET'&&path==='/api/v1/solutions/'+memory.solution.agent_solution_id;
+      const phase=path==='/api/v1/health'?'health':project?'project':write&&status===201?'create':read?(posts?'verify':'lookup'):null;
+      if(fault==='gateway'&&phase==='create'){
+        cuts.add(phase);
+        res.writeHead(502);
+        res.end();
+        return true;
+      }
+      if((fault==='cuts'||(fault==='lost response'&&phase==='create'))&&phase&&!cuts.has(phase)){
+        cuts.add(phase);
+        // Truncate one successful GET body and lose the complete POST response.
+        if(phase==='verify'){
+          res.writeHead(200,{'Content-Type':'application/json','Content-Length':data.length});
+          res.write(data.subarray(0,5),()=>res.destroy());
+        }else res.destroy();
+        return true;
+      }
+    });
+  });
+});
+
+test('real server: same owner, rw/all before registration and a project token after registration',async({page},info)=>{
+  test.setTimeout(80000);
+  await isolatedMemory(info,async({api,memory,issue,user_id})=>{
+    const id=memory.solution.agent_solution_id;
+    const limited=await issue('This project',{solutions:[id]});
+    const excluded=await issue('Knowledge only',{knowledge:true});
+    const seen=[];
+    const model=(messages,res,tools)=>{
+      seen.push(tools.map(t=>t.function.name));
+      complete(res);
+    };
+    const task=page.getByLabel('Задача',{exact:true});
+    const send=async v=>{await task.fill(v);await task.press('Enter')};
+    const settings=page.getByRole('dialog',{name:'Подключение ZeroAIMemory'});
+    const status=settings.getByRole('status');
+    const feed=page.locator('.feed');
+    const yes=page.locator('form.answer').getByRole('button',{name:'Да (y)',exact:true});
+    const connect=async(ready,token)=>{
+      await send('/memory setup');
+      if(token)await settings.getByLabel('Токен агента').fill(token);
+      await settings.getByLabel('Доступ к памяти проекта').selectOption('full');
+      if(process.platform==='win32')await settings.getByLabel('Запомнить в Windows').check();
+      await settings.getByRole('button',{name:'Проверить',exact:true}).click();
+      await expect(status).toContainText('Текущий проект есть в списке токена');
+      await settings.getByRole('button',{name:'Подключить',exact:true}).click();
+      await expect(settings).toHaveCount(0);
+      await expect(yes.or(page.locator('.badge').filter({hasText:'Готов к работе'})).first()).toBeVisible();
+      if(await yes.isVisible())await yes.click();
+      await ready();
+    };
+    const verify=async(ready)=>{
+      const reports=feed.locator('article.note').filter({hasText:'Режим памяти · полный'});
+      const before=await reports.count();
+      await send('/memory status');
+      // The preceding report and idle badge can still be on screen until
+      // the new command is acknowledged on the event stream.
+      await expect(reports).toHaveCount(before+1);
+      await expect(reports.last()).toContainText('owner');
+      await expect(feed).not.toContainText('HTTP 404');
+      await ready();
+      const n=seen.length;
+      await send('Тест чтения и записи '+(n+1));
+      await expect.poll(()=>seen.length,{timeout:12000}).toBe(n+1);
+      await ready();
+      expect(seen[n]).toEqual(expect.arrayContaining(['memory_read','memory_log']));
+    };
+    for(const token of [memory.token,limited]){
+      const headers={Authorization:'Bearer '+token};
+      const spaces=await (await api('spaces',undefined,'GET',headers)).json();
+      expect(spaces.user.id).toBe(user_id);
+      expect(spaces.spaces.some(s=>s.agent_solution_id===id)).toBe(true);
+      const detail=await (await api('solutions/'+id,undefined,'GET',headers)).json();
+      expect(detail).toMatchObject({role:'owner',effective_access:'rw',agent_solution_id:id});
+    }
+    let modelPort;
+    await withLocalModel(page,info,model,async({ready,cwd,endpointUrl})=>{
+      modelPort=Number(new URL(endpointUrl).port);
+      await connect(ready);
+      await verify(ready);
+      await send('/memory setup');
+      await settings.getByLabel('Токен агента').fill(excluded);
+      await settings.getByRole('button',{name:'Подключить',exact:true}).click();
+      await expect(status).toContainText('Текущего проекта нет в списке токена');
+      await expect(status).toContainText('Подключение не изменилось');
+      await page.keyboard.press('Escape');
+      await ready();
+      await verify(ready);
+      await connect(ready,limited);
+      await verify(ready);
+      expect(readFileSync(join(cwd,'.zeroaimemory','solution.toml'),'utf8')).toContain(id);
+    },{memory});
+    // Restart without the environment token using the saved Windows profile.
+    if(process.platform==='win32'){
+      await withLocalModel(page,info,model,async({ready})=>verify(ready),{trusted:true,modelPort});
+    }
+    expect((await (await api('solutions')).json()).map(row=>row.agent_solution_id)).toEqual([id]);
+  });
+});
+
+test('real server: Connect keeps a working profile when the candidate cannot see this project',async({page},info)=>{
+  test.setTimeout(50000);
+  await isolatedMemory(info,async({api,memory,other})=>{
+    const token=other.token.plaintext;
+    const id=memory.solution.agent_solution_id;
+    await withLocalModel(page,info,()=>{throw Error('unexpected model request')},async({ready,cwd})=>{
+      const task=page.getByLabel('Задача',{exact:true});
+      const send=async v=>{await task.fill(v);await task.press('Enter')};
+      const feed=page.locator('.feed');
+      const binding=join(cwd,'.zeroaimemory','solution.toml');
+      const before=readFileSync(binding,'utf8');
+      await send('/memory setup');
+      const settings=page.getByRole('dialog',{name:'Подключение ZeroAIMemory'});
+      await settings.getByLabel('Токен агента').fill(token);
+      await settings.getByLabel('Доступ к памяти проекта').selectOption('full');
+      if(process.platform==='win32')await settings.getByLabel('Запомнить в Windows').check();
+      await settings.getByRole('button',{name:'Подключить',exact:true}).click();
+      const status=settings.getByRole('status');
+      await expect(status).toContainText('Аккаунт · SecondUser');
+      await expect(status).toContainText('Текущего проекта нет в списке токена');
+      await expect(status).toContainText('Подключение не изменилось');
+      await expect(status).toHaveClass('warn');
+      await expect(settings.getByLabel('Токен агента')).toBeEnabled();
+      await expect(feed).not.toContainText('SecondUser');
+      await expect(feed).not.toContainText('Подключение ZeroAIMemory проверено');
+      await page.keyboard.press('Escape');
+      await ready();
+      await send('/memory status');
+      await expect(feed).toContainText('owner');
+      await expect(feed).not.toContainText('HTTP 404');
+      await ready();
+      expect(readFileSync(binding,'utf8')).toBe(before);
+      const list=await (await api('solutions',undefined,'GET',{Authorization:'Bearer '+token})).json();
+      expect(list).toHaveLength(0);
+      expect((await (await api('solutions')).json()).map(row=>row.agent_solution_id)).toEqual([id]);
+    },{memory});
+  },{secondAccount:true});
+});
 
 test('real server: an accepted token for a second account can retry after access is granted',async({page},info)=>{
   test.setTimeout(50000);

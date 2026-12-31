@@ -109,10 +109,11 @@ pub(crate) async fn complete_step(
     };
     let card = parts
         .client
-        .get_json(
+        .probe_json(
             &format!("/api/v1/entries/{}", &id[2..]),
             cx,
             Duration::from_millis(1500),
+            false,
         )
         .await;
     let step = card

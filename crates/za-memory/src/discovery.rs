@@ -121,6 +121,18 @@ pub async fn discover(c: &ZamClient) -> Discovery {
     }
 }
 
+/// Bounded recovery on interactive startup, before committing to offline mode.
+pub async fn discover_for_start(c: &ZamClient) -> Discovery {
+    use crate::transport::{HEALTH_LIMIT, HEALTH_PATH};
+    match c
+        .probe_json(HEALTH_PATH, &Ctx::default(), HEALTH_LIMIT, false)
+        .await
+    {
+        Ok(v) => from_health(&v),
+        Err(e) => Discovery::l0(&e),
+    }
+}
+
 /// Уровень по телу `/api/v1/health`: нет строки `version` — не ZAM (L0); нет `features` —
 /// L1; есть `m6` — L2; список флагов без `m6` — L1 (консервативно). Не строки в `features`
 /// и незнакомые поля пропускаются.
@@ -246,7 +258,7 @@ pub struct MemoryStatus {
 /// токен не принят — решение, Vault и подсказки не проверяются; иначе три проверки идут
 /// параллельно. `solution` — GUID решения проекта (`None` — не привязан).
 pub async fn status(c: &ZamClient, solution: Option<&str>) -> MemoryStatus {
-    let discovery = discover(c).await;
+    let discovery = discover_for_start(c).await;
     let unchecked = |why: &str| MemoryStatus {
         discovery: discovery.clone(),
         token: if c.has_token() {
@@ -275,16 +287,9 @@ pub async fn status(c: &ZamClient, solution: Option<&str>) -> MemoryStatus {
         }
     };
     let token = TokenState::Accepted;
-    let (mut solution, vault, hooks) =
+    let (solution, vault, hooks) =
         tokio::join!(check_solution(c, solution), check_vault(c), check_hooks(c));
-    if identity.listed == Some(true)
-        && matches!(
-            solution,
-            SolutionState::NotFound | SolutionState::Unavailable(SolutionIssue::ListingUnavailable)
-        )
-    {
-        solution = SolutionState::Unavailable(SolutionIssue::ListedButMissing);
-    }
+    let solution = identity.reconcile(solution);
     let (hooks_off, hooks_unchecked) = match hooks {
         Ok(off) => (off, None),
         Err(why) => (Vec::new(), Some(why)),
@@ -314,10 +319,24 @@ pub struct TokenInfo {
     pub listed: Option<bool>,
 }
 
+impl TokenInfo {
+    /// A positive listing can clarify a contradictory 404, never grant access.
+    pub fn reconcile(&self, detail: SolutionState) -> SolutionState {
+        match (self.listed, detail) {
+            (
+                Some(true),
+                SolutionState::NotFound
+                | SolutionState::Unavailable(SolutionIssue::ListingUnavailable),
+            ) => SolutionState::Unavailable(SolutionIssue::ListedButMissing),
+            (_, state) => state,
+        }
+    }
+}
+
 /// Compare locally. Even when testing a different server, do not send the project ID.
 pub async fn token_info(c: &ZamClient, solution: Option<&str>) -> Result<TokenInfo, TokenState> {
     let v = c
-        .get_json("/api/v1/spaces", &Ctx::default(), STATUS_LIMIT)
+        .probe_json("/api/v1/spaces", &Ctx::default(), STATUS_LIMIT, false)
         .await
         .map_err(|e| match e.kind {
             ErrorKind::Auth => TokenState::Rejected,
@@ -413,18 +432,7 @@ pub async fn check_solution(c: &ZamClient, solution: Option<&str>) -> SolutionSt
     }
     let path = format!("/api/v1/solutions/{g}");
     let ctx = Ctx::default();
-    let probe = || c.get_json(&path, &ctx, STATUS_LIMIT);
-    let mut response = probe().await;
-    // Only the detail route confirms effective token permissions. Retry one
-    // idempotent read after a lost response, a gateway failure or a stale 404.
-    if response.as_ref().is_err_and(|e| {
-        e.retry_after.is_none()
-            && (matches!(e.kind, ErrorKind::Interrupted | ErrorKind::NotFound)
-                || matches!(e.status, Some(502..=504)))
-    }) {
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        response = probe().await;
-    }
+    let response = c.probe_json(&path, &ctx, STATUS_LIMIT, true).await;
     use SolutionIssue as Issue;
     match response {
         Ok(v) => {
@@ -454,7 +462,9 @@ pub async fn check_solution(c: &ZamClient, solution: Option<&str>) -> SolutionSt
             ErrorKind::NotFound => {
                 // A directory listing can diagnose mismatched routes. It cannot
                 // authorize access, even if the role in the listing says "rw".
-                let data = c.get_json("/api/v1/solutions", &ctx, STATUS_LIMIT).await;
+                let data = c
+                    .probe_json("/api/v1/solutions", &ctx, STATUS_LIMIT, false)
+                    .await;
                 match listing(data.as_ref().ok().and_then(Value::as_array), g, false) {
                     Some(true) => SolutionState::Unavailable(Issue::ListedButMissing),
                     _ if e.problem_type.as_deref() != Some("about:blank") => {

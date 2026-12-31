@@ -122,7 +122,12 @@ impl ZamMemory {
                 solution: b.solution.as_deref(),
                 area: b.area.as_deref(),
             };
-            let session = match self.parts.client.get_json(&path, &cx, SESSION_LIMIT).await {
+            let session = match self
+                .parts
+                .client
+                .probe_json(&path, &cx, SESSION_LIMIT, true)
+                .await
+            {
                 Ok(s) => Some(s),
                 Err(e) if e.kind == crate::error::ErrorKind::NotFound => None,
                 Err(_) => return,

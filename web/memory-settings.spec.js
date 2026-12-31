@@ -1587,6 +1587,49 @@ for(const limited of [false,true]){
   });
 }
 
+test('Connect validates project permissions before replacing the profile',async({page},info)=>{
+  test.setTimeout(40000);
+  const srv=await fixture();
+  try{
+    await withLocalModel(page,info,()=>{throw Error('unexpected model request')},async()=>{
+      const task=page.getByLabel('Задача',{exact:true});
+      await task.fill('/memory setup');await task.press('Enter');
+      const modal=page.getByRole('dialog',{name:'Подключение ZeroAIMemory'});
+      const save=modal.getByRole('button',{name:'Подключить',exact:true});
+      const status=modal.getByRole('status');
+      await modal.getByLabel('Доступ к памяти проекта').selectOption('full');
+      const refused=async text=>{
+        await save.click();
+        await expect(status).toContainText(text);
+        await expect(status).toContainText('Подключение не изменилось');
+        await expect(save).toBeEnabled();
+      };
+      srv.state.identity='FixtureUser';
+      srv.state.unlisted=true;
+      const start=srv.hits.length;
+      await refused('Текущего проекта нет в списке токена');
+      expect(srv.hits.slice(start).map(h=>h.path)).toEqual(['/api/v1/health','/api/v1/spaces']);
+      srv.state.unlisted=false;
+      srv.state.limited=true;
+      await refused('Запись недоступна');
+      srv.state.limited=false;
+      srv.state.denied=true;
+      await refused('HTTP 403');
+      srv.state.denied=false;
+      srv.state.missing=true;
+      await refused('Проект есть в списке, но GET');
+      srv.state.missing=false;
+      srv.state.unlisted=true;
+      await modal.getByLabel('Доступ к памяти проекта').selectOption('off');
+      await save.click();
+      await expect(modal).toHaveCount(0);
+      await expect(page.locator('.feed')).toContainText('Подключён только сервер');
+      await expect(page.locator('.feed')).not.toContainText('FixtureUser');
+      expect(srv.state.sessions).toHaveLength(0);
+    },{memory:srv});
+  }finally{srv.stop()}
+});
+
 test('connection test identifies the account and checks the trusted link locally',async({page},info)=>{
   test.setTimeout(35000);
   const srv=await fixture();

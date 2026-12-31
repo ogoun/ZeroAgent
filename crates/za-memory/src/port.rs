@@ -133,6 +133,30 @@ enum Registration {
     Stop(Recall),
 }
 
+/// No remote text, IDs or credentials cross this boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BindStage {
+    Project,
+    Lookup,
+    Register,
+    Verify,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BindError {
+    NotReady,
+    ProjectMismatch,
+    SessionExists,
+    SessionMismatch,
+    Probe(BindStage, ErrorKind, Option<u16>),
+}
+
+impl BindStage {
+    fn failed(self, e: &ZamError) -> BindError {
+        BindError::Probe(self, e.kind, e.status)
+    }
+}
+
 /// Порт памяти ZeroAIMemory.
 pub struct ZamMemory {
     parts: ZamParts,
@@ -162,54 +186,76 @@ fn without_other_sessions(text: &str) -> Option<String> {
 }
 
 impl ZamMemory {
-    /// Явный режим CLI. До первой подсказки сверяем доступ и метаданные.
-    /// POST меняет существующую сессию, поэтому при resume допустимо только чтение.
-    pub async fn bind_recall(&self, run: RunId, resume: bool) -> bool {
+    /// Before the first recall, verify the live project and exact top-level
+    /// session. Resume only reads. Never reopen an existing ID on a new run.
+    pub async fn bind_recall(&self, run: RunId, resume: bool) -> Result<(), BindError> {
         use crate::session::{AGENT_TYPE_TOP, SESSION_LIMIT, SESSIONS_PATH, matches_binding};
+        use BindStage as Stage;
         let b = &self.parts.binding;
         let client = &self.parts.client;
-        let Some(solution) = b.solution.as_deref().filter(|s| crate::scope::is_guid(s)) else {
-            return false;
-        };
+        let solution = b
+            .solution
+            .as_deref()
+            .filter(|s| crate::scope::is_guid(s))
+            .ok_or(BindError::ProjectMismatch)?;
         if !b.writable || !client.has_token() || !self.available().await {
-            return false;
+            return Err(BindError::NotReady);
         }
         let path = format!("/api/v1/solutions/{solution}");
-        let Ok(access) = client.get_json(&path, &Ctx::default(), SESSION_LIMIT).await else {
-            return false;
-        };
-        let Some(level) = crate::discovery::solution_access(&access, solution) else {
-            return false;
-        };
+        let access = client
+            .probe_json(&path, &Ctx::default(), SESSION_LIMIT, true)
+            .await
+            .map_err(|e| Stage::Project.failed(&e))?;
+        let level = crate::discovery::solution_access(&access, solution)
+            .ok_or(BindError::ProjectMismatch)?;
+        let space = access["id"]
+            .as_str()
+            .or_else(|| access["space_id"].as_str())
+            .filter(|s| !s.is_empty())
+            .ok_or(BindError::ProjectMismatch)?;
         let sid = session_id(&b.project_id, run);
         let path = format!("{SESSIONS_PATH}/{sid}");
-        // Без X-Zam-Session: сам запрос проверки не должен зарегистрировать сессию.
+        // No session header on reads: a probe must not create the session.
         let cx = Ctx {
             session: None,
             solution: Some(solution),
             area: b.area.as_deref(),
         };
-        if !resume
-            && (!matches!(client.get_json(&path, &cx, SESSION_LIMIT).await,
-                Err(e) if e.kind == ErrorKind::NotFound)
-                || register(client, &sid, b, &cx).await.is_err())
-        {
-            return false;
-        }
-        let Ok(session) = client.get_json(&path, &cx, SESSION_LIMIT).await else {
-            return false;
+        let read = |after_write| client.probe_json(&path, &cx, SESSION_LIMIT, after_write);
+        let session = match read(false).await {
+            Ok(session) if resume => session,
+            Ok(_) => return Err(BindError::SessionExists),
+            Err(e) if !resume && e.kind == ErrorKind::NotFound => {
+                let mut result = register(client, &sid, b, &cx).await;
+                // Offline means no connection was established. Once a request
+                // could have reached the server, reconcile by GET only.
+                if result.as_ref().is_err_and(|e| e.kind == ErrorKind::Offline) {
+                    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                    result = register(client, &sid, b, &cx).await;
+                }
+                if let Err(e) = &result
+                    && (e.retry_after.is_some() || !crate::transport::transient(e))
+                {
+                    return Err(Stage::Register.failed(e));
+                }
+                read(true).await.map_err(|e| match result {
+                    Err(write) if e.kind == ErrorKind::NotFound => Stage::Register.failed(&write),
+                    _ => Stage::Verify.failed(&e),
+                })?
+            }
+            Err(e) => return Err(Stage::Lookup.failed(&e)),
         };
-        if !matches_binding(&session, &sid, b) || session["agent_type"] != AGENT_TYPE_TOP {
-            return false;
+        if !matches_binding(&session, &sid, b)
+            || session["agent_type"] != AGENT_TYPE_TOP
+            || (!resume && !session["ended_at"].is_null())
+        {
+            return Err(BindError::SessionMismatch);
         }
         let mut st = self.state();
         st.guarded_session = Some(sid.clone());
-        st.access = access["id"]
-            .as_str()
-            .or_else(|| access["space_id"].as_str())
-            .map(|id| (id.to_owned(), level == "rw"));
+        st.access = Some((space.to_owned(), level == "rw"));
         st.registered.insert(sid);
-        true
+        Ok(())
     }
 
     /// Синтетический опыт. Выдача сама по себе не подтверждает доставку.
@@ -414,10 +460,11 @@ impl ZamMemory {
         };
         self.parts
             .client
-            .get_json(
+            .probe_json(
                 &format!("{}/{sid}", crate::session::SESSIONS_PATH),
                 &cx,
                 crate::session::SESSION_LIMIT,
+                false,
             )
             .await
             .is_ok_and(|v| {
@@ -437,10 +484,11 @@ impl ZamMemory {
             && self
                 .parts
                 .client
-                .get_json(
+                .probe_json(
                     &format!("/api/v1/solutions/{id}"),
                     &Ctx::default(),
                     crate::session::SESSION_LIMIT,
+                    true,
                 )
                 .await
                 .is_ok_and(|v| crate::discovery::solution_access(&v, id) == Some("rw"))

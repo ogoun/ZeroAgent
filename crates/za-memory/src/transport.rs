@@ -272,6 +272,45 @@ impl ZamClient {
         self.json_reply(req, deadline).await.map(|(_, v)| v)
     }
 
+    /// Only for read-only access checks. Keep ordinary tool deadlines intact.
+    /// The caller can allow one stale negative response after a known write.
+    pub(crate) async fn probe_json(
+        &self,
+        path: &str,
+        cx: &Ctx<'_>,
+        limit: Duration,
+        retry_missing: bool,
+    ) -> Result<Value, ZamError> {
+        let end = Instant::now() + limit + Duration::from_secs(5);
+        let mut pauses = [150, 500].into_iter();
+        let mut retry_missing = retry_missing;
+        let mut attempt = limit;
+        loop {
+            let req = self.request(Method::GET, path, cx, path != HEALTH_PATH, JSON)?;
+            let err = match self
+                .json_reply(req, (Instant::now() + attempt).min(end))
+                .await
+            {
+                Ok((_, v)) => return Ok(v),
+                Err(e) => e,
+            };
+            let missing = err.kind == ErrorKind::NotFound && retry_missing;
+            if err.retry_after.is_some() || !(missing || transient(&err)) {
+                return Err(err);
+            }
+            retry_missing &= !missing;
+            let Some(ms) = pauses.next() else {
+                return Err(err);
+            };
+            let pause = Duration::from_millis(ms);
+            if Instant::now() + pause + Duration::from_millis(250) >= end {
+                return Err(err);
+            }
+            tokio::time::sleep(pause).await;
+            attempt = STATUS_LIMIT;
+        }
+    }
+
     /// Вызов инструмента MCP `tool` (`tools/call`, D137): текст результата. Аргумент
     /// `session_id` из `args` снимается всегда; у [`SESSION_ARG_TOOLS`] он равен `cx.session`
     /// (нет сессии run — аргумента нет). Ошибка инструмента (`isError`) — по таблице форм
@@ -374,7 +413,9 @@ impl ZamClient {
         if auth {
             // Access probes must revalidate even behind a caching reverse proxy.
             if method == Method::GET
-                && (path == "/api/v1/solutions" || path.starts_with("/api/v1/solutions/"))
+                && (matches!(path, "/api/v1/spaces" | "/api/v1/solutions")
+                    || path.starts_with("/api/v1/solutions/")
+                    || path.starts_with("/api/v1/sessions/"))
             {
                 h.insert(
                     reqwest::header::CACHE_CONTROL,
@@ -477,6 +518,17 @@ impl ZamClient {
             None => e,
         }
     }
+}
+
+pub(crate) fn transient(e: &ZamError) -> bool {
+    matches!(
+        e.kind,
+        ErrorKind::Offline
+            | ErrorKind::Interrupted
+            | ErrorKind::Timeout
+            | ErrorKind::RequestTimeout
+            | ErrorKind::Busy
+    ) || (e.kind == ErrorKind::Server && matches!(e.status, Some(500 | 502..=504)))
 }
 
 /// `Bearer <токен>` чувствительным заголовком: значение не попадает в `Debug` заголовков.

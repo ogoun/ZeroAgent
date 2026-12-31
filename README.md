@@ -410,6 +410,10 @@ Enter each command separately in the `bfg` session. Answer `y` to a `[y/N]` prom
 
 If this check fails before a task starts, restore access and select **Retry check**. The open dialog keeps your original request. **Without memory** on this warning applies only to the pending task.
 
+**If the connection drops**, bfg retries short-lived failures while checking the server, project and session. If the reply to session creation is lost, bfg looks up the same session ID before continuing. A permission denial stops the check.
+
+**If you see L0**, the task has no online memory reads. In full mode, new journal entries can wait in a local queue. Check `/memory outbox`. After `/memory status` confirms project access, start a new task with `/new` and full access. bfg will try to deliver pending entries after verifying project trust and write access on the original server. `/resume` keeps an offline task offline. Check what already ran before repeating any actions.
+
 ## Start
 
 For a Windows agent and Debian node, see [pairing with an invitation file](docs/en/debian-operator.md).

@@ -208,6 +208,8 @@ pub enum RunError {
     Dialogue(&'static str),
     #[error("ZeroAIMemory: {0}")]
     Recall(&'static str),
+    #[error("ZeroAIMemory: {0}")]
+    MemorySession(String),
     #[error(transparent)]
     Command(#[from] CommandError),
     #[error(transparent)]

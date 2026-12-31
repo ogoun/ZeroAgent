@@ -66,16 +66,14 @@ impl ZamMemory {
     /// Check existing session and ACL without re-registering or posting a read event.
     pub async fn prepare_feedback(&self, run: RunId, raw: &str, rev: u64) -> Option<Pending> {
         let path = format!("/api/v1/entries/{}", entry_id(raw)?);
-        if !self.bind_recall(run, true).await {
-            return None;
-        }
+        self.bind_recall(run, true).await.ok()?;
         let (space, true) = self.access()? else {
             return None;
         };
         let parts = self.parts();
         let data = parts
             .client
-            .get_json(&path, &Ctx::default(), SESSION_LIMIT)
+            .probe_json(&path, &Ctx::default(), SESSION_LIMIT, false)
             .await
             .ok()?;
         let entry = data.get("entry").unwrap_or(&data);

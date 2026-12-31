@@ -223,6 +223,33 @@ async fn status_reports_token_solution_vault_hooks() {
 }
 
 #[tokio::test]
+async fn startup_retries_are_bounded_and_do_not_repeat_denials() {
+    use za_memory::discovery::{discover_for_start, token_info};
+    let mut fake = FakeZam::start().await;
+    let client = client(&fake.url(), Some(token()));
+    fake.set_health(Health::Status(502));
+    assert_eq!(discover_for_start(&client).await.level, Level::L0);
+    let attempts = fake.seen();
+    assert_eq!(attempts.len(), 3);
+    assert!(
+        attempts
+            .iter()
+            .all(|r| r.route() == "/api/v1/health" && !r.has_authorization)
+    );
+
+    let path = "/api/v1/spaces";
+    fake.fail_once(path, 504, "about:blank", None);
+    assert!(token_info(&client, Some(GUID)).await.is_ok());
+    assert_eq!(fake.seen().len(), 2);
+
+    for (status, wait) in [(401, None), (403, None), (429, None), (503, Some(5))] {
+        fake.fail_once(path, status, "about:blank", wait);
+        assert!(token_info(&client, Some(GUID)).await.is_err());
+        assert_eq!(fake.seen().len(), 1, "HTTP {status}");
+    }
+}
+
+#[tokio::test]
 async fn stale_routes_are_rechecked_and_the_listing_never_grants_access() {
     use za_memory::discovery::{SolutionIssue, check_solution};
     let mut fake = FakeZam::start().await;
@@ -282,6 +309,16 @@ async fn stale_routes_are_rechecked_and_the_listing_never_grants_access() {
         status(&c, Some(GUID)).await.solution,
         SolutionState::Unavailable(SolutionIssue::ListedButMissing)
     );
+    let requests = fake.seen();
+    for route in ["/api/v1/spaces", "/api/v1/solutions"] {
+        assert!(requests.iter().any(|r| r.route() == route));
+        assert!(
+            requests
+                .iter()
+                .filter(|r| r.route() == route)
+                .all(|r| r.header("cache-control") == Some(b"no-cache, no-store".as_slice()))
+        );
+    }
     fake.fail(&path, 404, "/problems/proxy", None);
     assert_eq!(
         check_solution(&c, Some(GUID)).await,
