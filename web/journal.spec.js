@@ -396,8 +396,12 @@ test('phone shows pending memory writes and the event journal without sending da
     await page.setViewportSize({width:390,height:844});
     const folder=resolve(home,'projects');
     const db=new DatabaseSync(resolve(folder,readdirSync(folder)[0],'journal.db'));
-    const menu=async label=>{
+    const menu=async (label,section)=>{
       await page.getByRole('button',{name:'Меню',exact:true}).click();
+      if(section){
+        const group=page.getByRole('navigation').getByRole('button',{name:section,expanded:false});
+        if(await group.isVisible())await group.click();
+      }
       await page.getByRole('button',{name:label,exact:true}).click({timeout:3000});
     };
     const feed=page.locator('.feed');
@@ -464,7 +468,8 @@ test('phone shows pending memory writes and the event journal without sending da
       await page.getByText('Нет (N)',{exact:true}).click();
       await expect(feed).toContainText('Отправка отменена');
       await ready();
-      await menu('Журнал событий');
+      // Reload folds the navigation groups at phone width.
+      await menu('Журнал событий',/^Разговор/);
       await expect(feed).toContainText('/journal');
       await ready();
       await expect(feed).not.toContainText('private-');
