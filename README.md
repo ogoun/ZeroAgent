@@ -244,21 +244,21 @@ Use the server root URL, such as `http://127.0.0.1:7700` on the same machine or 
 <details>
 <summary><strong>Need a server? Install ZeroAIMemory on Windows or Linux</strong></summary>
 
-Run one block on the server machine. It downloads [ZeroAIMemory 0.0.51 for CPU](https://github.com/ogoun/ZeroAIMemory/releases/tag/v0.0.51), checks SHA-256 and starts the server with full-text search. Set the `admin` password when prompted. Only its hash goes into `config.toml`. The server listens on loopback. For remote access, configure HTTPS through a reverse proxy.
+Run one block on the server machine. It downloads [ZeroAIMemory 0.0.52 for CPU](https://github.com/ogoun/ZeroAIMemory/releases/tag/v0.0.52), checks SHA-256 and starts the server with full-text search. Set the `admin` password when prompted. Only its hash goes into `config.toml`. The server listens on loopback. For remote access, configure HTTPS through a reverse proxy.
 
 **Windows x64 · PowerShell**
 
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $pkg = 'zam-server-0.0.51-windows-x64-cpu'
-  $url = 'https://github.com/ogoun/ZeroAIMemory/releases/download/v0.0.51'
+  $pkg = 'zam-server-0.0.52-windows-x64-cpu'
+  $url = 'https://github.com/ogoun/ZeroAIMemory/releases/download/v0.0.52'
   $zip = Join-Path $env:TEMP "$pkg.zip"
   $dir = Join-Path $env:LOCALAPPDATA $pkg
   if (Test-Path -LiteralPath $dir) { throw 'Already installed' }
   curl.exe -fL --retry 2 "$url/$pkg.zip" -o $zip
   if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
-  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'd4ddc53bcc24dcda7fffd51c9ce8bc1cbd122bd13562d25a9dc824be48797f3a') { throw 'SHA256' }
+  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '58622d27776cc987af0ecf4a3b0357ce3efc0b130b11a26a429200b8b1e25000') { throw 'SHA256' }
   Expand-Archive -LiteralPath $zip -DestinationPath $env:LOCALAPPDATA
   Set-Location -LiteralPath $dir
   $hash = .\zam-server.exe hash-password
@@ -275,15 +275,15 @@ Run one block on the server machine. It downloads [ZeroAIMemory 0.0.51 for CPU](
 (
   set -eu
   umask 077
-  pkg=zam-server-0.0.51-linux-x64-cpu
-  url=https://github.com/ogoun/ZeroAIMemory/releases/download/v0.0.51
+  pkg=zam-server-0.0.52-linux-x64-cpu
+  url=https://github.com/ogoun/ZeroAIMemory/releases/download/v0.0.52
   cd "$HOME"
   if [ -e "$pkg" ]; then
     echo 'Already installed' >&2
     exit 1
   fi
   curl -fL --retry 2 "$url/$pkg.tar.gz" -o "$pkg.tar.gz"
-  echo "49ddbddf7817b927feeaae17794baa22537e6abf160f5428d72ad70101fb58c4  $pkg.tar.gz" | sha256sum -c -
+  echo "c490a9b624afe05364b4dab278b4fc8b7a3f04e12eea938be3deeae0aecdfea6  $pkg.tar.gz" | sha256sum -c -
   tar -xzf "$pkg.tar.gz"
   cd "$pkg"
   hash=$(./zam-server hash-password)
@@ -299,14 +299,14 @@ After Ctrl+C, restart from the same directory. It contains `config.toml` and you
 **Windows**
 
 ```powershell
-Set-Location -LiteralPath "$env:LOCALAPPDATA\zam-server-0.0.51-windows-x64-cpu"
+Set-Location -LiteralPath "$env:LOCALAPPDATA\zam-server-0.0.52-windows-x64-cpu"
 .\zam-server.exe serve --config config.toml
 ```
 
 **Linux**
 
 ```bash
-cd "$HOME/zam-server-0.0.51-linux-x64-cpu" && ./zam-server serve --config config.toml
+cd "$HOME/zam-server-0.0.52-linux-x64-cpu" && ./zam-server serve --config config.toml
 ```
 
 </details>
