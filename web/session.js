@@ -71,7 +71,7 @@ export async function listen(receive,status,nodes,load,relay) {
       if(origin!==generation)return;
       const result = await fetch(path('events'), {
         signal:controller.signal,
-        headers:{'X-ZeroAgent':proof,'Last-Event-ID':String(after)}
+        headers:{'X-ZeroAgent':proof,'X-ZeroAgent-Lang':document.documentElement.lang,'Last-Event-ID':String(after)}
       });
       if(origin!==generation)return;
       if(current && result.status===404){receive({kind:'closedRoom'});return}

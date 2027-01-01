@@ -56,16 +56,17 @@ pub(super) async fn reopen_chat(
     if let Some(id) = id {
         let turns = history.reopen(&store, project, ep, mode, id).await?;
         if !turns.is_empty() {
-            notice!(
-                "Last project conversation · /new starts a new one",
-                "Последний диалог проекта · /new начнёт новый"
-            );
+            crate::ui::dialog::output("history_reopened", format_args!(""));
         }
         let thread = crate::ui::dialog::thread_id().unwrap_or_default();
         let results =
             crate::ui::results::placements(home, project, &thread, &turns).unwrap_or_default();
         for (run, user, answer) in turns {
             crate::ui::dialog::output("accepted", format_args!("{user}"));
+            let Some(answer) = answer else {
+                crate::ui::dialog::output("history_outside", format_args!(""));
+                continue;
+            };
             for id in results.get(&run.to_string()).into_iter().flatten() {
                 let event = json!({"id":id,"run":run});
                 crate::ui::dialog::output("artifact", format_args!("{event}"));

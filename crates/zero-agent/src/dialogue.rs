@@ -173,40 +173,95 @@ fn final_revision(events: &[Event], status: RunStatus, key: &str, rev: u64) -> O
         .then_some(next)
 }
 
-async fn snapshot(store: &ProjectStore, id: RunId) -> Result<Option<(Seq, Snapshot)>, RunError> {
+// A skipped turn bounds the usable history. A store or audit error must
+// still fail the request, even when the caller only wants a preview.
+enum HistoryGap {
+    Missing,
+    Format,
+    Attachment,
+    Private,
+    Source,
+    Unverified,
+}
+
+impl HistoryGap {
+    fn notice(&self) -> &'static str {
+        use crate::interactive::copy;
+        match self {
+            Self::Missing => copy(
+                "Earlier messages were omitted because a saved task snapshot is missing.",
+                "Ранние сообщения пропущены. В журнале нет снимка предыдущей задачи.",
+            ),
+            Self::Format => copy(
+                "Earlier messages were omitted because a saved task snapshot could not be read.",
+                "Ранние сообщения пропущены. Не удалось прочитать формат снимка предыдущей задачи.",
+            ),
+            Self::Attachment => copy(
+                "History starts after a message with an attachment. Attach the file again if needed.",
+                "История для модели начинается после сообщения с вложением. Если файл нужен, прикрепите его снова.",
+            ),
+            Self::Private => copy(
+                "History starts after a task marked private. Restate any constraints that still apply.",
+                "История для модели начинается после задачи с закрытыми данными. При необходимости повторите важные условия.",
+            ),
+            Self::Source => copy(
+                "Earlier messages were omitted because their source is not trusted in this project.",
+                "Ранние сообщения пропущены. В этом проекте нет доверия к источнику данных предыдущей задачи.",
+            ),
+            Self::Unverified => copy(
+                "Earlier messages were omitted because the snapshot lacks an audit reference.",
+                "Ранние сообщения пропущены. В снимке задачи нет ссылки для сверки с журналом.",
+            ),
+        }
+    }
+}
+
+// Keep a trusted user's instructions across shell calls with external
+// paths, but never replay the output or a derived answer as model context.
+fn external_origin(origin: &str) -> bool {
+    matches!(
+        origin,
+        taint_origin::TOOL
+            | taint_origin::WEB
+            | taint_origin::NETWORK
+            | taint_origin::OUTSIDE_PROJECT
+    )
+}
+
+async fn snapshot(
+    store: &ProjectStore,
+    id: RunId,
+) -> Result<Result<(Seq, Snapshot), HistoryGap>, RunError> {
     let Some((seq, raw)) = store.latest_snapshot(id).await? else {
-        return Ok(None);
+        return Ok(Err(HistoryGap::Missing));
     };
     let Ok(snap) = serde_json::from_value::<Snapshot>(raw) else {
-        return Ok(None);
+        return Ok(Err(HistoryGap::Format));
     };
-    // Never replay private data or unknown provenance. For external tools
-    // retain only the user's own text and controller observations.
-    if snap.v != SNAPSHOT_V
-        || snap.exposure.private
-        || snap.taint.iter().any(|t| match t.as_str() {
-            taint_origin::UNTRUSTED_PROJECT => snap.trusted,
-            taint_origin::TOOL | taint_origin::WEB | taint_origin::NETWORK => !snap.trusted,
-            _ => true,
-        })
-    {
-        return Ok(None);
+    if snap.v != SNAPSHOT_V {
+        return Ok(Err(HistoryGap::Format));
+    }
+    if snap.taint.contains(taint_origin::ATTACHMENT) {
+        return Ok(Err(HistoryGap::Attachment));
+    }
+    if snap.exposure.private {
+        return Ok(Err(HistoryGap::Private));
+    }
+    if snap.taint.iter().any(|t| match t.as_str() {
+        taint_origin::UNTRUSTED_PROJECT => snap.trusted,
+        origin => !snap.trusted || !external_origin(origin),
+    }) {
+        return Ok(Err(HistoryGap::Source));
     }
     let Some(anchor) = &snap.audit_head else {
-        return Ok(None);
+        return Ok(Err(HistoryGap::Unverified));
     };
     run::verify_head(store, anchor).await?;
-    Ok(Some((seq, snap)))
+    Ok(Ok((seq, snap)))
 }
 
 fn external(snap: &Snapshot) -> bool {
-    snap.exposure.external
-        || snap.taint.iter().any(|s| {
-            matches!(
-                s.as_str(),
-                taint_origin::TOOL | taint_origin::WEB | taint_origin::NETWORK
-            )
-        })
+    snap.exposure.external || snap.taint.iter().any(|s| external_origin(s))
 }
 
 fn external_summary(snap: &Snapshot, prev: RunId) -> String {
@@ -262,7 +317,7 @@ pub(crate) async fn choices(
         let Some(row) = context_record(store, id, trust_seq).await? else {
             continue;
         };
-        let Some((_, snap)) = snapshot(store, id).await? else {
+        let Ok((_, snap)) = snapshot(store, id).await? else {
             continue;
         };
         if store.get_run(id).await?.is_none_or(|r| {
@@ -437,7 +492,7 @@ impl History {
         endpoint: &EndpointConfig,
         mode: crate::memory::MemoryMode,
         id: RunId,
-    ) -> Result<Vec<(RunId, String, String)>, RunError> {
+    ) -> Result<Vec<(RunId, String, Option<String>)>, RunError> {
         let check = trust_check(store, project).await?;
         if check.chain_broken || check.diff.is_some() {
             return Ok(vec![]);
@@ -455,7 +510,7 @@ impl History {
             let Some(row) = context_record(store, prev, seq).await? else {
                 break;
             };
-            let Some((_, snap)) = snapshot(store, prev).await? else {
+            let Ok((_, snap)) = snapshot(store, prev).await? else {
                 break;
             };
             if snap.trusted != check.trusted
@@ -476,10 +531,15 @@ impl History {
             {
                 break;
             }
-            let mut answer = visible(&assistant_text(store, &snap).await?, &mask);
+            let answer = if snap.taint.contains(taint_origin::OUTSIDE_PROJECT) {
+                None
+            } else {
+                let mut text = visible(&assistant_text(store, &snap).await?, &mask);
+                clip(&mut text, 65536);
+                Some(text)
+            };
             let mut user = visible(&snap.task, &mask);
             clip(&mut user, 32768);
-            clip(&mut answer, 65536);
             turns.push((prev, user, answer));
             used.push(prev);
         }
@@ -569,16 +629,13 @@ impl History {
             if !matches!(status, RunStatus::Done | RunStatus::Blocked) {
                 return Err(CHANGED);
             }
-            let Some((seq, mut snap)) = snapshot(store, prev).await? else {
-                eprintln!(
-                    "{}",
-                    crate::interactive::copy(
-                        "Some previous messages are private or could not be verified. Check constraints before continuing.",
-                        "Часть сообщений закрыта или не прошла проверку. Сверьте ограничения перед продолжением."
-                    )
-                );
-                gap = true;
-                break;
+            let (seq, mut snap) = match snapshot(store, prev).await? {
+                Ok(entry) => entry,
+                Err(reason) => {
+                    eprintln!("{}", reason.notice());
+                    gap = true;
+                    break;
+                }
             };
             // Only the newest turn may authorize the chain. Earlier entries
             // are its audited parents. Revalidate each original endpoint too.

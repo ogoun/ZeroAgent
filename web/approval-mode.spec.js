@@ -349,6 +349,50 @@ function tool(id,name,args) {
   return {id,type:'function',function:{name,arguments:JSON.stringify(args)}};
 }
 
+test('a command outside the project keeps the task across UI restart without replaying its answer',async({page},info)=>{
+  test.setTimeout(60000);
+  const file=info.outputPath('outside-chat.txt');
+  writeFileSync(file,'EXTERNAL-CONTENT-478');
+  const requests=[];
+  let modelPort;
+  const next=(messages,res)=>{
+    requests.push(JSON.stringify(messages));
+    if(requests.length===1){
+      const cmd="cat '"+file.replaceAll('\\','/')+"'";
+      batch(res,[tool('external','bash',{cmd})]);
+    }else batch(res,[],requests.length===2?'EXTERNAL-ANSWER-478':'FOLLOWUP-OK');
+  };
+  await withLocalModel(page,info,next,async({ready,endpointUrl})=>{
+    modelPort=Number(new URL(endpointUrl).port);
+    await page.getByLabel('Режим работы').selectOption('unattended');
+    await expect(page.getByLabel('Режим работы')).toHaveValue('unattended');
+    await start(page,'Сохрани условие TASK-478');
+    await expect(page.locator('.feed')).toContainText('EXTERNAL-ANSWER-478',{timeout:15000});
+    await ready();
+    expect(requests[1]).toContain('EXTERNAL-CONTENT-478');
+  },{script:true});
+  await withLocalModel(page,info,next,async({ready})=>{
+    const feed=page.locator('.feed');
+    await expect(feed).toContainText('Последний диалог проекта');
+    await expect(feed).toContainText('TASK-478');
+    await expect(feed).toContainText('В команде был путь вне проекта');
+    await expect(feed).not.toContainText('EXTERNAL-ANSWER-478');
+    for (const [lang,apply,notice] of [['en','Применить','The command used a path outside the project'],['ru','Apply','В команде был путь вне проекта']]) {
+      await page.locator('zero-appearance button:visible').first().click();
+      const dialog=page.locator('dialog.zero-appearance');
+      await dialog.getByLabel('Language / Язык').selectOption(lang);
+      await dialog.getByRole('button',{name:apply}).click();
+      await expect(feed).toContainText(notice);
+    }
+    await ready();
+    await start(page,'Продолжи');
+    await expect(feed).toContainText('FOLLOWUP-OK');
+    await ready();
+    expect(requests[2]).toContain('TASK-478');
+    expect(requests[2]).not.toMatch(/EXTERNAL-(ANSWER|CONTENT)-478/);
+  },{script:true,trusted:true,modelPort});
+});
+
 for(const entry of ['grant','outside','auto','goal']){
   test('one task outside the project via '+entry,async({page},info)=>{
     test.setTimeout(80000);

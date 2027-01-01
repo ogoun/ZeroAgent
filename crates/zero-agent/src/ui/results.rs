@@ -229,7 +229,7 @@ pub(crate) fn placements(
     home: &Path,
     project: &Path,
     thread: &str,
-    turns: &[(za_protocol::RunId, String, String)],
+    turns: &[(za_protocol::RunId, String, Option<String>)],
 ) -> Result<std::collections::BTreeMap<String, Vec<String>>> {
     let mut result = std::collections::BTreeMap::new();
     if turns.is_empty() || !home.join("results").is_dir() {
@@ -238,7 +238,10 @@ pub(crate) fn placements(
     let db = open(home, project)?;
     let mut q =
         db.prepare("SELECT result FROM placements WHERE thread=?1 AND run=?2 ORDER BY seq")?;
-    for (run, _, _) in turns {
+    for (run, _, answer) in turns {
+        if answer.is_none() {
+            continue;
+        }
         let run = run.to_string();
         let ids = q
             .query_map(params![thread, run], |r| r.get(0))?
@@ -300,7 +303,7 @@ mod tests {
         assert_eq!(list(h.path(), p.path(), None, 0).unwrap()[0].id, next.id);
         let inputs = put("c", "inputs", b"intermediate");
         let run = za_protocol::RunId::new();
-        let turns = [(run, String::new(), String::new())];
+        let turns = [(run, String::new(), Some(String::new()))];
         assert_eq!(
             list(h.path(), p.path(), Some("inputs"), 0).unwrap()[0].id,
             inputs.id
@@ -332,6 +335,12 @@ mod tests {
         assert_eq!(
             placements(h.path(), p.path(), "three", &turns).unwrap()[&run.to_string()].len(),
             2
+        );
+        let hidden = [(run, String::new(), None)];
+        assert!(
+            placements(h.path(), p.path(), "three", &hidden)
+                .unwrap()
+                .is_empty()
         );
         assert!(
             placements(h.path(), p.path(), "one", &turns)

@@ -928,6 +928,7 @@ impl Session {
     pub fn stream(
         &self,
         after: u64,
+        ru: bool,
     ) -> impl futures_util::Stream<Item = Result<Event, std::convert::Infallible>> + Send + 'static
     {
         let state = (
@@ -936,35 +937,58 @@ impl Session {
             after,
             VecDeque::<Item>::new(),
         );
-        futures_util::stream::unfold(state, |(session, mut rx, after, mut page)| async move {
-            loop {
-                let item = page.pop_front().or_else(|| session.lock().pending(after));
-                if let Some(item) = item {
-                    let event = Event::default()
-                        .id(item.id.to_string())
-                        .data(serde_json::to_string(&item).ok()?);
-                    return Some((Ok(event), (session, rx, item.id, page)));
-                }
-                if session
-                    .lock()
-                    .events
-                    .front()
-                    .is_some_and(|e| after < e.id - 1)
-                {
-                    let log = session.log.clone();
-                    let ru = session.is_russian();
-                    page = tokio::task::spawn_blocking(move || {
-                        with_language(ru, || {
-                            log.lock().unwrap_or_else(|e| e.into_inner()).replay(after)
+        futures_util::stream::unfold(
+            state,
+            move |(session, mut rx, after, mut page)| async move {
+                loop {
+                    let item = page.pop_front().or_else(|| session.lock().pending(after));
+                    if let Some(mut item) = item {
+                        // Reopening runs before any tab has connected. Localize only
+                        // controller notices, for the tab reading this stream.
+                        let notice = match (item.kind.as_str(), ru) {
+                            ("history_reopened", true) => {
+                                "Последний диалог проекта · /new начнёт новый"
+                            }
+                            ("history_reopened", false) => {
+                                "Last project conversation · /new starts a new one"
+                            }
+                            ("history_outside", true) => {
+                                "В команде был путь вне проекта. В восстановленном диалоге ответ скрыт."
+                            }
+                            ("history_outside", false) => {
+                                "The command used a path outside the project. Its response is hidden in the restored chat."
+                            }
+                            _ => "",
+                        };
+                        if !notice.is_empty() {
+                            item.kind = "note".into();
+                            item.text = notice.into();
+                        }
+                        let event = Event::default()
+                            .id(item.id.to_string())
+                            .data(serde_json::to_string(&item).ok()?);
+                        return Some((Ok(event), (session, rx, item.id, page)));
+                    }
+                    if session
+                        .lock()
+                        .events
+                        .front()
+                        .is_some_and(|e| after < e.id - 1)
+                    {
+                        let log = session.log.clone();
+                        page = tokio::task::spawn_blocking(move || {
+                            with_language(ru, || {
+                                log.lock().unwrap_or_else(|e| e.into_inner()).replay(after)
+                            })
                         })
-                    })
-                    .await
-                    .ok()?;
-                    continue;
+                        .await
+                        .ok()?;
+                        continue;
+                    }
+                    rx.changed().await.ok()?;
                 }
-                rx.changed().await.ok()?;
-            }
-        })
+            },
+        )
     }
 
     pub(super) fn start(
@@ -1950,7 +1974,7 @@ mod tests {
         for n in 1..=MAX_EVENTS + 1 {
             s.emit("delta", n.to_string());
         }
-        let mut events = Box::pin(s.stream(217));
+        let mut events = Box::pin(s.stream(217, false));
         for _ in 218..=MAX_EVENTS + 1 {
             assert!(events.next().await.unwrap().is_ok());
         }

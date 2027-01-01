@@ -536,7 +536,8 @@ async fn events(State(app): State<Shared>, headers: HeaderMap) -> Result<Respons
     } else {
         0
     };
-    let mut response = Sse::new(app.session.stream(after).take_until(async move {
+    let ru = headers.get("x-zeroagent-lang").is_some_and(|v| v == "ru");
+    let mut response = Sse::new(app.session.stream(after, ru).take_until(async move {
         let _ = viewer.changed().await;
     }))
     .keep_alive(KeepAlive::default().interval(Duration::from_secs(1)))

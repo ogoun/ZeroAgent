@@ -1227,6 +1227,74 @@ fn terminal_history_after_restart_only_carries_visible_text() {
 }
 
 #[test]
+fn terminal_history_outside_command_keeps_instructions_without_replaying_output() {
+    let c = Case::new("interactive-outside", |seen| match seen.len() {
+        1 => text_reply(&["FIRST-REPLY-271"]),
+        2 => {
+            let (_, dir) = task_marker(&seen[1..]);
+            let cmd = format!("cat '{dir}/sample.txt'");
+            call_reply("outside", "bash", &json!({"cmd":cmd}).to_string())
+        }
+        3 => text_reply(&["SUMMARY-408"]),
+        _ => text_reply(&["NEXT-REPLY"]),
+    });
+    c.trust();
+    let dir = unique_dir(SUITE, "history-external");
+    std::fs::write(dir.join("sample.txt"), "OUTSIDE-DATA-294\n").unwrap();
+    let path = shown(&std::fs::canonicalize(dir).unwrap());
+    let path = path.to_string_lossy().replace('\\', "/");
+    let input = format!("GOAL-271\nACSEC2 B |{path}| KEEP-408\ny\nПродолжи\n/exit\n");
+    let out = c.e.dialog(&input, &[]);
+    let bodies = c.bodies();
+    assert_eq!(bodies.len(), 4, "{out:?}");
+    assert!(result_of(&bodies, "outside").contains("OUTSIDE-DATA-294"));
+    let check = |body: &Value| {
+        let text = body.to_string();
+        assert!(text.contains("GOAL-271") && text.contains("KEEP-408"));
+        assert!(text.contains("External source"));
+        assert!(!text.contains("SUMMARY-408") && !text.contains("OUTSIDE-DATA-294"));
+        assert!(messages(body).iter().all(|m| m["role"] != "tool"));
+    };
+    check(&bodies[3]);
+    let after = c.e.dialog("/history\n1\nПродолжи ещё\n/exit\n", &[]);
+    let bodies = c.bodies();
+    assert_eq!(bodies.len(), 5, "{after:?}");
+    check(&bodies[4]);
+}
+
+#[test]
+fn terminal_history_private_read_stays_isolated() {
+    let c = Case::new("interactive-private", |seen| match seen.len() {
+        1 => {
+            let (_, dir) = task_marker(seen);
+            let arg = json!({"path":format!("{dir}/sample.txt")});
+            call_reply("private", "read", &arg.to_string())
+        }
+        2 => text_reply(&["PRIVATE-SUMMARY-827"]),
+        _ => text_reply(&["NEXT-REPLY"]),
+    });
+    c.trust();
+    let dir = unique_dir(SUITE, "history-private");
+    std::fs::write(dir.join("sample.txt"), "PRIVATE-DATA-384\n").unwrap();
+    let path = shown(&std::fs::canonicalize(dir).unwrap());
+    let path = path.to_string_lossy().replace('\\', "/");
+    let input = format!("ACSEC2 A |{path}| PRIVATE-GOAL-719\ny\nПродолжи\n/exit\n");
+    let out = c.e.dialog(&input, &[]);
+    let bodies = c.bodies();
+    assert_eq!(bodies.len(), 3, "{out:?}");
+    assert!(result_of(&bodies, "private").contains("PRIVATE-DATA-384"));
+    assert!(out.stderr.contains("задачи с закрытыми данными"), "{out:?}");
+    let next = bodies[2].to_string();
+    for marker in [
+        "PRIVATE-DATA-384",
+        "PRIVATE-GOAL-719",
+        "PRIVATE-SUMMARY-827",
+    ] {
+        assert!(!next.contains(marker));
+    }
+}
+
+#[test]
 fn terminal_history_does_not_follow_a_reassigned_endpoint_id() {
     let c = Case::new("interactive-route", |_| text_reply(&["LOCAL-ONLY-100"]));
     c.trust();
