@@ -137,6 +137,10 @@ fn privacy_category(receipt: &serde_json::Value, russian: bool) -> Option<&'stat
         "privacy/email" => ("адрес электронной почты", "an email address"),
         "privacy/identifier" => ("номер документа или карты", "a personal ID or card number"),
         "privacy/personal" => ("персональные данные", "personal data"),
+        "privacy/assignment" => (
+            "присваивание значения паролю, ключу или токену",
+            "a password, key or token assignment",
+        ),
         "privacy/credential" => ("секрет или данные авторизации", "a secret or credential"),
         "privacy/attachment" => ("вложение", "an attachment"),
         _ => return None,
@@ -4776,6 +4780,27 @@ async fn reask_trust(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn privacy_hint_distinguishes_assignments_and_supports_old_receipts() {
+        let receipt = |code: &str| {
+            let failure = json!({"error":{"class":"privacy_blocked","message":code}});
+            json!({"result":{"message":format!("model_error:{failure}")}})
+        };
+        let assignment = receipt("privacy/assignment");
+        assert!(
+            privacy_category(&assignment, true)
+                .unwrap()
+                .contains("присваивание")
+        );
+        assert!(
+            privacy_category(&assignment, false)
+                .unwrap()
+                .contains("assignment")
+        );
+        assert!(privacy_category(&receipt("privacy/credential"), true).is_some());
+        assert_eq!(privacy_category(&receipt("privacy/unknown"), false), None);
+    }
 
     #[test]
     fn auto_offer_is_limited_to_routine_project_actions() {

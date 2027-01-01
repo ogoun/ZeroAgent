@@ -754,6 +754,59 @@ async fn cloud_preserves_decorators_contacts_and_repository_names() {
 }
 
 #[tokio::test]
+async fn cloud_rechecks_file_read_history_without_expanding_environment_variables() {
+    let srv = openrouter_server(vec![Reply::Json(429, json!({"error":{"message":"slow"}}))]).await;
+    let g = start_cloud(&srv.base_url, "read-history", opts_no_retry()).await;
+    let code = "  61\t    api_key = os.environ.get(\"SERVICE_KEY\", \"\").strip()\n  62\t    return headers";
+    let value = ["example", "value"].join("-");
+    let mut call = call_on("cloud", RunId::new(), "Check the source");
+    call.request.messages.push(Message {
+        role: Role::Assistant,
+        parts: vec![Part::ToolCall(za_llm::ToolCall {
+            id: "read1".into(),
+            name: "read".into(),
+            arguments: json!({"path":"example.py"}),
+            raw_arguments: None,
+        })],
+    });
+    for (source, expected) in [
+        (
+            format!("{code}\n  63\t    api_key = '{value}'"),
+            ErrorClass::PrivacyBlocked,
+        ),
+        (code.to_owned(), ErrorClass::RateLimited),
+    ] {
+        let mut attempt = call.clone();
+        attempt.request.messages.push(Message {
+            role: Role::Tool,
+            parts: vec![Part::ToolResult {
+                call_id: "read1".into(),
+                content: format!("[untrusted content: tool]\n{source}"),
+                is_error: false,
+            }],
+        });
+        let error = g
+            .stream(attempt)
+            .await
+            .unwrap()
+            .collect()
+            .await
+            .unwrap_err();
+        assert_eq!(error.class, expected);
+        if expected == ErrorClass::PrivacyBlocked {
+            assert!(srv.requests("POST /chat/completions").is_empty());
+        }
+    }
+    let sent = srv.requests("POST /chat/completions");
+    assert_eq!(sent.len(), 1);
+    let body: Value = serde_json::from_slice(&sent[0].body).unwrap();
+    assert!(body["messages"].as_array().unwrap().iter().any(|m| {
+        m["role"] == "tool" && m["content"].as_str().is_some_and(|s| s.contains(code))
+    }));
+    assert!(!body.to_string().contains(&value));
+}
+
+#[tokio::test]
 async fn privacy_stops_before_cloud_request_without_affecting_the_next_call() {
     let srv = openrouter_server(vec![Reply::Json(429, json!({"error":{"message":"slow"}}))]).await;
     let g = start_cloud(&srv.base_url, "privacy", opts_no_retry()).await;

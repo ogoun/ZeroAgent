@@ -3,7 +3,7 @@
 
 use super::Secret;
 use crate::error::{ErrorClass, ModelError};
-use regex::RegexSet;
+use regex::Regex;
 use serde_json::Value;
 use std::sync::OnceLock;
 use za_secrets::SecretMasker;
@@ -24,17 +24,62 @@ fn blocked() -> ModelError {
     )
 }
 
-fn rules() -> Result<&'static RegexSet, ModelError> {
-    static RULES: OnceLock<Result<RegexSet, regex::Error>> = OnceLock::new();
-    RULES.get_or_init(|| RegexSet::new([
-        r#"(?i)\b(?:password|passwd|пароль|api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|private[_-]?key)\b["']?\s*[:=]\s*["']?[^\s"'{\[]+"#,
-        r"(?i)\b(?:bearer|authorization:\s*basic)\s+[a-z0-9._+/=-]{8,}",
-        r"(?i)\bdata:(?:image|audio|video|application)/",
-    ])).as_ref().map_err(|_| blocked())
+struct Rules {
+    assignment: Regex,
+    environment_read: Regex,
+    authorization: Regex,
+    attachment: Regex,
+}
+
+impl Rules {
+    fn new() -> Result<Self, regex::Error> {
+        // Recognize a complete, unquoted assignment to an environment lookup.
+        // Double quotes can be JSON-escaped in tool arguments and on the wire.
+        // No nonempty default, concatenation or arbitrary function is allowed.
+        let name = r"[A-Za-z_][A-Za-z0-9_]{0,127}";
+        let arg = format!(r#"(?:'{name}'|\\{{0,7}}"{name}\\{{0,7}}")"#);
+        let empty = r#"(?:''|\\{0,7}"\\{0,7}")"#;
+        let environment_read = Regex::new(&format!(
+            r#"(?x)\A = [\x20\t]* (?:
+                (?:os\.environ\.get|os\.getenv)\( [\x20\t]* {arg}
+                    (?:[\x20\t]* , [\x20\t]* {empty})? [\x20\t]* \)
+                | (?:os\.environ|process\.env)\[ [\x20\t]* {arg} [\x20\t]* \]
+                | (?:os\.Getenv|System\.getenv|Environment\.GetEnvironmentVariable|std::env::var)
+                    \( [\x20\t]* {arg} [\x20\t]* \)
+                | process\.env\.{name}
+            ) (?:\.(?:strip|trim)\(\))? [\x20\t]* (?:\z|[\r\n;,)\]"]|\\{{1,8}}[nr"])"#
+        ))?;
+        Ok(Self {
+            assignment: Regex::new(
+                r#"(?i)\b(?:password|passwd|пароль|api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|private[_-]?key)\b["']?\s*([:=]\s*["']?[^\s"'{\[])"#,
+            )?,
+            environment_read,
+            authorization: Regex::new(
+                r"(?i)\b(?:bearer|authorization:\s*basic)\s+[a-z0-9._+/=-]{8,}",
+            )?,
+            attachment: Regex::new(r"(?i)\bdata:(?:image|audio|video|application)/")?,
+        })
+    }
+
+    fn has_literal_assignment(&self, s: &str, last_separator: usize) -> bool {
+        self.assignment.captures_iter(s).any(|found| {
+            found.get(1).is_none_or(|rhs| {
+                rhs.start() <= last_separator && !self.environment_read.is_match(&s[rhs.start()..])
+            })
+        })
+    }
+}
+
+fn rules() -> Result<&'static Rules, ModelError> {
+    static RULES: OnceLock<Result<Rules, regex::Error>> = OnceLock::new();
+    RULES
+        .get_or_init(Rules::new)
+        .as_ref()
+        .map_err(|_| blocked())
 }
 
 struct Check<'a> {
-    rules: &'static RegexSet,
+    rules: &'static Rules,
     secrets: SecretMasker,
     redact: &'a [&'a Secret],
     remaining: usize,
@@ -42,13 +87,18 @@ struct Check<'a> {
 
 impl Check<'_> {
     fn text(&self, s: &str) -> Result<(), ModelError> {
-        if self.rules.is_match(s) {
-            let category = match self.rules.matches(s).into_iter().next() {
-                Some(0 | 1) => "credential",
-                Some(2) => "attachment",
-                _ => return Err(blocked()),
-            };
-            return Err(detected(category));
+        self.inspect(s, s.len())
+    }
+
+    fn inspect(&self, s: &str, last_separator: usize) -> Result<(), ModelError> {
+        if self.rules.has_literal_assignment(s, last_separator) {
+            return Err(detected("assignment"));
+        }
+        if self.rules.authorization.is_match(s) {
+            return Err(detected("credential"));
+        }
+        if self.rules.attachment.is_match(s) {
+            return Err(detected("attachment"));
         }
         if self
             .redact
@@ -97,7 +147,11 @@ impl Check<'_> {
                         match v {
                             Value::String(s) => {
                                 let s = s.trim_start();
-                                self.text(&format!("{key}:{}", &s[..s.floor_char_boundary(128)]))?;
+                                // Only test assignments through the synthetic colon here.
+                                // A source expression in the value may cross the cut.
+                                // visit() inspects that value in full below.
+                                let head = &s[..s.floor_char_boundary(128)];
+                                self.inspect(&format!("{key}:{head}"), key.len())?;
                             }
                             Value::Number(n) => self.text(&format!("{key}:{n}"))?,
                             _ => {}
@@ -151,6 +205,71 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn environment_reads_in_source_are_not_credential_values() {
+        let line = r#"api_key = os.environ.get("SERVICE_KEY", "").strip()"#;
+        for code in [
+            line,
+            "access_token = os.getenv('SERVICE_TOKEN')",
+            "client_secret = os.environ['SERVICE_SECRET']",
+            "apiKey = process.env.SERVICE_KEY;",
+            "api_key = process.env['SERVICE_KEY'].trim()",
+            "api_key = os.Getenv(\"SERVICE_KEY\")",
+            "accessToken = System.getenv(\"SERVICE_TOKEN\")",
+            "clientSecret = Environment.GetEnvironmentVariable(\"SERVICE_SECRET\");",
+            "private_key = std::env::var(\"SERVICE_KEY\");",
+            "password = os.getenv(\"DATABASE_PASSWORD\", '')",
+        ] {
+            for offset in [0, 89, 170] {
+                let source = format!(
+                    "{}  61\t    {code}\n  62\t    return headers",
+                    "x".repeat(offset)
+                );
+                let body =
+                    json!({"output":source, "arguments":json!({"source": source}).to_string()});
+                assert_eq!(
+                    checked_body(&body, &[]).unwrap(),
+                    serde_json::to_vec(&body).unwrap()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn environment_reads_never_exempt_other_values_or_fallbacks() {
+        let name = ["SERVICE", "KEY"].join("_");
+        let value = ["sample", "value"].join("-");
+        let read = format!(r#"os.environ.get("{name}", "").strip()"#);
+        for code in [
+            format!(r#"api_key = os.getenv("{name}", "{value}")"#),
+            format!(r#"api_key = os.environ.get("{name}", "{value}").strip()"#),
+            format!(r#"api_key = {read} or "{value}""#),
+            format!("api_key = process.env.{name} || '{value}'"),
+            format!("api_key = '{read}'"),
+            format!("api_key = {read}{value}"),
+            format!("api_key = {read}\naccess_token = {value}"),
+            format!("api_key = {value}\napi_key = {read}"),
+        ] {
+            for body in [
+                json!({"text":code}),
+                json!({"args": json!({"source":code}).to_string()}),
+            ] {
+                assert_eq!(
+                    checked_body(&body, &[]).unwrap_err().message,
+                    "privacy/assignment"
+                );
+            }
+        }
+        let body = json!({"text":format!("api_key = {read}")});
+        assert!(checked_body(&body, &[&Secret::new(name)]).is_err());
+        let header = json!({"text":format!("api_key = {read}\nAuthorization: Bearer {value}")});
+        assert_eq!(
+            checked_body(&header, &[]).unwrap_err().message,
+            "privacy/credential"
+        );
+        assert!(checked_body(&json!({"api_key":read}), &[]).is_err());
+    }
+
+    #[test]
     fn contact_and_record_formats_pass_unchanged_in_all_fields() {
         let mail = "пример@домен.invalid";
         let entries = json!({
@@ -200,7 +319,7 @@ mod tests {
     #[test]
     fn fixed_diagnostics_are_independent_of_the_matching_value() {
         for (v, code) in [
-            (json!({"password":"example"}), "credential"),
+            (json!({"password":"example"}), "assignment"),
             (json!({"type":"input_image"}), "attachment"),
         ] {
             assert_eq!(
