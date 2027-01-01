@@ -2,6 +2,16 @@
 
 Формат: новые записи сверху.
 
+## [0.0.33] - 2027-01-02
+
+- **Cloud requests.** Reading source code that uses a common environment lookup such as `os.environ.get("SERVICE_KEY", "").strip()` no longer causes a false privacy pause. A match on a password, key or token assignment now has a specific explanation. After updating, use `/resume` in the same project to continue a paused task.
+- **Conversation history.** A shell command mentioning an outside path in a trusted project no longer discards earlier instructions solely because of that path. bfg withholds the external output and the reply based on it. History notices explain what was omitted in the language of the current browser tab.
+
+### Русский
+
+- **Облачные запросы.** Чтение кода с обращением к переменной окружения вида `os.environ.get("SERVICE_KEY", "").strip()` больше не вызывает ложную паузу. Для присваивания значения паролю, ключу или токену появилось отдельное пояснение. Чтобы продолжить остановленную задачу после обновления, введите `/resume` в том же проекте.
+- **История диалога.** В доверенном проекте упоминание внешнего пути в команде больше не приводит к потере предыдущих указаний. Вывод такой команды и составленный по нему ответ остаются скрытыми. Уведомления объясняют причину пропуска на языке текущей вкладки.
+
 ## [0.0.32] - 2027-01-01
 
 - **Settings.** Edit values directly in each section. Saving other preferences preserves the web access setting for other projects when the current project disables it.
