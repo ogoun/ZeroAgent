@@ -63,7 +63,7 @@ test('offline preflight keeps the request editable without retrying',async({page
     await page.setViewportSize({width:390,height:750});
     await page.getByRole('button',{name:'Какие разрешения действуют'}).click();
     const policy=page.getByRole('dialog',{name:'Какие разрешения действуют'});
-    await expect(policy).toContainText('Для следующей задачи');
+    await expect(policy).toContainText('В этом диалоге');
     await expect(policy).toContainText('По умолчанию в проекте');
     await page.keyboard.press('Escape');
     await expect(policy).toHaveCount(0);

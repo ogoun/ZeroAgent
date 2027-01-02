@@ -2,6 +2,16 @@
 
 Формат: новые записи сверху.
 
+## [0.0.35] - 2027-01-02
+
+- **Approval modes stay selected.** The web UI remembers each conversation's mode across tasks and restarts, including changes made while work is running. The CLI keeps the choice for the current conversation. **Don't ask now applies to subsequent tasks in that conversation** until you change it. Select Ask to restore prompts. Critical actions and explicit policies still apply. Revoking folder trust or deleting the conversation invalidates its choice.
+- **Follow-ups with ZeroAIMemory.** After a task reads a file outside the project, a clarification can refer back to the current memory card. This requires full access in the same trusted project. The reference does not carry file contents, old messages or permissions. History notices explain why messages were omitted.
+- **Diagnosing a blocker.** The agent checks which tools are available to the current run and whether the project has access to a registered node. It distinguishes SSH host verification and login failures from Operator availability. Instructions distinguish isolated client integration tests from direct access to working memory.
+
+- **Выбранный режим сохраняется.** Веб-интерфейс запоминает выбор для каждого диалога между задачами и после перезапуска, в том числе при смене режима во время работы. В консоли выбор действует в текущем диалоге. **«Не спрашивать» распространяется и на следующие задачи этого диалога** до смены режима. Чтобы вернуть запросы, выберите «Спрашивать». Проверки критичных действий и явные правила сохраняются. Удаление диалога и отзыв доверия к папке отменяют его выбор.
+- **Уточнения с ZeroAIMemory.** Если агент читал файл вне проекта, при уточнении он может обратиться к актуальной карточке задачи. Для этого нужен полный доступ к памяти того же доверенного проекта. Ссылка не переносит содержимое файла, старые сообщения или разрешения. Уведомления об истории объясняют причину пропуска сообщений.
+- **Проверка препятствий.** Агент сверяет доступные в текущем запуске инструменты и доступ проекта к зарегистрированным узлам. Он различает проверку ключа хоста, вход по SSH и доступность Оператора. Уточнены инструкции для интеграционных тестов клиента на изолированном сервере с отдельными тестовыми данными.
+
 ## [0.0.34] - 2027-01-02
 
 - **Continue in the same conversation.** With full project memory, bfg can follow the task selected or updated in this conversation even when the previous messages are private. It checks the current step in ZeroAIMemory without replaying private text, commands or approvals.

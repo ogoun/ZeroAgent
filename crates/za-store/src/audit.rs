@@ -79,6 +79,20 @@ impl ProjectStore {
         self.write_durable(move |c| insert(c, &a)).await
     }
 
+    /// Record a single decision with two scopes in one durable transaction.
+    /// Returns the last entry so the caller can pin the resulting revision.
+    pub async fn append_audit_pair(
+        &self,
+        first: AuditNew,
+        second: AuditNew,
+    ) -> Result<AuditEntry, StoreError> {
+        self.write_durable(move |c| {
+            insert(c, &first)?;
+            insert(c, &second)
+        })
+        .await
+    }
+
     /// Запись, единственная на ключ эффекта (R1-C2 D106, Ruling m2 ревью задачи 5): в
     /// объект `payload` ставится `effect_key = key`; если запись того же `action` и
     /// `target` с этим ключом уже есть — новой нет, `Ok(None)`. Проверка и вставка — одна

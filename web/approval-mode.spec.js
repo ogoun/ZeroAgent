@@ -123,7 +123,7 @@ for(const when of ['before','live','prompt','confirm','download'])test('node tas
       }
       if(when==='prompt'&&i===0){
         await page.locator('.answer summary').click();
-        await btn('Не спрашивать до конца задачи').click();
+        await btn('Не спрашивать в этом диалоге').click();
       }
       await expect.poll(async()=>{
         if(await btn('Нет (N)').isVisible())return 'approval';
@@ -183,7 +183,7 @@ test('switch a running task in both directions without restarting the model or s
   },{script:true});
 });
 
-for(const target of ['ask','unattended'])test('switch to '+target+' survives pausing before the next snapshot and ends with the task',async({page},info)=>{
+for(const target of ['ask','unattended'])test('switch to '+target+' survives pausing before the next snapshot and remains selected after the task',async({page},info)=>{
   test.setTimeout(60000);
   const mode=page.getByLabel('Режим работы');
   const seen=[];
@@ -221,8 +221,29 @@ for(const target of ['ask','unattended'])test('switch to '+target+' survives pau
       expect(inspect(home)).toMatchObject({prompts:0,actions:['allow']});
       expect(seen.at(-1)).toContain('owner chose unattended');
     }
-    await expect(mode).toHaveValue('ask');
+    await expect(mode).toHaveValue(target);
   },{script:true});
+});
+
+test('switching back to Ask survives a crash while the model is still responding',async({page},info)=>{
+  const mode=page.getByLabel('Режим работы');
+  let pending;
+  await withLocalModel(page,info,(_,res)=>{
+    pending=res;
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    res.write(': pause here\n\n');
+  },async({crash})=>{
+    await mode.selectOption('unattended');
+    await expect(mode).toHaveValue('unattended');
+    await start(page,'Проверь состояние.');
+    await expect.poll(()=>!!pending).toBe(true);
+    await page.locator('.steering select').selectOption('ask');
+    await expect(mode).toHaveValue('ask');
+    await crash();
+  },{script:true});
+  await withLocalModel(page,info,(_,res)=>batch(res,[]),async()=>{
+    await expect(mode).toHaveValue('ask');
+  },{script:true,trusted:null});
 });
 
 test('changing folder instructions prevents enabling unattended during a task',async({page},info)=>{
@@ -242,7 +263,7 @@ test('changing folder instructions prevents enabling unattended during a task',a
   },{script:true});
 });
 
-for(const remember of [false,true])test('Auto from a pending local approval covers the batch, then '+(remember?'survives a restart until trust changes':'expires with the task'),async({page},info)=>{
+for(const remember of [false,true])test('Auto from a pending local approval covers the batch, then '+(remember?'survives a restart until trust changes':'stays in this conversation'),async({page},info)=>{
   test.setTimeout(60000);
   const mode=page.getByLabel('Режим работы');
   const card=page.locator('.answer');
@@ -265,7 +286,7 @@ for(const remember of [false,true])test('Auto from a pending local approval cove
     await expect(page.locator('dialog[open]')).toHaveCount(0);
     await expect(card).toContainText('из-за режима задачи');
     await card.getByText('Без подтверждений…').click();
-    const action=card.getByRole('button',{name:remember?'Авто для этой папки':'Авто до конца задачи'});
+    const action=card.getByRole('button',{name:remember?'Авто для этой папки':'Авто в этом диалоге'});
     const note=card.getByLabel('Причина отказа');
     await note.fill('стоп');
     await expect(action).toBeDisabled();
@@ -278,7 +299,7 @@ for(const remember of [false,true])test('Auto from a pending local approval cove
     await expect(page.locator('.feed')).toContainText('Проверка завершена',{timeout:15000});
     await ready();
     expect(calls).toHaveLength(0);
-    await expect(mode).toHaveValue(remember?'auto':'ask');
+    await expect(mode).toHaveValue('auto');
     const data=inspect(home);
     expect(data.prompts).toBe(1);
     expect(data.actions).toEqual(['approved','allow','allow']);
@@ -287,11 +308,11 @@ for(const remember of [false,true])test('Auto from a pending local approval cove
   },{script:true});
   const once=()=>({index:0,id:'more',type:'function',function:{name:'bash',arguments:'{"cmd":"echo more"}'}});
   await withLocalModel(page,info,once,async({ready})=>{
-    await expect(mode).toHaveValue(remember?'auto':'ask');
+    await expect(mode).toHaveValue('auto');
     await start(page,'Следующая задача');
-    if(!remember)await card.getByText('Нет (N)').click();
     await expect(page.locator('.feed')).toContainText('Ответ принят');
     await ready();
+    expect(await card.count()).toBe(0);
   },{trusted:null});
   if(remember){
     writeFileSync(resolve(workspace,'AGENTS.md'),'Updated instructions');
@@ -332,16 +353,16 @@ test('a separate access decision inside the same batch keeps the task in Auto',a
     await start(page,'Проверь команды и запрос на чтение.');
     const card=page.locator('.answer');
     await card.getByText('Без подтверждений…').click();
-    await card.getByText('Авто до конца задачи').click();
+    await card.getByText('Авто в этом диалоге').click();
     await expect(card).toContainText('за пределами проекта',{timeout:15000});
     await card.getByText('Без подтверждений…').click();
-    await expect(card.getByText('Не спрашивать до конца задачи')).toBeVisible();
+    await expect(card.getByText('Не спрашивать в этом диалоге')).toBeVisible();
     await expect(card.getByText('Авто для этой папки')).toHaveCount(0);
     await card.getByText('Нет (N)').click();
     await expect(page.locator('.feed')).toContainText('Проверка завершена',{timeout:15000});
     await ready();
     expect(inspect(home).prompts).toBe(2);
-    await expect(mode).toHaveValue('ask');
+    await expect(mode).toHaveValue('auto');
   },{script:true});
 });
 
@@ -394,7 +415,7 @@ test('a command outside the project keeps the task across UI restart without rep
 });
 
 for(const entry of ['grant','outside','auto','goal']){
-  test('one task outside the project via '+entry,async({page},info)=>{
+  test('multiple tasks outside the project via '+entry,async({page},info)=>{
     test.setTimeout(80000);
     const file=info.outputPath('outside.csv');
     const other=info.outputPath('other.txt');
@@ -423,13 +444,13 @@ for(const entry of ['grant','outside','auto','goal']){
       await start(page,(entry==='goal'?'/goal ':'')+'Проверь оба файла и выполни команду.');
       if(entry==='auto'){
         await card.getByText('Без подтверждений…').click();
-        await card.getByText('Авто до конца задачи').click();
+        await card.getByText('Авто в этом диалоге').click();
       }
       if(entry!=='goal'){
         await expect(card).toContainText('за пределами проекта',{timeout:20000});
         await page.reload();
         await card.getByText('Без подтверждений…').click();
-        await card.getByText('Не спрашивать до конца задачи').click();
+        await card.getByText('Не спрашивать в этом диалоге').click();
       }
       await expect(page.locator('.feed')).toContainText('Проверка завершена',{timeout:20000});
       await ready();
@@ -442,9 +463,16 @@ for(const entry of ['grant','outside','auto','goal']){
       const data=inspect(home);
       expect(data.prompts).toBe(entry==='auto'?2:entry==='goal'?0:1);
       if(entry!=='goal')expect(data.log.at(-1)).toMatchObject({approved:true,mode:'unattended',remember:false});
-      await expect(mode).toHaveValue('ask');
+      await expect(mode).toHaveValue('unattended');
       calls.splice(0,calls.length,[tool('again','read',{path:other})],[]);
       await start(page,'Открой другой файл в новой задаче.');
+      await expect.poll(()=>calls.length).toBe(0);
+      await ready();
+      expect(inspect(home).prompts).toBe(data.prompts);
+      await mode.selectOption('ask');
+      await expect(mode).toHaveValue('ask');
+      calls.push([tool('after-reset','read',{path:other})],[]);
+      await start(page,'Заново открой другой файл.');
       await expect(card).toContainText('за пределами проекта',{timeout:20000});
       await card.getByText('Нет (N)').click();
       await ready();
@@ -525,7 +553,7 @@ test('task access survives pause and opaque syntax triggers replanning without a
   },async({ready,home})=>{
     await start(page,'Сопоставь части отчёта.');
     await page.locator('.answer').getByText('Без подтверждений…').click();
-    await page.locator('.answer').getByText('Не спрашивать до конца задачи').click();
+    await page.locator('.answer').getByText('Не спрашивать в этом диалоге').click();
     await expect.poll(()=>seen.length).toBe(2);
     await page.getByRole('button',{name:'Пауза',exact:true}).click();
     await ready();
@@ -537,6 +565,6 @@ test('task access survives pause and opaque syntax triggers replanning without a
     expect(seen.join(' ')).toContain('Shell syntax could not be verified');
     expect(seen.join(' ')).toContain('INPUT_PART_B');
     expect(inspect(home).prompts).toBe(1);
-    await expect(page.getByLabel('Режим работы')).toHaveValue('auto');
+    await expect(page.getByLabel('Режим работы')).toHaveValue('unattended');
   },{script:true});
 });

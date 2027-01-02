@@ -146,23 +146,34 @@ test('three tabs run distinct tasks in one project and delete only an idle conve
 
 test('named conversations retain separate bookmarks across full restarts',async({page},info)=>{
   test.setTimeout(80000);
+  const mode=page.getByLabel('Режим работы');
   let modelPort;
   const next=(_,res)=>respond(res,'reply');
   await withLocalModel(page,info,next,async({endpointUrl})=>{
     modelPort=Number(new URL(endpointUrl).port);
+    await mode.selectOption('unattended');
+    await expect(mode).toHaveValue('unattended');
     await send(page,'primary-only');
     await expect(page.locator('.feed')).toContainText('reply');
     await ready(page);
     await create(page,'Notebook');
+    await expect(mode).not.toHaveValue('unattended');
+    await send(page,'/mode auto save');
+    await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+    await expect(page.locator('.feed')).toContainText('Режим сохранён');
+    await expect(mode).toHaveValue('auto');
     await send(page,'notebook-only');
     await expect(page.locator('.feed')).toContainText('reply');
     await ready(page);
     await pick(page,'Основной диалог');await ready(page);
+    await expect(mode).toHaveValue('unattended');
   });
   await withLocalModel(page,info,next,async()=>{
     await expect(page.locator('.feed')).toContainText('primary-only');
+    await expect(mode).toHaveValue('unattended');
     await expect(page.locator('.feed')).not.toContainText('notebook-only');
     await pick(page,'Notebook');await ready(page);
+    await expect(mode).toHaveValue('auto');
     await expect(page.locator('.feed')).toContainText('notebook-only');
     await expect(page.locator('.feed')).not.toContainText('primary-only');
     await pick(page,'Основной диалог');await ready(page);
@@ -170,11 +181,14 @@ test('named conversations retain separate bookmarks across full restarts',async(
     await page.locator('.remove-thread').click();
     await expect(page.locator('.feed')).not.toContainText('primary-only');
     await ready(page);
-  },{trusted:true,modelPort});
+    await expect(mode).toHaveValue('ask');
+  },{trusted:null,modelPort});
   await withLocalModel(page,info,next,async()=>{
     await expect(page.locator('main')).not.toContainText('primary-only');
+    await expect(mode).toHaveValue('ask');
     await pick(page,'Notebook');await ready(page);
+    await expect(mode).toHaveValue('auto');
     await expect(page.locator('.feed')).toContainText('notebook-only');
     await pick(page,'Основной диалог');await ready(page);
-  },{trusted:true,modelPort});
+  },{trusted:null,modelPort});
 });

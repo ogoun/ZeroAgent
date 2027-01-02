@@ -527,7 +527,7 @@ for(const linked of [true,false])test('an earlier task changed outside the dialo
   }finally{srv.stop()}
 });
 
-for(const pick of ['description','restricted','number','title'])test('multiple memory tasks accept '+pick+' and keep private turns separate',async({page},info)=>{
+for(const pick of ['description','restricted','number','title','followup'])test('multiple memory tasks accept '+pick+' and keep private turns separate',async({page},info)=>{
   test.setTimeout(50000);
   const srv=await fixture(), state=srv.state, seen=[];
   state.features=['m6','snapshot','recall_timeout'];
@@ -579,6 +579,20 @@ for(const pick of ['description','restricted','number','title'])test('multiple m
       }
       expect(seen[0].text).toContain('CURRENT-STEP');
       expect(seen[1].text).toContain(marker);
+      if(pick==='followup'){
+        state.task.rev++;
+        state.task.data.next_step='FRESH-STEP';
+        await send('Для проверки можно использовать тестовый сервер.');
+        await expect(feed).toContainText('RECEIVED-CONTINUATION',{timeout:12000});
+        await ready();
+        expect(seen[2].text).toContain('Previous conversation task in ZeroAIMemory: k:'+state.task.id);
+        expect(seen[2].text).toContain('можно использовать тестовый сервер');
+        expect(seen[2].text).toContain('FRESH-STEP');
+        for(const excluded of [marker,'RECEIVED-FIRST','CURRENT-STEP'])
+          expect(seen[2].text).not.toContain(excluded);
+        await expect(feed).not.toContainText('задачи с закрытыми данными');
+        return;
+      }
       if(pick==='title'){
         state.task.rev++;
         state.task.data.next_step='NEWEST-STEP';
@@ -872,7 +886,6 @@ for(const retry of [false,true])test('external file stays private while the memo
       expect(state.snapshots).toHaveLength(0);
       if(retry){
         state.offline=false;
-        await mode.selectOption('unattended');
         await expect(mode).toHaveValue('unattended');
         await ask('Сравни материалы снова.');
         await expect.poll(()=>state.closures.length,{timeout:15000}).toBe(3);
@@ -1062,7 +1075,7 @@ test('address edited in the UI, protected token, restart, no command or echo',as
     if(req.url!=='/v1/chat/completions'){res.writeHead(404);return res.end()}
     const body=JSON.parse(payload);
     requests.push({task:payload.includes('Назови цвет неба.'),native:(body.tools||[]).map(t=>t.function?.name).filter(n=>n?.startsWith('memory')),
-      guidance:payload.includes('Never run zam.')});
+      guidance:payload.includes('Never run zam to access memory')});
     delivered.push({hint:payload.includes('FROST-ORCHARD-731'),leak:[a.token,b.token].some(t=>payload.includes(t))});
     res.writeHead(200,{'Content-Type':'text/event-stream'});
     for(const [delta,finish_reason] of [[{role:'assistant',content:'Ответ готов.'},null],[{},'stop']])

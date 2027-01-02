@@ -204,6 +204,8 @@ async fn rename_preserves_worker_grants_and_schedules_and_keeps_ip_private() {
     let address = socket.local_addr().unwrap();
     let at = now().unwrap();
     let (ticket, stale) = db.issue("old", at).unwrap();
+    let access = |proof| super::super::project_access(dir, "project", proof).unwrap();
+    assert_eq!(access("trusted"), "no_enrolled_nodes");
     let _ = db.issue("taken", at).unwrap();
     let mut worker = Operator::from_invite(address, &ticket).unwrap();
     let service = tokio::spawn({
@@ -212,6 +214,7 @@ async fn rename_preserves_worker_grants_and_schedules_and_keeps_ip_private() {
     });
     worker.contact(at).await.unwrap();
     let binding = db.node("old").unwrap().status().remove(0).binding;
+    assert_eq!(access("trusted"), "not_assigned");
     db.change("old", |hub| {
         hub.assign("old", "project", Some(("trusted", "grant")))?;
         hub.tag("old", vec!["local".into()])?;
@@ -228,6 +231,8 @@ async fn rename_preserves_worker_grants_and_schedules_and_keeps_ip_private() {
     })
     .unwrap();
     assert_eq!(db.rename("old", &stale, "new"), Err(Error::Changed));
+    assert_eq!(access("trusted"), "assigned");
+    assert_eq!(access("changed"), "trust_changed");
     for bad in ["TAKEN", "", "two words", "a.b"] {
         assert_eq!(db.rename("old", &binding, bad), Err(Error::Name));
     }

@@ -256,8 +256,8 @@ pub(crate) fn show_mode(mode: RunMode) -> &'static str {
             "auto — обычные правки и команды без подтверждения",
         ),
         RunMode::Unattended => copy(
-            "Don't ask for one task, including local paths outside the project",
-            "Не спрашивать для одной задачи, включая локальные пути за пределами проекта",
+            "Don't ask in this conversation, including local paths outside the project",
+            "Не спрашивать в этом диалоге, включая локальные пути за пределами проекта",
         ),
         RunMode::Bypass => "bypass",
     }
@@ -679,14 +679,14 @@ impl Question {
                 }
                 if self.task_trust.is_some() && !crate::ui::dialog::connected() {
                     notice!(
-                        "To approve and allow local work even outside the project and one-time actions on eligible nodes for this task, enter /mode unattended.",
-                        "Разрешить действие, локальную работу даже вне проекта и разовые операции на доступных узлах до конца задачи — /mode unattended."
+                        "To approve and allow local work even outside the project and one-time actions on eligible nodes in this conversation, enter /mode unattended.",
+                        "Разрешить действие, локальную работу даже вне проекта и разовые операции на доступных узлах в этом диалоге — /mode unattended."
                     );
                 }
                 if self.auto_trust.is_some() && !crate::ui::dialog::connected() {
                     notice!(
-                        "To approve and allow routine local commands and edits, enter /mode auto for this task or /mode auto save for this folder.",
-                        "Чтобы разрешить действие и обычные локальные команды и правки, введите /mode auto до конца задачи или /mode auto save для этой папки."
+                        "To approve and allow routine local commands and edits, enter /mode auto for this conversation or /mode auto save for this folder.",
+                        "Чтобы разрешить действие и обычные локальные команды и правки, введите /mode auto для этого диалога или /mode auto save для этой папки."
                     );
                 }
                 crate::ui::dialog::output("approval", format_args!("{option}"));
@@ -836,28 +836,53 @@ pub(crate) struct Dialog {
     mode: RunMode,
 }
 
+fn mode_key() -> String {
+    let thread = crate::ui::dialog::thread_id().unwrap_or_else(|| "main".into());
+    format!("ui.approvals.{thread}.choice")
+}
+
+pub(crate) fn mode_choice(project: &Path, mode: RunMode, trust: &str) -> AuditNew {
+    AuditNew {
+        actor: "user".into(),
+        action: mode_key(),
+        target: run::display_path(project),
+        payload: serde_json::json!({"mode":mode,"trust":trust}),
+    }
+}
+
 /// Доверие, выданное заново, не восстанавливает прежнее разрешение.
 async fn saved_mode(store: &ProjectStore) -> Result<Option<(RunMode, u64)>, RunError> {
-    let Some(row) = store.last_audit(audit_action::TERMINAL_MODE).await? else {
+    let key = mode_key();
+    // Saving a folder default in a different conversation must not change
+    // this conversation's explicit choice, even to a more permissive mode.
+    let latest = if crate::ui::dialog::connected()
+        && let Some(choice) = store.last_audit(&key).await?
+        && choice.action == key
+    {
+        Some(choice)
+    } else {
+        store.last_audit(audit_action::TERMINAL_MODE).await?
+    };
+    let Some(row) = latest else {
         return Ok(None);
     };
-    if row.action != audit_action::TERMINAL_MODE || row.actor != "user" {
+    if (row.action != audit_action::TERMINAL_MODE && row.action != key) || row.actor != "user" {
         return Ok(None);
     }
     let Some(mode) = row.payload["mode"]
         .as_str()
         .and_then(parse_mode)
-        .filter(|m| *m != RunMode::Unattended)
+        .filter(|m| *m != RunMode::Unattended || row.action == key)
     else {
         return Ok(None);
     };
     let Some(trust) = store.last_audit("trust.").await? else {
         return Ok(None);
     };
-    Ok(
-        (trust.action == audit_action::TRUST_GRANTED && trust.seq < row.seq)
-            .then_some((mode, row.seq)),
-    )
+    Ok((trust.action == audit_action::TRUST_GRANTED
+        && trust.seq < row.seq
+        && (row.action != key || row.payload["trust"] == trust.hash))
+        .then_some((mode, row.seq)))
 }
 
 async fn load_mode(home: &Path, project: &Path) -> Result<Option<(RunMode, u64)>, RunError> {
@@ -876,6 +901,40 @@ async fn load_mode(home: &Path, project: &Path) -> Result<Option<(RunMode, u64)>
 }
 
 impl Dialog {
+    /// Only a choice made by the owner can change subsequent tasks. Never
+    /// promote a snapshot, a model request or a temporary review mode.
+    async fn choose_mode(
+        &mut self,
+        home: &Path,
+        project: &Path,
+        mode: RunMode,
+        proof: Option<&str>,
+    ) -> Result<(), RunError> {
+        self.saved_mode = None;
+        self.mode = mode;
+        if !crate::ui::dialog::connected() || run::existing_journal(home, project).is_err() {
+            return Ok(());
+        }
+        let store = run::open_existing(home, project).await?;
+        let Some(trust) = store.last_audit("trust.").await?.filter(|t| {
+            t.action == audit_action::TRUST_GRANTED && proof.is_none_or(|p| p == t.hash)
+        }) else {
+            if proof.is_some() || mode == RunMode::Unattended {
+                self.mode = RunMode::Ask;
+                notice!(
+                    "Folder trust changed. Using Ask.",
+                    "Доверие к папке изменилось. Включён режим «Спрашивать»."
+                );
+            }
+            return Ok(());
+        };
+        let row = store
+            .append_audit(mode_choice(project, mode, &trust.hash))
+            .await?;
+        self.saved_mode = Some(row.seq);
+        Ok(())
+    }
+
     fn start_current_step(&mut self, fresh: sessions::Refresh) {
         notice!(
             "The task has advanced. Checking its current step in ZeroAIMemory without replaying previous actions.",
@@ -906,12 +965,10 @@ impl Dialog {
         let Some(seq) = self.saved_mode else {
             return Ok(true);
         };
-        let expected = if mode == RunMode::Unattended {
-            self.mode
-        } else {
-            mode
-        };
-        if trusted && saved_mode(store).await? == Some((expected, seq)) {
+        if trusted
+            && (self.mode == mode || mode == RunMode::ReadOnly)
+            && saved_mode(store).await? == Some((self.mode, seq))
+        {
             return Ok(true);
         }
         self.saved_mode = None;
@@ -1504,7 +1561,6 @@ async fn in_project(
     let mut ask_access: Option<&'static str> = None;
     let mut checked = false;
     let mut dialog = Dialog::default();
-    let mut next_unattended = false;
     let mut cfg = config(home)?;
     dialog.helper = crate::split::load(home, &project, &cfg)
         .await
@@ -1712,11 +1768,7 @@ async fn in_project(
             });
             publish(
                 general,
-                if next_unattended {
-                    RunMode::Unattended
-                } else {
-                    dialog.mode
-                },
+                dialog.mode,
                 active_model,
                 memory,
                 bind,
@@ -1741,11 +1793,7 @@ async fn in_project(
                         status: format!(
                             "{} · {} · {}",
                             active_model.as_deref().unwrap_or("—"),
-                            show_mode(if next_unattended {
-                                RunMode::Unattended
-                            } else {
-                                dialog.mode
-                            }),
+                            show_mode(dialog.mode),
                             if general {
                                 copy("chat", "чат")
                             } else {
@@ -1764,6 +1812,11 @@ async fn in_project(
             break;
         };
         if crate::ui::dialog::take_reset() {
+            // Deleting the primary conversation reuses its worker and key.
+            // Never hand its permissions to the replacement conversation.
+            dialog
+                .choose_mode(home, &project, RunMode::Ask, None)
+                .await?;
             chat.clear();
             chat_model = None;
             general = false;
@@ -1821,7 +1874,6 @@ async fn in_project(
             continue;
         }
         if text == "/chat" || text == "/back" {
-            next_unattended = false;
             general = text == "/chat";
             // The browser switches transcripts on the next state event. A notice here
             // would be appended to the conversation the user just left.
@@ -1889,7 +1941,7 @@ async fn in_project(
                     checked = false;
                     dialog.history.clear();
                     memory_mode = MemoryMode::Off;
-                    if dialog.saved_mode.take().is_some() {
+                    if dialog.saved_mode.take().is_some() || dialog.mode == RunMode::Unattended {
                         dialog.mode = RunMode::Ask;
                         notice!("Switched to ask mode.", "Включён режим ask.");
                     }
@@ -2077,10 +2129,10 @@ async fn in_project(
                 }
                 continue;
             }
-            "/mode save" if next_unattended => {
+            "/mode save" if dialog.mode == RunMode::Unattended => {
                 notice!(
-                    "Don't ask applies to one task only.",
-                    "«Не спрашивать» действует только для одной задачи."
+                    "Don't ask stays in this conversation. It cannot be the folder default.",
+                    "«Не спрашивать» сохраняется в этом диалоге. Назначить его для всей папки нельзя."
                 );
                 continue;
             }
@@ -2121,9 +2173,12 @@ async fn in_project(
                             payload: serde_json::json!({ "mode": selected }),
                         })
                         .await?;
-                    next_unattended = false;
-                    dialog.mode = selected;
-                    dialog.saved_mode = Some(row.seq);
+                    if crate::ui::dialog::connected() {
+                        dialog.choose_mode(home, &project, selected, None).await?;
+                    } else {
+                        dialog.mode = selected;
+                        dialog.saved_mode = Some(row.seq);
+                    }
                     notice!(
                         "Mode saved for this folder until trust changes or is revoked.",
                         "Режим сохранён для этой папки до изменения или отзыва доверия."
@@ -2148,22 +2203,18 @@ async fn in_project(
                 };
                 if next == RunMode::Unattended {
                     if trust(home, &project, true, &mut dialog.history).await? == Some(true) {
-                        next_unattended = true;
+                        dialog.choose_mode(home, &project, next, None).await?;
                         notice!(
-                            "Don't ask for the next task. Includes local work outside the project and one-time actions on selected nodes. Critical actions and explicit node, group and project rules still apply.",
-                            "Не спрашивать до конца следующей задачи. Доступны локальные команды и файлы вне проекта и разовые действия на выбранных узлах. Сохраняются проверки критичных действий и явные правила узлов, групп и проекта."
+                            "Don't ask in this conversation. Includes local work outside the project and one-time actions on selected nodes. Critical actions and explicit node, group and project rules still apply.",
+                            "Не спрашивать в этом диалоге. Доступны локальные команды и файлы вне проекта и разовые действия на выбранных узлах. Сохраняются проверки критичных действий и явные правила узлов, групп и проекта."
                         );
                     }
                     continue;
                 }
-                next_unattended = false;
-                if dialog.mode != next {
-                    dialog.saved_mode = None;
-                    dialog.mode = next;
-                }
+                dialog.choose_mode(home, &project, next, None).await?;
                 notice!(
-                    "New tasks will use “{}”. Enter /mode save to remember this choice.",
-                    "Для новых задач выбрано «{}». Сохранить выбор — /mode save.",
+                    "This conversation will use “{}”. Enter /mode save for a folder default.",
+                    "В этом диалоге выбрано «{}». Для всей папки — /mode save.",
                     show_mode(dialog.mode)
                 );
                 continue;
@@ -2181,7 +2232,6 @@ async fn in_project(
                 continue;
             }
             "/untrust" => {
-                next_unattended = false;
                 if !run::journal_dir(home, &project)?
                     .join(run::JOURNAL_FILE)
                     .is_file()
@@ -2207,7 +2257,9 @@ async fn in_project(
                             memory_mode = MemoryMode::Off;
                             dialog.helper = None;
                             dialog.history.clear();
-                            if dialog.saved_mode.take().is_some() {
+                            if dialog.saved_mode.take().is_some()
+                                || dialog.mode == RunMode::Unattended
+                            {
                                 dialog.mode = RunMode::Ask;
                                 notice!("Switched to ask mode.", "Включён режим ask.");
                             }
@@ -2970,7 +3022,6 @@ async fn in_project(
                 continue;
             }
             "/new" => {
-                next_unattended = false;
                 dialog.history.clear();
                 dialog.paused = None;
                 dialog.limit = None;
@@ -3596,15 +3647,7 @@ async fn in_project(
         // Разрешения хранятся только в пределах этого цикла. Ручная пауза,
         // переключение проекта, завершение или перезапуск очищают набор.
         dialog.fresh = false;
-        // A one-shot owner choice never replaces the saved folder mode.
-        dialog.apply_unattended = std::mem::take(&mut next_unattended);
-        if dialog.apply_unattended
-            && let RunAction::New(n) = &mut action
-            && n.review.is_none()
-            && n.work.is_none()
-        {
-            n.run_mode = RunMode::Unattended;
-        }
+        dialog.apply_unattended = dialog.mode == RunMode::Unattended;
         let mut file_rules = std::collections::HashMap::new();
         loop {
             let args = RunArgs {
@@ -3620,6 +3663,10 @@ async fn in_project(
             };
             let outcome = Box::pin(run::run_once(home, args, Some(&mut dialog))).await;
             dialog.apply_unattended = false;
+            if let Some((chosen, seq)) = crate::ui::dialog::take_selected_mode() {
+                dialog.mode = chosen;
+                dialog.saved_mode = Some(seq);
+            }
             if let Err(e) = outcome {
                 notice!("Error. {e}", "Ошибка. {e}");
                 break;
@@ -3653,16 +3700,16 @@ async fn in_project(
                 Answer::Auto {
                     unattended: true, ..
                 } => copy(
-                    "Approved. Don't ask for this task, including outside this project.",
-                    "Разрешено. Не спрашивать до конца задачи, в том числе вне проекта.",
+                    "Approved. Don't ask in this conversation, including outside this project.",
+                    "Разрешено. Не спрашивать в этом диалоге, в том числе вне проекта.",
                 ),
                 Answer::Auto { remember: true, .. } => copy(
                     "Approved. Auto saved for this folder.",
                     "Разрешено. Авто сохранено для этой папки.",
                 ),
                 Answer::Auto { .. } => copy(
-                    "Approved. Auto for this task only.",
-                    "Разрешено. Авто до конца этой задачи.",
+                    "Approved. Auto in this conversation.",
+                    "Разрешено. Авто в этом диалоге.",
                 ),
                 Answer::Deny(_) => {
                     copy("Denial recorded in the journal.", "Отказ записан в журнал.")
@@ -3678,6 +3725,19 @@ async fn in_project(
             };
             let create = matches!(&answer,Answer::FileRule{source,..} if source==&question.id);
             let remember = matches!(answer, Answer::Auto { remember: true, .. });
+            let choice = match &answer {
+                Answer::Auto {
+                    unattended, trust, ..
+                } => Some((
+                    if *unattended {
+                        RunMode::Unattended
+                    } else {
+                        RunMode::Auto
+                    },
+                    trust.clone(),
+                )),
+                _ => None,
+            };
             match run::answer_once(home, &project, &question.id, answer, true).await {
                 Ok(code)
                     if code == ExitCode::SUCCESS
@@ -3685,7 +3745,13 @@ async fn in_project(
                 {
                     // При смене условий доверия запрашиваем решение заново.
                     if code == ExitCode::SUCCESS {
+                        if let Some((chosen, proof)) = choice {
+                            dialog
+                                .choose_mode(home, &project, chosen, Some(&proof))
+                                .await?;
+                        }
                         if remember
+                            && !crate::ui::dialog::connected()
                             && let Ok(Some((RunMode::Auto, seq))) = load_mode(home, &project).await
                         {
                             dialog.mode = RunMode::Auto;

@@ -294,6 +294,25 @@ pub(crate) fn list(home: &Path) -> Result<Vec<za_operator::Status>> {
     Registry::open(home, false)?.list()
 }
 
+/// Reuse the registration predicate. Do not expose names, tags or even the
+/// number of nodes outside the current project to the model.
+pub(crate) fn project_access(home: &Path, project: &str, trust: &str) -> Result<&'static str> {
+    if !CONTROLLER.exists(home) {
+        return Ok("no_enrolled_nodes");
+    }
+    let db = Registry::open(home, false)?;
+    let hub = db.project(project)?;
+    Ok(if !fleet::members(&hub, project, trust).is_empty() {
+        "assigned"
+    } else if hub.status().iter().any(|s| s.last_seen.is_some()) {
+        "trust_changed"
+    } else if db.has_enrolled()? {
+        "not_assigned"
+    } else {
+        "no_enrolled_nodes"
+    })
+}
+
 pub(crate) fn change(
     home: &Path,
     name: &str,

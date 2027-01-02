@@ -2,16 +2,16 @@
 // journal acknowledgement arrives, including after a reconnect.
 window.taskMode=(select,live,current,send)=>{
   const modes=[['ask','Спрашивать'],['read-only','Только читать'],['plan','Планировать'],
-    ['accept-edits','Разрешать правки'],['auto','Авто · проект'],['unattended','Не спрашивать · до конца задачи'],
+    ['accept-edits','Разрешать правки'],['auto','Авто · проект'],['unattended','Не спрашивать · диалог'],
     ['auto save','Запомнить авто для папки…']];
   for(const [key,label] of modes){
     if(live && ['read-only','plan','auto save'].includes(key))continue;
     const option=new Option(label,key);
-    if(key==='unattended')option.title='Локальная работа даже вне проекта и разовые действия на выбранных узлах до конца задачи. Явные правила узлов и групп сохраняются.';
+    if(key==='unattended')option.title='Во всех задачах диалога доступны локальная работа даже вне проекта и разовые действия на выбранных узлах. Явные правила узлов и групп сохраняются.';
     select.add(option);
   }
-  select.title='Для следующей задачи. Режим проекта меняется через «Сохранить режим».';
-  if(live)select.title='Режим этой задачи со следующей группы команд. Уже начатые операции продолжатся.';
+  select.title='Режим сохраняется в этом диалоге. Для всей папки используйте «Сохранить режим».';
+  if(live)select.title='Для этого диалога со следующей группы команд. Начатые операции продолжатся.';
   const why=document.createElement('button');
   why.type='button';
   why.textContent='?';
@@ -25,7 +25,7 @@ window.taskMode=(select,live,current,send)=>{
       const el=document.createElement(tag);el.textContent=text;d.append(el);return el;
     };
     d.setAttribute('aria-label',why.title);
-    const head=add('h2',live?'Для этой задачи':'Для следующей задачи');
+    const head=add('h2','В этом диалоге');
     head.append(' · ',select.selectedOptions[0]?.textContent||'');
     const rules={
       ask:'Правки и команды с подтверждением.',
@@ -33,13 +33,13 @@ window.taskMode=(select,live,current,send)=>{
       plan:'Планирование без правок и команд.',
       'accept-edits':'Правки без подтверждения, команды с подтверждением.',
       auto:'Обычные правки и команды внутри проекта без подтверждения. Для выхода за пределы проекта требуется разрешение.',
-      unattended:'Локальная работа даже вне проекта и разовые действия на выбранных узлах до конца задачи. Явные правила узлов и групп сохраняются.'
+      unattended:'Во всех задачах диалога доступны локальная работа даже вне проекта и разовые действия на выбранных узлах. Явные правила узлов и групп сохраняются.'
     };
     add('p',rules[current()]||select.title);
     add('p','Права узлов и групп проверяются отдельно в разделе «Узлы». Этот выбор их не меняет.');
     if(live)add('p',select.title);
     add('h3','По умолчанию в проекте');
-    add('p','Вне задачи выберите режим и нажмите «Сохранить режим». «Не спрашивать» действует только до конца одной задачи.');
+    add('p','Выбор сохраняется до смены режима или изменения доверия. «Не спрашивать» действует только в этом диалоге.');
     const close=add('button','Закрыть');close.onclick=()=>d.close();
     d.onclose=()=>d.remove();
     document.body.append(d);d.showModal();

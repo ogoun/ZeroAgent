@@ -48,6 +48,7 @@ struct Log {
     restored: Option<(PathBuf, Vec<u8>)>,
     memory_mode: crate::memory::MemoryMode,
     edit_mode: Option<za_protocol::RunMode>,
+    selected_mode: Option<(za_protocol::RunMode, u64)>,
     archive: Option<Archive>,
     waiting: Option<(u64, mpsc::Sender<UserLine>)>,
     active: Option<(u64, RunControl)>,
@@ -1073,6 +1074,13 @@ pub(crate) fn thread_id() -> Option<String> {
     CURRENT.try_with(|s| s.thread.clone()).ok().flatten()
 }
 
+pub(crate) fn take_selected_mode() -> Option<(za_protocol::RunMode, u64)> {
+    CURRENT
+        .try_with(|s| s.lock().selected_mode.take())
+        .ok()
+        .flatten()
+}
+
 pub(crate) fn take_reset() -> bool {
     CURRENT
         .try_with(|s| std::mem::take(&mut s.lock().reset_requested))
@@ -1298,17 +1306,19 @@ impl Input {
         let text = masker.mask(self.text.trim());
         let queued = match self.mode {
             Steering::TaskMode(from, to) => {
-                let accepted = if let Some(project) = CURRENT.with(|s| s.lock().project.clone()) {
-                    crate::run::switch_task_mode(ctl, &project, from, to).await.unwrap_or(false)
+                let choice = if let Some(project) = CURRENT.with(|s| s.lock().project.clone()) {
+                    crate::run::switch_task_mode(ctl, &project, from, to).await.unwrap_or(None)
                 } else {
-                    false
+                    None
                 };
-                if accepted {
+                let accepted = choice.is_some();
+                if let Some(seq) = choice {
+                    CURRENT.with(|s| s.lock().selected_mode = Some((to, seq)));
                     output("steer", format_args!("{}", mode_name(to)));
                     let label = crate::interactive::show_mode(to);
                     let message = crate::interactive::message!(
-                        "This task will use “{label}” from the next batch of commands. Explicit node and group rules still apply.",
-                        "Для этой задачи со следующей группы команд — «{label}». Явные правила узлов и групп сохраняются."
+                        "This conversation will use “{label}” from the next batch of commands. Explicit node and group rules still apply.",
+                        "Для этого диалога со следующей группы команд — «{label}». Явные правила узлов и групп сохраняются."
                     );
                     note(format_args!("{message}"));
                 } else {

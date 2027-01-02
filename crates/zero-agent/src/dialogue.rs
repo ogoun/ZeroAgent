@@ -179,7 +179,7 @@ enum HistoryGap {
     Missing,
     Format,
     Attachment,
-    Private(Option<TaskLink>),
+    Private(Option<TaskLink>, bool),
     Source,
     Unverified,
 }
@@ -200,9 +200,13 @@ impl HistoryGap {
                 "History starts after a message with an attachment. Attach the file again if needed.",
                 "История для модели начинается после сообщения с вложением. Если файл нужен, прикрепите его снова.",
             ),
-            Self::Private(_) => copy(
-                "History starts after a task marked private. Restate any constraints that still apply.",
-                "История для модели начинается после задачи с закрытыми данными. При необходимости повторите важные условия.",
+            Self::Private(_, true) => copy(
+                "The previous task read outside the project. Its messages and output were omitted.",
+                "Предыдущая задача читала файлы за пределами проекта. Её сообщения и результаты не перенесены.",
+            ),
+            Self::Private(_, false) => copy(
+                "History sharing was disabled for the previous task. Its messages were omitted.",
+                "Для предыдущей задачи отключён перенос истории. Её сообщения пропущены.",
             ),
             Self::Source => copy(
                 "Earlier messages were omitted because their source is not trusted in this project.",
@@ -279,7 +283,10 @@ async fn snapshot(
     };
     run::verify_head(store, anchor).await?;
     if snap.exposure.private {
-        return Ok(Err(HistoryGap::Private(task_link(&snap))));
+        return Ok(Err(HistoryGap::Private(
+            task_link(&snap),
+            snap.taint.contains(taint_origin::OUTSIDE_PROJECT),
+        )));
     }
     Ok(Ok((seq, snap)))
 }
@@ -538,7 +545,7 @@ impl History {
                 Ok((_, snap)) => snap,
                 // Restore only the cursor. prepare() still verifies the exact
                 // endpoint, project, trust and memory scope before use.
-                Err(HistoryGap::Private(Some(_))) if prev == id && check.trusted => {
+                Err(HistoryGap::Private(Some(_), _)) if prev == id && check.trusted => {
                     used.push(prev);
                     break;
                 }
@@ -663,15 +670,21 @@ impl History {
             }
             let (seq, mut snap) = match snapshot(store, prev).await? {
                 Ok(entry) => entry,
-                Err(HistoryGap::Private(Some(link)))
+                Err(HistoryGap::Private(Some(link), _))
                     if used.is_empty()
                         && full
-                        && intent == TaskIntent::Continue
                         && row.payload["scope"] == cx.scope_for(source, true) =>
                 {
-                    prior.continue_goal = link.continuous || status == RunStatus::Blocked;
-                    prior.task_revs.insert(link.key.clone(), link.rev);
-                    active = Some(link.key);
+                    if intent == TaskIntent::Continue {
+                        prior.continue_goal = link.continuous || status == RunStatus::Blocked;
+                        prior.task_revs.insert(link.key.clone(), link.rev);
+                        active = Some(link.key);
+                    } else if self.transfer.is_none() {
+                        // A follow-up can add a constraint without saying "continue".
+                        // Pass only the card identity, never the old snapshot, version,
+                        // goal, output, or authority to select/update this task.
+                        prior.previous_card = Some(link.key);
+                    }
                     gap = true;
                     break;
                 }

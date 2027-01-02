@@ -4408,28 +4408,29 @@ pub(crate) async fn switch_task_mode(
     project: &Path,
     from: RunMode,
     to: RunMode,
-) -> Result<bool, RunError> {
+) -> Result<Option<u64>, RunError> {
     if !to.is_task_mode() || ctl.task_mode() != Some(from) || from == to {
-        return Ok(false);
+        return Ok(None);
     }
     let store = ctl.store();
     let run = ctl.run_id();
     let Some((_, snap)) = store.latest_snapshot(run).await? else {
-        return Ok(false);
+        return Ok(None);
     };
     let Some((_, trust)) = task_mode_scope(store, &snap).await? else {
-        return Ok(false);
+        return Ok(None);
     };
     if !snap["step"].is_u64() || !trust_check(store, project).await?.trusted {
-        return Ok(false);
+        return Ok(None);
     }
-    store.append_audit(AuditNew {
+    let choice = crate::interactive::mode_choice(project, to, &trust);
+    let row = store.append_audit_pair(AuditNew {
         actor: AUDIT_ACTOR_USER.to_owned(),
         action: auto_action(run),
         target: run.to_string(),
         payload: json!({"step":snap["step"],"trust":trust,"mode":to,"from":from,"source":"live"}),
-    }).await?;
-    Ok(ctl.apply_task_mode(to))
+    }, choice).await?;
+    Ok(ctl.apply_task_mode(to).then_some(row.seq))
 }
 
 pub(crate) async fn answer_once(

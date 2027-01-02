@@ -65,7 +65,8 @@ fn texts_match_appendix() {
                 "request_grant alone with the exact path as given (keep ../)",
                 "ro for reads or rw before reading for an edit",
                 "Wait for approval.",
-                "Never run zam.",
+                "Never run zam to access memory",
+                "disposable server with verified separate state and credentials",
             ] {
                 assert!(text.contains(rule), "{name}: {rule}");
             }
@@ -75,7 +76,7 @@ fn texts_match_appendix() {
             );
         }
     }
-    assert_eq!(PROMPT_VERSION, "r1d.19");
+    assert_eq!(PROMPT_VERSION, "r1d.20");
 }
 
 /// Окно байтов «4 ASCII-цифры, '-', 2 ASCII-цифры» (дата вида 2026-11).

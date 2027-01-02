@@ -270,6 +270,15 @@ impl Registry {
     pub(super) fn enrolled(&self) -> Result<Controller> {
         self.select("seen IS NOT NULL", [])
     }
+    pub(super) fn has_enrolled(&self) -> Result<bool> {
+        self.db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM nodes WHERE seen IS NOT NULL)",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(storage)
+    }
     pub fn project(&self, project: &str) -> Result<Controller> {
         self.select(
             "name IN (SELECT name FROM access WHERE project=?)",

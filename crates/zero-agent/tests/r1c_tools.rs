@@ -1283,7 +1283,10 @@ fn terminal_history_private_read_stays_isolated() {
     let bodies = c.bodies();
     assert_eq!(bodies.len(), 3, "{out:?}");
     assert!(result_of(&bodies, "private").contains("PRIVATE-DATA-384"));
-    assert!(out.stderr.contains("задачи с закрытыми данными"), "{out:?}");
+    assert!(
+        out.stderr.contains("читала файлы за пределами проекта"),
+        "{out:?}"
+    );
     let next = bodies[2].to_string();
     for marker in [
         "PRIVATE-DATA-384",

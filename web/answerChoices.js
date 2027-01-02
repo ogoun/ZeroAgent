@@ -19,9 +19,9 @@ window.answerChoices=(root,choices,send)=>{
     add(row,'p','«Не спрашивать» разрешает это действие, локальную работу даже вне проекта и разовые операции на выбранных узлах. «Авто» ограничено проектом. Сохраняются проверки критичных действий и явные правила узлов, групп и проекта.');
     const group=add(row,'div');
     group.className='buttons';
-    if(choices.unattended)button(group,'Не спрашивать до конца задачи','/mode unattended');
+    if(choices.unattended)button(group,'Не спрашивать в этом диалоге','/mode unattended');
     if(choices.auto){
-      button(group,'Авто до конца задачи','/mode auto');
+      button(group,'Авто в этом диалоге','/mode auto');
       button(group,'Авто для этой папки','/mode auto save');
     }
   }else if(choices.previews){

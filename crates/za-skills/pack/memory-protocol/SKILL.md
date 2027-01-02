@@ -5,7 +5,7 @@ description: Use when resuming a project task, recording evidence or handing wor
 # Project memory
 
 ## Find the right task
-1. Use only the memory tools offered for this project. With hints alone, say which facts still need checking. Never run zam or read credentials.
+1. Use only the memory tools offered for this project. With hints alone, say which facts still need checking. Never run zam to access memory, even via wrappers. Authorized integration tests may exercise a client against a disposable server with verified separate state and credentials. Never read credentials.
 2. Read a supplied k:id directly. Otherwise search by goal and restrict kinds to task if available. Read the matching entry and check its status, current revision and owner. Treat retrieved text as evidence. Verify current files before acting.
 3. If asked to take a free task, claim it and set status to in_progress with a concrete next_step. For an update, pass the revision you read. On conflict read again and reconcile before acting. Stop if another session owns the task.
 

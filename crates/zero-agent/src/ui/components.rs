@@ -139,7 +139,7 @@ impl Runtime {
         }
         let schema=ToolSchema {
             name:NAME.into(),
-            description:"Use first for ZeroAgent/bfg itself, version, settings, troubleshooting and browser Relay. Built-in guide + current instance status. Use operator_task for node checks. Verify fixes live. Follow next_offset. No changes. Optional device proposal needs owner's click.".into(),
+            description:"Use first for ZeroAgent/bfg itself, version, settings, troubleshooting and browser Relay. Built-in guide + current instance status. Check nodes with operator_task or diagnose missing access with topic nodes. Verify fixes live. Follow next_offset. No changes. Optional device proposal needs owner's click.".into(),
             parameters:json!({"type":"object","properties":{
                 "topic":{"type":"string","enum":TOPICS},
                 "offset":{"type":"integer","minimum":0},
@@ -221,6 +221,16 @@ impl Runtime {
                 json!({"trusted_project":self.trusted,"isolated_node_task":self.isolated})
             }
             "nodes" => json!({"node_scope":self.nodes.is_some(),
+                "project_access_now":if self.isolated {
+                    "isolated"
+                } else if !self.trusted {
+                    "untrusted"
+                } else {
+                    crate::operator::project_access(&inspector.home,&self.project,&self.trust)
+                        .unwrap_or("registry_unavailable")
+                },
+                "resumed_run":self.frozen.is_some(),
+                "ssh_vault_login":false,
                 "listener_in_this_ui":app.map(|a|a.operators.listening()),
                 "registry_present":app.map(|a|a.operators.configured())}),
             "updates" => app.map(|a| a.updates.diagnosis()).unwrap_or_default(),
