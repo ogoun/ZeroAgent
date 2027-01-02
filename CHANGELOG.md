@@ -2,6 +2,14 @@
 
 Формат: новые записи сверху.
 
+## [Unreleased]
+
+- **Multi-step work.** The main agent can work through a large plan directly when delegation is unavailable. On review it continues authorized steps while preserving any required independent checks.
+
+### Русский
+
+- **Многошаговые задачи.** Основной агент может самостоятельно выполнить большой план, когда делегирование недоступно. При перепроверке препятствия он продолжает доступные шаги и сохраняет требования независимой приёмки.
+
 ## [0.0.33] - 2027-01-02
 
 - **Cloud requests.** Reading source code that uses a common environment lookup such as `os.environ.get("SERVICE_KEY", "").strip()` no longer causes a false privacy pause. A match on a password, key or token assignment now has a specific explanation. After updating, use `/resume` in the same project to continue a paused task.

@@ -65,6 +65,24 @@ fn freeze(
 }
 
 #[test]
+fn large_goals_do_not_require_unlisted_delegation_tools() {
+    let tools = [tool("read"), tool("edit"), tool("plan_update")];
+    for tier in [Tier::Small, Tier::Standard, Tier::Full] {
+        let s = setup(RunRole::Top, tier, Some(WorkMode::Coder));
+        for project in [None, Some("project rules")] {
+            let f = freeze(&s, &tools, &[], project);
+            assert!(!f.system.contains("assign_orchestrator"), "{tier:?}");
+            assert!(!f.system.contains("control_child"), "{tier:?}");
+            assert!(f.system.contains("Work directly"), "{tier:?}");
+            assert!(f.system.contains("required independent checks"), "{tier:?}");
+            if project.is_some() {
+                assert!(f.system.contains("project rules"));
+            }
+        }
+    }
+}
+
+#[test]
 fn operator_chat_separates_node_paths_from_controller_files() {
     for tier in [Tier::Small, Tier::Standard, Tier::Full] {
         let s = setup(RunRole::Top, tier, Some(WorkMode::Operator));
