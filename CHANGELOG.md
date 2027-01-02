@@ -2,13 +2,15 @@
 
 Формат: новые записи сверху.
 
-## [Unreleased]
+## [0.0.34] - 2027-01-02
 
-- **Multi-step work.** The main agent can work through a large plan directly when delegation is unavailable. On review it continues authorized steps while preserving any required independent checks.
+- **Multi-step work.** Fixed an instruction that told the agent to call an unavailable `assign_orchestrator` tool for large tasks. The agent can now work through a plan directly. When reviewing a blocker, it checks which steps it can complete itself. Required independent reviews still apply.
+- If a run ended with this blocker, send “Continue with the unfinished steps of the original plan” in the same conversation after updating.
 
 ### Русский
 
-- **Многошаговые задачи.** Основной агент может самостоятельно выполнить большой план, когда делегирование недоступно. При перепроверке препятствия он продолжает доступные шаги и сохраняет требования независимой приёмки.
+- **Многошаговые задачи.** Исправили инструкцию, которая требовала вызывать недоступный инструмент `assign_orchestrator` для крупных задач. Теперь агент может выполнить большой план самостоятельно. При перепроверке препятствия он выясняет, какие шаги может завершить сам. Требования независимой приёмки сохраняются.
+- Если выполнение остановилось по этой причине, после обновления напишите в том же диалоге «Продолжай с незавершённых шагов исходного плана».
 
 ## [0.0.33] - 2027-01-02
 
