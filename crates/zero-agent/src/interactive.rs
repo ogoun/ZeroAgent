@@ -774,11 +774,11 @@ impl Question {
             }
             if kind == InterruptKind::Input.as_str() {
                 if let Some(count) = self.task_count
-                    && za_agent::task_selection(&s, count).is_none()
+                    && !za_agent::valid_task_reply(&s, count)
                 {
                     notice!(
-                        "Enter a number from 1 to {count} or /pause.",
-                        "Введите номер от 1 до {count} или /pause."
+                        "Enter a number from 1 to {count}, describe the task or enter /pause.",
+                        "Введите номер от 1 до {count}, опишите задачу или введите /pause."
                     );
                     continue;
                 }
@@ -1037,6 +1037,14 @@ impl Dialog {
                         let mut input_prompt = None;
                         if row.kind == InterruptKind::Input.as_str() {
                             if let Some(q) = p["question"].as_str() {
+                                let q = if p["task_choice"] == true {
+                                    copy(
+                                        "Which task should I continue? Enter its number or describe what to continue. Prefix your clarification with --no-tools to answer without tools.",
+                                        za_agent::TASK_QUESTION,
+                                    )
+                                } else {
+                                    q
+                                };
                                 let question = plain(&masker.mask(q));
                                 notice!("Question  {question}", "Вопрос  {question}");
                                 if crate::ui::dialog::connected() {

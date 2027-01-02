@@ -4,11 +4,15 @@
 
 ## [0.0.34] - 2027-01-02
 
+- **Continue in the same conversation.** With full project memory, bfg can follow the task selected or updated in this conversation even when the previous messages are private. It checks the current step in ZeroAIMemory without replaying private text, commands or approvals.
+- **Task selection.** You can reply with a number, an exact title, a task ID or a description. When the task is unclear, the model receives your clarification and the list of titles. No task is picked just because it comes first.
 - **Multi-step work.** Fixed an instruction that told the agent to call an unavailable `assign_orchestrator` tool for large tasks. The agent can now work through a plan directly. When reviewing a blocker, it checks which steps it can complete itself. Required independent reviews still apply.
 - If a run ended with this blocker, send “Continue with the unfinished steps of the original plan” in the same conversation after updating.
 
 ### Русский
 
+- **«Продолжай» в том же диалоге.** При полном доступе к памяти bfg сохраняет связь с выбранной или обновлённой в этом диалоге задачей, даже если прошлые сообщения закрыты. Агент сверяет актуальный шаг в ZeroAIMemory без переноса закрытого текста, команд и разрешений.
+- **Выбор задачи.** Можно ответить номером, точным названием, идентификатором или описать работу своими словами. Если выбор неоднозначен, модель получит уточнение и список названий. Позиция в списке сама по себе больше ничего не решает.
 - **Многошаговые задачи.** Исправили инструкцию, которая требовала вызывать недоступный инструмент `assign_orchestrator` для крупных задач. Теперь агент может выполнить большой план самостоятельно. При перепроверке препятствия он выясняет, какие шаги может завершить сам. Требования независимой приёмки сохраняются.
 - Если выполнение остановилось по этой причине, после обновления напишите в том же диалоге «Продолжай с незавершённых шагов исходного плана».
 

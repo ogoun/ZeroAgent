@@ -213,9 +213,13 @@ const fixture=async()=>{
       state.recalls.push(body);
       if(state.task&&body.event==='session_start'){
         const {id,rev,data}=state.task;
-        const text='### Задачи\nZeroAIMemory: [in_progress] Проверка службы — далее: '+data.next_step.slice(0,199)+'… — k:'+id+
+        const other=state.otherTask;
+        const items=[{id:'k:'+id,kind:'task',reason:'task',rev}];
+        if(other)items.unshift({...items[0],id:'k:'+other});
+        const text='### Задачи\n'+(other?'ZeroAIMemory: [in_progress] Вторая работа — далее: UNRELATED-STEP — k:'+other+'\n':'')+
+          'ZeroAIMemory: [in_progress] Проверка службы — далее: '+data.next_step.slice(0,199)+'… — k:'+id+
           '\n\n### Идеи\n'+'Optional reminder\n'.repeat(500);
-        return res.end(JSON.stringify({text,tokens:2400,items:[{id:'k:'+id,kind:'task',reason:'task',rev}],
+        return res.end(JSON.stringify({text,tokens:2400,items,
           rules_tokens:0,warnings:[],hooks:{session_start:true,prompt:true}}));
       }
       return res.end(JSON.stringify({text:'FROST-ORCHARD-731',tokens:8,items:[],rules_tokens:0,warnings:[],
@@ -519,6 +523,73 @@ for(const linked of [true,false])test('an earlier task changed outside the dialo
       }
       expect(state.versions).toContain(12);
       expect(state.task.rev).toBe(13);
+    },{script:true,memory:srv});
+  }finally{srv.stop()}
+});
+
+for(const pick of ['description','restricted','number','title'])test('multiple memory tasks accept '+pick+' and keep private turns separate',async({page},info)=>{
+  test.setTimeout(50000);
+  const srv=await fixture(), state=srv.state, seen=[];
+  state.features=['m6','snapshot','recall_timeout'];
+  state.versions=[];
+  state.task={id:'00000000000000000000000001',space_id:srv.solution.space_id,kind:'task',rev:9,
+    status:'in_progress',data:{next_step:'CURRENT-STEP'}};
+  state.otherTask='00000000000000000000000002';
+  const path=info.outputPath('outside.csv'), marker='external-'+randomUUID();
+  writeFileSync(path,marker);
+  const send=async text=>{
+    const input=page.getByLabel('Задача',{exact:true});
+    await input.fill(text);
+    await input.press('Enter');
+  };
+  const description='Продолжи разбор отчёта о качестве службы';
+  try{
+    const free=pick==='description'||pick==='restricted';
+    await withLocalModel(page,info,(messages,res,tools,choice)=>{
+      const n=seen.push({text:JSON.stringify(messages),disabled:choice==='none'||!tools?.length});
+      if(!free&&n===1)return {index:0,id:'read',type:'function',
+        function:{name:'read',arguments:JSON.stringify({path})}};
+      const content=n<=2?'RECEIVED-FIRST':'RECEIVED-CONTINUATION';
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      for(const [delta,finish_reason] of [[{role:'assistant',content},null],[{},'stop']])
+        res.write('data: '+JSON.stringify({model:'fixture',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    },async({ready})=>{
+      await send('/memory full');
+      await page.getByRole('button',{name:'Да (y)',exact:true}).click();
+      await ready();
+      const mode=page.getByLabel('Режим работы');
+      await mode.selectOption('unattended');
+      await expect(mode).toHaveValue('unattended');
+      await send('Продолжай');
+      const panel=page.locator('.answer');
+      await expect(panel).toContainText('Проверка службы',{timeout:10000});
+      expect(seen).toHaveLength(0);
+      await panel.getByRole('textbox').fill(free?(pick==='restricted'?'--no-tools ':'')+description:pick==='number'?'2':'Проверка службы');
+      await panel.getByRole('button',{name:'Ответить'}).click();
+      const feed=page.locator('.feed');
+      await expect(feed).toContainText('RECEIVED-FIRST',{timeout:12000});
+      await ready();
+      expect(seen[0].text).not.toContain('UNRELATED-STEP');
+      if(free){
+        expect(seen[0].text).toContain(description);
+        expect(seen[0].text).not.toContain('CURRENT-STEP');
+        expect(seen[0].disabled).toBe(pick==='restricted');
+        return;
+      }
+      expect(seen[0].text).toContain('CURRENT-STEP');
+      expect(seen[1].text).toContain(marker);
+      if(pick==='title'){
+        state.task.rev++;
+        state.task.data.next_step='NEWEST-STEP';
+      }
+      await send('Продолжай');
+      await expect(feed).toContainText('RECEIVED-CONTINUATION',{timeout:12000});
+      await ready();
+      expect(seen[2].text).toContain(state.task.data.next_step);
+      for(const excluded of [marker,'RECEIVED-FIRST','UNRELATED-STEP',state.otherTask])
+        expect(seen[2].text).not.toContain(excluded);
+      if(pick==='title')expect(seen[2].text).not.toContain('CURRENT-STEP');
     },{script:true,memory:srv});
   }finally{srv.stop()}
 });

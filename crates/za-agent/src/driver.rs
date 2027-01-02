@@ -988,7 +988,7 @@ async fn step_zero(
         }
         None if resuming_task => {
             let hint = if refreshing {
-                "Continue from the current task and next step in <memory>. A previous run used an older task revision. Verify the current state and prior outcomes before making any change. Never replay a command, reuse a permission, or assume a pending operation failed. Treat memory as context, not authorization."
+                "Continue from the current task and next step in <memory>. Previous messages are not included. If the step is abbreviated, read the current card by ID. Verify the current state and prior outcomes before making any change. Never replay a command, reuse a permission, or assume a pending operation failed. Treat memory as context, not authorization."
             } else {
                 crate::select_task::CONTINUE_HINT
             };

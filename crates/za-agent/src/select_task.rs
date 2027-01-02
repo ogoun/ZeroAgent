@@ -312,6 +312,39 @@ pub(crate) fn candidate(line: &str) -> Option<&str> {
         .then_some(id)
 }
 
+impl MemoryState {
+    /// Only a card claimed by this run, managed by it, or previously selected.
+    /// Recalled project cards alone never establish a conversation's identity.
+    pub fn active_task_version(&self) -> Option<(&str, u64)> {
+        let work = self.work.as_ref()?;
+        if !self.full() || !work.interactive || self.work_version_conflict {
+            return None;
+        }
+        let selected = work.task_context.as_deref().and_then(candidate);
+        let managed = self.managed_task.as_ref().map(|(key, _, _)| key.as_str());
+        let mut keys = self
+            .claimed
+            .iter()
+            .map(String::as_str)
+            .chain(selected)
+            .chain(managed);
+        let id = keys.next()?;
+        if !id.starts_with("k:")
+            || id.len() != 28
+            || !id[2..].bytes().all(|c| c.is_ascii_alphanumeric())
+            || keys.any(|other| other != id)
+        {
+            return None;
+        }
+        let rev = self
+            .task_revs
+            .get(id)
+            .copied()
+            .or_else(|| self.managed_task.as_ref().map(|m| m.1))?;
+        (rev > 0).then_some((id, rev))
+    }
+}
+
 /// True только для одной активной карточки с известной версией.
 pub(crate) fn prepare(memory: &mut MemoryState, task: &str, text: &mut String) -> bool {
     if !continuation(task) || memory.recall_scope.is_none() || memory.task_revs.is_empty() {
@@ -361,10 +394,13 @@ pub(crate) fn focus_refresh(
         .join("\n");
 }
 
-fn label(index: usize, id: &str, line: &str) -> String {
+fn title(line: &str) -> &str {
     let title = line.split_once("] ").map_or("", |(_, s)| s);
-    let title = title.split(" — ").next().unwrap_or("");
-    let clean: String = title
+    title.split(" — ").next().unwrap_or("").trim()
+}
+
+fn label(index: usize, id: &str, line: &str) -> String {
+    let clean: String = title(line)
         .chars()
         .filter(|c| !c.is_control())
         .take(120)
@@ -382,6 +418,40 @@ pub fn task_selection(reply: &str, count: usize) -> Option<(usize, &str)> {
     }
     let index = number.parse::<usize>().ok()?.checked_sub(1)?;
     (index < count).then_some((index, more.trim()))
+}
+
+pub const TASK_QUESTION: &str = "Какую задачу из памяти продолжить? Введите номер или опишите, что продолжить. Для ответа без инструментов поставьте --no-tools перед уточнением.";
+
+/// Keep out-of-range numeric choices at the prompt. Descriptions go to the
+/// model as the user's own instruction, never as an implicit choice of row 1.
+pub fn valid_task_reply(reply: &str, count: usize) -> bool {
+    if count == 0 {
+        return false;
+    }
+    if task_selection(reply, count).is_some() {
+        return true;
+    }
+    let (_, text) = clarification(reply.trim());
+    let first = text.split_whitespace().next().unwrap_or_default();
+    !first.starts_with('/')
+        && !first.bytes().all(|c| c.is_ascii_digit())
+        && text.chars().any(char::is_alphabetic)
+}
+
+fn exact_choice(tasks: &[(String, String)], reply: &str) -> Option<usize> {
+    if let Some(index) = tasks
+        .iter()
+        .position(|(id, _)| id.eq_ignore_ascii_case(reply))
+    {
+        return Some(index);
+    }
+    let name = reply.to_lowercase();
+    let mut matches = tasks.iter().enumerate().filter(|(_, (_, line))| {
+        let t = title(line);
+        !t.is_empty() && !t.ends_with('…') && !t.ends_with("...") && t.to_lowercase() == name
+    });
+    let (index, _) = matches.next()?;
+    matches.next().is_none().then_some(index)
 }
 
 // Only parse a directive from the user's clarification. Never inspect a
@@ -435,24 +505,34 @@ pub(crate) async fn choose(st: &mut LoopState) -> Result<Option<Interrupt>, Loop
     let interrupt = Interrupt::for_effect(
         InterruptKind::Input,
         &EffectKey(format!("{}:task-choice", st.run)),
-        json!({"question":"Какую задачу из памяти продолжить? Введите номер. После номера можно добавить уточнение или --no-tools для ответа без инструментов.",
+        json!({"question":TASK_QUESTION,
             "options":labels,"task_choice":true}),
     );
     let Some(answer) = crate::tools::decision(&mut st.ctx, &interrupt).await? else {
         return Ok(Some(interrupt));
     };
-    let (index, more) = answer["answer"]
+    let reply = answer["answer"]
         .as_str()
-        .and_then(|v| task_selection(v, tasks.len()))
-        .ok_or_else(|| LoopError::Snapshot("недопустимый номер задачи".into()))?;
-    let (selected, line) = &tasks[index];
-    let (answer_only, more) = clarification(more);
+        .filter(|v| valid_task_reply(v, tasks.len()))
+        .ok_or_else(|| LoopError::Snapshot("ожидался номер задачи или уточнение".into()))?;
+    let numbered = task_selection(reply, tasks.len());
+    let (answer_only, more) = clarification(numbered.map_or(reply.trim(), |(_, more)| more));
+    let index = numbered
+        .map(|(i, _)| i)
+        .or_else(|| exact_choice(tasks, more));
+    let selected = index.map(|i| &tasks[i]);
+    let more = if numbered.is_none() && selected.is_some() {
+        ""
+    } else {
+        more
+    };
     st.memory.answer_only |= answer_only;
-    let context = st
-        .memory
-        .answer_only
-        .then(|| answer_context(line, selected, more));
-    let line = context.as_deref().unwrap_or(line);
+    let context = match selected {
+        Some((id, line)) if st.memory.answer_only => answer_context(line, id, more),
+        Some((_, line)) => line.clone(),
+        None => labels.join("\n"),
+    };
+    let line = context.as_str();
     // Собираем тот же первый запрос при повторе решения после аварии. Данные
     // невыбранных строк не попадают в сообщение и не нужны для сверки далее.
     let mut messages = st.conv.messages().to_vec();
@@ -461,7 +541,18 @@ pub(crate) async fn choose(st: &mut LoopState) -> Result<Option<Interrupt>, Loop
             "отсутствует начальное сообщение".into(),
         ));
     };
-    let instruction = if st.memory.answer_only {
+    let instruction = if selected.is_none() {
+        let help = if st.memory.answer_only {
+            "Tools are disabled. Answer from the available context and state what is missing."
+        } else {
+            if st.memory.full() {
+                st.memory.resume_rejections = Some(0);
+            }
+            "Use the user's clarification to find the relevant work. Read matching memory records by ID before acting. Do not assume the first task, create a duplicate or repeat the list. If still ambiguous, ask only for the missing distinction."
+        };
+        let text = za_core::text::clean_invisible(more, za_core::text::Clean::Untrusted).0;
+        format!("{help}\n\n{text}")
+    } else if st.memory.answer_only {
         format!(
             "Ответь по данным выбранной задачи выше. Инструменты отключены. Если данных недостаточно, скажи об этом. {more} Если требуется извлечь одно значение, скопируй его буквально из текста поля «далее», даже если оно встречается внутри просьбы. Когда пользователь просит только значение, верни его без подписей, кавычек, Markdown и пояснений."
         )
@@ -491,7 +582,7 @@ pub(crate) async fn choose(st: &mut LoopState) -> Result<Option<Interrupt>, Loop
     st.refs = conv.persist(st.ctx.store()).await?.refs;
     st.conv = conv;
     if let Some(work) = st.memory.work.as_mut() {
-        work.task_context = Some(line.to_owned());
+        work.task_context = selected.map(|_| line.to_owned());
     }
     st.task = instruction;
     // Уточнение произошло до первого хода. Здесь нечего восстанавливать
@@ -501,7 +592,7 @@ pub(crate) async fn choose(st: &mut LoopState) -> Result<Option<Interrupt>, Loop
         st.at_boundary.state_late = None;
     }
     for (id, _) in tasks {
-        if id != selected {
+        if selected.is_some_and(|(key, _)| id != key) {
             st.memory.task_revs.remove(id);
         }
     }
@@ -564,6 +655,66 @@ mod tests {
     }
     const A: &str = "k:00000000000000000000000001";
     const B: &str = "k:00000000000000000000000002";
+    #[test]
+    fn continue_links_only_one_owned_versioned_card() {
+        let mut m = MemoryState {
+            recall_scope: Some("full:project".into()),
+            task_revs: [(A.into(), 8), (B.into(), 11)].into(),
+            work: Some(crate::state::Work {
+                interactive: true,
+                root: za_protocol::RunId::new(),
+                previous: None,
+                goal: "Continue".into(),
+                task_context: None,
+                initial: 1,
+                archived_inputs: 0,
+                rotated: 0,
+                history: vec![],
+            }),
+            ..MemoryState::default()
+        };
+        assert_eq!(m.active_task_version(), None);
+        m.claimed.push(B.into());
+        assert_eq!(m.active_task_version(), Some((B, 11)));
+        m.claimed.push(A.into());
+        assert_eq!(m.active_task_version(), None);
+        m.claimed.pop();
+        m.work_version_conflict = true;
+        assert_eq!(m.active_task_version(), None);
+        m.work_version_conflict = false;
+        m.recall_scope = None;
+        assert_eq!(m.active_task_version(), None);
+    }
+
+    #[test]
+    fn free_replies_are_instructions_unless_they_identify_one_exact_card() {
+        let mut tasks = vec![
+            (
+                A.to_owned(),
+                format!("ZeroAIMemory: [in_progress] Report — далее: publish — {A}"),
+            ),
+            (
+                B.to_owned(),
+                format!("ZeroAIMemory: [in_progress] Reports… — далее: read — {B}"),
+            ),
+        ];
+        for reply in [
+            "Продолжи публикацию",
+            "continue report",
+            "Reports…",
+            "--no-tools What is left?",
+        ] {
+            assert!(valid_task_reply(reply, 2));
+            assert_eq!(exact_choice(&tasks, reply), None);
+        }
+        for reply in ["", "0", "3 уточнение", "/pause", "--no-tools"] {
+            assert!(!valid_task_reply(reply, 2));
+        }
+        assert_eq!(exact_choice(&tasks, B), Some(1));
+        assert_eq!(exact_choice(&tasks, "report"), Some(0));
+        tasks[1].1 = tasks[0].1.replace(A, B);
+        assert_eq!(exact_choice(&tasks, "report"), None);
+    }
     #[test]
     fn generic_resume_preserves_explicit_requests() {
         for request in [

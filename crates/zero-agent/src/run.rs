@@ -4200,7 +4200,7 @@ async fn report(
                             .and_then(|r| r.payload.as_ref())
                             .is_some_and(|p| p["task_choice"] == true)
                         {
-                            eprintln!("bfg: {q}");
+                            eprintln!("bfg: {}", za_agent::TASK_QUESTION);
                         } else {
                             eprintln!("bfg: вопрос модели: {q}");
                         }
@@ -4469,8 +4469,8 @@ pub(crate) async fn answer_once(
         (Answer::Text(t), k) if k == InterruptKind::Input.as_str() => {
             if let Some(p) = row.payload.as_ref().filter(|p| p["task_choice"] == true) {
                 let count = p["options"].as_array().map_or(0, Vec::len);
-                if za_agent::task_selection(t, count).is_none() {
-                    return Err(wrong("введите номер задачи из списка через --text"));
+                if !za_agent::valid_task_reply(t, count) {
+                    return Err(wrong("укажите номер или описание задачи через --text"));
                 }
             }
             Some(json!({"answer": t}))

@@ -179,7 +179,7 @@ enum HistoryGap {
     Missing,
     Format,
     Attachment,
-    Private,
+    Private(Option<TaskLink>),
     Source,
     Unverified,
 }
@@ -200,7 +200,7 @@ impl HistoryGap {
                 "History starts after a message with an attachment. Attach the file again if needed.",
                 "История для модели начинается после сообщения с вложением. Если файл нужен, прикрепите его снова.",
             ),
-            Self::Private => copy(
+            Self::Private(_) => copy(
                 "History starts after a task marked private. Restate any constraints that still apply.",
                 "История для модели начинается после задачи с закрытыми данными. При необходимости повторите важные условия.",
             ),
@@ -214,6 +214,30 @@ impl HistoryGap {
             ),
         }
     }
+}
+
+// Never pass a private snapshot, its goal, reply or tool data across the
+// history boundary. A card reference can be re-read under current access.
+struct TaskLink {
+    key: String,
+    rev: u64,
+    continuous: bool,
+}
+
+fn task_link(snap: &Snapshot) -> Option<TaskLink> {
+    if !snap.trusted
+        || snap.counters.operator_unresolved
+        || snap.counters.continuation.pending_results()
+        || !snap.memory.hashes.is_empty()
+    {
+        return None;
+    }
+    let (key, rev) = snap.memory.active_task_version()?;
+    Some(TaskLink {
+        key: key.to_owned(),
+        rev,
+        continuous: snap.counters.continuation.continuous,
+    })
 }
 
 // Keep a trusted user's instructions across shell calls with external
@@ -244,9 +268,6 @@ async fn snapshot(
     if snap.taint.contains(taint_origin::ATTACHMENT) {
         return Ok(Err(HistoryGap::Attachment));
     }
-    if snap.exposure.private {
-        return Ok(Err(HistoryGap::Private));
-    }
     if snap.taint.iter().any(|t| match t.as_str() {
         taint_origin::UNTRUSTED_PROJECT => snap.trusted,
         origin => !snap.trusted || !external_origin(origin),
@@ -257,6 +278,9 @@ async fn snapshot(
         return Ok(Err(HistoryGap::Unverified));
     };
     run::verify_head(store, anchor).await?;
+    if snap.exposure.private {
+        return Ok(Err(HistoryGap::Private(task_link(&snap))));
+    }
     Ok(Ok((seq, snap)))
 }
 
@@ -510,8 +534,15 @@ impl History {
             let Some(row) = context_record(store, prev, seq).await? else {
                 break;
             };
-            let Ok((_, snap)) = snapshot(store, prev).await? else {
-                break;
+            let snap = match snapshot(store, prev).await? {
+                Ok((_, snap)) => snap,
+                // Restore only the cursor. prepare() still verifies the exact
+                // endpoint, project, trust and memory scope before use.
+                Err(HistoryGap::Private(Some(_))) if prev == id && check.trusted => {
+                    used.push(prev);
+                    break;
+                }
+                Err(_) => break,
             };
             if snap.trusted != check.trusted
                 || snap.setup.project_dir != project
@@ -621,6 +652,7 @@ impl History {
         }
         let source = self.source(&cx)?;
         let mut used = Vec::new();
+        let mut active = None;
         for &prev in self.recent.iter().rev() {
             let row = context_record(store, prev, trust_seq)
                 .await?
@@ -631,6 +663,18 @@ impl History {
             }
             let (seq, mut snap) = match snapshot(store, prev).await? {
                 Ok(entry) => entry,
+                Err(HistoryGap::Private(Some(link)))
+                    if used.is_empty()
+                        && full
+                        && intent == TaskIntent::Continue
+                        && row.payload["scope"] == cx.scope_for(source, true) =>
+                {
+                    prior.continue_goal = link.continuous || status == RunStatus::Blocked;
+                    prior.task_revs.insert(link.key.clone(), link.rev);
+                    active = Some(link.key);
+                    gap = true;
+                    break;
+                }
                 Err(reason) => {
                     eprintln!("{}", reason.notice());
                     gap = true;
@@ -696,6 +740,11 @@ impl History {
             if used.is_empty() {
                 prior.continue_goal =
                     snap.counters.continuation.continuous || status == RunStatus::Blocked;
+                if full && intent == TaskIntent::Continue {
+                    active = task_link(&snap)
+                        .map(|link| link.key)
+                        .filter(|key| snap.memory.task_revs.contains_key(key));
+                }
             }
             // A published partial answer has already passed the same identity
             // checks. On an explicit refresh discard the entire old branch.
@@ -739,7 +788,7 @@ impl History {
         if !prior.task_revs.is_empty() {
             let (_, port) = cx.recall.ok_or(CHANGED)?;
             let current = port.current_task_versions(&prior.task_revs).await;
-            if current.as_ref() != Some(&prior.task_revs) {
+            if used.is_empty() || current.as_ref() != Some(&prior.task_revs) {
                 if let Some(revs) = current.as_ref().filter(|now| {
                     full && allow_refresh
                         && prior
@@ -752,13 +801,17 @@ impl History {
                     // memory without reusing stale answers or a previous goal.
                     let notice = if intent == TaskIntent::Continue {
                         prior = PriorDialogue {
-                            refresh_tasks: revs.clone(),
+                            refresh_tasks: revs
+                                .iter()
+                                .filter(|(k, _)| active.as_ref().is_none_or(|key| key == *k))
+                                .map(|(k, v)| (k.clone(), *v))
+                                .collect(),
                             continue_goal: prior.continue_goal,
                             ..Default::default()
                         };
                         crate::interactive::copy(
-                            "The task has advanced. Checking the current step in ZeroAIMemory.",
-                            "Задача обновилась. Сверяю текущий шаг в ZeroAIMemory.",
+                            "Checking the current step in ZeroAIMemory without replaying prior messages.",
+                            "Сверяю текущий шаг в ZeroAIMemory без переноса прошлых сообщений.",
                         )
                     } else {
                         prior = PriorDialogue::default();
