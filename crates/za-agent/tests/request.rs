@@ -100,7 +100,12 @@ fn operator_chat_separates_node_paths_from_controller_files() {
             &[],
             Some("project rules"),
         );
-        assert!(mixed.system.contains("For local files"));
+        assert!(mixed.system.contains("Check project root in <env>"));
+        assert!(
+            mixed
+                .system
+                .contains("Read or write outside it only within <grants>")
+        );
         assert!(mixed.system.contains("request_grant"));
         assert!(mixed.system.contains("project rules"));
         assert_ne!(mixed.prefix_hash, node.prefix_hash);

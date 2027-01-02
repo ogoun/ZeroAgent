@@ -10,9 +10,9 @@ For Top r1d.3, task selection from memory and requests for access outside the pr
 
 | Prompt | cl100k | Qwen3.6 | Limit | Headroom |
 |---|---:|---:|---:|---:|
-| Top core | 659 | ≈ 692 | 800 (+ `<env>` 200) | ≈ 108 |
+| Top core | 647 | ≈ 680 | 800 (+ `<env>` 200) | ≈ 120 |
 | Top operator | 546 | ≈ 574 | 800 (+ `<env>` 200) | ≈ 226 |
-| Top project | 326 | ≈ 343 | 400 | ≈ 57 |
+| Top project | 316 | ≈ 332 | 400 | ≈ 68 |
 | Orchestrator | 366 | ≈ 380 | 500 | ≈ 120 |
 | Worker | 204 | ≈ 215 | 300 | ≈ 85 |
 | Worker + overlay | 259–278 | ≈ 272–292 | 300 | ≈ 8 |
