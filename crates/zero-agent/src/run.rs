@@ -162,10 +162,10 @@ pub(crate) async fn privacy_hint(store: &ProjectStore, run: RunId, russian: bool
         .as_ref()
         .and_then(|e| privacy_category(&e.payload, russian));
     let reason = match (russian,category) {
-        (true,Some(kind)) => format!("Локальная проверка bfg остановила отправку в облако. В запросе или его истории найдено совпадение по формату ({kind}). Возможна ошибка распознавания."),
-        (false,Some(kind)) => format!("A local bfg check stopped the cloud request. The request or its history matched a pattern for {kind}. This may be a false positive."),
-        (true,None) => "Локальная проверка bfg остановила отправку в облако. Проверяется весь запрос, включая историю и результаты инструментов.".to_owned(),
-        (false,None) => "A local bfg check stopped the cloud request. It covers the whole request, including history and tool results.".to_owned(),
+        (true,Some(kind)) => format!("Встроенный фильтр bfg остановил отправку в облако. В запросе или его истории найдено совпадение по формату ({kind}). Возможна ошибка распознавания."),
+        (false,Some(kind)) => format!("The built-in bfg filter stopped the cloud request. The request or its history matched a pattern for {kind}. This may be a false positive."),
+        (true,None) => "Встроенный фильтр bfg остановил отправку в облако. Проверяется весь запрос, включая историю и результаты инструментов.".to_owned(),
+        (false,None) => "The built-in bfg filter stopped the cloud request. It covers the whole request, including history and tool results.".to_owned(),
     };
     let next = match (operator, russian) {
         (true, true) => {
@@ -179,7 +179,12 @@ pub(crate) async fn privacy_hint(store: &ProjectStore, run: RunId, russian: bool
         }
         (false, false) => "For sensitive data, choose a local model and enter /resume.",
     };
-    format!("{reason} {next}")
+    let helper = if russian {
+        "Фильтр работает независимо от локального помощника."
+    } else {
+        "The filter runs independently of the local helper."
+    };
+    format!("{reason} {helper} {next}")
 }
 /// Код выхода: `blocked`.
 pub const EXIT_BLOCKED: u8 = 5;

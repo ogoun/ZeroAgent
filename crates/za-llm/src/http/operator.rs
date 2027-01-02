@@ -1,4 +1,4 @@
-//! Minimize paired Operator and shell calls and receipts in the outgoing copy only, before
+//! Minimize paired tool results in the outgoing copy only, before
 //! serialization and the complete cloud privacy check. Includes resumed runs.
 use crate::{Message, Part, Role};
 use serde_json::Value;
@@ -258,6 +258,21 @@ fn prepare_legacy_resume(text: &mut String) {
     }
 }
 
+// A completed read, search or extension can return the same sensitive text as
+// a shell command. Drop the whole result, never just a matching substring.
+// Do not change the call, its status, other results or the local transcript.
+// Other failures (attachments, size, malformed data) still reach the final check.
+fn prepare_output(content: &mut String) {
+    if let Err(e) = super::privacy::checked_body(content, &[])
+        && matches!(
+            e.message.as_str(),
+            "privacy/assignment" | "privacy/credential"
+        )
+    {
+        *content = "[Tool output withheld locally for privacy. This call already ran. Do not retry it, infer the hidden result, request secrets or assume success. Use a narrower read-only check for the missing evidence and continue other work.]".into();
+    }
+}
+
 pub(crate) fn prepare_command_results(messages: &mut [Message]) {
     let mut ids = HashMap::new();
     for index in 0..messages.len() {
@@ -271,11 +286,7 @@ pub(crate) fn prepare_command_results(messages: &mut [Message]) {
         for (pos, part) in message.parts.iter_mut().enumerate() {
             match part {
                 Part::ToolCall(call) if message.role == Role::Assistant => {
-                    if matches!(call.name.as_str(), "operator_task" | "bash") {
-                        ids.insert(call.id.clone(), (index, pos));
-                    } else {
-                        ids.remove(&call.id);
-                    }
+                    ids.insert(call.id.clone(), (index, pos));
                 }
                 Part::ToolResult {
                     call_id, content, ..
@@ -283,10 +294,13 @@ pub(crate) fn prepare_command_results(messages: &mut [Message]) {
                     if let Some((i, j)) = ids.remove(call_id)
                         && let Part::ToolCall(call) = &mut history[i].parts[j]
                     {
-                        if call.name == "bash" {
-                            prepare_shell(content, call);
-                        } else {
-                            prepare(content, call);
+                        match call.name.as_str() {
+                            "bash" => prepare_shell(content, call),
+                            "operator_task" => {
+                                prepare(content, call);
+                                prepare_output(content);
+                            }
+                            _ => prepare_output(content),
                         }
                     }
                 }
@@ -385,9 +399,6 @@ mod tests {
             assert!(wire.contains("output_withheld") && wire.contains("lab2"));
             assert!(!wire.contains("stdout") && !wire.contains("example"));
         }
-        let mut other = history("other", "password=example");
-        prepare_command_results(&mut other);
-        assert!(checked_body(&other, &[]).is_err());
         let mut unpaired = history("operator_task", "password=example");
         prepare_command_results(&mut unpaired[1..]);
         assert!(checked_body(&unpaired, &[]).is_err());
@@ -494,7 +505,7 @@ mod tests {
     }
 
     #[test]
-    fn user_messages_unpaired_calls_and_other_tools_still_block() {
+    fn user_messages_unpaired_calls_and_unhandled_arguments_still_block() {
         let unit = "password=example";
         for role in [Role::User, Role::Assistant] {
             let mut messages = paired(json!({"action":"inventory"}), json!({"nodes":[]}));
@@ -514,6 +525,81 @@ mod tests {
         call.name = "other".into();
         prepare_command_results(&mut messages);
         assert!(checked_body(&messages, &[]).is_err());
+    }
+
+    #[test]
+    fn paired_outputs_are_minimized_across_tools_without_changing_local_evidence() {
+        let literal = ["password", "=example"].concat();
+        let generator = "  29\t    password = secrets.token_urlsafe(32)\n  30\t    return user";
+        for tool in ["read", "search", "memory_read", "third_party_extension"] {
+            let mut messages = history(tool, "");
+            let Part::ToolResult {
+                content, is_error, ..
+            } = &mut messages[1].parts[0]
+            else {
+                panic!()
+            };
+            *is_error = true;
+            *content = format!("before\n{generator}\n{literal}\nafter");
+            let mut safe = history("read", "");
+            let Part::ToolCall(call) = &mut safe[0].parts[0] else {
+                panic!()
+            };
+            call.id = "safe".into();
+            let Part::ToolResult {
+                call_id, content, ..
+            } = &mut safe[1].parts[0]
+            else {
+                panic!()
+            };
+            *call_id = "safe".into();
+            *content = generator.into();
+            messages[0].parts.append(&mut safe[0].parts);
+            messages[1].parts.append(&mut safe[1].parts);
+            let original = messages.clone();
+            prepare_command_results(&mut messages);
+            let wire = String::from_utf8(checked_body(&messages, &[]).unwrap()).unwrap();
+            assert!(
+                !wire.contains("example") && !wire.contains("before") && !wire.contains("after")
+            );
+            let Part::ToolResult {
+                content,
+                is_error,
+                call_id,
+            } = &messages[1].parts[0]
+            else {
+                panic!()
+            };
+            assert!(*is_error && call_id == "call" && content.contains("withheld locally"));
+            assert_eq!(messages[0], original[0]);
+            assert_eq!(messages[1].parts[1], original[1].parts[1]);
+            assert!(checked_body(&original, &[]).is_err());
+            let once = messages.clone();
+            prepare_command_results(&mut messages);
+            assert_eq!(messages, once);
+        }
+    }
+
+    #[test]
+    fn only_a_paired_credential_receipt_can_be_withheld() {
+        let marker = ["credential", "sample"].join("-");
+        for (text, hidden) in [
+            (format!("Bearer {marker}"), true),
+            (json!({"password": marker}).to_string(), true),
+            ("data:image/png;base64,AA==".into(), false),
+        ] {
+            let mut messages = history("read", "");
+            let Part::ToolResult { content, .. } = &mut messages[1].parts[0] else {
+                panic!()
+            };
+            *content = text;
+            let mut unmatched = messages.clone();
+            prepare_command_results(&mut unmatched[1..]);
+            assert_eq!(unmatched, messages);
+            assert!(checked_body(&unmatched, &[]).is_err());
+            prepare_command_results(&mut messages);
+            assert_eq!(checked_body(&messages, &[]).is_ok(), hidden);
+        }
     }
 
     fn text(role: Role, value: &str) -> Message {

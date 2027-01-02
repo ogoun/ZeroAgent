@@ -2,6 +2,14 @@
 
 Формат: новые записи сверху.
 
+## [0.0.36] - 2027-01-02
+
+- **Cloud tasks.** Reading code that generates passwords or tokens with Python's `secrets.token_*` functions no longer triggers a false privacy pause. A completed tool's output that matches a credential pattern stays local. The model receives a notice in its place and can use the other results. The local journal is unchanged.
+- **Resuming.** After updating, enter `/resume` in the same project. The built-in check runs independently of the local helper. It still blocks sensitive data that remains in the outgoing request. Verify outstanding operations before repeating changes.
+
+- **Облачные задачи.** Чтение кода, который генерирует пароли или токены через `secrets.token_*` в Python, больше не вызывает ложную паузу. Если результат выполненного инструмента похож на данные авторизации, bfg оставляет его на компьютере. Модель получает пояснение и может использовать остальные результаты. Локальный журнал сохраняется без изменений.
+- **Продолжение.** После обновления введите `/resume` в том же проекте. Встроенный фильтр работает независимо от локального помощника и по-прежнему проверяет итоговый запрос. Перед повтором изменений проверьте состояние уже выданных заданий.
+
 ## [0.0.35] - 2027-01-02
 
 - **Approval modes stay selected.** The web UI remembers each conversation's mode across tasks and restarts, including changes made while work is running. The CLI keeps the choice for the current conversation. **Don't ask now applies to subsequent tasks in that conversation** until you change it. Select Ask to restore prompts. Critical actions and explicit policies still apply. Revoking folder trust or deleting the conversation invalidates its choice.

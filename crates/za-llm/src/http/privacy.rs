@@ -26,20 +26,20 @@ fn blocked() -> ModelError {
 
 struct Rules {
     assignment: Regex,
-    environment_read: Regex,
+    source_expression: Regex,
     authorization: Regex,
     attachment: Regex,
 }
 
 impl Rules {
     fn new() -> Result<Self, regex::Error> {
-        // Recognize a complete, unquoted assignment to an environment lookup.
+        // Recognize complete, unquoted source expressions, never their values.
         // Double quotes can be JSON-escaped in tool arguments and on the wire.
         // No nonempty default, concatenation or arbitrary function is allowed.
         let name = r"[A-Za-z_][A-Za-z0-9_]{0,127}";
         let arg = format!(r#"(?:'{name}'|\\{{0,7}}"{name}\\{{0,7}}")"#);
         let empty = r#"(?:''|\\{0,7}"\\{0,7}")"#;
-        let environment_read = Regex::new(&format!(
+        let source_expression = Regex::new(&format!(
             r#"(?x)\A = [\x20\t]* (?:
                 (?:os\.environ\.get|os\.getenv)\( [\x20\t]* {arg}
                     (?:[\x20\t]* , [\x20\t]* {empty})? [\x20\t]* \)
@@ -47,13 +47,16 @@ impl Rules {
                 | (?:os\.Getenv|System\.getenv|Environment\.GetEnvironmentVariable|std::env::var)
                     \( [\x20\t]* {arg} [\x20\t]* \)
                 | process\.env\.{name}
+                | secrets\.token_(?:urlsafe|hex|bytes)\( [\x20\t]*
+                    (?:(?:nbytes[\x20\t]*=[\x20\t]*)?[0-9]{{1,4}}[\x20\t]*)? \)
+                | (?:uuid\.uuid4\(\)(?:\.hex)?|crypto\.randomUUID\(\))
             ) (?:\.(?:strip|trim)\(\))? [\x20\t]* (?:\z|[\r\n;,)\]"]|\\{{1,8}}[nr"])"#
         ))?;
         Ok(Self {
             assignment: Regex::new(
                 r#"(?i)\b(?:password|passwd|пароль|api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|private[_-]?key)\b["']?\s*([:=]\s*["']?[^\s"'{\[])"#,
             )?,
-            environment_read,
+            source_expression,
             authorization: Regex::new(
                 r"(?i)\b(?:bearer|authorization:\s*basic)\s+[a-z0-9._+/=-]{8,}",
             )?,
@@ -64,7 +67,7 @@ impl Rules {
     fn has_literal_assignment(&self, s: &str, last_separator: usize) -> bool {
         self.assignment.captures_iter(s).any(|found| {
             found.get(1).is_none_or(|rhs| {
-                rhs.start() <= last_separator && !self.environment_read.is_match(&s[rhs.start()..])
+                rhs.start() <= last_separator && !self.source_expression.is_match(&s[rhs.start()..])
             })
         })
     }
@@ -203,6 +206,48 @@ mod tests {
     use super::*;
     use crate::http::{CodexSession, HeaderMap, HttpTransport, SecretSource, Timeouts};
     use serde_json::json;
+
+    #[test]
+    fn generated_values_in_source_are_expressions_only() {
+        let value = ["private", "sample"].join("-");
+        for generator in [
+            "secrets.token_urlsafe(32)",
+            "secrets.token_hex()",
+            "secrets.token_bytes( nbytes = 24 )",
+            "uuid.uuid4().hex",
+            "crypto.randomUUID()",
+        ] {
+            let line = format!("password = {generator}");
+            for end in ["", "\r\n", ";", "\n  30\t    return user"] {
+                let source = format!("  29\t    {line}{end}");
+                let body =
+                    json!({"output":source,"arguments":json!({"source":source}).to_string()});
+                assert_eq!(
+                    checked_body(&body, &[]).unwrap(),
+                    serde_json::to_vec(&body).unwrap()
+                );
+            }
+            for unsafe_text in [
+                format!("password = '{generator}'"),
+                format!("{line} or '{value}'"),
+                format!("{line} + '{value}'"),
+                format!("{line}{value}"),
+                format!("{line}\napi_key = {value}"),
+                format!("password: {generator}"),
+            ] {
+                assert_eq!(
+                    checked_body(&unsafe_text, &[]).unwrap_err().message,
+                    "privacy/assignment"
+                );
+            }
+            assert!(checked_body(&json!({"password":generator}), &[]).is_err());
+            assert!(checked_body(&line, &[&Secret::new(generator.into())]).is_err());
+        }
+        for arg in [format!("'{value}'"), "size, 12".into(), "999999".into()] {
+            let line = format!("access_token = secrets.token_hex({arg})");
+            assert!(checked_body(&line, &[]).is_err());
+        }
+    }
 
     #[test]
     fn environment_reads_in_source_are_not_credential_values() {
