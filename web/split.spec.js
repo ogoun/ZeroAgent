@@ -80,7 +80,7 @@ test('a failed shell with private output keeps only the real exit status in the 
 });
 
 for(const [upgrade,label] of ['in a live split session','after upgrading a privacy-paused session','after an old resume already failed'].entries())test('cloud arithmetic keeps the shell receipt '+label,async({page},info)=>{
-  test.skip(upgrade&&!process.env.BFG_TEST_BEFORE_PRIVACY_FIX,'Supply the pre-fix bfg to exercise journal compatibility');
+  test.skip(upgrade&&!process.env.BFG_TEST_BEFORE_PRIVACY_FIX,'Supply 0.0.2 to exercise journal compatibility');
   test.setTimeout(80000);
   const win=process.platform==='win32';
   const expr='17+12345678901+4';
@@ -523,3 +523,71 @@ for(const upgrade of [false,true])test('repository metadata reaches the cloud in
     },{helperUrl,script:true,trusted:true});
   });
 });
+
+// Guard against stopping a cloud task on every /resume of the same read.
+// The helper being available must neither run it nor change the privacy check.
+for (const helper of [false,true]) for (const upgrade of [false,true]) {
+  for (const kind of ['generator','unknown','literal']) {
+    test('cloud read '+kind+' helper='+helper+' upgrade='+upgrade,async({page},info)=>{
+      const previous=process.env.BFG_TEST_READ_PREVIOUS;
+      test.skip(upgrade&&!previous,'Supply 0.0.35 to exercise a privacy-paused read');
+      test.setTimeout(80000);
+      const marker=['sensitive','local','fixture'].join('-');
+      const source={
+        generator:'password = secrets.token_urlsafe(32)',
+        unknown:'password = issue_random_value()',
+        literal:['password',' = "',marker,'"'].join('')
+      }[kind];
+      const sent=[], current=process.env.BFG_TEST_BIN;
+      let local=0;
+      const top=(messages,res,tools)=>{
+        sent.push({messages,tools});
+        if(sent.length===1)return tool('read',{path:'source.py'},'inspect-code');
+        if(sent.length===2)return tool('read',{path:'another.py'},'inspect-other');
+        answer(res,'Continue verified');
+      };
+      const finish=async({home,ready})=>{
+        await expect(page.locator('.feed')).toContainText('Continue verified',{timeout:15000});
+        await ready();
+        expect(sent).toHaveLength(3);
+        const tools=sent[2].messages.filter(m=>m.role==='tool');
+        const seen=tools.find(m=>m.tool_call_id==='inspect-code');
+        expect(seen.content).toContain(kind==='generator'?source:'withheld locally');
+        expect(tools.find(m=>m.tool_call_id==='inspect-other').content).toContain('SAFE_FOLLOWUP');
+        expect(JSON.stringify(sent)).not.toContain(marker);
+        expect(sent[0].tools.some(t=>t.function.name==='local_analyze')).toBe(helper);
+        expect(local).toBe(0);
+        const dir=resolve(home,'projects');
+        const db=new DatabaseSync(resolve(dir,readdirSync(dir)[0],'journal.db'),{readOnly:true});
+        try{
+          const tally=db.prepare("SELECT (SELECT count(*) FROM runs WHERE parent_id IS NULL) roots, (SELECT count(*) FROM events WHERE kind='tool.started' AND json_extract(payload,'$.name')='read') reads").get();
+          expect(tally).toEqual({roots:1,reads:2});
+        }finally{db.close()}
+      };
+      await withHelper((_,res)=>{local++;answer(res,'unexpected')},async helperUrl=>{
+        try{
+          if(upgrade)process.env.BFG_TEST_BIN=previous;
+          await withLocalModel(page,info,top,async ctx=>{
+            writeFileSync(resolve(ctx.cwd,'source.py'),source+'\n');
+            writeFileSync(resolve(ctx.cwd,'another.py'),'# SAFE_FOLLOWUP\n');
+            if(helper){await choose(page,true);await ctx.ready()}
+            await ask(page,'Проверь исходный код source.py и another.py',upgrade?'Пауза (privacy)':'Continue verified');
+            if(!upgrade)return finish(ctx);
+            expect(sent).toHaveLength(1);
+          },{helperUrl,script:true});
+        }finally{
+          if(current)process.env.BFG_TEST_BIN=current;
+          else delete process.env.BFG_TEST_BIN;
+        }
+        if(upgrade)await withLocalModel(page,info,top,async ctx=>{
+          await page.getByLabel('Задача',{exact:true}).fill('/resume');
+          await page.getByLabel('Отправить',{exact:true}).click();
+          const row=page.locator('.choices details');
+          await row.locator('summary').click();
+          await row.getByRole('button',{name:/Продолжить/}).click();
+          await finish(ctx);
+        },{helperUrl,script:true,trusted:true});
+      });
+    });
+  }
+}

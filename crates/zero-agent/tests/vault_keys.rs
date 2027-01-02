@@ -487,7 +487,13 @@ fn cloud_filter_preserves_contacts_and_blocks_credentials() {
     let identifier = ["fixture", "value"].join("-");
     let out = run(&format!("Проверь password={identifier}"));
     assert_eq!(out.code(), Some(4), "{out:?}");
-    assert!(out.stderr.contains("privacy") && out.stderr.contains("Локальная проверка"));
+    assert!(out.stderr.contains("privacy"));
+    assert!(out.stderr.contains("Встроенный фильтр bfg"));
+    assert!(
+        out.stderr
+            .contains("присваивание значения паролю, ключу или токену")
+    );
+    assert!(out.stderr.contains("независимо от локального помощника"));
     assert!(!out.stderr.contains("--resume"));
     assert!(c.model.chats().is_empty());
     assert!(!out.stderr.contains(&identifier));

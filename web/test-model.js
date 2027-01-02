@@ -148,7 +148,8 @@ export async function withLocalModel(page,info,nextTool,run,{fixturePath,offline
       // The loopback Vault exists only for our cloud fixture's API key.
       const menu=page.getByLabel('Меню',{exact:true});
       if(await menu.isVisible())await menu.click();
-      await page.getByRole('button',{name:'Подключить ZeroAIMemory',exact:true}).click();
+      // Older versions in the privacy migration tests used the original label.
+      await page.getByRole('button',{name:/^Подключить Zero(?:AI|Agent)Memory$/}).click();
       await page.getByRole('button',{name:'Работать без памяти',exact:true}).click();
       await page.getByText('Да (y)').click();
       await ready();
